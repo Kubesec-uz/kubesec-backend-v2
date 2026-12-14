@@ -7,7 +7,7 @@
 | 2. catalog + learning + accounts | done | 3 modules, migrations, seed, OpenAPI, unit + integration + end-to-end tests |
 | 3. assessment + gamification + certificates | done | Exams and attempts, KUBE ledger + achievements + Redis leaderboards, certificates with typst PDFs in S3/MinIO and public verification; worker consumers and jobs (D-30–D-35) |
 | 4. billing (Payme, Click) | done | Plans, checkout with Idempotency-Key, orders, derived subscriptions, entitlements; Payme Merchant API (all 6 methods, verified against the official docs) and Click Prepare/Complete (from Click's reference code, unverified); 3 ignored "verify this" tests (D-36–D-39) |
-| 5. community, notifications, admin | not started | |
+| 5. community, notifications, admin | mostly done | Notifications (in-app, preferences, e-mail queue over SMTP), community (threads, comments, events, rate limits, moderation), admin API with audit log, JSON Schema per event, final OpenAPI review (D-40–D-46). Not built, answering 501: admin create/edit of courses, exams and articles, and `/admin/labs` |
 
 ## Checks after step 2
 
@@ -46,6 +46,36 @@
 - Worker image: `podman build --build-arg BIN=worker` from `git archive` of `f1e4cd9` → 91 MB
   (typst and its fonts; core-api links them too through the certificates crate)
 
+## Checks after step 5 (final, on the closeout commit)
+
+- `cargo fmt --all --check` — OK
+- `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` (SQLX_OFFLINE=true)
+  — OK. Cargo still notes 2 unused workspace dependencies (`classroom`, `live`: placeholder crates
+  for later phases). Two real leftovers (`tokio-util`, `testcontainers-modules`) were removed;
+  `Cargo.lock` did not change.
+- `bash scripts/check-boundaries.sh` — OK (scope: `src/` and `migrations/`, D-46)
+- `cargo test --workspace --all-features --no-fail-fast` (SQLX_OFFLINE=true, Podman) — **170
+  passed, 0 failed, 5 ignored**:
+  - unit tests: 61 passed;
+  - integration tests: 109 passed, 4 ignored, in 20 test binaries;
+  - doc-tests: 1 ignored (a doc example).
+
+  The 4 ignored integration tests are the live Keycloak test and 3 billing tests that fail on
+  purpose until the Click and Payme points are checked.
+- `cargo deny --locked check` — advisories ok, bans ok, licenses ok, sources ok
+- `cargo audit` — exit 0, 7 allowed warnings (D-32)
+- `cargo test -p core-api --test openapi` — 2 passed (`api/openapi.json` current, 62 paths)
+- `cargo test -p worker --test event_schemas` — 2 passed (9 files in `api/events/` current)
+- `docker compose --profile app config --quiet` — OK
+
+**Fixed during closeout.** The compose `app` profile loaded `.env` host addresses into the
+containers: the API listened on `127.0.0.1` inside its container, and S3 pointed at the container
+itself. `compose.yaml` now overrides both (commit `7e274a4`). This was checked only with
+`docker compose config`; see Environment limits.
+
+**Not rebuilt for step 5.** The container images. The last builds are core-api at `b623cc5` (smoke
+test passed) and the worker at `f1e4cd9`.
+
 ## Environment limits
 
 - No Docker daemon access; rootless Podman serves the Docker API (D-03). `docker exec` and container
@@ -54,4 +84,4 @@
 
 ## Blocked
 
-None yet.
+None.

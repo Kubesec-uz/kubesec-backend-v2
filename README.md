@@ -38,6 +38,7 @@ make test            # unit + integration (testcontainers: PostgreSQL, Redis)
 make test-keycloak   # real token from the compose Keycloak (after `make up`)
 make deny audit      # licenses, bans, advisories
 make openapi         # regenerate api/openapi.json (CI fails when it is stale)
+make event-schemas   # regenerate api/events/*.schema.json (CI fails when one is stale)
 make sqlx-prepare    # refresh .sqlx after changing SQL
 ```
 

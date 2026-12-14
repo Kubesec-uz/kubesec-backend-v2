@@ -113,8 +113,9 @@ Each item says what the mock and the spec say, what the API does now (decided ov
 4. **Q4 — home "career/paths/cert" cards** are learning paths, not courses. API: `GET /paths?kind=`.
    Are "career tracks" and "learning paths" the same entity with a `kind`, as assumed?
 5. **Q5 — `includes` tiles** (`"[N] ta modul"`, "Sertifikat", "Telegram hamjamiyat", "Ustoz
-   yordami"). API gives counts (`stats`) and flags (`hasCertificate`, `hasExam`); the community and
-   mentor tiles are static copy. OK?
+   yordami"). API gives counts (`stats`) and `hasCertificate`; whether a course has an exam comes from
+   `GET /courses/{slug}/exam` (404 when none, D-19). The community and mentor tiles are static
+   copy. OK?
 6. **Q6 — durations as strings** (`"06:41"`, `"lab"`, `"10 savol"`, `"—"`). API: `durationSeconds`
    and `questionCount`. *Change the mock.*
 7. **Q7 — `LearnModule.highlighted`.** The design draws module 3 (9 %) grey, so it is not

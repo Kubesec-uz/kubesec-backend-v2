@@ -367,7 +367,7 @@ contains; a repeated or unknown key is 422. Account and payment messages are tra
 e-mailed, no switch. Telegram switches are stored only; nothing sends Telegram yet. `POST
 /me/notifications/read` takes `{ "ids": [...] }` (max 100; other users' ids are ignored) or `{}` for
 all, and always answers 204. — Q12 is open; this keeps the design's switches meaningful. — Change
-`PrefKey::default_channels` and `Kind::pref_key`.
+`PrefKey::default_channels` and `NotificationKind::pref_key`.
 
 ### D-42
 DECISION (overnight) — E-mail: queued in `notifications.emails` in the same transaction as the

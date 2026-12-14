@@ -1,0 +1,238 @@
+# Runbook
+
+How to run, test and migrate kubesec-backend, how to handle parked events and e-mails, and how to
+rotate keys. Commands run from the repository root. `make help` lists every target.
+
+## 1. Run locally
+
+Needs: Rust (version from `rust-toolchain.toml`), Docker or Podman with Compose, `sqlx-cli`,
+`cargo-deny`, `cargo-audit`.
+
+```sh
+cp .env.example .env    # replace every change-me value; .env is git-ignored
+make dev                # infra + migrations + seed, then core-api and worker with cargo
+```
+
+| Service | Address |
+|---|---|
+| core-api | `http://127.0.0.1:8080` (`/healthz`, `/readyz`, `/api/v1/...`) |
+| worker probes | `KUBESEC_WORKER_HEALTH_ADDR` (`127.0.0.1:8082` in `.env.example`) |
+| Keycloak | `http://127.0.0.1:8081` (realm `kubesec`) |
+| Mailpit (e-mails sent in dev) | `http://127.0.0.1:8025` |
+| MinIO console | `http://127.0.0.1:9001` |
+
+Smaller steps: `make up` (infrastructure only), `make migrate`, `make seed`, `make run-api`,
+`make run-worker`, `make down` (keeps volumes).
+
+To run the two services as containers instead of with cargo:
+`docker compose --profile app up --build`. Compose overrides the host addresses from `.env` with the
+compose service names (database, Redis, MinIO, Mailpit, Keycloak JWKS).
+
+Optional integrations stay off while their variables are empty:
+
+- **Payme / Click** — webhooks answer 503 and checkout refuses that provider.
+- **SMTP** (`KUBESEC_SMTP_URL`) — no e-mails; in-app notifications still work.
+- **S3** — certificates are not rendered.
+
+## 2. Test
+
+```sh
+make test              # unit + integration; testcontainers start PostgreSQL, Redis, MinIO, Mailpit
+make test-unit         # no containers
+make test-integration
+make test-keycloak     # needs `make up`: decodes a real token from the compose Keycloak
+make lint              # fmt --check, clippy -D warnings, scripts/check-boundaries.sh
+make deny audit
+```
+
+- **Reused containers.** The PostgreSQL and Redis test containers are reused between runs
+  (`kubesec-test-postgres`, `kubesec-test-redis`). `make test-clean` removes them. To use servers
+  you already have, set `KUBESEC_TEST_DATABASE_URL` (an admin URL; every test makes its own
+  database) and `KUBESEC_TEST_REDIS_URL`.
+- **Podman instead of Docker.** Set `DOCKER_HOST` to the Podman API socket.
+- **Offline builds.** Builds use the committed `.sqlx` data (`SQLX_OFFLINE=true` in
+  `.cargo/config.toml`), so `cargo build` and `cargo test` do not need a database.
+
+**Ignored tests.** Five tests are `#[ignore]`:
+
+- Two need a live Keycloak (`make test-keycloak`).
+- Three describe Payme and Click points that must be checked against the providers. They fail on
+  purpose until someone checks those points (docs/decisions.md D-37, D-38, D-39).
+
+**Generated files that CI compares** (CI fails when one is stale):
+
+- `api/openapi.json` — `make openapi`.
+- `api/events/*.schema.json` — `make event-schemas`.
+- `.sqlx/` — `make sqlx-prepare`. Run it after any change to a `query!` macro.
+
+## 3. Migrations
+
+Every module owns one PostgreSQL schema and keeps its migrations in `crates/<module>/migrations`.
+Each module has its own `_sqlx_migrations` table in its own schema.
+
+**Development**
+
+```sh
+make migrate                                        # all modules
+cd crates/billing && sqlx migrate add <name>        # new migration for one module
+```
+
+After a new migration: run `make migrate`, then `make sqlx-prepare` if queries changed, then
+`make openapi` if the API changed. Commit the migration together with `.sqlx`.
+
+**Production.** Run `core-api migrate` as a pre-deploy Job, with the same image and environment as
+the API. It applies the pending migrations of every module in a fixed order:
+
+1. accounts
+2. catalog
+3. learning
+4. assessment
+5. gamification
+6. certificates
+7. billing
+8. community
+9. notifications
+10. admin
+
+The rules:
+
+- Migrations only go forward. Never edit an applied migration: sqlx checks checksums, and the
+  migrate run fails.
+- Use expand, then contract. Add columns and tables first (nullable or with a default), deploy code
+  that writes both forms, and drop the old form in a later release. The old pods keep running
+  during a rollout.
+- No SQL may name another module's schema. `scripts/check-boundaries.sh` enforces this.
+
+## 4. Outbox: parked events
+
+Modules publish events through `<schema>.outbox`. The schemas are accounts, learning, assessment,
+certificates, billing and community. The worker delivers each event to its consumers. A failed
+delivery is retried with backoff. After 10 failed attempts the event is **parked**: `failed_at` is
+set, and the error is in `last_error`.
+
+Find parked events (example for billing):
+
+```sql
+SELECT id, type, attempts, last_error, created_at
+FROM billing.outbox WHERE failed_at IS NOT NULL ORDER BY created_at;
+```
+
+Fix the cause first, then requeue the event:
+
+```sql
+UPDATE billing.outbox SET failed_at = NULL, attempts = 0, available_at = now()
+WHERE id = '<event id>';
+```
+
+Requeuing is safe. Every consumer records `(consumer, event_id)` in its module's `inbox` in the
+same transaction as its effect, so a consumer that already handled the event skips it.
+
+## 5. E-mail queue
+
+The notifications consumer writes e-mails to `notifications.emails`. The worker's `email-send` job
+sends due rows every 15 seconds. After a temporary SMTP error, the job retries with backoff. After
+a permanent (5xx) reply, or after 8 attempts, the row gets `failed_at`. The `email-purge` job
+deletes sent and failed rows after 30 days.
+
+```sql
+SELECT id, to_address, subject, attempts, last_error FROM notifications.emails
+WHERE failed_at IS NOT NULL ORDER BY created_at DESC LIMIT 50;
+-- after fixing the cause:
+UPDATE notifications.emails SET failed_at = NULL, attempts = 0, next_attempt_at = now(),
+  last_error = NULL WHERE id = '<id>';
+```
+
+## 6. Rotating keys and secrets
+
+All secrets come from the environment. In production they come from the secret store; locally,
+from `.env`. None is in the repository. In every procedure below, change the secret at its source
+first, then restart the services that read it. For a database password, add the new value first,
+so the old pods keep working during the rollout.
+
+### Keycloak signing keys (access tokens)
+
+The API checks tokens against the realm's JWKS. Each key is cached by its `kid`:
+
+- the cache refreshes every `KUBESEC_AUTH_JWKS_TTL_SECS` (default 600);
+- a token with an unknown `kid` forces a refresh, at most once every
+  `KUBESEC_AUTH_JWKS_MIN_REFRESH_SECS` (default 30).
+
+No restart is needed. To rotate:
+
+1. In the realm's key providers, add a new RSA key provider with a higher priority than the
+   current one. Keycloak signs new tokens with it. The API loads it on the first token that names
+   its `kid`.
+2. Keep the old key enabled but passive. Leave it for at least the access-token lifetime (300 s in
+   `realm-kubesec.json`) plus the JWKS TTL. Tokens signed with it then expire normally.
+3. Disable the old key, and later remove it.
+
+If a key leaked, disable it at once. Every token signed with it is then refused (401) after the
+next JWKS refresh, and users sign in again.
+
+### `kubesec-admin` client secret
+
+The admin frontend uses this secret to sign in through Keycloak; the backend does not read it.
+
+1. Generate a new secret for the `kubesec-admin` client in Keycloak.
+2. Update the admin frontend's environment.
+3. Restart the admin frontend.
+
+Locally, the value in `.env` only takes effect when the realm is first imported. If the realm
+already exists, run `make down`, remove the Keycloak container, and run `make up` again. Keycloak
+keeps no volume in compose, so the realm is imported again.
+
+### PostgreSQL password
+
+1. Set the new password with `ALTER ROLE ... PASSWORD`.
+2. Update `KUBESEC_DATABASE_URL`.
+3. Restart core-api, the worker and the migrate Job.
+
+Open connections stay valid until they close. For a rotation without downtime, create a second role
+with the same grants, switch the services to it, then drop the old role.
+
+### Redis password
+
+1. Update `KUBESEC_REDIS_URL`.
+2. If the server supports ACL users, add the new password first (`ACL SETUSER`). Otherwise use
+   `CONFIG SET requirepass`.
+3. Restart the services.
+
+Redis holds only leaderboards and caches. The worker's `leaderboard-rebuild` job rebuilds the
+leaderboards from the points ledger in PostgreSQL.
+
+### Object storage keys
+
+1. Create a new access key for the bucket.
+2. Set `KUBESEC_S3_ACCESS_KEY` and `KUBESEC_S3_SECRET_KEY`.
+3. Restart core-api and the worker.
+4. Delete the old key.
+
+Certificate download links are presigned with the key and are valid for 1 hour
+(`DOWNLOAD_URL_TTL`). Links issued before the rotation stop working when the old key is deleted.
+Users get a new link from the API.
+
+### Payme key
+
+`KUBESEC_PAYME_KEY` is the cash register key. Payme sends it in the Basic auth header of its
+webhook calls. The backend accepts one key only, so the two sides must change together:
+
+1. Generate a new key in the Payme merchant cabinet.
+2. Update the secret.
+3. Restart core-api.
+
+Between steps 1 and 3, Payme's calls get `-32504` (insufficient privilege). Do the rotation at a
+quiet hour. Use `TEST_KEY` only with the sandbox (`https://test.paycom.uz`).
+
+### Click secret key
+
+`KUBESEC_CLICK_SECRET_KEY` is part of every request's `sign_string`. The backend checks one key. As
+with Payme: change the key in the Click merchant cabinet, then update the secret and restart
+core-api. Requests signed with the old key get error `-1` ("SIGN CHECK FAILED!") in between.
+
+### SMTP credentials
+
+1. Update `KUBESEC_SMTP_URL`.
+2. Restart the worker.
+
+E-mails that fail in between with a temporary error are retried. Rows marked failed by a
+permanent auth error can be requeued (section 5).
