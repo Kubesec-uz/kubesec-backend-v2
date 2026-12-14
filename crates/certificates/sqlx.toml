@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["certificates"]
+table-name = "certificates._sqlx_migrations"

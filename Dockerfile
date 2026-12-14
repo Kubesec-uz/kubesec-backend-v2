@@ -31,6 +31,8 @@ ARG BIN=core-api
 LABEL org.opencontainers.image.source="https://github.com/Kubesec-uz/kubesec-backend" \
       org.opencontainers.image.title="kubesec-${BIN}"
 COPY --from=builder /app/service /usr/local/bin/service
+# Font licenses for the fonts compiled in for certificate PDFs (SIL OFL needs the notice).
+COPY licenses/ /usr/share/licenses/kubesec/
 USER 65532:65532
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/service"]

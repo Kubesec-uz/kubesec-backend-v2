@@ -38,6 +38,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         learning::router().split_for_parts().1,
         assessment::router().split_for_parts().1,
         gamification::router().split_for_parts().1,
+        certificates::router().split_for_parts().1,
     ]
 }
 
@@ -46,12 +47,13 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
     let accounts_db = accounts::PgAccounts::new(deps.pool.clone());
     let catalog_db = catalog::PgCatalog::new(deps.pool.clone());
     let learning_db = learning::PgLearning::new(deps.pool.clone());
+    let certificates_db = certificates::PgCertificates::new(deps.pool.clone());
     let entitlements = Arc::new(crate::ports::FreePlanOnly);
     let learning_state = learning::LearningState::new(
         learning_db.clone(),
         Arc::new(catalog_db.clone()),
         entitlements.clone(),
-        Arc::new(crate::ports::NoCertificates),
+        Arc::new(certificates_db.clone()),
     );
     let gamification_db = gamification::PgGamification::new(deps.pool.clone());
     let assessment_state = assessment::AssessmentState::new(
@@ -67,12 +69,22 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         Arc::new(accounts_db.clone()),
         Arc::new(learning_db),
     );
+    let pdf_store: Option<Arc<dyn certificates::app::PdfStore>> = match &deps.config.s3 {
+        Some(s3) => Some(Arc::new(certificates::S3PdfStore::new(s3)?)),
+        None => None,
+    };
+    let certificates_state = certificates::CertificatesState::new(
+        certificates_db,
+        pdf_store,
+        deps.config.public_web_url.clone(),
+    );
     Ok(OpenApiRouter::new()
         .merge(accounts::router().with_state(accounts::AccountsState::new(accounts_db.clone())))
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
         .merge(learning::router().with_state(learning_state))
         .merge(assessment::router().with_state(assessment_state))
-        .merge(gamification::router().with_state(gamification_state)))
+        .merge(gamification::router().with_state(gamification_state))
+        .merge(certificates::router().with_state(certificates_state)))
 }
 
 /// The token verifier plus the checks every authenticated request passes (blocked accounts).
@@ -118,5 +130,6 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("learning", &learning::MIGRATOR),
         ("assessment", &assessment::MIGRATOR),
         ("gamification", &gamification::MIGRATOR),
+        ("certificates", &certificates::MIGRATOR),
     ]
 }

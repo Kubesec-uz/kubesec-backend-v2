@@ -1,0 +1,5 @@
+# cargo audit settings. Keep the ignore list in step with deny.toml (docs/decisions.md D-32).
+[advisories]
+# quick-xml 0.38 via typst → hayagriva → citationberg: only parses user-supplied .csl files,
+# which the certificate renderer cannot read (its World refuses every file).
+ignore = ["RUSTSEC-2026-0194", "RUSTSEC-2026-0195"]

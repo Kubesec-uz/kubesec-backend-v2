@@ -156,6 +156,46 @@ impl AuthConfig {
     }
 }
 
+/// S3-compatible object storage (certificate PDFs).
+#[derive(Debug, Clone)]
+pub struct S3Config {
+    /// Endpoint the services use (`KUBESEC_S3_ENDPOINT`).
+    pub endpoint: String,
+    /// Endpoint in download links given to browsers (`KUBESEC_S3_PUBLIC_ENDPOINT`, default:
+    /// `endpoint`).
+    pub public_endpoint: String,
+    /// Bucket (`KUBESEC_S3_BUCKET`).
+    pub bucket: String,
+    /// Region (`KUBESEC_S3_REGION`, default `us-east-1`; MinIO ignores it).
+    pub region: String,
+    /// Access key id (`KUBESEC_S3_ACCESS_KEY`).
+    pub access_key: String,
+    /// Secret access key (`KUBESEC_S3_SECRET_KEY`).
+    pub secret_key: SecretString,
+}
+
+impl S3Config {
+    /// Reads the settings; `None` when `KUBESEC_S3_BUCKET` is unset (storage disabled).
+    pub fn from_env() -> Result<Option<Self>, ConfigError> {
+        let Some(bucket) = var("KUBESEC_S3_BUCKET")? else {
+            return Ok(None);
+        };
+        let endpoint = required("KUBESEC_S3_ENDPOINT")?
+            .trim_end_matches('/')
+            .to_owned();
+        Ok(Some(Self {
+            public_endpoint: var("KUBESEC_S3_PUBLIC_ENDPOINT")?
+                .map(|e| e.trim_end_matches('/').to_owned())
+                .unwrap_or_else(|| endpoint.clone()),
+            endpoint,
+            bucket,
+            region: var("KUBESEC_S3_REGION")?.unwrap_or_else(|| "us-east-1".to_owned()),
+            access_key: required("KUBESEC_S3_ACCESS_KEY")?,
+            secret_key: secret("KUBESEC_S3_SECRET_KEY")?,
+        }))
+    }
+}
+
 /// Settings shared by `core-api` and `worker`.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -171,6 +211,8 @@ pub struct Config {
     pub redis_prefix: String,
     /// Public web origin used in links (certificate verify URL, checkout return URL).
     pub public_web_url: String,
+    /// Object storage; `None` disables certificate PDFs.
+    pub s3: Option<S3Config>,
     /// Origins allowed by CORS (empty: no CORS headers).
     pub cors_allowed_origins: Vec<String>,
     /// Log format.
@@ -194,6 +236,7 @@ impl Config {
                 .unwrap_or_else(|| "http://localhost:3000".to_owned())
                 .trim_end_matches('/')
                 .to_owned(),
+            s3: S3Config::from_env()?,
             cors_allowed_origins: list("KUBESEC_CORS_ALLOWED_ORIGINS")?,
             log_format: parse_or("KUBESEC_LOG_FORMAT", LogFormat::Json)?,
             otel_endpoint: var("OTEL_EXPORTER_OTLP_ENDPOINT")?,

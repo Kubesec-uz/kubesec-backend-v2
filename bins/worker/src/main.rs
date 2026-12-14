@@ -37,6 +37,10 @@ async fn run() -> anyhow::Result<()> {
         redis: redis.clone(),
         public_web_url: config.public_web_url.clone(),
         redis_prefix: config.redis_prefix.clone(),
+        pdf_store: match &config.s3 {
+            Some(s3) => Some(Arc::new(certificates::S3PdfStore::new(s3)?)),
+            None => None,
+        },
     };
 
     let (stop_tx, stop_rx) = watch::channel(false);

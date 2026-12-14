@@ -72,6 +72,13 @@ rand = "0.10"
 hex = "0.4"
 secrecy = "0.10"
 
+# Certificates: PDF rendering and object storage
+typst = "0.15.1"
+typst-pdf = "0.15.1"
+typst-layout = "0.15.1"
+typst-assets = { version = "0.15.1", features = ["fonts"] }
+object_store = { version = "0.14.3", default-features = false, features = ["aws"] }
+
 # Observability
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

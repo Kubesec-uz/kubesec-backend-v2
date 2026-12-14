@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT code, holder_name, course_title, issued_at, revoked_at IS NOT NULL AS \"revoked!\"\n            FROM certificates.certificates WHERE code = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "holder_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "holder_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "course_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "course_title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "issued_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "issued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "revoked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "4e92fc18507e57bdf872e2d99f45b1b1cd34747853672136e189f42219903953"
+}

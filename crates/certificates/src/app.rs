@@ -1,0 +1,37 @@
+//! What other modules may use: the `certificate.issued` event and the PDF storage port.
+//!
+//! Certificates implement `learning::app::CertificateCounter` (see the adapters).
+
+use platform::outbox::DomainEvent;
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+/// A certificate was issued (once per user and course).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CertificateIssued {
+    /// Certificate id.
+    pub certificate_id: Uuid,
+    /// Holder.
+    pub user_id: Uuid,
+    /// Course.
+    pub course_id: Uuid,
+    /// Public verification code.
+    pub code: String,
+}
+
+impl DomainEvent for CertificateIssued {
+    const TYPE: &'static str = "certificate.issued";
+    fn aggregate(&self) -> String {
+        format!("certificate:{}", self.certificate_id)
+    }
+}
+
+/// Port: where certificate PDFs are kept.
+#[async_trait::async_trait]
+pub trait PdfStore: Send + Sync + 'static {
+    /// Stores `pdf` under `key`, replacing an earlier object.
+    async fn put(&self, key: &str, pdf: Vec<u8>) -> anyhow::Result<()>;
+    /// A URL the browser can download `key` from for a limited time.
+    async fn download_url(&self, key: &str) -> anyhow::Result<String>;
+}

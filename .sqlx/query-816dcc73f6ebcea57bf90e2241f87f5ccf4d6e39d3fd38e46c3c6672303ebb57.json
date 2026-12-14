@@ -1,0 +1,83 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT code, holder_name, course_title, issued_at, pdf_object_key,\n                   revoked_at IS NOT NULL AS \"revoked!\"\n            FROM certificates.certificates WHERE id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "holder_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "holder_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "course_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "course_title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "issued_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "issued_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pdf_object_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "certificates.certificates",
+            "name": "pdf_object_key"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "revoked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "816dcc73f6ebcea57bf90e2241f87f5ccf4d6e39d3fd38e46c3c6672303ebb57"
+}

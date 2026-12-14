@@ -15,14 +15,3 @@ impl learning::app::Entitlements for FreePlanOnly {
         Ok(Plan::Free)
     }
 }
-
-/// Certificate count until the certificates module exists (step 3).
-#[derive(Debug, Clone, Copy)]
-pub struct NoCertificates;
-
-#[async_trait::async_trait]
-impl learning::app::CertificateCounter for NoCertificates {
-    async fn count(&self, _user: Uuid) -> anyhow::Result<i64> {
-        Ok(0)
-    }
-}

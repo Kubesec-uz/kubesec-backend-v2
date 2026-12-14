@@ -29,6 +29,7 @@ async fn app() -> App {
         redis_url: SecretString::from(platform::testing::redis_url().await),
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         public_web_url: "http://localhost:3000".to_owned(),
+        s3: None,
         cors_allowed_origins: vec!["http://localhost:3000".to_owned()],
         log_format: LogFormat::Json,
         otel_endpoint: None,

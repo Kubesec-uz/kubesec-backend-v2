@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE certificates.certificates SET pdf_object_key = $2, pdf_rendered_at = now()\n            WHERE id = $1 AND pdf_object_key IS NULL\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "91505d3aa5478f8a170621564876c45cf9ecaebdeff8a38c8df7fa6fe469288c"
+}

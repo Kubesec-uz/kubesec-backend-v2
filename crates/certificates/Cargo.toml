@@ -1,5 +1,6 @@
 [package]
 name = "certificates"
+description = "Certificates module: issuing, PDF rendering (typst) and public verification."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,3 +12,38 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+accounts.workspace = true
+assessment.workspace = true
+catalog.workspace = true
+learning.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+futures.workspace = true
+object_store.workspace = true
+rand.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+typst.workspace = true
+typst-assets.workspace = true
+typst-layout.workspace = true
+typst-pdf.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+catalog = { workspace = true, features = ["test-support"] }
+assessment = { workspace = true, features = ["test-support"] }
+certificates = { path = ".", features = ["test-support"] }
+reqwest.workspace = true
+testcontainers.workspace = true
+
+[features]
+test-support = []

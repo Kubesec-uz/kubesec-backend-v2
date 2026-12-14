@@ -5,7 +5,14 @@ all-features = true
 
 [advisories]
 # Every RustSec advisory fails the check unless it is listed here with a reason.
-ignore = []
+# Keep this list in step with .cargo/audit.toml (docs/decisions.md D-32).
+ignore = [
+    # quick-xml 0.38 via typst → hayagriva → citationberg (no patched release on that path).
+    # Only reached by IndependentStyle::from_xml for a user-supplied .csl file; the certificate
+    # renderer's World refuses every file read and the template has no bibliography.
+    { id = "RUSTSEC-2026-0194", reason = "unreachable: typst CSL parsing, renderer reads no files (D-32)" },
+    { id = "RUSTSEC-2026-0195", reason = "unreachable: typst CSL parsing, renderer reads no files (D-32)" },
+]
 
 [licenses]
 confidence-threshold = 0.9

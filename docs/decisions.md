@@ -223,3 +223,69 @@ adapts the provider's `app` trait to it. Module crates keep `adapters` private; 
 unpublished courses at read time. Until steps 3–4, `core-api` wires `FreePlanOnly` and `NoCertificates`.
 — Keeps the crate graph acyclic (catalog ← learning ← certificates ← …) and boundaries compile-checked.
 — None needed.
+
+### D-30
+DECISION (overnight) — Exams: `POST /exams/{id}/attempts` resumes the caller's open attempt (200)
+instead of needing an `Idempotency-Key`; one open attempt per user and exam (unique partial index), and
+starts are serialized with an advisory lock. An attempt left open past its deadline is graded at the
+deadline when the user next starts or reads it. `attemptsAllowed: null` means unlimited. Score is
+`floor(correct × 100 / total)`; an exam with no questions never passes. Answers are rejected (409) once
+the attempt is closed. `exam.submitted` goes out on every submit, `exam.passed` only on the user's first
+pass of that exam (points and certificates key on it). The review says per question whether the answer
+was right but never reveals the right option. `kubeAwarded` is `null` while the points consumer has not
+run and `0` for attempts that earn nothing (Q10). Starting needs enrolment (404 otherwise) and the
+course plan (402). — Retakes must not leak answers or farm points; resume is simpler than idempotency
+keys for a single-user resource. — Change `assessment::domain` / the start handler.
+
+### D-31
+DECISION (overnight) — KUBE points: video and text lessons 10, quizzes 20, labs 30, course completion
++100 (folded into the last lesson's ledger row, reason `course.completed`), first exam pass 50. One ledger
+row per source event (`source_event_id UNIQUE`). Achievements: `first-lab`, `streak-7` (7 consecutive
+UTC days with a completed lesson), `first-flag` (CTF, not earned in Phase 1), `first-course`,
+`first-exam`; the last two have `[YUTUQ NOMI]` placeholders because the design has none. — The design
+has no numbers; these are placeholders an admin can change. — Edit `gamification::domain` and the seed
+rows in the migration.
+
+### D-32
+DECISION (overnight) — `cargo deny` and `cargo audit` ignore RUSTSEC-2026-0194 and RUSTSEC-2026-0195
+(quick-xml 0.38). The crate comes only through typst 0.15.1 → hayagriva 0.10.1 → citationberg 0.7.0, all
+latest releases, so there is no patched path. quick-xml 0.38 is called only by
+`IndependentStyle::from_xml` for a user-supplied `.csl` file; the certificate renderer's `World` refuses
+every file read (tested) and the template has no bibliography, so no untrusted XML reaches it. typst
+also brings 6 unmaintained crates (bincode, paste, rustybuzz, ttf-parser, unsafe-libyaml, yaml-rust) that
+`cargo audit` reports as allowed warnings. — The spec requires typst. — Remove both ignores (deny.toml,
+.cargo/audit.toml) when typst ships a citationberg on quick-xml ≥ 0.41.
+
+### D-33
+DECISION (overnight) — Certificates are issued by the worker (`certificates.issue`) on `lesson.completed`
+with `courseCompleted` or on `exam.passed`, whichever comes last, when the course has
+`has_certificate`, learning reports the course completed and — if the course has a published exam — the
+user passed it. One per user and course. Holder name (display name) and course title are copied at issue
+time. Codes are `KS-XXXX-XXXX-XXXX`: 60 random bits from the thread CSPRNG in Crockford base32;
+verification is case-insensitive and malformed codes get the same 404 as unknown ones. Signing codes with
+Vault Transit (spec §9) is left for Phase 2. Revoked certificates (`revoked_at`, set by the admin API)
+stay verifiable with `valid: false` but leave the learner's list and count. — Spec §4.1, §6. — Change
+`IssueConsumer` / `domain::new_code`.
+
+### D-34
+DECISION (overnight) — Certificate PDFs: rendered in the worker with typst from
+`crates/certificates/templates/certificate.typ`. Values reach the template only through `sys.inputs`, so
+names are never evaluated as markup (tested). Fonts are the ones bundled in typst-assets (OFL notice in
+`licenses/`, copied into the images); the printed date is `DD.MM.YYYY` in Tashkent time (UTC+5). The
+layout and copy are placeholders until the design has a certificate page. PDFs go to S3/MinIO at
+`certificates/{id}.pdf`; `pdfUrl` is a presigned GET valid for 1 hour, signed for
+`KUBESEC_S3_PUBLIC_ENDPOINT` (the browser-facing host). A `certificate-pdf-backfill` job (every 5 min)
+renders any certificate still without a PDF. Without `KUBESEC_S3_BUCKET` certificates are still issued
+and `pdfUrl` stays `null`. This replaces `NoCertificates` from D-29. — The frontend needs a link that
+works without the bearer token. — Serve PDFs through an authenticated redirect endpoint instead if
+presigned links are unwanted.
+
+### D-35
+DECISION (overnight) — Leaderboards: Redis sorted sets `{prefix}:lb:all`, `:lb:month:YYYY-MM` and
+`:lb:week:YYYY-Www` (ISO week, UTC), each score being the user's ledger sum for the period. The consumer
+sets (not increments) a user's scores after each award, so replays cannot inflate them; a
+`leaderboard-rebuild` job rebuilds all three from the ledger every 10 minutes into a temporary key and
+renames it atomically. Week keys expire after 35 days, month keys after 400. `displayName` is `null` for
+private profiles (D-27) except the caller's own row; `me` is `null` for anonymous callers; `ctfRank` is
+`null` until CTF (Phase 3). `KUBESEC_REDIS_PREFIX` (default `kubesec`) separates environments sharing a
+Redis. — Redis is a cache rebuilt from PostgreSQL (spec §5). — Change `gamification::domain::Period`.

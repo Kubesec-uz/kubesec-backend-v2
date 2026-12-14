@@ -1,25 +1,35 @@
 //! The worker's wiring: events written by producers reach the consumers through the relay.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use std::sync::Arc;
+
+use catalog::testing::{NewCourse, insert_course};
+use certificates::testing::MemoryPdfStore;
 use platform::outbox::{Actor, Relay, RelayConfig, enqueue};
-use platform::testing::{redis, test_db};
+use platform::testing::{TestDb, redis, test_db};
 use uuid::Uuid;
 
-#[tokio::test]
-async fn learning_and_assessment_events_grant_points() {
-    let db = test_db(&[
+async fn database() -> TestDb {
+    test_db(&[
         &accounts::MIGRATOR,
         &catalog::MIGRATOR,
         &learning::MIGRATOR,
         &assessment::MIGRATOR,
         &gamification::MIGRATOR,
+        &certificates::MIGRATOR,
     ])
-    .await;
+    .await
+}
+
+#[tokio::test]
+async fn learning_and_assessment_events_grant_points() {
+    let db = database().await;
     let deps = worker::Deps {
         pool: db.pool.clone(),
         redis: redis().await,
         public_web_url: "http://localhost:3000".to_owned(),
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -86,4 +96,77 @@ async fn learning_and_assessment_events_grant_points() {
         .await
         .unwrap();
     assert_eq!(score, Some(180.0));
+}
+
+#[tokio::test]
+async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
+    let db = database().await;
+    let store = Arc::new(MemoryPdfStore::new());
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: Some(store.clone()),
+    };
+    let relay = Relay::new(
+        db.pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps).unwrap(),
+        RelayConfig::default(),
+    );
+    let user = Uuid::now_v7();
+    let course = insert_course(&db.pool, &NewCourse::sample("worker-sertifikat")).await;
+    sqlx::query("INSERT INTO accounts.profiles (id, display_name) VALUES ($1, '[ISM]')")
+        .bind(user)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO learning.enrollments (user_id, course_id, completed_at) VALUES ($1, $2, now())",
+    )
+    .bind(user)
+    .bind(course.id)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let mut conn = db.pool.acquire().await.unwrap();
+    enqueue(
+        &mut conn,
+        learning::SCHEMA,
+        Actor::User { id: user },
+        &learning::app::LessonCompleted {
+            user_id: user,
+            lesson_id: course.lesson_ids[3],
+            course_id: course.id,
+            lesson_kind: catalog::domain::LessonKind::Quiz,
+            course_completed: true,
+        },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    // One poll: lesson.completed → points and the certificate; the certificates schema is
+    // polled after learning, so certificate.issued → PDF goes out in the same pass.
+    assert_eq!(relay.poll_once().await.unwrap().published, 2);
+    let (id, key): (Uuid, Option<String>) = sqlx::query_as(
+        "SELECT id, pdf_object_key FROM certificates.certificates WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    let expected = format!("certificates/{id}.pdf");
+    assert_eq!(key.as_deref(), Some(expected.as_str()));
+    assert!(store.get(&expected).unwrap().starts_with(b"%PDF-"));
+    assert_eq!(relay.poll_once().await.unwrap().published, 0);
+
+    // The backfill job finds nothing left to render.
+    let jobs = worker::jobs(&deps).unwrap();
+    let backfill = jobs
+        .iter()
+        .find(|j| j.name == "certificate-pdf-backfill")
+        .unwrap();
+    (backfill.run)().await.unwrap();
 }

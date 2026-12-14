@@ -348,6 +348,48 @@
         ]
       }
     },
+    "/api/v1/certificates/verify/{code}": {
+      "get": {
+        "tags": [
+          "certificates"
+        ],
+        "summary": "Verifies a certificate code (public, no token). Codes are case-insensitive.",
+        "operationId": "verify",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "Code, `KS-XXXX-XXXX-XXXX`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The certificate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No certificate with this code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/courses": {
       "get": {
         "tags": [
@@ -1350,6 +1392,45 @@
         "responses": {
           "204": {
             "description": "Removed (or was not bookmarked)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/certificates": {
+      "get": {
+        "tags": [
+          "certificates"
+        ],
+        "summary": "The caller's certificates, newest first (revoked ones are left out).",
+        "operationId": "my_certificates",
+        "responses": {
+          "200": {
+            "description": "Certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyCertificate"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "description": "No or invalid token",
@@ -3544,6 +3625,52 @@
           }
         }
       },
+      "MyCertificate": {
+        "type": "object",
+        "description": "A certificate of the caller.",
+        "required": [
+          "id",
+          "code",
+          "courseSlug",
+          "courseTitle",
+          "issuedAt",
+          "verifyUrl"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Public verification code, `KS-XXXX-XXXX-XXXX`."
+          },
+          "courseSlug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "courseTitle": {
+            "type": "string",
+            "description": "Course title as issued."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Certificate id."
+          },
+          "issuedAt": {
+            "type": "string",
+            "description": "Issue time (RFC 3339)."
+          },
+          "pdfUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Download link, valid for one hour; `null` until the PDF is rendered."
+          },
+          "verifyUrl": {
+            "type": "string",
+            "description": "Public verification page."
+          }
+        }
+      },
       "MyLearning": {
         "type": "object",
         "description": "The learner dashboard.",
@@ -4091,6 +4218,39 @@
           }
         },
         "additionalProperties": false
+      },
+      "Verification": {
+        "type": "object",
+        "description": "Public verification result.",
+        "required": [
+          "code",
+          "holderName",
+          "courseTitle",
+          "issuedAt",
+          "valid"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code, normalized."
+          },
+          "courseTitle": {
+            "type": "string",
+            "description": "Course title as issued."
+          },
+          "holderName": {
+            "type": "string",
+            "description": "Holder's name as issued."
+          },
+          "issuedAt": {
+            "type": "string",
+            "description": "Issue time (RFC 3339)."
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "`false` when the certificate was revoked."
+          }
+        }
       }
     },
     "securitySchemes": {

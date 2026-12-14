@@ -2,7 +2,7 @@
 //! periodic jobs. The binary is in `main.rs`.
 #![forbid(unsafe_code)]
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use futures::future::BoxFuture;
@@ -20,6 +20,8 @@ pub struct Deps {
     pub public_web_url: String,
     /// Prefix of Redis keys.
     pub redis_prefix: String,
+    /// Where certificate PDFs go; `None` disables PDF rendering (certificates are still issued).
+    pub pdf_store: Option<Arc<dyn certificates::app::PdfStore>>,
 }
 
 impl std::fmt::Debug for Deps {
@@ -30,19 +32,54 @@ impl std::fmt::Debug for Deps {
 
 /// Schemas whose outbox the relay polls (every module that produces events).
 pub fn producer_schemas() -> Vec<Schema> {
-    vec![accounts::SCHEMA, learning::SCHEMA, assessment::SCHEMA]
+    vec![
+        accounts::SCHEMA,
+        learning::SCHEMA,
+        assessment::SCHEMA,
+        certificates::SCHEMA,
+    ]
 }
 
 fn leaderboard(deps: &Deps) -> gamification::Leaderboard {
     gamification::Leaderboard::new(deps.redis.clone(), deps.redis_prefix.clone())
 }
 
+/// The typst renderer, with its fonts loaded once per process.
+static RENDERER: LazyLock<Arc<certificates::Renderer>> =
+    LazyLock::new(|| Arc::new(certificates::Renderer::new()));
+
+fn pdf_consumer(deps: &Deps) -> Option<certificates::PdfConsumer> {
+    deps.pdf_store.as_ref().map(|store| {
+        certificates::PdfConsumer::new(
+            certificates::PgCertificates::new(deps.pool.clone()),
+            Arc::clone(&RENDERER),
+            Arc::clone(store),
+            deps.public_web_url.clone(),
+        )
+    })
+}
+
 /// Event consumers.
 pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
-    Ok(vec![Arc::new(gamification::PointsConsumer::new(
-        gamification::PgGamification::new(deps.pool.clone()),
-        leaderboard(deps),
-    ))])
+    let pool = &deps.pool;
+    let mut handlers: Vec<Arc<dyn EventHandler>> = vec![
+        Arc::new(gamification::PointsConsumer::new(
+            gamification::PgGamification::new(pool.clone()),
+            leaderboard(deps),
+        )),
+        Arc::new(certificates::IssueConsumer::new(
+            certificates::PgCertificates::new(pool.clone()),
+            Arc::new(catalog::PgCatalog::new(pool.clone())),
+            Arc::new(learning::PgLearning::new(pool.clone())),
+            Arc::new(assessment::PgAssessment::new(pool.clone())),
+            Arc::new(accounts::PgAccounts::new(pool.clone())),
+        )),
+    ];
+    match pdf_consumer(deps) {
+        Some(consumer) => handlers.push(Arc::new(consumer)),
+        None => tracing::warn!("object storage is not configured: certificate PDFs are off"),
+    }
+    Ok(handlers)
 }
 
 /// A job that runs every `every`.
@@ -68,7 +105,7 @@ impl std::fmt::Debug for Job {
 pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
     let board = leaderboard(deps);
     let pool = deps.pool.clone();
-    Ok(vec![Job {
+    let mut jobs = vec![Job {
         name: "leaderboard-rebuild",
         every: Duration::from_secs(600),
         run: Arc::new(move || {
@@ -76,5 +113,16 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             let pool = pool.clone();
             Box::pin(async move { board.rebuild(&pool).await })
         }),
-    }])
+    }];
+    if let Some(consumer) = pdf_consumer(deps) {
+        jobs.push(Job {
+            name: "certificate-pdf-backfill",
+            every: Duration::from_secs(300),
+            run: Arc::new(move || {
+                let consumer = consumer.clone();
+                Box::pin(async move { consumer.render_missing(50).await.map(|_| ()) })
+            }),
+        });
+    }
+    Ok(jobs)
 }
