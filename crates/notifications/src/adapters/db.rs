@@ -17,15 +17,15 @@ use uuid::Uuid;
 
 use crate::SCHEMA;
 use crate::app::{Mailer, SendError};
-use crate::domain::{Channels, Kind, Message, PrefKey, email_body};
+use crate::domain::{Channels, Message, NotificationKind, PrefKey, email_body};
 
 /// A stored notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NotificationRow {
     /// Id (UUIDv7, so ordering by id is ordering by time).
     pub id: Uuid,
-    /// Kind.
-    pub kind: Kind,
+    /// NotificationKind.
+    pub kind: NotificationKind,
     /// Title.
     pub title: String,
     /// Body.
@@ -175,7 +175,11 @@ impl PgNotifications {
 }
 
 /// Whether `user` gets e-mail for `kind`.
-async fn wants_email(conn: &mut PgConnection, user: Uuid, kind: Kind) -> anyhow::Result<bool> {
+async fn wants_email(
+    conn: &mut PgConnection,
+    user: Uuid,
+    kind: NotificationKind,
+) -> anyhow::Result<bool> {
     let Some(key) = kind.pref_key() else {
         return Ok(true);
     };

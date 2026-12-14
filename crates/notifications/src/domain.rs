@@ -8,7 +8,7 @@ use platform::vocab::Plan;
 
 platform::string_enum! {
     /// What a notification is about. The frontend maps it to a tone (colour).
-    pub enum Kind {
+    pub enum NotificationKind {
         /// The account was created.
         Welcome = "welcome",
         /// A certificate was issued.
@@ -57,14 +57,18 @@ impl PrefKey {
     }
 }
 
-impl Kind {
+impl NotificationKind {
     /// The preference key that controls e-mail for this kind; `None` for transactional
     /// messages (account and payment), which are always e-mailed.
     pub fn pref_key(self) -> Option<PrefKey> {
         match self {
-            Kind::Welcome | Kind::PaymentSucceeded | Kind::PaymentRefunded => None,
-            Kind::CertificateIssued | Kind::ExamPassed => Some(PrefKey::Courses),
-            Kind::ForumReply => Some(PrefKey::Community),
+            NotificationKind::Welcome
+            | NotificationKind::PaymentSucceeded
+            | NotificationKind::PaymentRefunded => None,
+            NotificationKind::CertificateIssued | NotificationKind::ExamPassed => {
+                Some(PrefKey::Courses)
+            }
+            NotificationKind::ForumReply => Some(PrefKey::Community),
         }
     }
 }
@@ -178,14 +182,14 @@ pub enum Message {
 
 impl Message {
     /// The kind.
-    pub fn kind(&self) -> Kind {
+    pub fn kind(&self) -> NotificationKind {
         match self {
-            Message::Welcome => Kind::Welcome,
-            Message::CertificateIssued { .. } => Kind::CertificateIssued,
-            Message::ExamPassed { .. } => Kind::ExamPassed,
-            Message::PaymentSucceeded { .. } => Kind::PaymentSucceeded,
-            Message::PaymentRefunded { .. } => Kind::PaymentRefunded,
-            Message::ForumReply { .. } => Kind::ForumReply,
+            Message::Welcome => NotificationKind::Welcome,
+            Message::CertificateIssued { .. } => NotificationKind::CertificateIssued,
+            Message::ExamPassed { .. } => NotificationKind::ExamPassed,
+            Message::PaymentSucceeded { .. } => NotificationKind::PaymentSucceeded,
+            Message::PaymentRefunded { .. } => NotificationKind::PaymentRefunded,
+            Message::ForumReply { .. } => NotificationKind::ForumReply,
         }
     }
 
@@ -297,12 +301,21 @@ mod tests {
 
     #[test]
     fn transactional_kinds_have_no_switch() {
-        assert_eq!(Kind::Welcome.pref_key(), None);
-        assert_eq!(Kind::PaymentSucceeded.pref_key(), None);
-        assert_eq!(Kind::PaymentRefunded.pref_key(), None);
-        assert_eq!(Kind::CertificateIssued.pref_key(), Some(PrefKey::Courses));
-        assert_eq!(Kind::ExamPassed.pref_key(), Some(PrefKey::Courses));
-        assert_eq!(Kind::ForumReply.pref_key(), Some(PrefKey::Community));
+        assert_eq!(NotificationKind::Welcome.pref_key(), None);
+        assert_eq!(NotificationKind::PaymentSucceeded.pref_key(), None);
+        assert_eq!(NotificationKind::PaymentRefunded.pref_key(), None);
+        assert_eq!(
+            NotificationKind::CertificateIssued.pref_key(),
+            Some(PrefKey::Courses)
+        );
+        assert_eq!(
+            NotificationKind::ExamPassed.pref_key(),
+            Some(PrefKey::Courses)
+        );
+        assert_eq!(
+            NotificationKind::ForumReply.pref_key(),
+            Some(PrefKey::Community)
+        );
     }
 
     #[test]

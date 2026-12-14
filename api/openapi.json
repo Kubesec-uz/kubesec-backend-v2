@@ -6058,18 +6058,6 @@
         ],
         "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
       },
-      "Kind": {
-        "type": "string",
-        "description": "What a notification is about. The frontend maps it to a tone (colour).",
-        "enum": [
-          "Welcome",
-          "CertificateIssued",
-          "ExamPassed",
-          "PaymentSucceeded",
-          "PaymentRefunded",
-          "ForumReply"
-        ]
-      },
       "LabContent": {
         "type": "object",
         "description": "Content of a lab lesson.",
@@ -7006,7 +6994,7 @@
             "description": "Id."
           },
           "kind": {
-            "$ref": "#/components/schemas/Kind",
+            "$ref": "#/components/schemas/NotificationKind",
             "description": "What it is about; the frontend picks the tone from it."
           },
           "read": {
@@ -7018,6 +7006,18 @@
             "description": "Title."
           }
         }
+      },
+      "NotificationKind": {
+        "type": "string",
+        "description": "What a notification is about. The frontend maps it to a tone (colour).",
+        "enum": [
+          "Welcome",
+          "CertificateIssued",
+          "ExamPassed",
+          "PaymentSucceeded",
+          "PaymentRefunded",
+          "ForumReply"
+        ]
       },
       "NotificationPage": {
         "type": "object",

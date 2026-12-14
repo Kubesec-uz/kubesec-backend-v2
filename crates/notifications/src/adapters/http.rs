@@ -17,7 +17,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::PgNotifications;
-use crate::domain::{Channels, Kind, PrefKey};
+use crate::domain::{Channels, NotificationKind, PrefKey};
 
 /// State of the notifications routes.
 #[derive(Debug, Clone)]
@@ -51,7 +51,7 @@ pub struct NotificationItem {
     /// Id.
     pub id: Uuid,
     /// What it is about; the frontend picks the tone from it.
-    pub kind: Kind,
+    pub kind: NotificationKind,
     /// Title.
     pub title: String,
     /// Body.

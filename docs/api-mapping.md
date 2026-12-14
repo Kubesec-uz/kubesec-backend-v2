@@ -26,9 +26,9 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `courses.ts` → `catalogFilters` | query params of `GET /courses` (`plan`, `track`, `cert`) | — | catalog | Q3: courses have no track/cert data yet |
 | `courses.ts` → `homeCards.top` | `GET /courses?featured=true&limit=5` | `Page<CourseCard>` | catalog | |
 | `courses.ts` → `homeCards.career/paths/cert` (`HomeCard`) | `GET /paths?kind=career\|path\|cert` | `PathCard[]`: `{ id, slug, kind, title, level, description, courseSlug: string\|null }` | catalog (`paths`) | Q4 |
-| `course-detail.ts` → `CourseDetail` | `GET /courses/{slug}` | `CourseDetail`: `CourseCard` + `{ topics[], summary, description, authors: {name, role}[], outcomes[], modules: { id, title, lessons: { id, slug, kind, title, durationSeconds\|null, questionCount\|null }[] }[], stats: { modules, lessons, videoSeconds, labs, quizzes }, hasCertificate, hasExam }` | catalog | Q5 (`includes` tiles), Q6 (`duration` strings) |
+| `course-detail.ts` → `CourseDetail` | `GET /courses/{slug}` | `CourseDetail`: `CourseCard` + `{ topics[], summary, description, authors: {name, role}[], outcomes[], modules: { id, title, lessons: { id, slug, kind, title, durationSeconds\|null, questionCount\|null }[] }[], stats: { modules, lessons, videoSeconds, labs, quizzes }, hasCertificate }` | catalog | Q5 (`includes` tiles), Q6 (`duration` strings). Built without `hasExam`: whether a course has an exam comes from `GET /courses/{slug}/exam` (404 when none) |
 | `learn.ts` → `LearnCourse` | `GET /me/learning/courses/{slug}` | `LearnCourse`: `{ slug, code, title, progress: 0–100, modules: { id, title, progress, started, items: { id, slug, kind, title, durationSeconds, questionCount, done, short\|null }[] }[] }` | learning (+ catalog via `app` trait) | Q7 (`highlighted`) |
-| `learn.ts` → `getVideoLesson` / `lessonPlayer` | `GET /me/learning/courses/{slug}/lessons/{lessonSlug}` | `LessonView`: `{ lesson: LearnItem, module: {id,title}, previous: LearnItem\|null, next: LearnItem\|null, positionSeconds, playback: null }` | learning | `playback` comes from media-service (out of scope, Q8) |
+| `learn.ts` → `getVideoLesson` / `lessonPlayer` | `GET /me/learning/courses/{slug}/lessons/{lessonSlug}` | `LessonView`: `{ lesson: LearnItem, module: {id,title}, previous: LearnItem\|null, next: LearnItem\|null, positionSeconds, blocks: DocBlock[], playback: null }` | learning | `playback` comes from media-service (out of scope, Q8). `blocks` holds the text of `text` lessons (empty for others) |
 | `learn.ts` → progress writes (implicit) | `PUT /lessons/{id}/progress` `{ status: "started"\|"completed", secondsWatched }` | `LessonProgress` | learning | Emits `lesson.completed` once |
 | `learn.ts` → enrolment (implicit, "Kursni boshlash") | `POST /enrollments` `{ courseSlug }` | `Enrollment` `201` (or `200` if it already exists) | learning | Needs entitlement for pro courses (billing `app` trait) |
 | `learn.ts` → `nextLesson` | `GET /me/learning` → `next` | `{ courseSlug, lessonSlug, title, moduleTitle } \| null` | learning | |
@@ -37,31 +37,31 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `learn.ts` → `dashboardStats` | `GET /me/learning` → `stats` | `{ videoSeconds, labSeconds, certificates, courses }` | learning (+ certificates count via trait) | Q9 (lab time) |
 | `learn.ts` → `dashboardRecommendations` | `GET /me/recommendations` | `{ kind: "course"\|"lab"\|"path", title, level, slug\|null }[]` | learning | Simple rule for now (not enrolled, same level+1) |
 | `learn.ts` / `profile.ts` → `ActivityLevel[]` heatmaps | `GET /me/activity?from=YYYY-MM-DD&to=YYYY-MM-DD` | `{ date, level: 0–3, count }[]` | learning | Level thresholds are a decision (D-overnight) |
-| `exam.ts` → `Exam` | `GET /courses/{slug}/exam` then `POST /exams/{id}/attempts` | `ExamInfo { id, title, courseSlug, timeLimitSeconds, questionCount, passMark, attemptsAllowed, attemptsUsed }`; `Attempt { id, examId, startedAt, deadlineAt, questions: { id, position, text, options: {id,text}[], hint\|null }[], answers: { questionId, optionId }[], submittedAt\|null }` | assessment | `shell` is the lab terminal (lab-orchestrator, out of scope) |
+| `exam.ts` → `Exam` | `GET /courses/{slug}/exam` then `POST /exams/{id}/attempts` | `ExamInfo { id, title, courseSlug, timeLimitSeconds, questionCount, passMark, attemptsAllowed\|null, attemptsUsed, passed, openAttemptId\|null }`; `Attempt { id, examId, startedAt, deadlineAt, questions: { id, position, text, options: {id,text}[], hint\|null }[], answers: { questionId, optionId }[], submittedAt\|null }` | assessment | `shell` is the lab terminal (lab-orchestrator, out of scope) |
 | `exam.ts` → answering | `PUT /attempts/{id}/answers/{questionId}` `{ optionId }` | `204` | assessment | Rejected after deadline or submit |
-| `exam.ts` → `ExamResult` | `POST /attempts/{id}/submit`, `GET /attempts/{id}/result` | `AttemptResult { attemptId, examTitle, score, total, passMark, passed, correct, wrong, durationSeconds, review: { questionId, text, correct }[] }` | assessment | `stats.kube` (points) arrives later through the event → Q10 |
-| `lab.ts` → `Lab` | `GET /courses/{slug}/labs/{labSlug}` | `LabContent { slug, courseCode, name, title, description, steps: {text, command}[], hint, files: {name, content}[], template }` | catalog | Sessions/terminal: lab-orchestrator (out of scope) |
+| `exam.ts` → `ExamResult` | `POST /attempts/{id}/submit`, `GET /attempts/{id}/result` | `AttemptResult { attemptId, examTitle, score, total, passMark, passed, correct, wrong, durationSeconds, kubeAwarded\|null, review: { questionId, text, correct }[] }` | assessment | `stats.kube` (points) arrives later through the event → Q10; `kubeAwarded` is `null` until then |
+| `lab.ts` → `Lab` | `GET /courses/{slug}/labs/{labSlug}` | `LabContent { slug, lessonId, courseSlug, courseCode, name, title, description, steps: {text, command}[], hint, files: {name, content}[], template\|null }` | catalog | Sessions/terminal: lab-orchestrator (out of scope) |
 | `profile.ts` → `profile` | `GET /me` | `Me { id, displayName, email, headline, city, githubUsername, skills[], joinedAt, roles[] }` | accounts | `githubUrl` → `githubUsername` |
 | `profile.ts` → `profileStats` | `GET /me/stats` | `{ courses, labs, kube, ctfRank: null }` | gamification (+ learning via trait) | CTF is Phase 3 → `null` |
 | `profile.ts` → `Certificate[]` | `GET /me/certificates` | `{ id, code, courseSlug, courseTitle, issuedAt, pdfUrl\|null, verifyUrl }[]` | certificates | `pdfUrl` is null until the PDF job has run |
 | `profile.ts` → `certificateVerifyUrl` | `GET /certificates/verify/{code}` (public) | `{ code, holderName, courseTitle, issuedAt, valid }` | certificates | |
 | `profile.ts` → `achievements` | `GET /me/achievements` | `{ code, title, description, earnedAt\|null }[]` | gamification | `glyph`/`tone` are UI |
-| `notifications.ts` → `LearnerNotification[]`, `unreadCount` | `GET /me/notifications?cursor=&limit=` | `{ items: { id, kind, title, body, createdAt, read }[], nextCursor, unreadCount }` | notifications | `tone` → frontend maps from `kind` |
-| `notifications.ts` → "mark all read" | `POST /me/notifications/read` `{ ids?: uuid[] }` (no ids = all) | `204` | notifications | |
-| `settings.ts` → `accountSettings` | `GET /me`, `PATCH /me`, `GET /me/subscription` | see `Me`; `Subscription { plan, status, period, currentPeriodEnd, priceTiyin }` | accounts, billing | Password/sessions/2FA live in Keycloak's account console (Q11) |
-| `settings.ts` → `notificationPrefs` | `GET /me/notification-preferences`, `PUT /me/notification-preferences` | `{ key: "courses"\|"reminders"\|"community", email: bool, telegram: bool }[]` | notifications | Q12 |
+| `notifications.ts` → `LearnerNotification[]`, `unreadCount` | `GET /me/notifications?cursor=&limit=` | `{ items: { id, kind, title, body, createdAt, read }[], nextCursor, unreadCount }` | notifications | `tone` → frontend maps from `kind`: `welcome`, `certificate_issued`, `exam_passed`, `payment_succeeded`, `payment_refunded`, `forum_reply` (D-40) |
+| `notifications.ts` → "mark all read" | `POST /me/notifications/read` `{ ids?: uuid[] }` (send `{}` for all; max 100 ids) | `204` | notifications | A JSON body is required (D-41) |
+| `settings.ts` → `accountSettings` | `GET /me`, `PATCH /me`, `GET /me/subscription` | see `Me`; `Subscription { plan, paidPlan\|null, status: "none"\|"active"\|"expired", period\|null, currentPeriodEnd\|null, priceTiyin\|null }` | accounts, billing | Password/sessions/2FA live in Keycloak's account console (Q11) |
+| `settings.ts` → `notificationPrefs` | `GET /me/notification-preferences`, `PUT /me/notification-preferences` | `{ key: "courses"\|"reminders"\|"community", email: bool, telegram: bool }[]` | notifications | Q12; `PUT` changes only the keys it sends (D-41) |
 | (spec) account settings | `GET /me/settings`, `PATCH /me/settings` | `{ locale: "uz", profilePublic: bool }` | accounts | Q13 — the design has no fields for it |
-| `community.ts` → `communityThreads` | `GET /threads?tag=&cursor=`, `POST /threads`, `GET /threads/{id}` | `ThreadCard { id, title, tag, authorName, replies, createdAt }` | community | |
-| `community.ts` → `communityEvents` | `GET /events?from=` | `{ id, kind: "meetup"\|"ctf"\|"workshop", title, description, startsAt, place }[]` | community | |
+| `community.ts` → `communityThreads` | `GET /threads?tag=&cursor=`, `POST /threads` `{ title, body, tag }`, `GET /threads/{id}` | `ThreadCard { id, title, tag, authorName\|null, replies, createdAt }`; `ThreadDetail = ThreadCard + { body }` | community | `tag` has no `#` (the frontend adds it); replies are `GET /comments?target=thread:{id}`; 5 threads per user and hour (D-43) |
+| `community.ts` → `communityEvents` | `GET /events?from=` | `{ id, kind: "meetup"\|"ctf"\|"workshop", title, description, startsAt, place }[]` | community | Upcoming only (default `from` = now), at most 50; no admin API yet |
 | `articles.ts` → `ArticleCard`, `Article` | `GET /articles?tag=&cursor=`, `GET /articles/{slug}` | `ArticleCard { slug, tag, title, excerpt, authorName, publishedAt }`; `Article = ArticleCard + { readMinutes, blocks: ArticleBlock[] }` | catalog | Blocks keep the mock union (`h2`/`p`/`code`) |
-| `articles.ts` → `Article.comments`; docs comment forms | `GET /comments?target=article:{slug}`, `POST /comments` `{ target, text }` | `Comment { id, authorName, text, createdAt }` | community | Target kinds: `article`, `doc`, `thread` |
+| `articles.ts` → `Article.comments`; docs comment forms | `GET /comments?target=article:{slug}&cursor=&limit=`, `POST /comments` `{ target, text }` | `Page<Comment { id, authorName\|null, text, createdAt }>`, oldest first | community | Targets: `article:{slug}`, `doc:{group}/{slug}`, `thread:{id}`; 30 comments per user and hour |
 | `docs.ts` → `DocGroup[]` | `GET /docs` | `DocGroup { slug, title, items: { slug, label }[] }[]` | catalog | |
 | `docs.ts` → `DocPage`, `getDocNeighbours` | `GET /docs/{group}/{slug}` | `DocPage { group, slug, title, lead, blocks: DocBlock[], prev: DocLink\|null, next: DocLink\|null }` | catalog | Spec says `/docs/{path}`; path = `{group}/{slug}` |
-| `ctf.ts` → `podium`, `boardRows`, `myCtfStats` | `GET /leaderboard?period=week\|month\|all&cursor=&limit=` | `{ items: { rank, userId, displayName, kube, isMe }[], nextCursor, me: { rank\|null, kube } }` | gamification | `flags`/`labs` columns → Q14 |
+| `ctf.ts` → `podium`, `boardRows`, `myCtfStats` | `GET /leaderboard?period=week\|month\|all&cursor=&limit=` | `{ items: { rank, userId, displayName\|null, kube, isMe }[], nextCursor, me: { rank\|null, kube }\|null }` | gamification | `flags`/`labs` columns → Q14; `displayName` is `null` for private profiles (D-35) |
 | `ctf.ts` → `activeCompetition`, `play.ts` → `playCtf` | — | — | ctf-service (Phase 3) | Not in Phase 1 |
 | `play.ts` → `PlayEnv[]` | `GET /playgrounds` | — | lab-orchestrator | Out of scope (lab templates) |
 | `showcase.ts` → `pricingPlans`, `checkoutPeriods` | `GET /plans` | `Plan { code: "free"\|"pro"\|"team", name, features[], prices: { period: "monthly"\|"yearly", amountTiyin }[] }[]` | billing | Q15 (prices are `[NARX]`) |
-| Checkout form (decisions.md: no-op action today) | `POST /checkout` `{ plan, period, provider: "payme"\|"click" }` + `Idempotency-Key` | `{ orderId, amountTiyin, provider, redirectUrl }` | billing | Q16 (redirect URL format) |
+| Checkout form (decisions.md: no-op action today) | `POST /checkout` `{ plan, period, provider: "payme"\|"click" }` + `Idempotency-Key` | `{ orderId, amountTiyin, provider, redirectUrl }` | billing | Q16: Payme link follows the documented format; the Click link comes from a configured template (D-39) |
 | (implicit) | `GET /me/orders` | `{ id, plan, period, provider, amountTiyin, status, createdAt, paidAt }[]` | billing | settings `paymentsUrl` |
 | `home.ts`, `about.ts`, `contact.ts` | — | — | — | Static marketing content, stays in the frontend |
 | `home.ts` → `homeBoard` | `GET /leaderboard?period=all&limit=3` | as above | gamification | |
@@ -73,27 +73,28 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `admin.ts` → `mockAdmin` | `GET /me` | `Me.roles` | accounts | `role: "Super admin"` → Q17 |
 | `overview.ts` → `overviewStats` | `GET /admin/overview` | `{ users, activeSubscriptions, revenueTiyin30d, labSessions: null }` | admin (reads via `app` traits) | `delta` → Q18 |
 | `overview.ts` → `signupBars` | `GET /admin/overview` → `signupsByMonth` | `{ month, count }[]` (12) | admin | |
-| `overview.ts` → `recentEvents` | `GET /admin/overview` → `recentEvents` | `{ kind: "payment"\|"lab"\|"content", text, at }[]` | admin | Built from the audit/outbox stream |
-| `users.ts` → `AdminUser` | `GET /admin/users?q=&plan=&status=&cursor=` | `Page<AdminUser { id, displayName, email, plan, status: "active"\|"blocked", registeredAt }>` | admin → accounts, billing | `invited` → Q19 |
-| `users.ts` → block/unblock (implicit) | `POST /admin/users/{id}/block`, `POST /admin/users/{id}/unblock` | `204` | admin → accounts | Audited |
+| `overview.ts` → `recentEvents` | `GET /admin/overview` → `recentEvents` | `{ kind: "payment"\|"lab"\|"content", text, at }[]` | admin | Phase 1: the 10 latest paid orders only (D-44) |
+| `users.ts` → `AdminUser` | `GET /admin/users?q=&plan=&status=&cursor=` | `Page<AdminUser { id, displayName, email\|null, plan, status: "active"\|"blocked", registeredAt }>` | admin → accounts, billing | `invited` → Q19 |
+| `users.ts` → block/unblock (implicit) | `POST /admin/users/{id}/block` `{ reason }`, `POST /admin/users/{id}/unblock` | `204` | admin → accounts | Audited; admins cannot block themselves |
 | `courses.ts` → `AdminCourse` | `GET /admin/courses?status=&cursor=` | `Page<AdminCourse { id, slug, title, code, level: 1\|2\|3, students, status: "draft"\|"review"\|"published", updatedAt }>` | admin → catalog, learning | Q20 (level strings) |
-| `course-editor.ts` → `courseEditor` | `GET /admin/courses/{id}`, `POST /admin/courses`, `PATCH /admin/courses/{id}` | `AdminCourseDetail { …AdminCourse, plan, description, modules: { id, title, lessons: { id, title, kind }[] }[] }` | admin → catalog | `price` → Q21; lesson kind `test` → `quiz` (Q22) |
-| `exams.ts` → `adminExams` | `GET /admin/exams` | `{ id, title, courseCode, questions, passMark, status }[]` | admin → assessment | |
-| `exams.ts` → `examBuilder` | `GET /admin/exams/{id}`, `PATCH /admin/exams/{id}`, `PUT /admin/exams/{id}/questions/{qid}` | `{ id, title, settings: { timeLimitSeconds, passMark, attemptsAllowed }, questions: { id, position, text, options[], correctIndex }[] }` | admin → assessment | Correct answers only on admin endpoints |
-| `content.ts` → `adminArticles` | `GET /admin/articles`, `POST /admin/articles`, `PATCH /admin/articles/{id}` | `{ id, title, tag, authorName, status: "draft"\|"scheduled"\|"published", views: null, publishedAt }` | admin → catalog | `views` → Q23 |
-| `payments.ts` → `payments`, `paymentStats` | `GET /admin/payments?status=&cursor=`, `GET /admin/payments/stats` | `{ id, userId, userName, plan, period, provider: "payme"\|"click", amountTiyin, status: "paid"\|"pending"\|"failed"\|"refunded", createdAt }`; stats `{ revenueTiyin, activeSubscriptions, cancelled, refunded }` | admin → billing | `method: "Uzcard"/"Humo"` → Q24 |
-| `labs.ts` → pools, templates, sessions | `GET /admin/labs/*` | — | lab-orchestrator | Out of scope; the admin returns `501` with problem+json |
-| `settings.ts` → `platformSettings`, `integrations`, `securityOptions` | `GET /admin/settings` | `{ name, supportEmail, integrations: { key, enabled }[], security: { key, enabled }[] }` | admin | Read-only from config in Phase 1 (Q25) |
+| `course-editor.ts` → `courseEditor` | `GET /admin/courses/{id}`, `POST /admin/courses`, `PATCH /admin/courses/{id}` | `AdminCourseDetail { …AdminCourse, plan, description, modules: { id, title, lessons: { id, title, kind }[] }[] }` | admin → catalog | `price` → Q21; lesson kind `test` → `quiz` (Q22). `POST`/`PATCH` answer 501 (not built, D-44) |
+| `exams.ts` → `adminExams` | `GET /admin/exams` | `{ id, title, courseId, courseCode\|null, questions, passMark, status: "draft"\|"published" }[]` | admin → assessment | `passMark` is a percent; the design's "[N] / 10" is a display format |
+| `exams.ts` → `examBuilder` | `GET /admin/exams/{id}`, `PATCH /admin/exams/{id}`, `PUT /admin/exams/{id}/questions/{qid}` | `{ id, title, courseId, status, settings: { timeLimitSeconds, passMark, attemptsAllowed\|null }, questions: { id, position, text, options[], correctIndex\|null }[] }` | admin → assessment | Correct answers only on admin endpoints. `PATCH`/`PUT` answer 501 (not built) |
+| `content.ts` → `adminArticles` | `GET /admin/articles`, `POST /admin/articles`, `PATCH /admin/articles/{id}` | `{ id, slug, title, tag, authorName, status: "draft"\|"scheduled"\|"published", views: null, publishedAt\|null }[]` | admin → catalog | `views` → Q23. `POST`/`PATCH` answer 501 (not built) |
+| `payments.ts` → `payments`, `paymentStats` | `GET /admin/payments?status=&cursor=`, `GET /admin/payments/stats` | `Page<{ id, userId, userName\|null, plan, period, provider: "payme"\|"click", amountTiyin, status: "pending"\|"paid"\|"cancelled"\|"refunded", createdAt }>`; stats `{ revenueTiyin, revenueTiyin30d, activeSubscriptions, cancelled, refunded }` | admin → billing | `method: "Uzcard"/"Humo"` → Q24; the design's `failed` is `cancelled` (D-44) |
+| `labs.ts` → pools, templates, sessions | `GET /admin/labs` | — | lab-orchestrator | Out of scope; answers `501` with problem+json |
+| `settings.ts` → `platformSettings`, `integrations`, `securityOptions` | `GET /admin/settings` | `{ name, supportEmail\|null, integrations: { key, enabled }[], security: { key, enabled }[] }` | admin | Read-only from config in Phase 1 (Q25). Integration keys: `payme`, `click`, `smtp`, `objectStorage`, `telegram`; security keys: `auditLog`, `ipAllowlist` (admin 2FA is Keycloak's, not reported) |
 | `settings.ts` → `roles` (member counts) | — | — | Keycloak | Q26 |
-| (spec §9) audit log | `GET /admin/audit?cursor=` | `{ id, actorId, action, target, at, details }` | admin | Every admin mutation writes one row |
+| (spec §9) audit log | `GET /admin/audit?cursor=&limit=` | `Page<{ id, actorId, action, target, at, details }>` | admin | Every admin mutation writes one row |
+| (added) moderation and revocation | `POST /admin/certificates/{id}/revoke` `{ reason }`, `POST /admin/threads/{id}/hide`, `POST /admin/comments/{id}/hide` | `204` | admin → certificates, community | Audited (D-43, D-44) |
 
 ## Not from mocks (spec only)
 
 | Endpoint | Module | Notes |
 |---|---|---|
 | `GET /healthz`, `GET /readyz` | platform | Liveness: process up. Readiness: DB + Redis reachable |
-| `POST /webhooks/payme` | billing | Payme Merchant API (JSON-RPC); Basic auth |
-| `POST /webhooks/click/prepare`, `POST /webhooks/click/complete` | billing | Click SHOP API; MD5 `sign_string` |
+| `POST /webhooks/payme` | billing | Payme Merchant API (JSON-RPC); Basic auth. Served at `/api/v1/webhooks/payme` |
+| `POST /webhooks/click/prepare`, `POST /webhooks/click/complete` | billing | Click SHOP API; MD5 `sign_string`. Served under `/api/v1/webhooks/click/` |
 | `GET /me/subscription` | billing | |
 | `/classes/*`, `/live/*` | classroom, live | Phase 1b: crates with `app` traits only |
 
@@ -135,8 +136,9 @@ Each item says what the mock and the spec say, what the API does now (decided ov
 15. **Q15 — prices.** The design has `[NARX]`; seed data uses placeholder plans with `0` tiyin for
     free and a neutral non-real `100` tiyin for paid plans, marked as placeholders. Real prices are set
     by an admin. Need: real prices and the yearly discount.
-16. **Q16 — checkout redirect.** Payme and Click checkout URL formats could not be verified from
-    official docs overnight; they are built behind `CheckoutLinkBuilder` and marked unverified.
+16. **Q16 — checkout redirect.** Resolved in part (D-39): the Payme link follows its documented GET
+    format; the Click link comes from `KUBESEC_CLICK_CHECKOUT_URL_TEMPLATE`, because Click's format could
+    not be verified. Need: Click's payment-page URL format.
 17. **Q17 — "Super admin"** label vs realm roles. The API returns `roles` from the token; the admin
     maps `kubesec-admin` → "Super admin", `content-editor` → "Kontent muharriri", etc. OK?
 18. **Q18 — overview `delta`.** No analytics period comparison exists. API returns current values
@@ -163,3 +165,19 @@ Each item says what the mock and the spec say, what the API does now (decided ov
 28. **Q28 — realm export missing.** Spec §4.5 and PROMPT say the frontend repo already has
     `infra/keycloak/realm-kubesec.json`. It does not exist at `05c923c` (main) or in any open PR. See
     the overnight decision in `docs/decisions.md`.
+
+## Final OpenAPI review (step 5)
+
+Checked `api/openapi.json` (62 paths) against the tables above, path by path. Every row that is in
+Phase 1 scope has an operation, and every operation is in a row. Differences from the step-0 plan,
+all now reflected above:
+
+- Shapes that grew or changed: `CourseDetail` (no `hasExam`), `LessonView.blocks`, `LabContent`
+  (`lessonId`, `courseSlug`), `ExamInfo` (`passed`, `openAttemptId`), `AttemptResult.kubeAwarded`,
+  `Subscription` (`paidPlan`, status `none|active|expired`), nullable `displayName`/`authorName`/
+  `userName`, admin payment status `cancelled` instead of `failed`.
+- Added beyond the mocks: `GET /me/orders`, `GET /me/stats`, `GET/PATCH /me/settings`,
+  `GET /me/learning/courses/{slug}`, the admin moderation and revocation routes, `GET /admin/labs`.
+- Not built in Phase 1 (answer 501): admin course, exam and article editing; admin labs. Out of
+  scope and absent: `/playgrounds`, CTF, classroom and live routes.
+- Events without an HTTP surface: `thread.replied` (community → notifications).
