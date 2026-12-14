@@ -1,0 +1,152 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO assessment.attempts (id, user_id, exam_id, started_at, deadline_at)\n            VALUES ($1, $2, $3, $4, $5)\n            RETURNING id, user_id, exam_id, started_at, deadline_at, submitted_at, correct, total,\n                      score_percent, passed, passed_event_id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "exam_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "exam_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "deadline_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "deadline_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "submitted_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "submitted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "correct",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "correct"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "total",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "total"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "score_percent",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "score_percent"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "passed",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "passed"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "passed_event_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.attempts",
+            "name": "passed_event_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "9c0d476de04c808c3efc05577354fdf9c9cccfd980d793cdbc97a226ff241871"
+}

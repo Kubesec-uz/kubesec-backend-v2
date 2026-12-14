@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["assessment"]
+table-name = "assessment._sqlx_migrations"

@@ -131,6 +131,223 @@
         }
       }
     },
+    "/api/v1/attempts/{id}/answers/{question_id}": {
+      "put": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "Saves or changes the answer to a question while the attempt is open.",
+        "operationId": "answer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Attempt id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "description": "Question id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such attempt of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The attempt is submitted or its time is over",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The option does not belong to the question",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/attempts/{id}/result": {
+      "get": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "Result of a submitted attempt.",
+        "operationId": "result",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Attempt id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such attempt of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not submitted yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/attempts/{id}/submit": {
+      "post": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "Grades the attempt (idempotent). Emits `exam.submitted`, and `exam.passed` on the first pass.",
+        "operationId": "submit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Attempt id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AttemptResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such attempt of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/courses": {
       "get": {
         "tags": [
@@ -301,6 +518,63 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/courses/{slug}/exam": {
+      "get": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "The published exam of a published course.",
+        "operationId": "exam_info",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Exam",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExamInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course, or it has no published exam",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/courses/{slug}/labs/{lab_slug}": {
@@ -524,6 +798,94 @@
           },
           "422": {
             "description": "Invalid body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/exams/{id}/attempts": {
+      "post": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "Starts an attempt (`201`) or returns the caller's running one (`200`). Needs enrolment in the\ncourse and a plan that includes it.",
+        "operationId": "start_attempt",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The running attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attempt"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New attempt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Attempt"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such exam, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No attempts left",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1288,6 +1650,21 @@
           }
         }
       },
+      "AnswerRequest": {
+        "type": "object",
+        "description": "Body of `PUT /attempts/{id}/answers/{questionId}`.",
+        "required": [
+          "optionId"
+        ],
+        "properties": {
+          "optionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Chosen option."
+          }
+        },
+        "additionalProperties": false
+      },
       "Article": {
         "type": "object",
         "description": "An article.",
@@ -1451,6 +1828,214 @@
           "Security",
           "Devops"
         ]
+      },
+      "Attempt": {
+        "type": "object",
+        "description": "An exam attempt.",
+        "required": [
+          "id",
+          "examId",
+          "startedAt",
+          "deadlineAt",
+          "questions",
+          "answers"
+        ],
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptAnswer"
+            },
+            "description": "Answers given so far."
+          },
+          "deadlineAt": {
+            "type": "string",
+            "description": "Answers are accepted until this time (RFC 3339)."
+          },
+          "examId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Exam id."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Attempt id."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptQuestion"
+            },
+            "description": "Questions in order."
+          },
+          "startedAt": {
+            "type": "string",
+            "description": "Start (RFC 3339)."
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Submission time."
+          }
+        }
+      },
+      "AttemptAnswer": {
+        "type": "object",
+        "description": "A saved answer.",
+        "required": [
+          "questionId",
+          "optionId"
+        ],
+        "properties": {
+          "optionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Chosen option."
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Question."
+          }
+        }
+      },
+      "AttemptOption": {
+        "type": "object",
+        "description": "An answer option.",
+        "required": [
+          "id",
+          "text"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Option id."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text."
+          }
+        }
+      },
+      "AttemptQuestion": {
+        "type": "object",
+        "description": "A question of an attempt (without the correct answer).",
+        "required": [
+          "id",
+          "position",
+          "text",
+          "options"
+        ],
+        "properties": {
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hint."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Question id."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptOption"
+            },
+            "description": "Options."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Position, from 0."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text."
+          }
+        }
+      },
+      "AttemptResult": {
+        "type": "object",
+        "description": "Result of a submitted attempt.",
+        "required": [
+          "attemptId",
+          "examTitle",
+          "score",
+          "total",
+          "passMark",
+          "passed",
+          "correct",
+          "wrong",
+          "durationSeconds",
+          "review"
+        ],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Attempt id."
+          },
+          "correct": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Correct answers."
+          },
+          "durationSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time used."
+          },
+          "examTitle": {
+            "type": "string",
+            "description": "Exam title."
+          },
+          "kubeAwarded": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "KUBE points for this attempt: `null` while pending, `0` when it earns none."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Passed."
+          },
+          "review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewItem"
+            },
+            "description": "Per question."
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Score in percent."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of questions."
+          },
+          "wrong": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wrong or missing answers."
+          }
+        }
       },
       "Author": {
         "type": "object",
@@ -2024,6 +2609,75 @@
           "startedAt": {
             "type": "string",
             "description": "When the learner enrolled (RFC 3339)."
+          }
+        }
+      },
+      "ExamInfo": {
+        "type": "object",
+        "description": "A course's exam for the caller.",
+        "required": [
+          "id",
+          "title",
+          "courseSlug",
+          "timeLimitSeconds",
+          "questionCount",
+          "passMark",
+          "attemptsUsed",
+          "passed"
+        ],
+        "properties": {
+          "attemptsAllowed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Attempts allowed; `null` means unlimited."
+          },
+          "attemptsUsed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Attempts the caller used."
+          },
+          "courseSlug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Exam id."
+          },
+          "openAttemptId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The caller's running attempt."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether the caller passed."
+          },
+          "questionCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of questions."
+          },
+          "timeLimitSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Time limit."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
           }
         }
       },
@@ -3017,6 +3671,30 @@
           "Lab",
           "Path"
         ]
+      },
+      "ReviewItem": {
+        "type": "object",
+        "description": "One question in the result.",
+        "required": [
+          "questionId",
+          "text",
+          "correct"
+        ],
+        "properties": {
+          "correct": {
+            "type": "boolean",
+            "description": "Whether the caller's answer was correct (correct options are not revealed)."
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Question id."
+          },
+          "text": {
+            "type": "string",
+            "description": "Question text."
+          }
+        }
       },
       "Settings": {
         "type": "object",

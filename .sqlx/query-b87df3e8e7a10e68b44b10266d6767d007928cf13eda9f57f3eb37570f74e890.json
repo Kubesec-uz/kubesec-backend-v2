@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO assessment.attempt_answers (attempt_id, question_id, option_id)\n            VALUES ($1, $2, $3)\n            ON CONFLICT (attempt_id, question_id)\n            DO UPDATE SET option_id = EXCLUDED.option_id, answered_at = now()\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b87df3e8e7a10e68b44b10266d6767d007928cf13eda9f57f3eb37570f74e890"
+}

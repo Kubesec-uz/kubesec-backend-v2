@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS (\n              SELECT 1 FROM assessment.options o\n              JOIN assessment.questions q ON q.id = o.question_id\n              WHERE o.id = $1 AND q.id = $2 AND q.exam_id = $3\n            ) AS \"valid!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "valid!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "58a7771a348bbfd0b1a0be09e6c1b3497c6ccb16cf5c3f20d87982f018de193d"
+}

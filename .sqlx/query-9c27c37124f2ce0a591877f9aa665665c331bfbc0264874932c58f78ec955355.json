@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT\n          (SELECT count(*) FROM assessment.questions WHERE exam_id = $1) AS \"total!\",\n          (SELECT count(*) FROM assessment.attempt_answers a\n             JOIN assessment.options o ON o.id = a.option_id\n            WHERE a.attempt_id = $2 AND o.is_correct) AS \"correct!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "correct!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "9c27c37124f2ce0a591877f9aa665665c331bfbc0264874932c58f78ec955355"
+}
