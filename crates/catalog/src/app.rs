@@ -100,6 +100,8 @@ pub struct CourseSummary {
     pub plan: Plan,
     /// Editorial status.
     pub status: ContentStatus,
+    /// Number of lessons.
+    pub lessons: i64,
 }
 
 /// Content of a lab lesson.
@@ -176,4 +178,6 @@ pub trait CatalogQueries: Send + Sync + 'static {
     async fn lab(&self, course_slug: &str, lab_slug: &str) -> anyhow::Result<Option<LabContent>>;
     /// The text blocks of a lesson.
     async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody>;
+    /// The course a lesson belongs to.
+    async fn course_of_lesson(&self, lesson_id: Uuid) -> anyhow::Result<Option<Uuid>>;
 }

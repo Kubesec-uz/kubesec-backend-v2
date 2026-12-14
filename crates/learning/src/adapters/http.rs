@@ -1,0 +1,829 @@
+//! Learner endpoints: enrolment, the learn page, lessons, progress, dashboard, bookmarks,
+//! recommendations, activity and lab content.
+
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
+use platform::auth::AuthUser;
+use platform::error::{ApiError, ApiResult, Problem};
+use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::time_fmt::rfc3339;
+use platform::vocab::Plan;
+use serde::{Deserialize, Serialize};
+use time::macros::format_description;
+use time::{Date, Duration, OffsetDateTime};
+use utoipa::{IntoParams, ToSchema};
+use utoipa_axum::router::OpenApiRouter;
+use utoipa_axum::routes;
+use uuid::Uuid;
+
+use catalog::app::{CatalogQueries, CourseOutline, LabContent, LessonOutline};
+use catalog::domain::{DocBlock, LessonKind};
+
+use super::db::{EnrollmentRow, PgLearning, status_of};
+use crate::app::{CertificateCounter, Entitlements};
+use crate::domain::{
+    MAX_SECONDS, ProgressReport, ProgressStatus, activity_level, check_range, percent,
+};
+
+/// State of the learning routes.
+#[derive(Clone)]
+pub struct LearningState {
+    pub(crate) db: PgLearning,
+    pub(crate) catalog: Arc<dyn CatalogQueries>,
+    pub(crate) entitlements: Arc<dyn Entitlements>,
+    pub(crate) certificates: Arc<dyn CertificateCounter>,
+}
+
+impl std::fmt::Debug for LearningState {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LearningState").finish_non_exhaustive()
+    }
+}
+
+impl LearningState {
+    /// State over storage and the ports this module needs.
+    pub fn new(
+        db: PgLearning,
+        catalog: Arc<dyn CatalogQueries>,
+        entitlements: Arc<dyn Entitlements>,
+        certificates: Arc<dyn CertificateCounter>,
+    ) -> Self {
+        Self {
+            db,
+            catalog,
+            entitlements,
+            certificates,
+        }
+    }
+
+    async fn published_course(&self, slug: &str) -> ApiResult<CourseOutline> {
+        self.catalog
+            .course_by_slug(slug)
+            .await?
+            .filter(CourseOutline::is_published)
+            .ok_or_else(|| ApiError::not_found("course"))
+    }
+
+    async fn check_plan(&self, user: Uuid, course: &CourseOutline) -> ApiResult<()> {
+        let plan = self.entitlements.plan(user).await?;
+        if plan.includes(course.plan) {
+            Ok(())
+        } else {
+            Err(ApiError::PaymentRequired(format!(
+                "this course needs the {} plan",
+                course.plan
+            )))
+        }
+    }
+
+    /// The caller may open the course's lessons: published, enrolled and on a plan that
+    /// includes it.
+    async fn open_course(&self, user: Uuid, slug: &str) -> ApiResult<CourseOutline> {
+        let course = self.published_course(slug).await?;
+        if self.db.enrollment(user, course.id).await?.is_none() {
+            return Err(ApiError::not_found("enrollment"));
+        }
+        self.check_plan(user, &course).await?;
+        Ok(course)
+    }
+}
+
+/// The learning routes (OpenAPI-annotated).
+pub fn router() -> OpenApiRouter<LearningState> {
+    OpenApiRouter::new()
+        .routes(routes!(enroll))
+        .routes(routes!(my_learning))
+        .routes(routes!(learn_course))
+        .routes(routes!(lesson_view))
+        .routes(routes!(put_progress))
+        .routes(routes!(add_bookmark, remove_bookmark))
+        .routes(routes!(recommendations))
+        .routes(routes!(activity))
+        .routes(routes!(lab))
+}
+
+const PROBLEM: &str = "application/problem+json";
+
+/// Body of `POST /enrollments`.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct EnrollRequest {
+    /// Course slug.
+    pub course_slug: String,
+}
+
+/// An enrolment.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Enrollment {
+    /// Course slug.
+    pub course_slug: String,
+    /// When the learner enrolled (RFC 3339).
+    pub started_at: String,
+    /// When the learner finished every lesson.
+    pub completed_at: Option<String>,
+}
+
+fn enrollment(course: &CourseOutline, row: &EnrollmentRow) -> Enrollment {
+    Enrollment {
+        course_slug: course.slug.clone(),
+        started_at: rfc3339(row.started_at),
+        completed_at: row.completed_at.map(rfc3339),
+    }
+}
+
+/// Enrols the caller in a published course their plan includes. `201` when created, `200` when
+/// the enrolment already existed.
+#[utoipa::path(
+    post, path = "/api/v1/enrollments", tag = "learning",
+    security(("bearer" = [])),
+    request_body = EnrollRequest,
+    responses(
+        (status = 201, description = "Enrolled", body = Enrollment),
+        (status = 200, description = "Already enrolled", body = Enrollment),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No published course with this slug", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid body", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn enroll(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiJson(body): ApiJson<EnrollRequest>,
+) -> ApiResult<Response> {
+    let course = state.published_course(&body.course_slug).await?;
+    state.check_plan(user.id, &course).await?;
+    let (row, created) = state.db.enroll(user.id, course.id).await?;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(enrollment(&course, &row))).into_response())
+}
+
+/// A course on the dashboard.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardCourse {
+    /// Course slug.
+    pub slug: String,
+    /// Plan needed.
+    pub plan: Plan,
+    /// Title.
+    pub title: String,
+    /// Level 1–3.
+    #[schema(minimum = 1, maximum = 3)]
+    pub level: u8,
+    /// Completion 0–100.
+    pub progress: u8,
+}
+
+/// The lesson to continue with.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct NextLesson {
+    /// Course slug.
+    pub course_slug: String,
+    /// Lesson slug.
+    pub lesson_slug: String,
+    /// Lesson title.
+    pub title: String,
+    /// Module title.
+    pub module_title: String,
+}
+
+/// Totals on the dashboard.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DashboardStats {
+    /// Video watched, seconds.
+    pub video_seconds: i64,
+    /// Time in labs, seconds (reported by the lab orchestrator; 0 until it exists).
+    pub lab_seconds: i64,
+    /// Certificates earned.
+    pub certificates: i64,
+    /// Courses enrolled in.
+    pub courses: i64,
+}
+
+/// The learner dashboard.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct MyLearning {
+    /// Courses in progress, most recently active first.
+    pub active: Vec<DashboardCourse>,
+    /// Finished courses.
+    pub done: Vec<DashboardCourse>,
+    /// Bookmarked courses.
+    pub saved: Vec<DashboardCourse>,
+    /// Where to continue.
+    pub next: Option<NextLesson>,
+    /// Totals.
+    pub stats: DashboardStats,
+}
+
+/// The caller's dashboard: courses, bookmarks, next lesson and totals.
+#[utoipa::path(
+    get, path = "/api/v1/me/learning", tag = "learning",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Dashboard", body = MyLearning),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn my_learning(
+    State(state): State<LearningState>,
+    user: AuthUser,
+) -> ApiResult<Json<MyLearning>> {
+    let enrollments = state.db.enrollments(user.id).await?;
+    let bookmarks = state.db.bookmarks(user.id).await?;
+    let completed = state.db.completed_lessons(user.id).await?;
+    let mut ids: Vec<Uuid> = enrollments.iter().map(|e| e.course_id).collect();
+    ids.extend(bookmarks.iter().copied());
+    let summaries: HashMap<Uuid, _> = state
+        .catalog
+        .course_summaries(&ids)
+        .await?
+        .into_iter()
+        .filter(|s| s.status == catalog::domain::ContentStatus::Published)
+        .map(|s| (s.id, s))
+        .collect();
+    let card = |id: &Uuid| {
+        summaries.get(id).map(|s| DashboardCourse {
+            slug: s.slug.clone(),
+            plan: s.plan,
+            title: s.title.clone(),
+            level: s.level,
+            progress: percent(
+                completed.get(id).map_or(0, Vec::len),
+                usize::try_from(s.lessons).unwrap_or(0),
+            ),
+        })
+    };
+    let active: Vec<DashboardCourse> = enrollments
+        .iter()
+        .filter(|e| e.completed_at.is_none())
+        .filter_map(|e| card(&e.course_id))
+        .collect();
+    let done = enrollments
+        .iter()
+        .filter(|e| e.completed_at.is_some())
+        .filter_map(|e| card(&e.course_id))
+        .collect();
+    let saved = bookmarks.iter().filter_map(card).collect();
+
+    let mut next = None;
+    if let Some(current) = enrollments
+        .iter()
+        .find(|e| e.completed_at.is_none() && summaries.contains_key(&e.course_id))
+        && let Some(course) = state.catalog.course_by_id(current.course_id).await?
+    {
+        let done: HashSet<Uuid> = completed
+            .get(&course.id)
+            .map(|v| v.iter().copied().collect())
+            .unwrap_or_default();
+        next = course
+            .lessons()
+            .find(|(_, l)| !done.contains(&l.id))
+            .map(|(m, l)| NextLesson {
+                course_slug: course.slug.clone(),
+                lesson_slug: l.slug.clone(),
+                title: l.title.clone(),
+                module_title: m.title.clone(),
+            });
+    }
+    let stats = DashboardStats {
+        video_seconds: state.db.video_seconds(user.id).await?,
+        lab_seconds: 0,
+        certificates: state.certificates.count(user.id).await?,
+        courses: i64::try_from(enrollments.len()).unwrap_or(i64::MAX),
+    };
+    Ok(Json(MyLearning {
+        active,
+        done,
+        saved,
+        next,
+        stats,
+    }))
+}
+
+/// A lesson on the learn page.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnItem {
+    /// Lesson id (for `PUT /lessons/{id}/progress`).
+    pub id: Uuid,
+    /// Slug.
+    pub slug: String,
+    /// Kind.
+    pub kind: LessonKind,
+    /// Title.
+    pub title: String,
+    /// Video length in seconds.
+    pub duration_seconds: Option<i32>,
+    /// Number of questions.
+    pub question_count: Option<i32>,
+    /// Whether the caller finished it.
+    pub done: bool,
+    /// Short name for "next: …" links; `null` means use the title.
+    pub short: Option<String>,
+}
+
+fn item(lesson: &LessonOutline, done: bool) -> LearnItem {
+    LearnItem {
+        id: lesson.id,
+        slug: lesson.slug.clone(),
+        kind: lesson.kind,
+        title: lesson.title.clone(),
+        duration_seconds: lesson.duration_seconds,
+        question_count: lesson.question_count,
+        done,
+        short: lesson.short.clone(),
+    }
+}
+
+/// A module on the learn page.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnModule {
+    /// Module id.
+    pub id: Uuid,
+    /// Title.
+    pub title: String,
+    /// Completion 0–100.
+    pub progress: u8,
+    /// At least one lesson finished.
+    pub started: bool,
+    /// Lessons in order.
+    pub items: Vec<LearnItem>,
+}
+
+/// The learn page of a course.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LearnCourse {
+    /// Course slug.
+    pub slug: String,
+    /// Course code.
+    pub code: String,
+    /// Title.
+    pub title: String,
+    /// Completion 0–100.
+    pub progress: u8,
+    /// Modules.
+    pub modules: Vec<LearnModule>,
+}
+
+/// The caller's progress through an enrolled course.
+#[utoipa::path(
+    get, path = "/api/v1/me/learning/courses/{slug}", tag = "learning",
+    security(("bearer" = [])),
+    params(("slug" = String, Path, description = "Course slug")),
+    responses(
+        (status = 200, description = "Learn page", body = LearnCourse),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan no longer includes the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such published course, or not enrolled", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn learn_course(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiPath(slug): ApiPath<String>,
+) -> ApiResult<Json<LearnCourse>> {
+    let course = state.open_course(user.id, &slug).await?;
+    let progress = state.db.course_progress(user.id, course.id).await?;
+    let is_done = |id: Uuid| status_of(&progress, id) == Some(ProgressStatus::Completed);
+    let mut total_done = 0;
+    let modules = course
+        .modules
+        .iter()
+        .map(|m| {
+            let items: Vec<LearnItem> = m.lessons.iter().map(|l| item(l, is_done(l.id))).collect();
+            let done = items.iter().filter(|i| i.done).count();
+            total_done += done;
+            LearnModule {
+                id: m.id,
+                title: m.title.clone(),
+                progress: percent(done, items.len()),
+                started: done > 0,
+                items,
+            }
+        })
+        .collect();
+    Ok(Json(LearnCourse {
+        progress: percent(total_done, course.lesson_count()),
+        slug: course.slug,
+        code: course.code,
+        title: course.title,
+        modules,
+    }))
+}
+
+/// A module reference.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ModuleRef {
+    /// Module id.
+    pub id: Uuid,
+    /// Title.
+    pub title: String,
+}
+
+/// A lesson page.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LessonView {
+    /// The lesson.
+    pub lesson: LearnItem,
+    /// Its module.
+    pub module: ModuleRef,
+    /// Previous lesson in course order.
+    pub previous: Option<LearnItem>,
+    /// Next lesson in course order.
+    pub next: Option<LearnItem>,
+    /// Where the player stopped last time.
+    pub position_seconds: i32,
+    /// Signed video URL from the media service; `null` until it exists.
+    pub playback: Option<String>,
+    /// Content of a text lesson; empty for other kinds.
+    pub blocks: Vec<DocBlock>,
+}
+
+/// One lesson of an enrolled course with its neighbours.
+#[utoipa::path(
+    get, path = "/api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}", tag = "learning",
+    security(("bearer" = [])),
+    params(
+        ("slug" = String, Path, description = "Course slug"),
+        ("lesson_slug" = String, Path, description = "Lesson slug"),
+    ),
+    responses(
+        (status = 200, description = "Lesson", body = LessonView),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such course or lesson, or not enrolled", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn lesson_view(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiPath((slug, lesson_slug)): ApiPath<(String, String)>,
+) -> ApiResult<Json<LessonView>> {
+    let course = state.open_course(user.id, &slug).await?;
+    let progress = state.db.course_progress(user.id, course.id).await?;
+    let flat: Vec<_> = course.lessons().collect();
+    let index = flat
+        .iter()
+        .position(|(_, l)| l.slug == lesson_slug)
+        .ok_or_else(|| ApiError::not_found("lesson"))?;
+    let done = |l: &LessonOutline| status_of(&progress, l.id) == Some(ProgressStatus::Completed);
+    let (module, lesson) = flat[index];
+    let previous = index
+        .checked_sub(1)
+        .and_then(|i| flat.get(i))
+        .map(|(_, l)| item(l, done(l)));
+    let next = flat.get(index + 1).map(|(_, l)| item(l, done(l)));
+    let blocks = if lesson.kind == LessonKind::Text {
+        state.catalog.lesson_body(lesson.id).await?.blocks
+    } else {
+        Vec::new()
+    };
+    Ok(Json(LessonView {
+        lesson: item(lesson, done(lesson)),
+        module: ModuleRef {
+            id: module.id,
+            title: module.title.clone(),
+        },
+        previous,
+        next,
+        position_seconds: progress.get(&lesson.id).map_or(0, |p| p.position_seconds),
+        playback: None,
+        blocks,
+    }))
+}
+
+/// Body of `PUT /lessons/{id}/progress`.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ProgressRequest {
+    /// `started` or `completed` (completed is final).
+    pub status: ProgressStatus,
+    /// Seconds watched so far (0–86400); only grows.
+    pub seconds_watched: Option<i32>,
+    /// Player position (0–86400).
+    pub position_seconds: Option<i32>,
+}
+
+/// Progress of one lesson.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LessonProgress {
+    /// Lesson id.
+    pub lesson_id: Uuid,
+    /// Status.
+    pub status: ProgressStatus,
+    /// Seconds watched.
+    pub seconds_watched: i32,
+    /// Player position.
+    pub position_seconds: i32,
+    /// When the lesson was completed.
+    pub completed_at: Option<String>,
+}
+
+/// Records progress. The first `completed` emits `lesson.completed`; finishing the last lesson
+/// completes the course.
+#[utoipa::path(
+    put, path = "/api/v1/lessons/{id}/progress", tag = "learning",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Lesson id")),
+    request_body = ProgressRequest,
+    responses(
+        (status = 200, description = "Stored progress", body = LessonProgress),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson, or not enrolled", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid body", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn put_progress(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiPath(lesson_id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<ProgressRequest>,
+) -> ApiResult<Json<LessonProgress>> {
+    for (field, value) in [
+        ("secondsWatched", body.seconds_watched),
+        ("positionSeconds", body.position_seconds),
+    ] {
+        if value.is_some_and(|v| !(0..=MAX_SECONDS).contains(&v)) {
+            return Err(ApiError::field(
+                field,
+                "range",
+                format!("must be 0–{MAX_SECONDS}"),
+            ));
+        }
+    }
+    let course_id = state
+        .catalog
+        .course_of_lesson(lesson_id)
+        .await?
+        .ok_or_else(|| ApiError::not_found("lesson"))?;
+    let course = state
+        .catalog
+        .course_by_id(course_id)
+        .await?
+        .filter(CourseOutline::is_published)
+        .ok_or_else(|| ApiError::not_found("lesson"))?;
+    let course = state.open_course(user.id, &course.slug).await?;
+    let lesson = course
+        .lessons()
+        .map(|(_, l)| l)
+        .find(|l| l.id == lesson_id)
+        .ok_or_else(|| ApiError::not_found("lesson"))?
+        .clone();
+    let recorded = state
+        .db
+        .record_progress(
+            user.id,
+            &course,
+            &lesson,
+            ProgressReport {
+                status: body.status,
+                seconds_watched: body.seconds_watched,
+                position_seconds: body.position_seconds,
+            },
+        )
+        .await?;
+    Ok(Json(LessonProgress {
+        lesson_id,
+        status: recorded.progress.status,
+        seconds_watched: recorded.progress.seconds_watched,
+        position_seconds: recorded.progress.position_seconds,
+        completed_at: recorded.completed_at.map(rfc3339),
+    }))
+}
+
+/// Bookmarks a published course (idempotent).
+#[utoipa::path(
+    put, path = "/api/v1/me/bookmarks/{course_slug}", tag = "learning",
+    security(("bearer" = [])),
+    params(("course_slug" = String, Path, description = "Course slug")),
+    responses(
+        (status = 204, description = "Bookmarked"),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No published course with this slug", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn add_bookmark(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiPath(course_slug): ApiPath<String>,
+) -> ApiResult<StatusCode> {
+    let course = state.published_course(&course_slug).await?;
+    state.db.add_bookmark(user.id, course.id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Removes a bookmark (idempotent).
+#[utoipa::path(
+    delete, path = "/api/v1/me/bookmarks/{course_slug}", tag = "learning",
+    security(("bearer" = [])),
+    params(("course_slug" = String, Path, description = "Course slug")),
+    responses(
+        (status = 204, description = "Removed (or was not bookmarked)"),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn remove_bookmark(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiPath(course_slug): ApiPath<String>,
+) -> ApiResult<StatusCode> {
+    if let Some(course) = state.catalog.course_by_slug(&course_slug).await? {
+        state.db.remove_bookmark(user.id, course.id).await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+platform::string_enum! {
+    /// Kind of a recommendation.
+    pub enum RecommendationKind {
+        /// A course.
+        Course = "course",
+        /// A lab (later phases).
+        Lab = "lab",
+        /// A learning path (later phases).
+        Path = "path",
+    }
+}
+
+/// A recommendation on the dashboard.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct Recommendation {
+    /// Kind.
+    pub kind: RecommendationKind,
+    /// Title.
+    pub title: String,
+    /// Level 1–3.
+    #[schema(minimum = 1, maximum = 3)]
+    pub level: u8,
+    /// Course slug.
+    pub slug: Option<String>,
+}
+
+/// Number of recommendations returned.
+const RECOMMENDATIONS: usize = 4;
+
+/// Courses to take next: published, not enrolled, at the caller's level or one above (rule in
+/// `docs/decisions.md`).
+#[utoipa::path(
+    get, path = "/api/v1/me/recommendations", tag = "learning",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Up to 4 recommendations", body = Vec<Recommendation>),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn recommendations(
+    State(state): State<LearningState>,
+    user: AuthUser,
+) -> ApiResult<Json<Vec<Recommendation>>> {
+    let enrolled: HashSet<Uuid> = state
+        .db
+        .enrollments(user.id)
+        .await?
+        .into_iter()
+        .map(|e| e.course_id)
+        .collect();
+    let courses = state.catalog.published_courses(100).await?;
+    let target = courses
+        .iter()
+        .filter(|c| enrolled.contains(&c.id))
+        .map(|c| c.level)
+        .max()
+        .unwrap_or(1);
+    let mut candidates: Vec<_> = courses
+        .into_iter()
+        .filter(|c| !enrolled.contains(&c.id) && (target..=target + 1).contains(&c.level))
+        .collect();
+    // Stable: same level first, then catalog order.
+    candidates.sort_by_key(|c| c.level.abs_diff(target));
+    Ok(Json(
+        candidates
+            .into_iter()
+            .take(RECOMMENDATIONS)
+            .map(|c| Recommendation {
+                kind: RecommendationKind::Course,
+                title: c.title,
+                level: c.level,
+                slug: Some(c.slug),
+            })
+            .collect(),
+    ))
+}
+
+/// Query of `GET /me/activity`.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct ActivityQuery {
+    /// First day, `YYYY-MM-DD` (default: 29 days before `to`).
+    pub from: Option<String>,
+    /// Last day, `YYYY-MM-DD` (default: today, UTC).
+    pub to: Option<String>,
+}
+
+/// Learning actions on one day.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct ActivityDay {
+    /// Day, `YYYY-MM-DD` (UTC).
+    pub date: String,
+    /// Heatmap shade 0–3.
+    #[schema(minimum = 0, maximum = 3)]
+    pub level: u8,
+    /// Lessons started plus lessons completed that day.
+    pub count: i32,
+}
+
+fn parse_day(field: &str, value: &str) -> ApiResult<Date> {
+    Date::parse(value, format_description!("[year]-[month]-[day]"))
+        .map_err(|_| ApiError::field(field, "format", "expected YYYY-MM-DD"))
+}
+
+/// Daily activity for heatmaps, one entry per day of the range (at most 366 days).
+#[utoipa::path(
+    get, path = "/api/v1/me/activity", tag = "learning",
+    security(("bearer" = [])),
+    params(ActivityQuery),
+    responses(
+        (status = 200, description = "Days in order", body = Vec<ActivityDay>),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Bad dates or range", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn activity(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiQuery(query): ApiQuery<ActivityQuery>,
+) -> ApiResult<Json<Vec<ActivityDay>>> {
+    let to = match &query.to {
+        Some(v) => parse_day("to", v)?,
+        None => OffsetDateTime::now_utc().date(),
+    };
+    let from = match &query.from {
+        Some(v) => parse_day("from", v)?,
+        None => to.saturating_sub(Duration::days(29)),
+    };
+    check_range(from, to).map_err(|msg| ApiError::field("from", "range", msg))?;
+    let counts = state.db.activity(user.id, from, to).await?;
+    let format = format_description!("[year]-[month]-[day]");
+    let mut days = Vec::new();
+    let mut day = from;
+    while day <= to {
+        let count = counts.get(&day).copied().unwrap_or(0);
+        days.push(ActivityDay {
+            date: day.format(format).map_err(anyhow::Error::from)?,
+            level: activity_level(count),
+            count,
+        });
+        match day.next_day() {
+            Some(next) => day = next,
+            None => break,
+        }
+    }
+    Ok(Json(days))
+}
+
+/// Lab content of an enrolled course (the terminal comes from the lab orchestrator).
+#[utoipa::path(
+    get, path = "/api/v1/courses/{slug}/labs/{lab_slug}", tag = "learning",
+    security(("bearer" = [])),
+    params(
+        ("slug" = String, Path, description = "Course slug"),
+        ("lab_slug" = String, Path, description = "Lab lesson slug"),
+    ),
+    responses(
+        (status = 200, description = "Lab", body = LabContent),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such course or lab, or not enrolled", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn lab(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    ApiPath((slug, lab_slug)): ApiPath<(String, String)>,
+) -> ApiResult<Json<LabContent>> {
+    state.open_course(user.id, &slug).await?;
+    let lab = state
+        .catalog
+        .lab(&slug, &lab_slug)
+        .await?
+        .ok_or_else(|| ApiError::not_found("lab"))?;
+    Ok(Json(lab))
+}

@@ -448,4 +448,12 @@ async fn queries_for_other_modules() {
             .blocks
             .is_empty()
     );
+    assert_eq!(
+        catalog.course_of_lesson(a.lesson_ids[3]).await.unwrap(),
+        Some(a.id)
+    );
+    assert_eq!(
+        catalog.course_of_lesson(Uuid::now_v7()).await.unwrap(),
+        None
+    );
 }

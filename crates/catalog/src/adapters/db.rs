@@ -437,15 +437,14 @@ struct PageExtra {
 }
 
 fn summary_from(
-    id: Uuid,
-    slug: String,
-    code: String,
-    title: String,
+    (id, slug, code, title): (Uuid, String, String, String),
     level: i16,
     plan: &str,
     status: &str,
+    lessons: i64,
 ) -> anyhow::Result<CourseSummary> {
     Ok(CourseSummary {
+        lessons,
         id,
         slug,
         code,
@@ -469,8 +468,9 @@ impl CatalogQueries for PgCatalog {
     async fn course_summaries(&self, ids: &[Uuid]) -> anyhow::Result<Vec<CourseSummary>> {
         let rows = sqlx::query!(
             r#"
-            SELECT id, slug, code, title, level, price_plan, status
-            FROM catalog.courses WHERE id = ANY($1)
+            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,
+                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!"
+            FROM catalog.courses c WHERE c.id = ANY($1)
             "#,
             ids,
         )
@@ -479,13 +479,11 @@ impl CatalogQueries for PgCatalog {
         rows.into_iter()
             .map(|r| {
                 summary_from(
-                    r.id,
-                    r.slug,
-                    r.code,
-                    r.title,
+                    (r.id, r.slug, r.code, r.title),
                     r.level,
                     &r.price_plan,
                     &r.status,
+                    r.lessons,
                 )
             })
             .collect()
@@ -494,9 +492,10 @@ impl CatalogQueries for PgCatalog {
     async fn published_courses(&self, limit: i64) -> anyhow::Result<Vec<CourseSummary>> {
         let rows = sqlx::query!(
             r#"
-            SELECT id, slug, code, title, level, price_plan, status
-            FROM catalog.courses WHERE status = 'published'
-            ORDER BY coalesce(featured_rank, $1), id
+            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,
+                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!"
+            FROM catalog.courses c WHERE c.status = 'published'
+            ORDER BY coalesce(c.featured_rank, $1), c.id
             LIMIT $2
             "#,
             UNRANKED,
@@ -507,13 +506,11 @@ impl CatalogQueries for PgCatalog {
         rows.into_iter()
             .map(|r| {
                 summary_from(
-                    r.id,
-                    r.slug,
-                    r.code,
-                    r.title,
+                    (r.id, r.slug, r.code, r.title),
                     r.level,
                     &r.price_plan,
                     &r.status,
+                    r.lessons,
                 )
             })
             .collect()
@@ -569,6 +566,15 @@ impl CatalogQueries for PgCatalog {
             _ => Vec::new(),
         };
         Ok(LessonBody { blocks })
+    }
+
+    async fn course_of_lesson(&self, lesson_id: Uuid) -> anyhow::Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar!(
+            "SELECT course_id FROM catalog.lessons WHERE id = $1",
+            lesson_id
+        )
+        .fetch_optional(&self.pool)
+        .await?)
     }
 }
 

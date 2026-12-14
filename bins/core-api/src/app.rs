@@ -35,14 +35,24 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
     vec![
         accounts::router().split_for_parts().1,
         catalog::router().split_for_parts().1,
+        learning::router().split_for_parts().1,
     ]
 }
 
 /// Every module's router with its state.
 fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
+    let accounts_db = accounts::PgAccounts::new(deps.pool.clone());
     let catalog_db = catalog::PgCatalog::new(deps.pool.clone());
+    let learning_state = learning::LearningState::new(
+        learning::PgLearning::new(deps.pool.clone()),
+        Arc::new(catalog_db.clone()),
+        Arc::new(crate::ports::FreePlanOnly),
+        Arc::new(crate::ports::NoCertificates),
+    );
     Ok(OpenApiRouter::new()
-        .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db))))
+        .merge(accounts::router().with_state(accounts::AccountsState::new(accounts_db)))
+        .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
+        .merge(learning::router().with_state(learning_state)))
 }
 
 /// The token verifier plus the checks every authenticated request passes (blocked accounts).
@@ -85,5 +95,6 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
     vec![
         ("accounts", &accounts::MIGRATOR),
         ("catalog", &catalog::MIGRATOR),
+        ("learning", &learning::MIGRATOR),
     ]
 }

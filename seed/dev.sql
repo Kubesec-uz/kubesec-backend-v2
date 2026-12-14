@@ -1,0 +1,89 @@
+-- Development seed: neutral placeholder content only (spec §8.1). No real people, prices or
+-- statistics. Safe to run repeatedly (fixed ids, ON CONFLICT (id) DO NOTHING).
+-- Run after migrations: `make seed`.
+
+BEGIN;
+
+INSERT INTO catalog.courses
+  (id, slug, code, title, level, tag, cover, blurb, summary, description, topics, outcomes, authors,
+   status, price_plan, featured_rank, has_certificate, published_at)
+VALUES
+  ('01900000-0000-7000-8000-000000000001', 'namuna-kurs-1', 'NMN-101', '[KURS NOMI] 1', 1,
+   'practical', 'navy', '[QISQA TAVSIF]', '[XULOSA]', '[KURS HAQIDA]', ARRAY['[MAVZU]', '[MAVZU]'],
+   ARRAY['[NATIJA]', '[NATIJA]'], '[{"name": "[MUALLIF]", "role": "[LAVOZIM]"}]', 'published', 'free', 1,
+   true, now()),
+  ('01900000-0000-7000-8000-000000000002', 'namuna-kurs-2', 'NMN-201', '[KURS NOMI] 2', 2,
+   'cert-prep', 'blue', '[QISQA TAVSIF]', '[XULOSA]', '[KURS HAQIDA]', ARRAY['[MAVZU]'],
+   ARRAY['[NATIJA]'], '[{"name": "[MUALLIF]", "role": "[LAVOZIM]"}]', 'published', 'pro', 2, true, now()),
+  ('01900000-0000-7000-8000-000000000003', 'namuna-kurs-3', 'NMN-301', '[KURS NOMI] 3', 3,
+   'new', 'green', '[QISQA TAVSIF]', '[XULOSA]', '[KURS HAQIDA]', ARRAY['[MAVZU]'],
+   ARRAY['[NATIJA]'], '[]', 'published', 'team', NULL, true, now()),
+  ('01900000-0000-7000-8000-000000000004', 'namuna-qoralama', 'NMN-001', '[QORALAMA KURS]', 1,
+   'practical', 'amber', '[QISQA TAVSIF]', '', '', '{}', '{}', '[]', 'draft', 'free', NULL, false, NULL)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog.modules (id, course_id, position, title) VALUES
+  ('01900000-0000-7000-8001-000000000011', '01900000-0000-7000-8000-000000000001', 0, '[MODUL] 1'),
+  ('01900000-0000-7000-8001-000000000012', '01900000-0000-7000-8000-000000000001', 1, '[MODUL] 2'),
+  ('01900000-0000-7000-8001-000000000021', '01900000-0000-7000-8000-000000000002', 0, '[MODUL] 1'),
+  ('01900000-0000-7000-8001-000000000031', '01900000-0000-7000-8000-000000000003', 0, '[MODUL] 1')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog.lessons
+  (id, course_id, module_id, slug, kind, position, title, short_title, duration_seconds,
+   question_count, lab_template, body)
+VALUES
+  ('01900000-0000-7000-8002-000000000111', '01900000-0000-7000-8000-000000000001',
+   '01900000-0000-7000-8001-000000000011', 'kirish', 'video', 0, '[DARS] Kirish', NULL, 300, NULL, NULL, NULL),
+  ('01900000-0000-7000-8002-000000000112', '01900000-0000-7000-8000-000000000001',
+   '01900000-0000-7000-8001-000000000011', 'matn', 'text', 1, '[DARS] Matn', NULL, NULL, NULL, NULL,
+   '{"blocks": [{"type": "h2", "id": "bolim", "text": "[SARLAVHA]"}, {"type": "p", "content": ["[MATN] ", {"code": "kubectl get pods"}]}]}'),
+  ('01900000-0000-7000-8002-000000000121', '01900000-0000-7000-8000-000000000001',
+   '01900000-0000-7000-8001-000000000012', 'lab-01', 'lab', 0, '[LAB VAZIFASI]', 'Lab 01', NULL, NULL,
+   '[SHABLON]',
+   '{"name": "Lab 01 · [NOMI]", "description": "[VAZIFA]", "steps": [{"text": "[QADAM]", "command": "kubectl get pods"}], "hint": "[MASLAHAT]", "files": [{"name": "pod.yaml", "content": "apiVersion: v1\nkind: Pod\n"}]}'),
+  ('01900000-0000-7000-8002-000000000122', '01900000-0000-7000-8000-000000000001',
+   '01900000-0000-7000-8001-000000000012', 'test-01', 'quiz', 1, '[TEST]', NULL, NULL, 10, NULL, NULL),
+  ('01900000-0000-7000-8002-000000000211', '01900000-0000-7000-8000-000000000002',
+   '01900000-0000-7000-8001-000000000021', 'kirish', 'video', 0, '[DARS] Kirish', NULL, 420, NULL, NULL, NULL),
+  ('01900000-0000-7000-8002-000000000311', '01900000-0000-7000-8000-000000000003',
+   '01900000-0000-7000-8001-000000000031', 'kirish', 'video', 0, '[DARS] Kirish', NULL, 360, NULL, NULL, NULL)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog.paths (id, slug, kind, title, level, description, position, status) VALUES
+  ('01900000-0000-7000-8003-000000000001', 'namuna-kasb-treki', 'career', '[KASB TREKI]', 2, '[TAVSIF]', 1, 'published'),
+  ('01900000-0000-7000-8003-000000000002', 'namuna-oquv-yoli', 'path', '[OʻQUV YOʻLI]', 1, '[TAVSIF]', 2, 'published'),
+  ('01900000-0000-7000-8003-000000000003', 'namuna-sertifikat', 'cert', '[SERTIFIKAT YOʻLI]', 3, '[TAVSIF]', 3, 'published')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog.path_items (path_id, position, course_id) VALUES
+  ('01900000-0000-7000-8003-000000000001', 1, '01900000-0000-7000-8000-000000000002'),
+  ('01900000-0000-7000-8003-000000000002', 1, '01900000-0000-7000-8000-000000000001'),
+  ('01900000-0000-7000-8003-000000000003', 1, '01900000-0000-7000-8000-000000000003')
+ON CONFLICT (path_id, position) DO NOTHING;
+
+INSERT INTO catalog.doc_groups (id, slug, title, position) VALUES
+  ('01900000-0000-7000-8004-000000000001', 'asoslar', '[BOʻLIM]', 1)
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog.docs_pages (id, group_id, slug, label, title, lead, blocks, position, status) VALUES
+  ('01900000-0000-7000-8005-000000000001', '01900000-0000-7000-8004-000000000001', 'sahifa-1',
+   '[SAHIFA] 1', '[SARLAVHA]', '[LID]',
+   '[{"type": "h2", "id": "a", "text": "[SARLAVHA]"}, {"type": "p", "content": ["[MATN]"]}, {"type": "callout", "content": ["[ESLATMA]"]}]',
+   1, 'published'),
+  ('01900000-0000-7000-8005-000000000002', '01900000-0000-7000-8004-000000000001', 'sahifa-2',
+   '[SAHIFA] 2', '[SARLAVHA]', '[LID]', '[{"type": "code", "text": "kubectl get pods"}]', 2, 'published')
+ON CONFLICT (id) DO NOTHING;
+
+INSERT INTO catalog.articles
+  (id, slug, tag, title, excerpt, author_name, read_minutes, blocks, status, published_at)
+VALUES
+  ('01900000-0000-7000-8006-000000000001', 'namuna-maqola-1', 'security', '[MAQOLA SARLAVHASI] 1',
+   '[QISQA MAZMUN]', '[MUALLIF]', 5,
+   '[{"type": "h2", "text": "[SARLAVHA]"}, {"type": "p", "text": "[MATN]"}, {"type": "code", "text": "kubectl get pods"}]',
+   'published', now() - interval '2 days'),
+  ('01900000-0000-7000-8006-000000000002', 'namuna-maqola-2', 'kubernetes', '[MAQOLA SARLAVHASI] 2',
+   '[QISQA MAZMUN]', '[MUALLIF]', 3, '[{"type": "p", "text": "[MATN]"}]', 'published', now() - interval '1 day')
+ON CONFLICT (id) DO NOTHING;
+
+COMMIT;

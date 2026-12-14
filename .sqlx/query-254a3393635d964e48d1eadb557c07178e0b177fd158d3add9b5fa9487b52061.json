@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, slug, code, title, level, price_plan, status\n            FROM catalog.courses WHERE id = ANY($1)\n            ",
+  "query": "\n            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS \"lessons!\"\n            FROM catalog.courses c WHERE c.status = 'published'\n            ORDER BY coalesce(c.featured_rank, $1), c.id\n            LIMIT $2\n            ",
   "describe": {
     "columns": [
       {
@@ -79,11 +79,18 @@
             "name": "status"
           }
         }
+      },
+      {
+        "ordinal": 7,
+        "name": "lessons!",
+        "type_info": "Int8",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "Int4",
+        "Int8"
       ]
     },
     "nullable": [
@@ -93,8 +100,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "8bd5ab71b2d0703910bd15ff3cd3c77cddcb29282b2bd9f43f5c336410fb0727"
+  "hash": "254a3393635d964e48d1eadb557c07178e0b177fd158d3add9b5fa9487b52061"
 }

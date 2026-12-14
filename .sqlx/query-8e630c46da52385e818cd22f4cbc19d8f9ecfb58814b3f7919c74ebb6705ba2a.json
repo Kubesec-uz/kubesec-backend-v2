@@ -1,0 +1,37 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT\n              (SELECT count(*) FROM learning.enrollments WHERE user_id = $1) AS \"enrolled!\",\n              (SELECT count(*) FROM learning.enrollments\n                WHERE user_id = $1 AND completed_at IS NOT NULL) AS \"completed!\",\n              (SELECT count(*) FROM learning.lesson_progress\n                WHERE user_id = $1 AND lesson_kind = 'lab' AND status = 'completed') AS \"labs!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enrolled!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "completed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "labs!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "8e630c46da52385e818cd22f4cbc19d8f9ecfb58814b3f7919c74ebb6705ba2a"
+}

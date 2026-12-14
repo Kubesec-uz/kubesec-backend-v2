@@ -1,0 +1,70 @@
+//! What other modules may use (queries, events) and what this module needs from others (ports).
+
+use platform::outbox::DomainEvent;
+use platform::vocab::Plan;
+use serde::{Deserialize, Serialize};
+use utoipa::ToSchema;
+use uuid::Uuid;
+
+use catalog::domain::LessonKind;
+
+/// `lesson.completed`: a learner finished a lesson (emitted once per user and lesson).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LessonCompleted {
+    /// Learner.
+    pub user_id: Uuid,
+    /// Lesson.
+    pub lesson_id: Uuid,
+    /// Course of the lesson.
+    pub course_id: Uuid,
+    /// Kind of the lesson.
+    pub lesson_kind: LessonKind,
+    /// True when this lesson finished the whole course.
+    pub course_completed: bool,
+}
+
+impl DomainEvent for LessonCompleted {
+    const TYPE: &'static str = "lesson.completed";
+    fn aggregate(&self) -> String {
+        format!("lesson:{}", self.lesson_id)
+    }
+}
+
+/// Port: the user's current plan (implemented by billing; wired in `core-api`).
+#[async_trait::async_trait]
+pub trait Entitlements: Send + Sync + 'static {
+    /// The plan whose content the user may open now.
+    async fn plan(&self, user: Uuid) -> anyhow::Result<Plan>;
+}
+
+/// Port: how many certificates the user holds (implemented by certificates).
+#[async_trait::async_trait]
+pub trait CertificateCounter: Send + Sync + 'static {
+    /// Number of certificates.
+    async fn count(&self, user: Uuid) -> anyhow::Result<i64>;
+}
+
+/// Totals for profile statistics.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LearnerTotals {
+    /// Courses enrolled in.
+    pub courses_enrolled: i64,
+    /// Courses finished.
+    pub courses_completed: i64,
+    /// Lab lessons finished.
+    pub labs_completed: i64,
+}
+
+/// Learning reads for other modules.
+#[async_trait::async_trait]
+pub trait LearningQueries: Send + Sync + 'static {
+    /// Whether the user is enrolled in the course.
+    async fn is_enrolled(&self, user: Uuid, course: Uuid) -> anyhow::Result<bool>;
+    /// Whether the user finished every lesson of the course.
+    async fn course_completed(&self, user: Uuid, course: Uuid) -> anyhow::Result<bool>;
+    /// Totals for the profile page.
+    async fn totals(&self, user: Uuid) -> anyhow::Result<LearnerTotals>;
+    /// Number of enrolled learners per course (courses without learners are absent).
+    async fn enrollment_counts(&self, courses: &[Uuid]) -> anyhow::Result<Vec<(Uuid, i64)>>;
+}

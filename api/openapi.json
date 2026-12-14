@@ -303,6 +303,82 @@
         }
       }
     },
+    "/api/v1/courses/{slug}/labs/{lab_slug}": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Lab content of an enrolled course (the terminal comes from the lab orchestrator).",
+        "operationId": "lab",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lab_slug",
+            "in": "path",
+            "description": "Lab lesson slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course or lab, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/docs": {
       "get": {
         "tags": [
@@ -376,6 +452,180 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/enrollments": {
+      "post": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Enrols the caller in a published course their plan includes. `201` when created, `200` when\nthe enrolment already existed.",
+        "operationId": "enroll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already enrolled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrollment"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Enrolled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrollment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published course with this slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lessons/{id}/progress": {
+      "put": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Records progress. The first `completed` emits `lesson.completed`; finishing the last lesson\ncompletes the course.",
+        "operationId": "put_progress",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProgressRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Stored progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonProgress"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/me": {
@@ -472,6 +722,381 @@
           },
           "422": {
             "description": "Invalid or unknown fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/activity": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Daily activity for heatmaps, one entry per day of the range (at most 366 days).",
+        "operationId": "activity",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First day, `YYYY-MM-DD` (default: 29 days before `to`).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Last day, `YYYY-MM-DD` (default: today, UTC).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Days in order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ActivityDay"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bad dates or range",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/bookmarks/{course_slug}": {
+      "put": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Bookmarks a published course (idempotent).",
+        "operationId": "add_bookmark",
+        "parameters": [
+          {
+            "name": "course_slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Bookmarked"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published course with this slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Removes a bookmark (idempotent).",
+        "operationId": "remove_bookmark",
+        "parameters": [
+          {
+            "name": "course_slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (or was not bookmarked)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/learning": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "The caller's dashboard: courses, bookmarks, next lesson and totals.",
+        "operationId": "my_learning",
+        "responses": {
+          "200": {
+            "description": "Dashboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyLearning"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/learning/courses/{slug}": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "The caller's progress through an enrolled course.",
+        "operationId": "learn_course",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Learn page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LearnCourse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan no longer includes the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published course, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "One lesson of an enrolled course with its neighbours.",
+        "operationId": "lesson_view",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lesson_slug",
+            "in": "path",
+            "description": "Lesson slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course or lesson, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/recommendations": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "Courses to take next: published, not enrolled, at the caller's level or one above (rule in\n`docs/decisions.md`).",
+        "operationId": "recommendations",
+        "responses": {
+          "200": {
+            "description": "Up to 4 recommendations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Recommendation"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -636,6 +1261,33 @@
   },
   "components": {
     "schemas": {
+      "ActivityDay": {
+        "type": "object",
+        "description": "Learning actions on one day.",
+        "required": [
+          "date",
+          "level",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lessons started plus lessons completed that day."
+          },
+          "date": {
+            "type": "string",
+            "description": "Day, `YYYY-MM-DD` (UTC)."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Heatmap shade 0–3.",
+            "maximum": 3,
+            "minimum": 0
+          }
+        }
+      },
       "Article": {
         "type": "object",
         "description": "An article.",
@@ -1045,6 +1697,76 @@
           "Rust"
         ]
       },
+      "DashboardCourse": {
+        "type": "object",
+        "description": "A course on the dashboard.",
+        "required": [
+          "slug",
+          "plan",
+          "title",
+          "level",
+          "progress"
+        ],
+        "properties": {
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "maximum": 3,
+            "minimum": 1
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan needed."
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Completion 0–100.",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "DashboardStats": {
+        "type": "object",
+        "description": "Totals on the dashboard.",
+        "required": [
+          "videoSeconds",
+          "labSeconds",
+          "certificates",
+          "courses"
+        ],
+        "properties": {
+          "certificates": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Certificates earned."
+          },
+          "courses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Courses enrolled in."
+          },
+          "labSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Time in labs, seconds (reported by the lab orchestrator; 0 until it exists)."
+          },
+          "videoSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Video watched, seconds."
+          }
+        }
+      },
       "DocBlock": {
         "oneOf": [
           {
@@ -1266,6 +1988,45 @@
           }
         }
       },
+      "EnrollRequest": {
+        "type": "object",
+        "description": "Body of `POST /enrollments`.",
+        "required": [
+          "courseSlug"
+        ],
+        "properties": {
+          "courseSlug": {
+            "type": "string",
+            "description": "Course slug."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Enrollment": {
+        "type": "object",
+        "description": "An enrolment.",
+        "required": [
+          "courseSlug",
+          "startedAt"
+        ],
+        "properties": {
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the learner finished every lesson."
+          },
+          "courseSlug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "startedAt": {
+            "type": "string",
+            "description": "When the learner enrolled (RFC 3339)."
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid field.",
@@ -1329,6 +2090,248 @@
         ],
         "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
       },
+      "LabContent": {
+        "type": "object",
+        "description": "Content of a lab lesson.",
+        "required": [
+          "slug",
+          "lessonId",
+          "courseSlug",
+          "courseCode",
+          "name",
+          "title",
+          "description",
+          "steps",
+          "hint",
+          "files"
+        ],
+        "properties": {
+          "courseCode": {
+            "type": "string",
+            "description": "Course code for the breadcrumb."
+          },
+          "courseSlug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "description": {
+            "type": "string",
+            "description": "Task description."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabFile"
+            },
+            "description": "Files opened in the editor."
+          },
+          "hint": {
+            "type": "string",
+            "description": "Hint."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Breadcrumb name."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Lesson slug of the lab."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabStep"
+            },
+            "description": "Steps."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lab template the lab-orchestrator starts (`null` until set)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Task title."
+          }
+        }
+      },
+      "LabFile": {
+        "type": "object",
+        "description": "A file shown in the lab editor.",
+        "required": [
+          "name",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "string",
+            "description": "File content."
+          },
+          "name": {
+            "type": "string",
+            "description": "File name."
+          }
+        }
+      },
+      "LabStep": {
+        "type": "object",
+        "description": "One step of a lab.",
+        "required": [
+          "text",
+          "command"
+        ],
+        "properties": {
+          "command": {
+            "type": "string",
+            "description": "The command that does it."
+          },
+          "text": {
+            "type": "string",
+            "description": "What to do."
+          }
+        }
+      },
+      "LearnCourse": {
+        "type": "object",
+        "description": "The learn page of a course.",
+        "required": [
+          "slug",
+          "code",
+          "title",
+          "progress",
+          "modules"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Course code."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearnModule"
+            },
+            "description": "Modules."
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Completion 0–100.",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "LearnItem": {
+        "type": "object",
+        "description": "A lesson on the learn page.",
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "title",
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "description": "Whether the caller finished it."
+          },
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Video length in seconds."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id (for `PUT /lessons/{id}/progress`)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LessonKind",
+            "description": "Kind."
+          },
+          "questionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of questions."
+          },
+          "short": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name for \"next: …\" links; `null` means use the title."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "LearnModule": {
+        "type": "object",
+        "description": "A module on the learn page.",
+        "required": [
+          "id",
+          "title",
+          "progress",
+          "started",
+          "items"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Module id."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LearnItem"
+            },
+            "description": "Lessons in order."
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Completion 0–100.",
+            "minimum": 0
+          },
+          "started": {
+            "type": "boolean",
+            "description": "At least one lesson finished."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
       "LessonKind": {
         "type": "string",
         "description": "Lesson kind.",
@@ -1388,6 +2391,105 @@
           "title": {
             "type": "string",
             "description": "Title."
+          }
+        }
+      },
+      "LessonProgress": {
+        "type": "object",
+        "description": "Progress of one lesson.",
+        "required": [
+          "lessonId",
+          "status",
+          "secondsWatched",
+          "positionSeconds"
+        ],
+        "properties": {
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the lesson was completed."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "positionSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Player position."
+          },
+          "secondsWatched": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds watched."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProgressStatus",
+            "description": "Status."
+          }
+        }
+      },
+      "LessonView": {
+        "type": "object",
+        "description": "A lesson page.",
+        "required": [
+          "lesson",
+          "module",
+          "positionSeconds",
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "description": "Content of a text lesson; empty for other kinds."
+          },
+          "lesson": {
+            "$ref": "#/components/schemas/LearnItem",
+            "description": "The lesson."
+          },
+          "module": {
+            "$ref": "#/components/schemas/ModuleRef",
+            "description": "Its module."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LearnItem",
+                "description": "Next lesson in course order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "playback": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Signed video URL from the media service; `null` until it exists."
+          },
+          "positionSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Where the player stopped last time."
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LearnItem",
+                "description": "Previous lesson in course order."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -1492,6 +2594,101 @@
           "title": {
             "type": "string",
             "description": "Title."
+          }
+        }
+      },
+      "ModuleRef": {
+        "type": "object",
+        "description": "A module reference.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Module id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "MyLearning": {
+        "type": "object",
+        "description": "The learner dashboard.",
+        "required": [
+          "active",
+          "done",
+          "saved",
+          "stats"
+        ],
+        "properties": {
+          "active": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCourse"
+            },
+            "description": "Courses in progress, most recently active first."
+          },
+          "done": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCourse"
+            },
+            "description": "Finished courses."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NextLesson",
+                "description": "Where to continue."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "saved": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DashboardCourse"
+            },
+            "description": "Bookmarked courses."
+          },
+          "stats": {
+            "$ref": "#/components/schemas/DashboardStats",
+            "description": "Totals."
+          }
+        }
+      },
+      "NextLesson": {
+        "type": "object",
+        "description": "The lesson to continue with.",
+        "required": [
+          "courseSlug",
+          "lessonSlug",
+          "title",
+          "moduleTitle"
+        ],
+        "properties": {
+          "courseSlug": {
+            "type": "string",
+            "description": "Course slug."
+          },
+          "lessonSlug": {
+            "type": "string",
+            "description": "Lesson slug."
+          },
+          "moduleTitle": {
+            "type": "string",
+            "description": "Module title."
+          },
+          "title": {
+            "type": "string",
+            "description": "Lesson title."
           }
         }
       },
@@ -1740,6 +2937,86 @@
             "description": "URI that identifies the problem type."
           }
         }
+      },
+      "ProgressRequest": {
+        "type": "object",
+        "description": "Body of `PUT /lessons/{id}/progress`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "positionSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Player position (0–86400)."
+          },
+          "secondsWatched": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Seconds watched so far (0–86400); only grows."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ProgressStatus",
+            "description": "`started` or `completed` (completed is final)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ProgressStatus": {
+        "type": "string",
+        "description": "Progress of one lesson.",
+        "enum": [
+          "Started",
+          "Completed"
+        ]
+      },
+      "Recommendation": {
+        "type": "object",
+        "description": "A recommendation on the dashboard.",
+        "required": [
+          "kind",
+          "title",
+          "level"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/RecommendationKind",
+            "description": "Kind."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "maximum": 3,
+            "minimum": 1
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Course slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "RecommendationKind": {
+        "type": "string",
+        "description": "Kind of a recommendation.",
+        "enum": [
+          "Course",
+          "Lab",
+          "Path"
+        ]
       },
       "Settings": {
         "type": "object",

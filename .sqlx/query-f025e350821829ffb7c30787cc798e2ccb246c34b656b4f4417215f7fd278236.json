@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT lesson_id, status, seconds_watched, position_seconds\n            FROM learning.lesson_progress WHERE user_id = $1 AND course_id = $2\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lesson_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "learning.lesson_progress",
+            "name": "lesson_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "learning.lesson_progress",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "seconds_watched",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "learning.lesson_progress",
+            "name": "seconds_watched"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "position_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "learning.lesson_progress",
+            "name": "position_seconds"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f025e350821829ffb7c30787cc798e2ccb246c34b656b4f4417215f7fd278236"
+}

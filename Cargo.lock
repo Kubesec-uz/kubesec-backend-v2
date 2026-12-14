@@ -628,16 +628,20 @@ version = "0.1.0"
 dependencies = [
  "accounts",
  "anyhow",
+ "async-trait",
  "axum",
  "catalog",
+ "learning",
  "platform",
  "redis",
+ "secrecy",
  "serde_json",
  "sqlx",
  "tokio",
  "tracing",
  "utoipa",
  "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]
@@ -1823,7 +1827,20 @@ checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
 name = "learning"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "catalog",
  "platform",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]

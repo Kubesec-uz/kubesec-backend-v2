@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT coalesce(sum(seconds_watched), 0)::bigint AS \"seconds!\"\n            FROM learning.lesson_progress WHERE user_id = $1 AND lesson_kind = 'video'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "seconds!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "11dd8da9ef508760d178a993aab82b67583ca6c01c4b0d8b7dc96be1dd7b1ae5"
+}

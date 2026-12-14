@@ -14,6 +14,9 @@ workspace = true
 platform.workspace = true
 accounts.workspace = true
 catalog.workspace = true
+learning.workspace = true
+async-trait.workspace = true
+uuid.workspace = true
 tokio.workspace = true
 axum.workspace = true
 utoipa.workspace = true
@@ -26,3 +29,6 @@ redis.workspace = true
 
 [dev-dependencies]
 platform = { workspace = true, features = ["test-support"] }
+catalog = { workspace = true, features = ["test-support"] }
+secrecy.workspace = true
+serde_json.workspace = true
