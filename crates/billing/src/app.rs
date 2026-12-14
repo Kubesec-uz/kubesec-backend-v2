@@ -4,12 +4,13 @@ use platform::outbox::DomainEvent;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
+use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::domain::{Period, Provider};
 
 /// An order was paid (a provider transaction was performed).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentSucceeded {
     /// Order.
@@ -34,7 +35,7 @@ impl DomainEvent for PaymentSucceeded {
 }
 
 /// A paid order was refunded (Payme cancel after perform).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct PaymentRefunded {
     /// Order.
@@ -55,7 +56,7 @@ impl DomainEvent for PaymentRefunded {
 }
 
 /// A user's paid time or plan changed.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct SubscriptionChanged {
     /// User.
@@ -64,6 +65,7 @@ pub struct SubscriptionChanged {
     pub plan: Plan,
     /// End of the paid time; `null` without paid orders.
     #[serde(with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
     pub current_period_end: Option<OffsetDateTime>,
 }
 

@@ -1,0 +1,127 @@
+{
+  "$defs": {
+    "Actor": {
+      "description": "Who caused the event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "provider"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Provider": {
+      "description": "Payment provider.",
+      "enum": [
+        "Payme",
+        "Click"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "urn:kubesec:event:payment.refunded:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outbox event envelope { id, type, version, occurredAt, actor, data } (spec §6).",
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/Actor"
+    },
+    "data": {
+      "description": "A paid order was refunded (Payme cancel after perform).",
+      "properties": {
+        "amountTiyin": {
+          "description": "Amount.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "orderId": {
+          "description": "Order.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "provider": {
+          "$ref": "#/$defs/Provider",
+          "description": "Provider."
+        },
+        "userId": {
+          "description": "Buyer.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "orderId",
+        "userId",
+        "amountTiyin",
+        "provider"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Event id (UUIDv7); consumers dedupe by it.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "payment.refunded"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "actor",
+    "data"
+  ],
+  "title": "payment.refunded (version 1)",
+  "type": "object"
+}

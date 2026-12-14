@@ -1,0 +1,102 @@
+{
+  "$defs": {
+    "Actor": {
+      "description": "Who caused the event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "provider"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "urn:kubesec:event:user.registered:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outbox event envelope { id, type, version, occurredAt, actor, data } (spec §6).",
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/Actor"
+    },
+    "data": {
+      "description": "`user.registered`: a profile was created on the user's first API call. Carries only the id\n(PII minimization, spec §9); consumers read the profile through [`AccountsQueries`].",
+      "properties": {
+        "userId": {
+          "description": "Keycloak user id.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Event id (UUIDv7); consumers dedupe by it.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "user.registered"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "actor",
+    "data"
+  ],
+  "title": "user.registered (version 1)",
+  "type": "object"
+}

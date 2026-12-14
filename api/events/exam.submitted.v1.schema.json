@@ -1,0 +1,131 @@
+{
+  "$defs": {
+    "Actor": {
+      "description": "Who caused the event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "provider"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "urn:kubesec:event:exam.submitted:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outbox event envelope { id, type, version, occurredAt, actor, data } (spec §6).",
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/Actor"
+    },
+    "data": {
+      "description": "`exam.submitted`: an attempt was graded.",
+      "properties": {
+        "attemptId": {
+          "description": "Attempt.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "courseId": {
+          "description": "Course of the exam.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "examId": {
+          "description": "Exam.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "passed": {
+          "description": "Whether the attempt passed.",
+          "type": "boolean"
+        },
+        "scorePercent": {
+          "description": "Score in percent.",
+          "format": "int32",
+          "type": "integer"
+        },
+        "userId": {
+          "description": "Learner.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId",
+        "examId",
+        "courseId",
+        "attemptId",
+        "scorePercent",
+        "passed"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Event id (UUIDv7); consumers dedupe by it.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "exam.submitted"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "actor",
+    "data"
+  ],
+  "title": "exam.submitted (version 1)",
+  "type": "object"
+}

@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "Actor": {
+      "description": "Who caused the event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "provider"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "urn:kubesec:event:thread.replied:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outbox event envelope { id, type, version, occurredAt, actor, data } (spec §6).",
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/Actor"
+    },
+    "data": {
+      "description": "`thread.replied`: someone other than the thread's author commented on a thread.",
+      "properties": {
+        "commentId": {
+          "description": "The new comment.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "replierId": {
+          "description": "Author of the comment.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "threadAuthorId": {
+          "description": "Author of the thread (to be notified).",
+          "format": "uuid",
+          "type": "string"
+        },
+        "threadId": {
+          "description": "Thread id.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "threadId",
+        "threadAuthorId",
+        "commentId",
+        "replierId"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Event id (UUIDv7); consumers dedupe by it.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "thread.replied"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "actor",
+    "data"
+  ],
+  "title": "thread.replied (version 1)",
+  "type": "object"
+}

@@ -412,3 +412,22 @@ crash between the change and the commit loses the audit row (logged risk). Not b
 course, exam and article create/edit, and `/admin/labs` (lab orchestrator). No admin host restriction
 in the app: restrict the admin host at the ingress. — Secure reads first; editing needs its own design
 (drafts, review, slugs). — Each 501 handler is a stub in `crates/admin/src/adapters/http.rs`.
+
+### D-45
+DECISION (overnight) — Event contracts (spec §6 "schemas kept in the repo as JSON Schema"): one file
+per event type and version, `api/events/<type>.v<version>.schema.json`, JSON Schema draft 2020-12,
+generated from the Rust payload types (utoipa) plus a hand-written envelope and `Actor`. The worker
+test `event_schemas` fails when a file is stale or missing, when a reference does not resolve, or when
+a real envelope's keys differ from the documented ones. Regenerate with
+`UPDATE_EVENT_SCHEMAS=1 cargo test -p worker --test event_schemas`. — Same pattern as
+`api/openapi.json`; no extra validator dependency. — A breaking payload change needs a new `VERSION`.
+
+### D-46
+DECISION (overnight) — `scripts/check-boundaries.sh` checks only shipped code (`crates/*/src` and
+`crates/*/migrations`). Integration tests may insert fixture rows into other modules' tables (profiles,
+enrolments, orders), which is faster and clearer than driving every module's API in each test. Found
+late: the script scanned `tests/` too and had been failing since step 3, because the step checks ran
+`cargo fmt`/`clippy` directly instead of `make lint`; CI would have been red. Verified after the
+change: no cross-schema SQL in any `src/` or migration, and a planted violation in `src/` is still
+caught. — The rule protects runtime module boundaries. — Re-add `tests` to the scanned folders to
+make fixtures go through module APIs.

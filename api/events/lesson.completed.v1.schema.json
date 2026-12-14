@@ -1,0 +1,134 @@
+{
+  "$defs": {
+    "Actor": {
+      "description": "Who caused the event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "provider"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "LessonKind": {
+      "description": "Lesson kind.",
+      "enum": [
+        "Video",
+        "Text",
+        "Lab",
+        "Quiz"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "urn:kubesec:event:lesson.completed:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outbox event envelope { id, type, version, occurredAt, actor, data } (spec §6).",
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/Actor"
+    },
+    "data": {
+      "description": "`lesson.completed`: a learner finished a lesson (emitted once per user and lesson).",
+      "properties": {
+        "courseCompleted": {
+          "description": "True when this lesson finished the whole course.",
+          "type": "boolean"
+        },
+        "courseId": {
+          "description": "Course of the lesson.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "lessonId": {
+          "description": "Lesson.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "lessonKind": {
+          "$ref": "#/$defs/LessonKind",
+          "description": "Kind of the lesson."
+        },
+        "userId": {
+          "description": "Learner.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId",
+        "lessonId",
+        "courseId",
+        "lessonKind",
+        "courseCompleted"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Event id (UUIDv7); consumers dedupe by it.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "lesson.completed"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "actor",
+    "data"
+  ],
+  "title": "lesson.completed (version 1)",
+  "type": "object"
+}

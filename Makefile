@@ -81,6 +81,10 @@ test-clean: ## Remove the reusable test containers
 openapi: ## Regenerate api/openapi.json
 	UPDATE_OPENAPI=1 $(CARGO) test -p core-api --test openapi committed_openapi_is_current
 
+.PHONY: event-schemas
+event-schemas: ## Regenerate api/events/*.schema.json (event contracts)
+	UPDATE_EVENT_SCHEMAS=1 $(CARGO) test -p worker --test event_schemas committed_event_schemas_are_current
+
 .PHONY: sqlx-prepare
 sqlx-prepare: migrate ## Refresh .sqlx query data from the compose database
 	@$(LOAD_ENV) $(CARGO) sqlx prepare --workspace --database-url "$$KUBESEC_DATABASE_URL" -- --all-targets --all-features
