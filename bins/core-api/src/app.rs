@@ -32,7 +32,10 @@ impl std::fmt::Debug for Deps {
 
 /// Every module's OpenAPI paths and schemas (no state needed).
 pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
-    vec![catalog::router().split_for_parts().1]
+    vec![
+        accounts::router().split_for_parts().1,
+        catalog::router().split_for_parts().1,
+    ]
 }
 
 /// Every module's router with its state.
@@ -40,6 +43,14 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
     let catalog_db = catalog::PgCatalog::new(deps.pool.clone());
     Ok(OpenApiRouter::new()
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db))))
+}
+
+/// The token verifier plus the checks every authenticated request passes (blocked accounts).
+fn authenticator(deps: &Deps) -> Authenticator {
+    let accounts = accounts::PgAccounts::new(deps.pool.clone());
+    deps.auth
+        .clone()
+        .with_gate(Arc::new(accounts::BlockedAccountGate(accounts)))
 }
 
 /// The complete HTTP application.
@@ -52,7 +63,7 @@ pub fn router(deps: &Deps) -> anyhow::Result<Router> {
     let app = Router::new()
         .merge(health_router(checks))
         .merge(api)
-        .layer(platform::auth::layer(deps.auth.clone()));
+        .layer(platform::auth::layer(authenticator(deps)));
     let settings = HttpSettings {
         cors_allowed_origins: deps.config.cors_allowed_origins.clone(),
         ..HttpSettings::default()
@@ -71,5 +82,8 @@ pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
 
 /// Module migrators in a stable order.
 pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
-    vec![("catalog", &catalog::MIGRATOR)]
+    vec![
+        ("accounts", &accounts::MIGRATOR),
+        ("catalog", &catalog::MIGRATOR),
+    ]
 }

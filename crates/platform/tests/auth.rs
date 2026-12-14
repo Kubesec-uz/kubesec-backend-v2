@@ -245,3 +245,53 @@ async fn extractors_answer_401_403_with_problem_json() {
         StatusCode::UNAUTHORIZED
     );
 }
+
+/// Rejects one user id, as the accounts module does for blocked accounts.
+struct BlockOne(Uuid);
+
+impl platform::auth::UserGate for BlockOne {
+    fn admit<'a>(
+        &'a self,
+        user: &'a AuthUser,
+    ) -> futures::future::BoxFuture<'a, Result<(), platform::error::ApiError>> {
+        let blocked = user.id == self.0;
+        Box::pin(async move {
+            if blocked {
+                Err(platform::error::ApiError::AccountBlocked)
+            } else {
+                Ok(())
+            }
+        })
+    }
+}
+
+#[tokio::test]
+async fn gate_rejects_blocked_users_on_every_authenticated_extractor() {
+    let issuer = TestIssuer::default();
+    let blocked = Uuid::new_v4();
+    let auth = issuer
+        .authenticator()
+        .with_gate(Arc::new(BlockOne(blocked)));
+    let app = Router::new()
+        .route(
+            "/me",
+            get(|user: AuthUser| async move { user.id.to_string() }),
+        )
+        .route(
+            "/maybe",
+            get(|MaybeUser(user): MaybeUser| async move { format!("{}", user.is_some()) }),
+        )
+        .route("/admin", get(|_: AdminUser| async { "ok" }))
+        .layer(platform::auth::layer(auth));
+    let client = TestClient::new(app);
+
+    let blocked_token = issuer.token(blocked, &["student", "kubesec-admin"]);
+    for uri in ["/me", "/maybe", "/admin"] {
+        let res = client.get(uri, Some(&blocked_token)).await;
+        assert_eq!(res.status, StatusCode::FORBIDDEN, "{uri}");
+        assert_eq!(res.json["code"], "account-blocked", "{uri}");
+    }
+    let other = issuer.token(Uuid::new_v4(), &["student"]);
+    assert_eq!(client.get("/me", Some(&other)).await.status, StatusCode::OK);
+    assert_eq!(client.get("/maybe", None).await.body, b"false");
+}

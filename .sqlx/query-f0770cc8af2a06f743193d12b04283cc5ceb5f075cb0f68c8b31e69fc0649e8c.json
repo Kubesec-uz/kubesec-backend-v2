@@ -1,0 +1,136 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, email, display_name, headline, city, github_username, skills, locale,\n                   profile_public, created_at\n            FROM accounts.profiles WHERE id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "headline",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "headline"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "city",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "github_username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "github_username"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "skills",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "skills"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "locale"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "profile_public",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "profile_public"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "f0770cc8af2a06f743193d12b04283cc5ceb5f075cb0f68c8b31e69fc0649e8c"
+}

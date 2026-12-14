@@ -12,6 +12,7 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+accounts.workspace = true
 catalog.workspace = true
 tokio.workspace = true
 axum.workspace = true

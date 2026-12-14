@@ -11,6 +11,7 @@ pub mod error;
 pub mod http;
 pub mod outbox;
 pub mod pagination;
+pub mod patch;
 pub mod telemetry;
 pub mod time_fmt;
 pub mod vocab;

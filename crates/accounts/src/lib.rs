@@ -1,1 +1,19 @@
-//! accounts module.
+//! Accounts module (spec §4.1): profile data and settings. Identity itself (passwords, 2FA,
+//! sessions, roles) lives in Keycloak.
+//!
+//! Other modules use [`app`] only; `core-api` uses the re-exports to wire storage and routes.
+#![forbid(unsafe_code)]
+
+pub mod app;
+pub mod domain;
+
+mod adapters;
+
+pub use adapters::db::{BlockedAccountGate, PgAccounts};
+pub use adapters::http::{AccountsState, router};
+
+/// Schema of this module.
+pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("accounts");
+
+/// Migrations of the `accounts` schema (tracked in `accounts._sqlx_migrations`).
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();

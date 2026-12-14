@@ -113,11 +113,22 @@ pub trait TokenVerifier: Send + Sync + 'static {
     ) -> futures::future::BoxFuture<'a, Result<AuthUser, AuthError>>;
 }
 
+/// A check run after a token is verified, before any handler sees the user (for example: the
+/// account is blocked). Return an error to reject the request.
+pub trait UserGate: Send + Sync + 'static {
+    /// Admits or rejects the verified caller.
+    fn admit<'a>(
+        &'a self,
+        user: &'a AuthUser,
+    ) -> futures::future::BoxFuture<'a, Result<(), ApiError>>;
+}
+
 /// Shared authentication state, put into request extensions by [`layer`].
 #[derive(Clone)]
 pub struct Authenticator {
     verifier: Arc<dyn TokenVerifier>,
     admin_role: Arc<str>,
+    gate: Option<Arc<dyn UserGate>>,
 }
 
 impl std::fmt::Debug for Authenticator {
@@ -134,7 +145,14 @@ impl Authenticator {
         Self {
             verifier,
             admin_role: admin_role.into(),
+            gate: None,
         }
+    }
+
+    /// Adds a check that runs for every authenticated request.
+    pub fn with_gate(mut self, gate: Arc<dyn UserGate>) -> Self {
+        self.gate = Some(gate);
+        self
     }
 
     /// The realm role that admin endpoints require.
@@ -174,13 +192,17 @@ async fn authenticate(parts: &Parts) -> Result<AuthUser, ApiError> {
         ApiError::Internal(anyhow::anyhow!("authenticator layer is not installed"))
     })?;
     let token = bearer(parts).map_err(|_| ApiError::Unauthorized)?;
-    auth.verify(token).await.map_err(|err| match err {
+    let user = auth.verify(token).await.map_err(|err| match err {
         AuthError::JwksUnavailable(detail) => ApiError::Unavailable(detail),
         other => {
             tracing::debug!(error = %other, "token rejected");
             ApiError::Unauthorized
         }
-    })
+    })?;
+    if let Some(gate) = &auth.gate {
+        gate.admit(&user).await?;
+    }
+    Ok(user)
 }
 
 impl<S: Send + Sync> FromRequestParts<S> for AuthUser {

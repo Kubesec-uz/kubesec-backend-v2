@@ -378,6 +378,216 @@
         }
       }
     },
+    "/api/v1/me": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "The caller's profile; created on the first call.",
+        "operationId": "get_me",
+        "responses": {
+          "200": {
+            "description": "Profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Account blocked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Updates the caller's profile.",
+        "operationId": "patch_me",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMe"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated profile",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/settings": {
+      "get": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "The caller's settings.",
+        "operationId": "get_settings",
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Updates the caller's settings.",
+        "operationId": "patch_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown field or locale",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/paths": {
       "get": {
         "tags": [
@@ -1181,6 +1391,83 @@
           }
         }
       },
+      "Locale": {
+        "type": "string",
+        "description": "Interface language.",
+        "enum": [
+          "Uz",
+          "Ru",
+          "En"
+        ]
+      },
+      "Me": {
+        "type": "object",
+        "description": "The signed-in user's profile.",
+        "required": [
+          "id",
+          "displayName",
+          "skills",
+          "joinedAt",
+          "roles"
+        ],
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "City."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail (from Keycloak)."
+          },
+          "githubUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "GitHub username."
+          },
+          "headline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "One-line headline."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
+          },
+          "joinedAt": {
+            "type": "string",
+            "description": "Profile creation time (RFC 3339)."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Realm roles from the access token, sorted."
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Skills."
+          }
+        }
+      },
       "ModuleOutline": {
         "type": "object",
         "description": "A module in a course outline.",
@@ -1453,6 +1740,94 @@
             "description": "URI that identifies the problem type."
           }
         }
+      },
+      "Settings": {
+        "type": "object",
+        "description": "Account settings.",
+        "required": [
+          "locale",
+          "profilePublic"
+        ],
+        "properties": {
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Interface language."
+          },
+          "profilePublic": {
+            "type": "boolean",
+            "description": "Whether other users may see the profile."
+          }
+        }
+      },
+      "UpdateMe": {
+        "type": "object",
+        "description": "Profile changes. Absent fields are kept; `null` or `\"\"` clears an optional field.",
+        "properties": {
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 80 characters."
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1–80 characters."
+          },
+          "githubUsername": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A GitHub username."
+          },
+          "headline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 120 characters."
+          },
+          "skills": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Up to 20 skills of 1–40 characters; duplicates are dropped."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateSettings": {
+        "type": "object",
+        "description": "Settings changes; absent fields are kept.",
+        "properties": {
+          "locale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Locale",
+                "description": "Interface language."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profilePublic": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether other users may see the profile."
+          }
+        },
+        "additionalProperties": false
       }
     },
     "securitySchemes": {
