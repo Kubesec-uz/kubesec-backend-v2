@@ -390,6 +390,93 @@
         }
       }
     },
+    "/api/v1/checkout": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Creates an order and returns the provider checkout link. Repeating the request with the same\n`Idempotency-Key` returns the same order (200).",
+        "operationId": "checkout",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "8–128 characters; one key per purchase attempt",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckoutRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Same key: the existing order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Order created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckoutResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Plan not on sale, invalid body or key reused for another purchase",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/courses": {
       "get": {
         "tags": [
@@ -1629,6 +1716,45 @@
         ]
       }
     },
+    "/api/v1/me/orders": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "The caller's orders, newest first (at most 100).",
+        "operationId": "my_orders",
+        "responses": {
+          "200": {
+            "description": "Orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/MyOrder"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/recommendations": {
       "get": {
         "tags": [
@@ -1804,6 +1930,42 @@
         ]
       }
     },
+    "/api/v1/me/subscription": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "The caller's subscription (derived from paid orders; no automatic renewal).",
+        "operationId": "my_subscription",
+        "responses": {
+          "200": {
+            "description": "Subscription",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Subscription"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/paths": {
       "get": {
         "tags": [
@@ -1838,6 +2000,148 @@
           },
           "400": {
             "description": "Unknown kind",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/plans": {
+      "get": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Plans and prices (public).",
+        "operationId": "plans",
+        "responses": {
+          "200": {
+            "description": "Plans in display order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlanCard"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/click/complete": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Click SHOP API Complete (`action = 1`).",
+        "operationId": "click_complete",
+        "requestBody": {
+          "description": "Click Complete fields",
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Click response (`error` 0 on success)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "Click is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/click/prepare": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Click SHOP API Prepare (`action = 0`; form-urlencoded, MD5 `sign_string`). Click errors are\nin the body's `error` / `error_note`.",
+        "operationId": "click_prepare",
+        "requestBody": {
+          "description": "Click Prepare fields",
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Click response (`error` 0 on success)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "Click is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/payme": {
+      "post": {
+        "tags": [
+          "billing"
+        ],
+        "summary": "Payme Merchant API endpoint (JSON-RPC 2.0, HTTP Basic auth). Always answers 200 with\n`result` or `error` (see the Payme docs); 503 when Payme is not configured.",
+        "operationId": "payme_webhook",
+        "requestBody": {
+          "description": "JSON-RPC request from Payme",
+          "content": {
+            "application/json": {
+              "schema": {}
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "JSON-RPC response (`result` or `error`)",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          },
+          "503": {
+            "description": "Payme is not configured",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2311,6 +2615,60 @@
           "role": {
             "type": "string",
             "description": "Role or position."
+          }
+        }
+      },
+      "CheckoutRequest": {
+        "type": "object",
+        "description": "Body of `POST /checkout`.",
+        "required": [
+          "plan",
+          "period",
+          "provider"
+        ],
+        "properties": {
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "Billing period."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan to buy (`pro` or `team`)."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Payment provider."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CheckoutResponse": {
+        "type": "object",
+        "description": "Where to send the buyer.",
+        "required": [
+          "orderId",
+          "amountTiyin",
+          "provider",
+          "redirectUrl"
+        ],
+        "properties": {
+          "amountTiyin": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Amount in tiyin."
+          },
+          "orderId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Order id."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Provider."
+          },
+          "redirectUrl": {
+            "type": "string",
+            "description": "Provider checkout page; the browser goes there."
           }
         }
       },
@@ -3719,6 +4077,58 @@
           }
         }
       },
+      "MyOrder": {
+        "type": "object",
+        "description": "An order of the caller.",
+        "required": [
+          "id",
+          "plan",
+          "period",
+          "provider",
+          "amountTiyin",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "amountTiyin": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Amount in tiyin."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Created (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Order id."
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Paid (RFC 3339); `null` unless paid or refunded."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "Period."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Provider."
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus",
+            "description": "Status."
+          }
+        }
+      },
       "MyStats": {
         "type": "object",
         "description": "Profile statistics.",
@@ -3780,6 +4190,16 @@
             "description": "Lesson title."
           }
         }
+      },
+      "OrderStatus": {
+        "type": "string",
+        "description": "Order status. `pending → paid | cancelled`, `paid → refunded`.",
+        "enum": [
+          "Pending",
+          "Paid",
+          "Cancelled",
+          "Refunded"
+        ]
       },
       "Page_ArticleCard": {
         "type": "object",
@@ -3974,6 +4394,14 @@
           "Cert"
         ]
       },
+      "Period": {
+        "type": "string",
+        "description": "Billing period of a price or order.",
+        "enum": [
+          "Monthly",
+          "Yearly"
+        ]
+      },
       "Plan": {
         "type": "string",
         "description": "Subscription plan tier. Course access: `free` courses are open to everyone, `pro` courses\nneed `pro` or `team`, `team` courses need `team`.",
@@ -3982,6 +4410,59 @@
           "Pro",
           "Team"
         ]
+      },
+      "PlanCard": {
+        "type": "object",
+        "description": "A plan as the pricing page shows it.",
+        "required": [
+          "code",
+          "name",
+          "features",
+          "prices"
+        ],
+        "properties": {
+          "code": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan code."
+          },
+          "features": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Feature lines."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "prices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanPrice"
+            },
+            "description": "Prices; empty for `free` and for plans not on sale."
+          }
+        }
+      },
+      "PlanPrice": {
+        "type": "object",
+        "description": "A price of a plan.",
+        "required": [
+          "period",
+          "amountTiyin"
+        ],
+        "properties": {
+          "amountTiyin": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Price in tiyin."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "Billing period."
+          }
+        }
       },
       "Problem": {
         "type": "object",
@@ -4063,6 +4544,14 @@
         "enum": [
           "Started",
           "Completed"
+        ]
+      },
+      "Provider": {
+        "type": "string",
+        "description": "Payment provider.",
+        "enum": [
+          "Payme",
+          "Click"
         ]
       },
       "Recommendation": {
@@ -4148,6 +4637,70 @@
             "description": "Whether other users may see the profile."
           }
         }
+      },
+      "Subscription": {
+        "type": "object",
+        "description": "The caller's subscription.",
+        "required": [
+          "plan",
+          "status"
+        ],
+        "properties": {
+          "currentPeriodEnd": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of the paid time (RFC 3339)."
+          },
+          "paidPlan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Plan",
+                "description": "Plan of the latest paid order; `null` when nothing was paid."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "period": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Period",
+                "description": "Period of the latest paid order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan the caller has now (`free` unless active)."
+          },
+          "priceTiyin": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Current price of the paid plan and period in tiyin; `null` when not on sale."
+          },
+          "status": {
+            "$ref": "#/components/schemas/SubscriptionStatus",
+            "description": "Status."
+          }
+        }
+      },
+      "SubscriptionStatus": {
+        "type": "string",
+        "description": "Subscription status.",
+        "enum": [
+          "None",
+          "Active",
+          "Expired"
+        ]
       },
       "UpdateMe": {
         "type": "object",

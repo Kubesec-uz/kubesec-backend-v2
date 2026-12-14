@@ -6,7 +6,7 @@
 | 1. Skeleton | done | platform crate, core-api/worker binaries, compose, realm, CI, Dependabot. Image built and smoke-tested with Podman (see below) |
 | 2. catalog + learning + accounts | done | 3 modules, migrations, seed, OpenAPI, unit + integration + end-to-end tests |
 | 3. assessment + gamification + certificates | done | Exams and attempts, KUBE ledger + achievements + Redis leaderboards, certificates with typst PDFs in S3/MinIO and public verification; worker consumers and jobs (D-30–D-35) |
-| 4. billing (Payme, Click) | not started | |
+| 4. billing (Payme, Click) | done | Plans, checkout with Idempotency-Key, orders, derived subscriptions, entitlements; Payme Merchant API (all 6 methods, verified against the official docs) and Click Prepare/Complete (from Click's reference code, unverified); 3 ignored "verify this" tests (D-36–D-39) |
 | 5. community, notifications, admin | not started | |
 
 ## Checks after step 2
@@ -33,6 +33,18 @@
 - `cargo audit` — exit 0; 7 allowed "unmaintained" warnings (chrono via testcontainers; bincode,
   paste, rustybuzz, ttf-parser, unsafe-libyaml, yaml-rust via typst)
 - `api/openapi.json` — regenerated and current
+
+## Checks after step 4
+
+- `cargo fmt --all --check` — OK
+- `cargo clippy --workspace --all-targets --all-features -- -D warnings` (SQLX_OFFLINE=true) — OK
+- `cargo test --workspace --all-features --no-fail-fast` (SQLX_OFFLINE=true, Podman) — 130 passed,
+  0 failed, 5 ignored (2 live Keycloak, 3 billing "unverified" tests that fail on purpose)
+- `cargo deny --locked check` — advisories ok, bans ok, licenses ok, sources ok
+- `cargo audit` — exit 0, 7 allowed warnings (D-32)
+- `api/openapi.json` — regenerated and current
+- Worker image: `podman build --build-arg BIN=worker` from `git archive` of `f1e4cd9` → 91 MB
+  (typst and its fonts; core-api links them too through the certificates crate)
 
 ## Environment limits
 

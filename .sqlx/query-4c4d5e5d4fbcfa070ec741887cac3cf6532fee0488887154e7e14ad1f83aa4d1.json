@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.orders SET status = 'cancelled', cancelled_at = $2 WHERE id = $1 AND status = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4c4d5e5d4fbcfa070ec741887cac3cf6532fee0488887154e7e14ad1f83aa4d1"
+}

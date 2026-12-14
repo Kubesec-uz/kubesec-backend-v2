@@ -18,6 +18,10 @@ struct App {
 }
 
 async fn app() -> App {
+    app_with(billing::config::BillingConfig::default()).await
+}
+
+async fn app_with(billing: billing::config::BillingConfig) -> App {
     let migrators: Vec<&sqlx::migrate::Migrator> =
         migrators().into_iter().map(|(_, m)| m).collect();
     let db = test_db(&migrators).await;
@@ -40,6 +44,7 @@ async fn app() -> App {
         redis: redis().await,
         auth: issuer.authenticator(),
         config,
+        billing,
     };
     let client = TestClient::new(router(&deps).unwrap());
     App { db, issuer, client }
@@ -175,4 +180,90 @@ async fn every_documented_operation_is_routed() {
             assert_ne!(res.json["detail"], "no such endpoint", "{method} {uri}");
         }
     }
+}
+
+#[tokio::test]
+async fn paying_with_payme_unlocks_pro_courses() {
+    use base64::Engine as _;
+    let payme = billing::config::PaymeConfig {
+        merchant_id: "test-merchant".to_owned(),
+        login: "payme-login".to_owned(),
+        key: SecretString::from("payme-key".to_owned()),
+        checkout_url: "https://checkout.payme.example".to_owned(),
+    };
+    let app = app_with(billing::config::BillingConfig {
+        payme: Some(payme),
+        click: None,
+        public_web_url: "http://localhost:3000".to_owned(),
+    })
+    .await;
+    billing::testing::set_price(&app.db.pool, "pro", "monthly", 100_000).await;
+    insert_course(
+        &app.db.pool,
+        &NewCourse::sample("pullik-kurs").plan(platform::vocab::Plan::Pro),
+    )
+    .await;
+    let user = Uuid::now_v7();
+    let token = app.issuer.token(user, &[]);
+    let enroll = || {
+        app.client.json(
+            Method::POST,
+            "/api/v1/enrollments",
+            Some(&token),
+            Some(json!({"courseSlug": "pullik-kurs"})),
+        )
+    };
+    assert_eq!(enroll().await.status, StatusCode::PAYMENT_REQUIRED);
+
+    let request = axum::http::Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/checkout")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .header("idempotency-key", "e2e-checkout-1")
+        .body(axum::body::Body::from(
+            json!({"plan": "pro", "period": "monthly", "provider": "payme"}).to_string(),
+        ))
+        .unwrap();
+    let checkout = app.client.send(request).await;
+    assert_eq!(checkout.status, StatusCode::CREATED, "{}", checkout.json);
+    let order = checkout.json["orderId"].as_str().unwrap().to_owned();
+
+    let basic = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("payme-login:payme-key")
+    );
+    let rpc = |method: &str, params: serde_json::Value| {
+        let body = json!({"id": 1, "method": method, "params": params}).to_string();
+        let request = axum::http::Request::builder()
+            .method(Method::POST)
+            .uri("/api/v1/webhooks/payme")
+            .header("authorization", basic.clone())
+            .header("content-type", "application/json")
+            .body(axum::body::Body::from(body))
+            .unwrap();
+        app.client.send(request)
+    };
+    let now =
+        i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000).unwrap();
+    let created = rpc(
+        "CreateTransaction",
+        json!({"id": "e2e000000000000000000001", "time": now, "amount": 100_000,
+               "account": {"order_id": order}}),
+    )
+    .await;
+    assert_eq!(created.json["result"]["state"], 1, "{}", created.json);
+    let performed = rpc(
+        "PerformTransaction",
+        json!({"id": "e2e000000000000000000001"}),
+    )
+    .await;
+    assert_eq!(performed.json["result"]["state"], 2, "{}", performed.json);
+
+    assert_eq!(enroll().await.status, StatusCode::CREATED);
+    let sub = app
+        .client
+        .get("/api/v1/me/subscription", Some(&token))
+        .await;
+    assert_eq!(sub.json["plan"], "pro");
 }

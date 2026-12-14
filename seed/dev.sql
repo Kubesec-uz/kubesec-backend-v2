@@ -86,4 +86,11 @@ VALUES
    '[QISQA MAZMUN]', '[MUALLIF]', 3, '[{"type": "p", "text": "[MATN]"}]', 'published', now() - interval '1 day')
 ON CONFLICT (id) DO NOTHING;
 
+-- Billing: placeholder prices (Q15). 100 tiyin is deliberately not a real price; an admin sets
+-- the real ones. The team plan has no price, so it is not on sale.
+INSERT INTO billing.plan_prices (plan, period, amount_tiyin) VALUES
+    ('pro', 'monthly', 100),
+    ('pro', 'yearly', 100)
+ON CONFLICT (plan, period) DO NOTHING;
+
 COMMIT;

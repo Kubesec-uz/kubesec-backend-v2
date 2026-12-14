@@ -1,5 +1,6 @@
 [package]
 name = "billing"
+description = "Billing module: plans, orders, subscriptions, Payme Merchant API and Click SHOP API."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,3 +12,28 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+base64.workspace = true
+hex.workspace = true
+md-5.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+serde_urlencoded.workspace = true
+sqlx.workspace = true
+subtle.workspace = true
+time.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+billing = { path = ".", features = ["test-support"] }
+tokio.workspace = true
+
+[features]
+test-support = []

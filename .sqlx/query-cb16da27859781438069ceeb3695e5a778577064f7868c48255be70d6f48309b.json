@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT amount_tiyin FROM billing.plan_prices WHERE plan = $1 AND period = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "amount_tiyin",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.plan_prices",
+            "name": "amount_tiyin"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "cb16da27859781438069ceeb3695e5a778577064f7868c48255be70d6f48309b"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE billing.payment_transactions SET state = 'cancelled', cancel_time = $2\n        WHERE id = $1 AND state = 'created'\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bc1415c41135771b5098dbf426363d9e436cd8fcbc109caaf0d26a1d50c8e097"
+}

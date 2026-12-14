@@ -289,3 +289,58 @@ renames it atomically. Week keys expire after 35 days, month keys after 400. `di
 private profiles (D-27) except the caller's own row; `me` is `null` for anonymous callers; `ctfRank` is
 `null` until CTF (Phase 3). `KUBESEC_REDIS_PREFIX` (default `kubesec`) separates environments sharing a
 Redis. — Redis is a cache rebuilt from PostgreSQL (spec §5). — Change `gamification::domain::Period`.
+
+## Billing (step 4)
+
+### D-36
+DECISION (overnight) — Billing model: an order is tied to the provider chosen at checkout (a Payme
+order is unknown to Click and vice versa). `POST /checkout` needs `Idempotency-Key`; the key is unique
+per user in PostgreSQL (`orders.idempotency_key`), a repeat returns the same order with 200, and the same
+key with another plan/period/provider is 422 `reused`. Plans (codes, names from the design, placeholder
+features) are in the migration; prices are data (`billing.plan_prices`, set by an admin; the dev seed
+uses a placeholder 100 tiyin, Q15). A plan without a price is not on sale (the team plan today). The
+subscription is derived: paid orders are replayed in payment order, each adding one calendar month/year
+after the later of its payment time and the current end; the plan follows the latest paid order; a
+refund removes that order's period. No automatic renewal. The subscription row is rewritten in the same
+transaction that performs or refunds the payment (instead of billing consuming its own
+`payment.succeeded`), and `payment.succeeded`, `payment.refunded` and `subscription.changed` go to the
+outbox for notifications. `core-api` adapts `BillingQueries::plan` to learning's `Entitlements`
+(`BillingEntitlements`, replacing `FreePlanOnly`). Providers send the buyer back to
+`{KUBESEC_PUBLIC_WEB_URL}/checkout/{orderId}` (the frontend needs that route). Webhooks live under
+`/api/v1/webhooks/…`. — Simple, auditable, idempotent; only `performed` grants access (spec §7). — Change
+`domain::replay` for other renewal rules.
+
+### D-37
+DECISION (overnight) — Payme details beyond the docs: the account field is `order_id` (our order UUID;
+set the same field in the cash register). Account errors use the documented merchant range: -31050
+order not found (also malformed or another provider's order), -31051 order not payable (paid,
+cancelled, refunded); both carry `data: "order_id"`. A second CreateTransaction for an order that
+already has a waiting transaction gets -31008 (sandbox rule). The 12-hour timeout is measured from
+Payme's `time`; an expired transaction met by CreateTransaction (repeat) or PerformTransaction is
+cancelled with reason 4 and answered -31008. CancelTransaction after perform is always accepted as a
+refund (state -2, order refunded, access removed); -31007 is never returned. Basic credentials are
+compared in constant time; unauthenticated requests get -32504 even when the body is not JSON. Times
+are stored with millisecond precision so repeated calls get identical answers. Responses include
+`"jsonrpc": "2.0"` and always use HTTP 200; other HTTP methods get -32300. Payme's source IPs
+(185.234.113.1–15) are to be allow-listed at the ingress, not in the app. — Payme docs leave these to
+the merchant. — Listed in the ignored test `billing/tests/unverified.rs`.
+
+### D-38
+DECISION (overnight) — Click details (reference implementation, D-06): requests are read as
+form-urlencoded, or JSON when `Content-Type: application/json`; answers are JSON with
+`click_trans_id`, `merchant_trans_id`, `merchant_prepare_id`, `merchant_confirm_id`, `error`,
+`error_note` (the reference's note texts). The prepare id is a bigint sequence and doubles as the
+confirm id. The signature includes `merchant_prepare_id` when the request's `action` is 1. A signed
+request for another `service_id` is -8. Repeated Prepare/Complete for the same `click_trans_id` get the
+same answer (the reference answers a repeated Complete with -4; we answer 0, because the payment did
+succeed). A new Prepare for an order replaces an abandoned created attempt. Complete with `error < 0`
+cancels the attempt and the order and answers -9. Storage failures answer HTTP 500 so Click retries
+(unverified). — Click's docs were unreadable. — See `billing/tests/unverified.rs`.
+
+### D-39
+DECISION (overnight) — The Click checkout link is built from `KUBESEC_CLICK_CHECKOUT_URL_TEMPLATE`
+(`{service_id}`, `{merchant_id}`, `{amount}` in soums, `{order_id}`, `{return_url}` URL-encoded);
+without it Click checkout answers 503. The Payme link follows the documented GET format:
+`{checkout_url}/base64("m=…;ac.order_id=…;a=…;l=uz;c=…")` with standard base64. — The Click payment
+page format could not be verified and must not be invented (brief). — Set the template from Click's
+docs; replace with code once verified.

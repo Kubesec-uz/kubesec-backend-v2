@@ -64,6 +64,7 @@ async fn serve() -> anyhow::Result<()> {
         redis,
         auth,
         config: config.clone(),
+        billing: billing::config::BillingConfig::from_env(&config.public_web_url)?,
     };
     let router = app::router(&deps)?;
     let listener = tokio::net::TcpListener::bind(config.http_addr).await?;

@@ -22,6 +22,8 @@ pub struct Deps {
     pub auth: Authenticator,
     /// Shared settings.
     pub config: Config,
+    /// Payment provider settings.
+    pub billing: billing::config::BillingConfig,
 }
 
 impl std::fmt::Debug for Deps {
@@ -39,6 +41,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         assessment::router().split_for_parts().1,
         gamification::router().split_for_parts().1,
         certificates::router().split_for_parts().1,
+        billing::router().split_for_parts().1,
     ]
 }
 
@@ -48,7 +51,10 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
     let catalog_db = catalog::PgCatalog::new(deps.pool.clone());
     let learning_db = learning::PgLearning::new(deps.pool.clone());
     let certificates_db = certificates::PgCertificates::new(deps.pool.clone());
-    let entitlements = Arc::new(crate::ports::FreePlanOnly);
+    let billing_db = billing::PgBilling::new(deps.pool.clone());
+    let entitlements = Arc::new(crate::ports::BillingEntitlements(Arc::new(
+        billing_db.clone(),
+    )));
     let learning_state = learning::LearningState::new(
         learning_db.clone(),
         Arc::new(catalog_db.clone()),
@@ -84,7 +90,11 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         .merge(learning::router().with_state(learning_state))
         .merge(assessment::router().with_state(assessment_state))
         .merge(gamification::router().with_state(gamification_state))
-        .merge(certificates::router().with_state(certificates_state)))
+        .merge(certificates::router().with_state(certificates_state))
+        .merge(
+            billing::router()
+                .with_state(billing::BillingState::new(billing_db, deps.billing.clone())),
+        ))
 }
 
 /// The token verifier plus the checks every authenticated request passes (blocked accounts).
@@ -131,5 +141,6 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("assessment", &assessment::MIGRATOR),
         ("gamification", &gamification::MIGRATOR),
         ("certificates", &certificates::MIGRATOR),
+        ("billing", &billing::MIGRATOR),
     ]
 }

@@ -37,6 +37,7 @@ pub fn producer_schemas() -> Vec<Schema> {
         learning::SCHEMA,
         assessment::SCHEMA,
         certificates::SCHEMA,
+        billing::SCHEMA,
     ]
 }
 

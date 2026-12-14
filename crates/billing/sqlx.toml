@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["billing"]
+table-name = "billing._sqlx_migrations"

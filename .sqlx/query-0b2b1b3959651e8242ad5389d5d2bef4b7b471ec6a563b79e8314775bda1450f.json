@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.orders SET status = 'refunded', refunded_at = $2 WHERE id = $1 AND status = 'paid'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0b2b1b3959651e8242ad5389d5d2bef4b7b471ec6a563b79e8314775bda1450f"
+}

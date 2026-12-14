@@ -335,7 +335,26 @@ dependencies = [
 name = "billing"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "base64 0.23.1",
+ "billing",
+ "hex",
+ "md-5",
  "platform",
+ "secrecy",
+ "serde",
+ "serde_json",
+ "serde_urlencoded",
+ "sqlx",
+ "subtle",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]
@@ -898,6 +917,8 @@ dependencies = [
  "assessment",
  "async-trait",
  "axum",
+ "base64 0.23.1",
+ "billing",
  "catalog",
  "certificates",
  "gamification",
@@ -907,6 +928,7 @@ dependencies = [
  "secrecy",
  "serde_json",
  "sqlx",
+ "time",
  "tokio",
  "tracing",
  "utoipa",
@@ -6588,6 +6610,7 @@ dependencies = [
  "anyhow",
  "assessment",
  "axum",
+ "billing",
  "catalog",
  "certificates",
  "futures",

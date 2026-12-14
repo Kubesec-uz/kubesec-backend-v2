@@ -17,6 +17,7 @@ async fn database() -> TestDb {
         &assessment::MIGRATOR,
         &gamification::MIGRATOR,
         &certificates::MIGRATOR,
+        &billing::MIGRATOR,
     ])
     .await
 }

@@ -18,6 +18,7 @@ learning.workspace = true
 assessment.workspace = true
 gamification.workspace = true
 certificates.workspace = true
+billing.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
 tokio.workspace = true
@@ -33,5 +34,8 @@ redis.workspace = true
 [dev-dependencies]
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
+billing = { workspace = true, features = ["test-support"] }
+base64.workspace = true
 secrecy.workspace = true
+time.workspace = true
 serde_json.workspace = true

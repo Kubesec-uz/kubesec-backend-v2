@@ -1,0 +1,156 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO billing.payment_transactions\n            (id, provider, provider_txn_id, order_id, amount_tiyin, provider_time_ms, create_time,\n             click_prepare_id, click_paydoc_id)\n        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n        RETURNING id, provider_txn_id, order_id, amount_tiyin, state, provider_time_ms,\n                  create_time, perform_time, cancel_time, cancel_reason, click_prepare_id\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "provider_txn_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "provider_txn_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "order_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "order_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "amount_tiyin",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "amount_tiyin"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "provider_time_ms",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "provider_time_ms"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "create_time",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "create_time"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "perform_time",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "perform_time"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "cancel_time",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "cancel_time"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "cancel_reason",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "cancel_reason"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "click_prepare_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "billing.payment_transactions",
+            "name": "click_prepare_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Uuid",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "800b95b969740fdaf1e511e7557282d2faa5424688a1011aba8307fc0567e178"
+}
