@@ -26,14 +26,3 @@ impl learning::app::CertificateCounter for NoCertificates {
         Ok(0)
     }
 }
-
-/// Points lookup until the gamification module exists: always pending.
-#[derive(Debug, Clone, Copy)]
-pub struct PointsPending;
-
-#[async_trait::async_trait]
-impl assessment::app::PointsLookup for PointsPending {
-    async fn awarded_for(&self, _event: Uuid) -> anyhow::Result<Option<i64>> {
-        Ok(None)
-    }
-}

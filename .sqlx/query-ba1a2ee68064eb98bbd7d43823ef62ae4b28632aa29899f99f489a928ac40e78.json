@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO gamification.user_achievements (user_id, code, source_event_id)\n        VALUES ($1, $2, $3) ON CONFLICT DO NOTHING\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ba1a2ee68064eb98bbd7d43823ef62ae4b28632aa29899f99f489a928ac40e78"
+}

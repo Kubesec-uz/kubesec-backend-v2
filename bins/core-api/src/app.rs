@@ -37,6 +37,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         catalog::router().split_for_parts().1,
         learning::router().split_for_parts().1,
         assessment::router().split_for_parts().1,
+        gamification::router().split_for_parts().1,
     ]
 }
 
@@ -52,18 +53,26 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         entitlements.clone(),
         Arc::new(crate::ports::NoCertificates),
     );
+    let gamification_db = gamification::PgGamification::new(deps.pool.clone());
     let assessment_state = assessment::AssessmentState::new(
         assessment::PgAssessment::new(deps.pool.clone()),
         Arc::new(catalog_db.clone()),
-        Arc::new(learning_db),
+        Arc::new(learning_db.clone()),
         entitlements,
-        Arc::new(crate::ports::PointsPending),
+        Arc::new(gamification_db.clone()),
+    );
+    let gamification_state = gamification::GamificationState::new(
+        gamification_db,
+        gamification::Leaderboard::new(deps.redis.clone(), deps.config.redis_prefix.clone()),
+        Arc::new(accounts_db.clone()),
+        Arc::new(learning_db),
     );
     Ok(OpenApiRouter::new()
-        .merge(accounts::router().with_state(accounts::AccountsState::new(accounts_db)))
+        .merge(accounts::router().with_state(accounts::AccountsState::new(accounts_db.clone())))
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
         .merge(learning::router().with_state(learning_state))
-        .merge(assessment::router().with_state(assessment_state)))
+        .merge(assessment::router().with_state(assessment_state))
+        .merge(gamification::router().with_state(gamification_state)))
 }
 
 /// The token verifier plus the checks every authenticated request passes (blocked accounts).
@@ -108,5 +117,6 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("catalog", &catalog::MIGRATOR),
         ("learning", &learning::MIGRATOR),
         ("assessment", &assessment::MIGRATOR),
+        ("gamification", &gamification::MIGRATOR),
     ]
 }

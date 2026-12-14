@@ -1,5 +1,6 @@
 [package]
 name = "gamification"
+description = "Gamification module: KUBE points ledger, achievements, Redis leaderboards."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,3 +12,24 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+accounts.workspace = true
+assessment.workspace = true
+catalog.workspace = true
+learning.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+futures.workspace = true
+redis.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+tokio.workspace = true

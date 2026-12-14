@@ -27,6 +27,7 @@ async fn app() -> App {
         database_url: SecretString::from(db.url.clone()),
         database_max_connections: 4,
         redis_url: SecretString::from(platform::testing::redis_url().await),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         public_web_url: "http://localhost:3000".to_owned(),
         cors_allowed_origins: vec!["http://localhost:3000".to_owned()],
         log_format: LogFormat::Json,

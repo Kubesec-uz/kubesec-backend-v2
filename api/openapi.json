@@ -902,6 +902,79 @@
         ]
       }
     },
+    "/api/v1/leaderboard": {
+      "get": {
+        "tags": [
+          "gamification"
+        ],
+        "summary": "KUBE leaderboard for the current week, month or all time (public; signed-in callers also get\ntheir own place).",
+        "operationId": "leaderboard",
+        "parameters": [
+          {
+            "name": "period",
+            "in": "query",
+            "description": "Period (default `all`).",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Period"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of the board",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LeaderboardPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown period",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid cursor or limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lessons/{id}/progress": {
       "put": {
         "tags": [
@@ -1084,6 +1157,45 @@
           },
           "422": {
             "description": "Invalid or unknown fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/achievements": {
+      "get": {
+        "tags": [
+          "gamification"
+        ],
+        "summary": "Every achievement, with the caller's earn time.",
+        "operationId": "my_achievements",
+        "responses": {
+          "200": {
+            "description": "Achievements in display order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Achievement"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1575,6 +1687,42 @@
         ]
       }
     },
+    "/api/v1/me/stats": {
+      "get": {
+        "tags": [
+          "gamification"
+        ],
+        "summary": "The caller's profile statistics.",
+        "operationId": "my_stats",
+        "responses": {
+          "200": {
+            "description": "Statistics",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/paths": {
       "get": {
         "tags": [
@@ -1623,6 +1771,36 @@
   },
   "components": {
     "schemas": {
+      "Achievement": {
+        "type": "object",
+        "description": "An achievement.",
+        "required": [
+          "code",
+          "title",
+          "description"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Stable code (the frontend picks glyph and colour from it)."
+          },
+          "description": {
+            "type": "string",
+            "description": "What earns it."
+          },
+          "earnedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the caller earned it; `null` if not yet."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
       "ActivityDay": {
         "type": "object",
         "description": "Learning actions on one day.",
@@ -2852,6 +3030,102 @@
           }
         }
       },
+      "LeaderboardMe": {
+        "type": "object",
+        "description": "The caller's place.",
+        "required": [
+          "kube"
+        ],
+        "properties": {
+          "kube": {
+            "type": "integer",
+            "format": "int64",
+            "description": "KUBE points in the period."
+          },
+          "rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Rank, `null` without points in the period.",
+            "minimum": 0
+          }
+        }
+      },
+      "LeaderboardPage": {
+        "type": "object",
+        "description": "A page of the leaderboard.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LeaderboardRow"
+            },
+            "description": "Rows."
+          },
+          "me": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LeaderboardMe",
+                "description": "The caller's place; `null` for anonymous callers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page."
+          }
+        }
+      },
+      "LeaderboardRow": {
+        "type": "object",
+        "description": "A row of the board.",
+        "required": [
+          "rank",
+          "userId",
+          "kube",
+          "isMe"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name; `null` when the profile is private (the caller always sees their own)."
+          },
+          "isMe": {
+            "type": "boolean",
+            "description": "The row is the caller."
+          },
+          "kube": {
+            "type": "integer",
+            "format": "int64",
+            "description": "KUBE points in the period."
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Rank, from 1.",
+            "minimum": 0
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          }
+        }
+      },
       "LearnCourse": {
         "type": "object",
         "description": "The learn page of a course.",
@@ -3315,6 +3589,40 @@
           "stats": {
             "$ref": "#/components/schemas/DashboardStats",
             "description": "Totals."
+          }
+        }
+      },
+      "MyStats": {
+        "type": "object",
+        "description": "Profile statistics.",
+        "required": [
+          "courses",
+          "labs",
+          "kube"
+        ],
+        "properties": {
+          "courses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Courses finished."
+          },
+          "ctfRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "CTF rank (Phase 3); always `null` now."
+          },
+          "kube": {
+            "type": "integer",
+            "format": "int64",
+            "description": "KUBE points."
+          },
+          "labs": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labs finished."
           }
         }
       },

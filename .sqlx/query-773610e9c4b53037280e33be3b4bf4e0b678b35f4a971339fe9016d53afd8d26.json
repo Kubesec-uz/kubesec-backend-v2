@@ -1,0 +1,39 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT coalesce(sum(amount), 0)::bigint AS \"all!\",\n                   coalesce(sum(amount) FILTER (WHERE created_at >= $2), 0)::bigint AS \"month!\",\n                   coalesce(sum(amount) FILTER (WHERE created_at >= $3), 0)::bigint AS \"week!\"\n            FROM gamification.points_ledger WHERE user_id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "all!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "month!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "week!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "773610e9c4b53037280e33be3b4bf4e0b678b35f4a971339fe9016d53afd8d26"
+}

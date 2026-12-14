@@ -647,6 +647,7 @@ dependencies = [
  "async-trait",
  "axum",
  "catalog",
+ "gamification",
  "learning",
  "platform",
  "redis",
@@ -1135,7 +1136,25 @@ dependencies = [
 name = "gamification"
 version = "0.1.0"
 dependencies = [
+ "accounts",
+ "anyhow",
+ "assessment",
+ "async-trait",
+ "axum",
+ "catalog",
+ "futures",
+ "learning",
  "platform",
+ "redis",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]
@@ -4418,14 +4437,21 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "worker"
 version = "0.1.0"
 dependencies = [
+ "accounts",
  "anyhow",
+ "assessment",
  "axum",
+ "catalog",
  "futures",
+ "gamification",
+ "learning",
  "platform",
  "redis",
+ "serde_json",
  "sqlx",
  "tokio",
  "tracing",
+ "uuid",
 ]
 
 [[package]]

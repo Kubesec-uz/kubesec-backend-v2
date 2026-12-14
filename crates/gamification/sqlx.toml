@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["gamification"]
+table-name = "gamification._sqlx_migrations"

@@ -180,6 +180,7 @@ struct SummaryRow {
     email: Option<String>,
     locale: String,
     blocked: bool,
+    profile_public: bool,
     created_at: OffsetDateTime,
 }
 
@@ -191,6 +192,7 @@ impl SummaryRow {
             email: self.email,
             locale: decode(&self.locale)?,
             blocked: self.blocked,
+            profile_public: self.profile_public,
             joined_at: self.created_at,
         })
     }
@@ -206,7 +208,8 @@ impl AccountsQueries for PgAccounts {
         let rows = sqlx::query_as!(
             SummaryRow,
             r#"
-            SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS "blocked!", created_at
+            SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS "blocked!",
+                   profile_public, created_at
             FROM accounts.profiles WHERE id = ANY($1)
             "#,
             ids

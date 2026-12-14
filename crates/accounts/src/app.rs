@@ -37,6 +37,8 @@ pub struct ProfileSummary {
     pub locale: Locale,
     /// Whether an administrator blocked the account.
     pub blocked: bool,
+    /// Whether the user lets others see the profile (name on leaderboards, public profile).
+    pub profile_public: bool,
     /// Profile creation time.
     pub joined_at: OffsetDateTime,
 }

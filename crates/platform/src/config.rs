@@ -167,6 +167,8 @@ pub struct Config {
     pub database_max_connections: u32,
     /// Redis URL (`KUBESEC_REDIS_URL`).
     pub redis_url: SecretString,
+    /// Prefix of every Redis key (`KUBESEC_REDIS_PREFIX`, default `kubesec`).
+    pub redis_prefix: String,
     /// Public web origin used in links (certificate verify URL, checkout return URL).
     pub public_web_url: String,
     /// Origins allowed by CORS (empty: no CORS headers).
@@ -187,6 +189,7 @@ impl Config {
             database_url: secret("KUBESEC_DATABASE_URL")?,
             database_max_connections: parse_or("KUBESEC_DATABASE_MAX_CONNECTIONS", 10)?,
             redis_url: secret("KUBESEC_REDIS_URL")?,
+            redis_prefix: var("KUBESEC_REDIS_PREFIX")?.unwrap_or_else(|| "kubesec".to_owned()),
             public_web_url: var("KUBESEC_PUBLIC_WEB_URL")?
                 .unwrap_or_else(|| "http://localhost:3000".to_owned())
                 .trim_end_matches('/')

@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT a.code, a.title, a.description, u.earned_at AS \"earned_at?\"\n            FROM gamification.achievements a\n            LEFT JOIN gamification.user_achievements u ON u.code = a.code AND u.user_id = $1\n            ORDER BY a.position\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "code",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "gamification.achievements",
+            "name": "code"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "gamification.achievements",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "gamification.achievements",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "earned_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "gamification.user_achievements",
+            "name": "earned_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "6626ceddaecb37a2e3f325d5a4ed94c66e576cc44a4b201a1b0fb69f2882f4ff"
+}

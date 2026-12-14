@@ -18,6 +18,8 @@ pub struct Deps {
     pub redis: redis::aio::ConnectionManager,
     /// Public web origin for links in emails and certificates.
     pub public_web_url: String,
+    /// Prefix of Redis keys.
+    pub redis_prefix: String,
 }
 
 impl std::fmt::Debug for Deps {
@@ -28,12 +30,19 @@ impl std::fmt::Debug for Deps {
 
 /// Schemas whose outbox the relay polls (every module that produces events).
 pub fn producer_schemas() -> Vec<Schema> {
-    Vec::new()
+    vec![accounts::SCHEMA, learning::SCHEMA, assessment::SCHEMA]
+}
+
+fn leaderboard(deps: &Deps) -> gamification::Leaderboard {
+    gamification::Leaderboard::new(deps.redis.clone(), deps.redis_prefix.clone())
 }
 
 /// Event consumers.
-pub fn handlers(_deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
-    Ok(Vec::new())
+pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
+    Ok(vec![Arc::new(gamification::PointsConsumer::new(
+        gamification::PgGamification::new(deps.pool.clone()),
+        leaderboard(deps),
+    ))])
 }
 
 /// A job that runs every `every`.
@@ -56,6 +65,16 @@ impl std::fmt::Debug for Job {
 }
 
 /// Periodic jobs.
-pub fn jobs(_deps: &Deps) -> anyhow::Result<Vec<Job>> {
-    Ok(Vec::new())
+pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
+    let board = leaderboard(deps);
+    let pool = deps.pool.clone();
+    Ok(vec![Job {
+        name: "leaderboard-rebuild",
+        every: Duration::from_secs(600),
+        run: Arc::new(move || {
+            let board = board.clone();
+            let pool = pool.clone();
+            Box::pin(async move { board.rebuild(&pool).await })
+        }),
+    }])
 }

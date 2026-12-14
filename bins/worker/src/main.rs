@@ -36,6 +36,7 @@ async fn run() -> anyhow::Result<()> {
         pool: pool.clone(),
         redis: redis.clone(),
         public_web_url: config.public_web_url.clone(),
+        redis_prefix: config.redis_prefix.clone(),
     };
 
     let (stop_tx, stop_rx) = watch::channel(false);

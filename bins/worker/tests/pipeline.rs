@@ -1,0 +1,89 @@
+//! The worker's wiring: events written by producers reach the consumers through the relay.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use platform::outbox::{Actor, Relay, RelayConfig, enqueue};
+use platform::testing::{redis, test_db};
+use uuid::Uuid;
+
+#[tokio::test]
+async fn learning_and_assessment_events_grant_points() {
+    let db = test_db(&[
+        &accounts::MIGRATOR,
+        &catalog::MIGRATOR,
+        &learning::MIGRATOR,
+        &assessment::MIGRATOR,
+        &gamification::MIGRATOR,
+    ])
+    .await;
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+    };
+    let relay = Relay::new(
+        db.pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps).unwrap(),
+        RelayConfig::default(),
+    );
+    let user = Uuid::now_v7();
+    let mut conn = db.pool.acquire().await.unwrap();
+    enqueue(
+        &mut conn,
+        learning::SCHEMA,
+        Actor::User { id: user },
+        &learning::app::LessonCompleted {
+            user_id: user,
+            lesson_id: Uuid::now_v7(),
+            course_id: Uuid::now_v7(),
+            lesson_kind: catalog::domain::LessonKind::Lab,
+            course_completed: true,
+        },
+    )
+    .await
+    .unwrap();
+    enqueue(
+        &mut conn,
+        assessment::SCHEMA,
+        Actor::User { id: user },
+        &assessment::app::ExamPassed {
+            user_id: user,
+            exam_id: Uuid::now_v7(),
+            course_id: Uuid::now_v7(),
+            attempt_id: Uuid::now_v7(),
+            score_percent: 90,
+        },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    let stats = relay.poll_once().await.unwrap();
+    assert_eq!(stats.published, 2);
+    let total: i64 = sqlx::query_scalar(
+        "SELECT sum(amount)::bigint FROM gamification.points_ledger WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_one(&db.pool)
+    .await
+    .unwrap();
+    assert_eq!(total, 30 + 100 + 50);
+    assert_eq!(relay.poll_once().await.unwrap().published, 0);
+
+    // The rebuild job runs against the same data.
+    let jobs = worker::jobs(&deps).unwrap();
+    let rebuild = jobs
+        .iter()
+        .find(|j| j.name == "leaderboard-rebuild")
+        .unwrap();
+    (rebuild.run)().await.unwrap();
+    let mut redis = redis().await;
+    let score: Option<f64> = redis::cmd("ZSCORE")
+        .arg(format!("{}:lb:all", deps.redis_prefix))
+        .arg(user.to_string())
+        .query_async(&mut redis)
+        .await
+        .unwrap();
+    assert_eq!(score, Some(180.0));
+}

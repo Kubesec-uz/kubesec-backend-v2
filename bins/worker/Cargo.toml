@@ -12,6 +12,10 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+accounts.workspace = true
+assessment.workspace = true
+gamification.workspace = true
+learning.workspace = true
 tokio.workspace = true
 axum.workspace = true
 anyhow.workspace = true
@@ -19,3 +23,9 @@ tracing.workspace = true
 sqlx.workspace = true
 redis.workspace = true
 futures.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+catalog.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
