@@ -17,6 +17,7 @@ assessment.workspace = true
 billing.workspace = true
 catalog.workspace = true
 certificates.workspace = true
+community.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
@@ -36,6 +37,7 @@ uuid.workspace = true
 [dev-dependencies]
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
+community = { workspace = true, features = ["test-support"] }
 notifications = { path = ".", features = ["test-support"] }
 reqwest.workspace = true
 testcontainers.workspace = true

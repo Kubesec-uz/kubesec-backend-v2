@@ -180,4 +180,8 @@ pub trait CatalogQueries: Send + Sync + 'static {
     async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody>;
     /// The course a lesson belongs to.
     async fn course_of_lesson(&self, lesson_id: Uuid) -> anyhow::Result<Option<Uuid>>;
+    /// Whether an article with this slug is visible to readers (comment targets).
+    async fn article_visible(&self, slug: &str) -> anyhow::Result<bool>;
+    /// Whether a docs page is published (comment targets).
+    async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool>;
 }

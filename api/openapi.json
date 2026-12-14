@@ -477,6 +477,153 @@
         ]
       }
     },
+    "/api/v1/comments": {
+      "get": {
+        "tags": [
+          "community"
+        ],
+        "summary": "Comments on an article, docs page or thread, oldest first. An unknown target has none.",
+        "operationId": "list_comments",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "description": "`article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of comments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_Comment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing target",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid target, cursor or limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "community"
+        ],
+        "summary": "Comments on a published article, a published docs page or a visible thread. At most 30 per\nuser and hour. A reply to someone else's thread notifies its author.",
+        "operationId": "create_comment",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewComment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such article, page or thread",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid target or text",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many comments",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/courses": {
       "get": {
         "tags": [
@@ -941,6 +1088,51 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "tags": [
+          "community"
+        ],
+        "summary": "Upcoming events, soonest first (at most 50).",
+        "operationId": "list_events",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "Earliest start time (RFC 3339); default now.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CommunityEvent"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/exams/{id}/attempts": {
@@ -2252,6 +2444,176 @@
         }
       }
     },
+    "/api/v1/threads": {
+      "get": {
+        "tags": [
+          "community"
+        ],
+        "summary": "Forum threads, newest first.",
+        "operationId": "list_threads",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only this tag (`#` optional).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of threads",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ThreadCard"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid tag, cursor or limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "community"
+        ],
+        "summary": "Starts a thread. At most 5 per user and hour.",
+        "operationId": "create_thread",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewThread"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid title, text or tag",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many threads",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/threads/{id}": {
+      "get": {
+        "tags": [
+          "community"
+        ],
+        "summary": "One thread.",
+        "operationId": "get_thread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Thread id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The thread",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThreadDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such thread",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/webhooks/click/complete": {
       "post": {
         "tags": [
@@ -2889,6 +3251,76 @@
           }
         }
       },
+      "Comment": {
+        "type": "object",
+        "description": "A comment.",
+        "required": [
+          "id",
+          "text",
+          "createdAt"
+        ],
+        "properties": {
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author's display name; `null` if the profile is gone."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text (plain text)."
+          }
+        }
+      },
+      "CommunityEvent": {
+        "type": "object",
+        "description": "A community event.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "description",
+          "startsAt",
+          "place"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EventKind",
+            "description": "Kind."
+          },
+          "place": {
+            "type": "string",
+            "description": "Place."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Start time (RFC 3339)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
       "CourseCard": {
         "type": "object",
         "description": "Course card of the catalog and home page.",
@@ -3446,6 +3878,15 @@
           }
         }
       },
+      "EventKind": {
+        "type": "string",
+        "description": "Kind of a community event.",
+        "enum": [
+          "Meetup",
+          "Ctf",
+          "Workshop"
+        ]
+      },
       "ExamInfo": {
         "type": "object",
         "description": "A course's exam for the caller.",
@@ -3586,7 +4027,8 @@
           "CertificateIssued",
           "ExamPassed",
           "PaymentSucceeded",
-          "PaymentRefunded"
+          "PaymentRefunded",
+          "ForumReply"
         ]
       },
       "LabContent": {
@@ -4409,6 +4851,49 @@
           }
         }
       },
+      "NewComment": {
+        "type": "object",
+        "description": "A new comment.",
+        "required": [
+          "target",
+          "text"
+        ],
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "`article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text, 1–5 000 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewThread": {
+        "type": "object",
+        "description": "A new thread.",
+        "required": [
+          "title",
+          "body",
+          "tag"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Text, 1–10 000 characters."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Tag, `#` optional: 2–30 of `a-z`, `0-9`, `-`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title, 5–200 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "NextLesson": {
         "type": "object",
         "description": "The lesson to continue with.",
@@ -4573,6 +5058,57 @@
           }
         }
       },
+      "Page_Comment": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A comment.",
+              "required": [
+                "id",
+                "text",
+                "createdAt"
+              ],
+              "properties": {
+                "authorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Author's display name; `null` if the profile is gone."
+                },
+                "createdAt": {
+                  "type": "string",
+                  "description": "Creation time (RFC 3339)."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "Text (plain text)."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
       "Page_CourseCard": {
         "type": "object",
         "description": "One page of results.",
@@ -4632,6 +5168,68 @@
                 "tag": {
                   "$ref": "#/components/schemas/CourseTag",
                   "description": "Badge key."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Title."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "Page_ThreadCard": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A thread in a list.",
+              "required": [
+                "id",
+                "title",
+                "tag",
+                "replies",
+                "createdAt"
+              ],
+              "properties": {
+                "authorName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Author's display name; `null` if the profile is gone."
+                },
+                "createdAt": {
+                  "type": "string",
+                  "description": "Creation time (RFC 3339)."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "replies": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Visible replies."
+                },
+                "tag": {
+                  "type": "string",
+                  "description": "Tag without `#`."
                 },
                 "title": {
                   "type": "string",
@@ -5048,6 +5646,95 @@
           "Active",
           "Expired"
         ]
+      },
+      "ThreadCard": {
+        "type": "object",
+        "description": "A thread in a list.",
+        "required": [
+          "id",
+          "title",
+          "tag",
+          "replies",
+          "createdAt"
+        ],
+        "properties": {
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author's display name; `null` if the profile is gone."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Visible replies."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Tag without `#`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "ThreadDetail": {
+        "type": "object",
+        "description": "A thread with its text. Replies are its comments (`GET /comments?target=thread:{id}`).",
+        "required": [
+          "id",
+          "title",
+          "tag",
+          "body",
+          "replies",
+          "createdAt"
+        ],
+        "properties": {
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author's display name; `null` if the profile is gone."
+          },
+          "body": {
+            "type": "string",
+            "description": "Text (plain text; the frontend must not render it as HTML)."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "replies": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Visible replies."
+          },
+          "tag": {
+            "type": "string",
+            "description": "Tag without `#`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
       },
       "UpdateMe": {
         "type": "object",

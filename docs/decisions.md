@@ -354,8 +354,9 @@ consumer `notifications.events` from `user.registered` (welcome), `certificate.i
 `exam_passed`, `payment_succeeded`, `payment_refunded`; the frontend maps it to a tone. Texts are fixed
 Uzbek sentences (no per-locale texts yet); course titles come from catalog at delivery time and are
 cleaned to one line. `exam.submitted` (failed attempts) and `subscription.changed` make no
-notification: the payment events already cover the change. The consumer fails (relay retries) when the
-profile is missing, like the certificates consumer. — The design has one Uzbek UI; the spec's event
+notification: the payment events already cover the change. `thread.replied` (community) makes a
+`forum_reply` notification for the thread's author, under the `community` switch. A user without a
+profile (it is created by `GET /me`) still gets the in-app notification, but no e-mail. — The design has one Uzbek UI; the spec's event
 table lists these consumers. — Add kinds to the `CHECK` list and `domain::Message`.
 
 ### D-41
@@ -378,3 +379,17 @@ and gives up at once on permanent (5xx, bad address) failures. Delivery is at-le
 failed rows are deleted after 30 days (`email-purge`, hourly). Without `KUBESEC_SMTP_URL` mail stays
 queued and the worker logs a warning; a plain `smtp://` URL without `tls=required` logs a warning
 too. — Same pattern as the outbox; minimal PII retention. — Tune in `adapters/db.rs`.
+
+### D-43
+DECISION (overnight) — Community: threads have a title (5–200), plain-text body (1–10 000) and one
+tag stored without `#` (2–30 of `a-z0-9-`; input `#CKS` becomes `cks`; the frontend adds `#`).
+Comments attach to `article:{slug}` (visible article), `doc:{group}/{slug}` (published page) or
+`thread:{id}` (visible thread); a thread's replies are its comments and `replies` counts visible
+ones. Lists: threads newest first, comments oldest first, both with cursors; events are upcoming
+(`from`, default now), soonest first, at most 50. `authorName` is the poster's display name (posting is
+public by choice, unlike leaderboards) or `null` without a profile. Posting is limited to 5 threads and
+30 comments per user and hour (429), counted in PostgreSQL under a per-user advisory lock. Text is
+stored as plain text; the frontend must not render it as HTML. Moderation hides (never deletes)
+threads and comments through `CommunityModeration`, used by the admin module. Replying to someone
+else's thread emits `thread.replied`. Events have no admin API yet (seeded; managed with SQL). —
+Simplest model that matches the design and resists spam. — Limits are constants in `domain.rs`.

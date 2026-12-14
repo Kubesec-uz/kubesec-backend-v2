@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                SELECT 1 FROM catalog.docs_pages p\n                JOIN catalog.doc_groups g ON g.id = p.group_id\n                WHERE g.slug = $1 AND p.slug = $2 AND p.status = 'published') AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "97b80c3a08c8d4263396b7147a6c2450e63ae70ac2f0f39936114d31d0c562e6"
+}

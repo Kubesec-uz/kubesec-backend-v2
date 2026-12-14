@@ -40,6 +40,7 @@ async fn setup() -> Ctx {
     let db = test_db(&[
         &accounts::MIGRATOR,
         &catalog::MIGRATOR,
+        &community::MIGRATOR,
         &notifications::MIGRATOR,
     ])
     .await;
@@ -48,6 +49,7 @@ async fn setup() -> Ctx {
         store.clone(),
         Arc::new(PgAccounts::new(db.pool.clone())),
         Arc::new(PgCatalog::new(db.pool.clone())),
+        Arc::new(community::PgCommunity::new(db.pool.clone())),
         WEB,
     );
     let issuer = TestIssuer::default();
@@ -279,18 +281,14 @@ async fn no_email_without_an_address_or_for_a_blocked_account() {
 }
 
 #[tokio::test]
-async fn a_missing_profile_fails_so_the_relay_retries() {
+async fn a_user_without_a_profile_gets_the_notification_but_no_email() {
     let ctx = setup().await;
     let user = Uuid::now_v7();
-    let event = envelope(&UserRegistered { user_id: user });
-    assert!(ctx.consumer.handle(&event).await.is_err());
-    // Not claimed: the retry works once the profile exists.
-    sqlx::query("INSERT INTO accounts.profiles (id, display_name) VALUES ($1, 'Kech')")
-        .bind(user)
-        .execute(&ctx.db.pool)
+    ctx.consumer
+        .handle(&envelope(&payment(user)))
         .await
         .unwrap();
-    ctx.consumer.handle(&event).await.unwrap();
+    assert!(emails(&ctx.db.pool, user).await.is_empty());
     let notes = count(
         &ctx.db.pool,
         "SELECT count(*) FROM notifications.notifications WHERE user_id = $1",
@@ -730,4 +728,55 @@ async fn smtp_mailer_delivers_to_mailpit() {
         message["Text"].as_str().unwrap().replace("\r\n", "\n"),
         body
     );
+}
+
+#[tokio::test]
+async fn forum_replies_follow_the_community_switch() {
+    let ctx = setup().await;
+    let author = profile(&ctx.db.pool, Some("author@example.test")).await;
+    let replier = profile(&ctx.db.pool, Some("replier@example.test")).await;
+    let community = community::PgCommunity::new(ctx.db.pool.clone());
+    let thread = match community
+        .create_thread(author, "Savol sarlavhasi", "[MATN]", "cks")
+        .await
+        .unwrap()
+    {
+        community::Posted::Stored(row) => row.id,
+        community::Posted::RateLimited => panic!("rate limited"),
+    };
+    let reply = community::app::ThreadReplied {
+        thread_id: thread,
+        thread_author_id: author,
+        comment_id: Uuid::now_v7(),
+        replier_id: replier,
+    };
+    // Community e-mail is off by default: in-app only.
+    ctx.consumer.handle(&envelope(&reply)).await.unwrap();
+    assert!(emails(&ctx.db.pool, author).await.is_empty());
+    let token = ctx.issuer.token(author, &[]);
+    let page = ctx
+        .client
+        .get("/api/v1/me/notifications", Some(&token))
+        .await;
+    assert_eq!(page.json["items"][0]["kind"], "forum_reply");
+    assert_eq!(
+        page.json["items"][0]["body"],
+        "[ISM FAMILIYA] savolingizga javob berdi: «Savol sarlavhasi»"
+    );
+
+    // Switched on: e-mailed.
+    ctx.client
+        .json(
+            Method::PUT,
+            "/api/v1/me/notification-preferences",
+            Some(&token),
+            Some(json!([{"key": "community", "email": true, "telegram": false}])),
+        )
+        .await;
+    ctx.consumer.handle(&envelope(&reply)).await.unwrap();
+    let sent = emails(&ctx.db.pool, author).await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1, "Forumda javob");
+    // The replier is not notified.
+    assert!(emails(&ctx.db.pool, replier).await.is_empty());
 }

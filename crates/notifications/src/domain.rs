@@ -19,6 +19,8 @@ platform::string_enum! {
         PaymentSucceeded = "payment_succeeded",
         /// A payment was refunded.
         PaymentRefunded = "payment_refunded",
+        /// Someone replied to the user's forum thread.
+        ForumReply = "forum_reply",
     }
 }
 
@@ -62,6 +64,7 @@ impl Kind {
         match self {
             Kind::Welcome | Kind::PaymentSucceeded | Kind::PaymentRefunded => None,
             Kind::CertificateIssued | Kind::ExamPassed => Some(PrefKey::Courses),
+            Kind::ForumReply => Some(PrefKey::Community),
         }
     }
 }
@@ -164,6 +167,13 @@ pub enum Message {
         /// Amount in tiyin.
         amount_tiyin: i64,
     },
+    /// A reply to the user's thread.
+    ForumReply {
+        /// Display name of the replier, if known.
+        replier: Option<String>,
+        /// Thread title, if known.
+        thread: Option<String>,
+    },
 }
 
 impl Message {
@@ -175,6 +185,7 @@ impl Message {
             Message::ExamPassed { .. } => Kind::ExamPassed,
             Message::PaymentSucceeded { .. } => Kind::PaymentSucceeded,
             Message::PaymentRefunded { .. } => Kind::PaymentRefunded,
+            Message::ForumReply { .. } => Kind::ForumReply,
         }
     }
 
@@ -223,6 +234,24 @@ impl Message {
                     format_soum(*amount_tiyin)
                 ),
             },
+            Message::ForumReply { replier, thread } => {
+                let who = replier
+                    .as_deref()
+                    .map(|n| one_line(n, NAME_MAX))
+                    .filter(|n| !n.is_empty());
+                let what = course(thread);
+                Text {
+                    title: "Forumda javob".to_owned(),
+                    body: match (who, what) {
+                        (Some(who), Some(what)) => {
+                            format!("{who} savolingizga javob berdi: «{what}»")
+                        }
+                        (Some(who), None) => format!("{who} savolingizga javob berdi"),
+                        (None, Some(what)) => format!("Savolingizga javob berildi: «{what}»"),
+                        (None, None) => "Savolingizga javob berildi".to_owned(),
+                    },
+                }
+            }
         }
     }
 }
@@ -273,6 +302,7 @@ mod tests {
         assert_eq!(Kind::PaymentRefunded.pref_key(), None);
         assert_eq!(Kind::CertificateIssued.pref_key(), Some(PrefKey::Courses));
         assert_eq!(Kind::ExamPassed.pref_key(), Some(PrefKey::Courses));
+        assert_eq!(Kind::ForumReply.pref_key(), Some(PrefKey::Community));
     }
 
     #[test]
@@ -313,6 +343,23 @@ mod tests {
             .body,
             "Imtihon natijasi: 80%"
         );
+    }
+
+    #[test]
+    fn forum_reply_text_works_without_names() {
+        let full = Message::ForumReply {
+            replier: Some("Ism\nFamiliya".to_owned()),
+            thread: Some("Savol".to_owned()),
+        };
+        assert_eq!(
+            full.text().body,
+            "Ism Familiya savolingizga javob berdi: «Savol»"
+        );
+        let bare = Message::ForumReply {
+            replier: Some("  ".to_owned()),
+            thread: None,
+        };
+        assert_eq!(bare.text().body, "Savolingizga javob berildi");
     }
 
     #[test]

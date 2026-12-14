@@ -93,4 +93,11 @@ INSERT INTO billing.plan_prices (plan, period, amount_tiyin) VALUES
     ('pro', 'yearly', 100)
 ON CONFLICT (plan, period) DO NOTHING;
 
+-- Community events: placeholders, dated relative to the seeding time.
+INSERT INTO community.events (id, kind, title, description, starts_at, place) VALUES
+    ('01940000-0000-7000-8000-00000000e001', 'meetup',   '[TADBIR NOMI]', '[TAVSIF]', now() + interval '7 days',  '[SHAHAR] · [JOY]'),
+    ('01940000-0000-7000-8000-00000000e002', 'ctf',      '[TADBIR NOMI]', '[TAVSIF]', now() + interval '14 days', '[JOY]'),
+    ('01940000-0000-7000-8000-00000000e003', 'workshop', '[TADBIR NOMI]', '[TAVSIF]', now() + interval '21 days', '[JOY]')
+ON CONFLICT (id) DO NOTHING;
+
 COMMIT;

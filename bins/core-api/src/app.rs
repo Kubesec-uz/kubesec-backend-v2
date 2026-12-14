@@ -43,6 +43,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         certificates::router().split_for_parts().1,
         billing::router().split_for_parts().1,
         notifications::router().split_for_parts().1,
+        community::router().split_for_parts().1,
     ]
 }
 
@@ -100,6 +101,13 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             notifications::router().with_state(notifications::NotificationsState::new(
                 notifications::PgNotifications::new(deps.pool.clone()),
             )),
+        )
+        .merge(
+            community::router().with_state(community::CommunityState::new(
+                community::PgCommunity::new(deps.pool.clone()),
+                Arc::new(accounts_db.clone()),
+                Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
+            )),
         ))
 }
 
@@ -148,6 +156,7 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("gamification", &gamification::MIGRATOR),
         ("certificates", &certificates::MIGRATOR),
         ("billing", &billing::MIGRATOR),
+        ("community", &community::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
     ]
 }

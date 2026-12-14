@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["community"]
+table-name = "community._sqlx_migrations"

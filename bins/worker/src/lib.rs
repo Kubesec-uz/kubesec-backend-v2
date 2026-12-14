@@ -40,6 +40,7 @@ pub fn producer_schemas() -> Vec<Schema> {
         assessment::SCHEMA,
         certificates::SCHEMA,
         billing::SCHEMA,
+        community::SCHEMA,
     ]
 }
 
@@ -81,6 +82,7 @@ pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
             notifications::PgNotifications::new(pool.clone()),
             Arc::new(accounts::PgAccounts::new(pool.clone())),
             Arc::new(catalog::PgCatalog::new(pool.clone())),
+            Arc::new(community::PgCommunity::new(pool.clone())),
             deps.public_web_url.clone(),
         )),
     ];

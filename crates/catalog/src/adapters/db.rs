@@ -576,6 +576,33 @@ impl CatalogQueries for PgCatalog {
         .fetch_optional(&self.pool)
         .await?)
     }
+
+    async fn article_visible(&self, slug: &str) -> anyhow::Result<bool> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM catalog.articles
+                WHERE slug = $1 AND status <> 'draft'
+                  AND published_at IS NOT NULL AND published_at <= now()) AS "found!""#,
+            slug
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(found)
+    }
+
+    async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM catalog.docs_pages p
+                JOIN catalog.doc_groups g ON g.id = p.group_id
+                WHERE g.slug = $1 AND p.slug = $2 AND p.status = 'published') AS "found!""#,
+            group,
+            slug
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(found)
+    }
 }
 
 #[cfg(test)]

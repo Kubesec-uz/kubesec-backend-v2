@@ -7,6 +7,7 @@ use assessment::app::ExamPassed;
 use billing::app::{PaymentRefunded, PaymentSucceeded};
 use catalog::app::CatalogQueries;
 use certificates::app::CertificateIssued;
+use community::app::{CommunityQueries, ThreadReplied};
 use futures::future::BoxFuture;
 use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler, backoff, claim};
 use platform::vocab::decode;
@@ -195,6 +196,7 @@ pub struct NotifyConsumer {
     db: PgNotifications,
     accounts: Arc<dyn AccountsQueries>,
     catalog: Arc<dyn CatalogQueries>,
+    community: Arc<dyn CommunityQueries>,
     public_web_url: String,
 }
 
@@ -205,18 +207,20 @@ impl std::fmt::Debug for NotifyConsumer {
 }
 
 impl NotifyConsumer {
-    /// Consumer over storage, profile reads (name and address), course titles and the public
-    /// web origin for links in e-mails.
+    /// Consumer over storage, profile reads (name and address), course and thread titles, and
+    /// the public web origin for links in e-mails.
     pub fn new(
         db: PgNotifications,
         accounts: Arc<dyn AccountsQueries>,
         catalog: Arc<dyn CatalogQueries>,
+        community: Arc<dyn CommunityQueries>,
         public_web_url: impl Into<String>,
     ) -> Self {
         Self {
             db,
             accounts,
             catalog,
+            community,
             public_web_url: public_web_url.into(),
         }
     }
@@ -273,6 +277,16 @@ impl NotifyConsumer {
                     },
                 )
             }
+            ThreadReplied::TYPE => {
+                let e: ThreadReplied = event.decode()?;
+                let replier = self
+                    .accounts
+                    .profile(e.replier_id)
+                    .await?
+                    .map(|p| p.display_name);
+                let thread = self.community.thread_title(e.thread_id).await?;
+                (e.thread_author_id, Message::ForumReply { replier, thread })
+            }
             _ => return Ok(None),
         };
         Ok(Some(out))
@@ -282,13 +296,9 @@ impl NotifyConsumer {
         let Some((user, message)) = self.message(event).await? else {
             return Ok(());
         };
-        // Every event here follows an authenticated request, which creates the profile first.
-        // If it is missing, fail so the relay retries.
-        let profile = self
-            .accounts
-            .profile(user)
-            .await?
-            .ok_or_else(|| anyhow::anyhow!("no profile for user {user}"))?;
+        // The profile is created by `GET /me`; a user who never called it still gets the in-app
+        // notification, only without e-mail.
+        let profile = self.accounts.profile(user).await?;
         let kind = message.kind();
         let text = message.text();
 
@@ -313,6 +323,7 @@ impl NotifyConsumer {
         .fetch_optional(&mut *tx)
         .await?;
         if let Some(notification_id) = inserted
+            && let Some(profile) = &profile
             && !profile.blocked
             && let Some(to) = profile.email.as_deref().filter(|a| a.contains('@'))
             && wants_email(&mut tx, user, kind).await?
@@ -350,6 +361,7 @@ impl EventHandler for NotifyConsumer {
             ExamPassed::TYPE,
             PaymentSucceeded::TYPE,
             PaymentRefunded::TYPE,
+            ThreadReplied::TYPE,
         ]
     }
 
