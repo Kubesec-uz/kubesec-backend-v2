@@ -1,0 +1,356 @@
+//! HTTP building blocks: extractors that answer with problem+json, the common middleware stack,
+//! health and readiness.
+
+use std::any::Any;
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::Json;
+use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
+use axum::extract::{FromRequest, FromRequestParts, Request};
+use axum::http::request::Parts;
+use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
+use axum::response::{IntoResponse, Response};
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+use tower_http::catch_panic::CatchPanicLayer;
+use tower_http::cors::{AllowOrigin, CorsLayer};
+use tower_http::limit::RequestBodyLimitLayer;
+use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
+use tower_http::sensitive_headers::SetSensitiveRequestHeadersLayer;
+use tower_http::timeout::TimeoutLayer;
+use tower_http::trace::TraceLayer;
+use utoipa::ToSchema;
+use validator::Validate;
+
+use crate::error::{ApiError, problem_response};
+
+/// `x-request-id`: set when missing, echoed in the response, recorded in the trace span.
+pub static REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
+
+/// JSON body extractor whose rejections are problem+json.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ApiJson<T>(pub T);
+
+impl<T, S> FromRequest<S> for ApiJson<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        match Json::<T>::from_request(req, state).await {
+            Ok(Json(value)) => Ok(Self(value)),
+            Err(rejection) => Err(json_rejection(&rejection)),
+        }
+    }
+}
+
+fn json_rejection(rejection: &JsonRejection) -> ApiError {
+    match rejection {
+        JsonRejection::JsonDataError(e) => ApiError::field("body", "type", e.body_text()),
+        JsonRejection::MissingJsonContentType(_) => {
+            ApiError::BadRequest("expected Content-Type: application/json".to_owned())
+        }
+        other => ApiError::BadRequest(other.body_text()),
+    }
+}
+
+/// JSON body that is also validated with `validator`; errors list field paths.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct ValidJson<T>(pub T);
+
+impl<T, S> FromRequest<S> for ValidJson<T>
+where
+    T: DeserializeOwned + Validate,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, Self::Rejection> {
+        let ApiJson(value) = ApiJson::<T>::from_request(req, state).await?;
+        value.validate()?;
+        Ok(Self(value))
+    }
+}
+
+impl<T: Serialize> IntoResponse for ApiJson<T> {
+    fn into_response(self) -> Response {
+        Json(self.0).into_response()
+    }
+}
+
+/// Query-string extractor whose rejections are problem+json.
+#[derive(Debug, Clone, Default)]
+pub struct ApiQuery<T>(pub T);
+
+impl<T, S> FromRequestParts<S> for ApiQuery<T>
+where
+    T: DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        axum::extract::Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|q| Self(q.0))
+            .map_err(|e: QueryRejection| ApiError::BadRequest(e.body_text()))
+    }
+}
+
+/// Path-parameter extractor whose rejections are problem+json.
+#[derive(Debug, Clone, Default)]
+pub struct ApiPath<T>(pub T);
+
+impl<T, S> FromRequestParts<S> for ApiPath<T>
+where
+    T: DeserializeOwned + Send,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        axum::extract::Path::<T>::from_request_parts(parts, state)
+            .await
+            .map(|p| Self(p.0))
+            .map_err(|e: PathRejection| ApiError::BadRequest(e.body_text()))
+    }
+}
+
+/// `Idempotency-Key` header (spec §8): required on POSTs that create money or sessions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IdempotencyKey(pub String);
+
+impl<S: Send + Sync> FromRequestParts<S> for IdempotencyKey {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, _state: &S) -> Result<Self, Self::Rejection> {
+        let value = parts
+            .headers
+            .get("idempotency-key")
+            .ok_or_else(|| {
+                ApiError::field(
+                    "Idempotency-Key",
+                    "required",
+                    "the Idempotency-Key header is required",
+                )
+            })?
+            .to_str()
+            .map_err(|_| ApiError::field("Idempotency-Key", "invalid", "must be visible ASCII"))?
+            .trim();
+        let valid = (8..=128).contains(&value.len())
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
+        if !valid {
+            return Err(ApiError::field(
+                "Idempotency-Key",
+                "invalid",
+                "8–128 characters from A–Z, a–z, 0–9, '-', '_', '.'",
+            ));
+        }
+        Ok(Self(value.to_owned()))
+    }
+}
+
+/// Liveness/readiness body.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct Health {
+    /// `ok` or `unavailable`.
+    pub status: &'static str,
+    /// Per-dependency status (readiness only).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub checks: Vec<HealthCheck>,
+}
+
+/// One dependency check.
+#[derive(Debug, Clone, Serialize, ToSchema)]
+pub struct HealthCheck {
+    /// Dependency name.
+    pub name: &'static str,
+    /// True when reachable.
+    pub ok: bool,
+}
+
+/// A readiness probe for one dependency.
+pub trait ReadinessCheck: Send + Sync + 'static {
+    /// Dependency name.
+    fn name(&self) -> &'static str;
+    /// True when the dependency answers.
+    fn check(&self) -> futures::future::BoxFuture<'_, bool>;
+}
+
+/// Checks PostgreSQL with `SELECT 1`.
+#[derive(Debug, Clone)]
+pub struct PostgresCheck(pub sqlx::PgPool);
+
+impl ReadinessCheck for PostgresCheck {
+    fn name(&self) -> &'static str {
+        "postgres"
+    }
+    fn check(&self) -> futures::future::BoxFuture<'_, bool> {
+        Box::pin(async move { sqlx::query("SELECT 1").execute(&self.0).await.is_ok() })
+    }
+}
+
+/// Checks Redis with `PING`.
+#[derive(Clone)]
+pub struct RedisCheck(pub redis::aio::ConnectionManager);
+
+impl std::fmt::Debug for RedisCheck {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("RedisCheck")
+    }
+}
+
+impl ReadinessCheck for RedisCheck {
+    fn name(&self) -> &'static str {
+        "redis"
+    }
+    fn check(&self) -> futures::future::BoxFuture<'_, bool> {
+        Box::pin(async move {
+            let mut conn = self.0.clone();
+            redis::cmd("PING")
+                .query_async::<String>(&mut conn)
+                .await
+                .is_ok()
+        })
+    }
+}
+
+/// Health routes: `GET /healthz` (process up) and `GET /readyz` (dependencies reachable).
+pub fn health_router(checks: Vec<Arc<dyn ReadinessCheck>>) -> axum::Router {
+    let checks = Arc::new(checks);
+    axum::Router::new()
+        .route(
+            "/healthz",
+            axum::routing::get(|| async {
+                Json(Health {
+                    status: "ok",
+                    checks: Vec::new(),
+                })
+            }),
+        )
+        .route(
+            "/readyz",
+            axum::routing::get(move || {
+                let checks = Arc::clone(&checks);
+                async move { readiness(&checks).await }
+            }),
+        )
+}
+
+async fn readiness(checks: &[Arc<dyn ReadinessCheck>]) -> Response {
+    let mut results = Vec::with_capacity(checks.len());
+    for check in checks {
+        let ok = tokio::time::timeout(Duration::from_secs(2), check.check())
+            .await
+            .unwrap_or(false);
+        results.push(HealthCheck {
+            name: check.name(),
+            ok,
+        });
+    }
+    let all_ok = results.iter().all(|c| c.ok);
+    let status = if all_ok {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    let body = Health {
+        status: if all_ok { "ok" } else { "unavailable" },
+        checks: results,
+    };
+    (status, Json(body)).into_response()
+}
+
+/// 404 for unknown routes, as problem+json.
+pub async fn not_found() -> ApiError {
+    ApiError::not_found("no such endpoint")
+}
+
+fn panic_response(_err: Box<dyn Any + Send + 'static>) -> Response {
+    tracing::error!("handler panicked");
+    problem_response(&ApiError::Internal(anyhow::anyhow!("panic")).to_problem())
+}
+
+/// Settings of the common middleware.
+#[derive(Debug, Clone)]
+pub struct HttpSettings {
+    /// Request timeout.
+    pub timeout: Duration,
+    /// Maximum request body size.
+    pub body_limit: usize,
+    /// CORS origins (empty: CORS disabled).
+    pub cors_allowed_origins: Vec<String>,
+}
+
+impl Default for HttpSettings {
+    fn default() -> Self {
+        Self {
+            timeout: Duration::from_secs(15),
+            body_limit: 1024 * 1024,
+            cors_allowed_origins: Vec::new(),
+        }
+    }
+}
+
+/// Wraps a router with: sensitive-header redaction, request ids, tracing, timeout, body limit,
+/// panic catching, CORS, and a problem+json 404 fallback.
+pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum::Router {
+    let trace = TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
+        let request_id = request
+            .headers()
+            .get(&REQUEST_ID)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("-");
+        tracing::info_span!(
+            "http",
+            method = %request.method(),
+            path = %request.uri().path(),
+            request_id = %request_id,
+        )
+    });
+    let mut router = router
+        .fallback(not_found)
+        .layer(CatchPanicLayer::custom(panic_response))
+        .layer(RequestBodyLimitLayer::new(settings.body_limit))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::GATEWAY_TIMEOUT,
+            settings.timeout,
+        ))
+        .layer(PropagateRequestIdLayer::new(REQUEST_ID.clone()))
+        .layer(trace)
+        .layer(SetRequestIdLayer::new(REQUEST_ID.clone(), MakeRequestUuid))
+        .layer(SetSensitiveRequestHeadersLayer::new([
+            header::AUTHORIZATION,
+            header::COOKIE,
+        ]));
+    let origins: Vec<HeaderValue> = settings
+        .cors_allowed_origins
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+    if !origins.is_empty() {
+        router = router.layer(
+            CorsLayer::new()
+                .allow_origin(AllowOrigin::list(origins))
+                .allow_methods([
+                    Method::GET,
+                    Method::POST,
+                    Method::PUT,
+                    Method::PATCH,
+                    Method::DELETE,
+                ])
+                .allow_headers([
+                    header::AUTHORIZATION,
+                    header::CONTENT_TYPE,
+                    HeaderName::from_static("idempotency-key"),
+                ])
+                .max_age(Duration::from_secs(600)),
+        );
+    }
+    router
+}

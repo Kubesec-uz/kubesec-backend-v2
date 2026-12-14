@@ -1,0 +1,20 @@
+//! Shared platform code for `core-api` and `worker`: configuration, telemetry, database and Redis
+//! connections, Keycloak authentication, problem+json errors, pagination, HTTP middleware and the
+//! transactional outbox.
+#![forbid(unsafe_code)]
+
+pub mod auth;
+pub mod cache;
+pub mod config;
+pub mod db;
+pub mod error;
+pub mod http;
+pub mod outbox;
+pub mod pagination;
+pub mod telemetry;
+pub mod time_fmt;
+
+#[cfg(feature = "test-support")]
+pub mod testing;
+
+pub use error::{ApiError, ApiResult};
