@@ -1,0 +1,120 @@
+{
+  "realm": "kubesec",
+  "displayName": "KubeSec.uz",
+  "enabled": true,
+  "sslRequired": "external",
+  "registrationAllowed": true,
+  "registrationEmailAsUsername": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "verifyEmail": true,
+  "rememberMe": true,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "failureFactor": 10,
+  "accessTokenLifespan": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 36000,
+  "defaultSignatureAlgorithm": "RS256",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyDigits": 6,
+  "otpPolicyPeriod": 30,
+  "roles": {
+    "realm": [
+      { "name": "student", "description": "Learner (default for new accounts)" },
+      { "name": "teacher", "description": "Creates and teaches classes (Phase 1b)" },
+      { "name": "content-editor", "description": "Edits courses, articles and exams in the admin" },
+      { "name": "lab-operator", "description": "Operates lab clusters and templates" },
+      { "name": "support", "description": "Reads users for support (read-only)" },
+      { "name": "kubesec-admin", "description": "Full admin access (AUTH_ADMIN_ROLE in the admin frontend)" },
+      { "name": "offline_access", "description": "Offline access (refresh tokens)" },
+      { "name": "uma_authorization", "description": "User-managed access" },
+      {
+        "name": "default-roles-kubesec",
+        "description": "Roles every new account gets",
+        "composite": true,
+        "composites": { "realm": ["offline_access", "uma_authorization", "student"] }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-kubesec",
+    "description": "Roles every new account gets",
+    "composite": true,
+    "clientRole": false
+  },
+  "clients": [
+    {
+      "clientId": "kubesec-web",
+      "name": "KubeSec web",
+      "description": "Learner web app (apps/web). Public client, authorization code + PKCE.",
+      "enabled": true,
+      "publicClient": true,
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "${KUBESEC_WEB_URL}",
+      "baseUrl": "/",
+      "redirectUris": ["${KUBESEC_WEB_URL}/api/auth/callback/keycloak"],
+      "webOrigins": ["${KUBESEC_WEB_URL}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${KUBESEC_WEB_URL}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "kubesec-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "kubesec-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "kubesec-admin",
+      "name": "KubeSec admin",
+      "description": "Admin app (apps/admin). Confidential client, authorization code + PKCE.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KUBESEC_KC_ADMIN_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "frontchannelLogout": true,
+      "rootUrl": "${KUBESEC_ADMIN_URL}",
+      "baseUrl": "/",
+      "redirectUris": ["${KUBESEC_ADMIN_URL}/api/auth/callback/keycloak"],
+      "webOrigins": ["${KUBESEC_ADMIN_URL}"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "${KUBESEC_ADMIN_URL}/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "kubesec-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.custom.audience": "kubesec-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}

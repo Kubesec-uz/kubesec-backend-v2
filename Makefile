@@ -1,0 +1,102 @@
+# kubesec-backend developer commands. `make help` lists them.
+# Needs: Rust (rust-toolchain.toml), Docker or Podman with compose, sqlx-cli, cargo-deny, cargo-audit.
+
+SHELL := /bin/bash
+.SHELLFLAGS := -eu -o pipefail -c
+CARGO ?= cargo
+COMPOSE ?= docker compose
+# Loads .env (git-ignored) into the environment of a recipe line.
+LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a;
+MODULES := accounts catalog learning assessment gamification certificates billing community notifications admin
+INFRA := postgres redis minio keycloak mailpit
+
+.PHONY: help
+help: ## List targets
+	@grep -hE '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  %-18s %s\n", $$1, $$2}'
+
+.env:
+	@echo "Create .env first: cp .env.example .env and replace every change-me value." >&2; exit 1
+
+.PHONY: up
+up: .env ## Start PostgreSQL, Redis, MinIO, Keycloak, Mailpit
+	$(COMPOSE) up -d --wait $(INFRA)
+
+.PHONY: down
+down: ## Stop the stack (volumes are kept)
+	$(COMPOSE) down
+
+.PHONY: migrate
+migrate: .env ## Run every module's migrations (sqlx-cli; same files as `core-api migrate`)
+	@$(LOAD_ENV) for m in $(MODULES); do \
+	  if [ -d crates/$$m/migrations ]; then (cd crates/$$m && sqlx migrate run --database-url "$$KUBESEC_DATABASE_URL"); fi; \
+	done
+
+.PHONY: seed
+seed: .env ## Load neutral placeholder seed data (seed/dev.sql)
+	$(COMPOSE) exec -T postgres psql -U kubesec -d kubesec -v ON_ERROR_STOP=1 < seed/dev.sql
+
+.PHONY: dev
+dev: up migrate seed ## Start everything: infra, migrations, seed, core-api and worker
+	@$(LOAD_ENV) trap 'kill 0' EXIT; $(CARGO) run -p worker & $(CARGO) run -p core-api
+
+.PHONY: run-api
+run-api: .env ## Run core-api against the compose stack
+	@$(LOAD_ENV) $(CARGO) run -p core-api
+
+.PHONY: run-worker
+run-worker: .env ## Run worker against the compose stack
+	@$(LOAD_ENV) $(CARGO) run -p worker
+
+.PHONY: fmt
+fmt: ## Format the code
+	$(CARGO) fmt --all
+
+.PHONY: lint
+lint: ## fmt --check, clippy -D warnings, module boundaries
+	$(CARGO) fmt --all --check
+	$(CARGO) clippy --workspace --all-targets --all-features -- -D warnings
+	scripts/check-boundaries.sh
+
+.PHONY: test
+test: ## All tests (integration tests start containers via testcontainers)
+	$(CARGO) test --workspace --all-features
+
+.PHONY: test-unit
+test-unit: ## Unit tests only (no containers)
+	$(CARGO) test --workspace --all-features --lib --bins
+
+.PHONY: test-integration
+test-integration: ## Integration tests only (testcontainers: PostgreSQL, Redis)
+	$(CARGO) test --workspace --all-features --test '*'
+
+.PHONY: test-keycloak
+test-keycloak: .env ## Decode a real token from the compose Keycloak (needs `make up`)
+	@$(LOAD_ENV) $(CARGO) test -p platform --test keycloak_live -- --ignored
+
+.PHONY: test-clean
+test-clean: ## Remove the reusable test containers
+	-docker rm --force kubesec-test-postgres kubesec-test-redis
+
+.PHONY: openapi
+openapi: ## Regenerate api/openapi.json
+	UPDATE_OPENAPI=1 $(CARGO) test -p core-api --test openapi committed_openapi_is_current
+
+.PHONY: sqlx-prepare
+sqlx-prepare: migrate ## Refresh .sqlx query data from the compose database
+	@$(LOAD_ENV) $(CARGO) sqlx prepare --workspace --database-url "$$KUBESEC_DATABASE_URL" -- --all-targets --all-features
+
+.PHONY: deny
+deny: ## cargo deny (licenses, bans, advisories, sources)
+	$(CARGO) deny check
+
+.PHONY: audit
+audit: ## cargo audit (RustSec)
+	$(CARGO) audit
+
+.PHONY: images
+images: ## Build both container images
+	docker build --build-arg BIN=core-api -t kubesec-core-api:dev .
+	docker build --build-arg BIN=worker -t kubesec-worker:dev .
+
+.PHONY: check
+check: lint test deny audit ## Everything CI checks before the image stage

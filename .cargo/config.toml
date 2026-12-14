@@ -1,0 +1,4 @@
+[env]
+# Build against the committed query data in .sqlx (no database needed to compile).
+# `make sqlx-prepare` (sqlx-cli) overrides this with SQLX_OFFLINE=false to refresh .sqlx.
+SQLX_OFFLINE = "true"

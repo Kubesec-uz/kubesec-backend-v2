@@ -1,0 +1,77 @@
+# Kept for later self-hosting (Harbor + cosign); GitHub Actions (.github/workflows/ci.yml) is the
+# source of truth. Same stages. Images are pinned; jobs run as in GitHub, with Harbor in place of
+# GHCR. Push and signing need HARBOR_* and COSIGN_* CI variables (protected, masked) — not set yet.
+
+stages: [checks, test, supply-chain, image, scan]
+
+variables:
+  SQLX_OFFLINE: "true"
+  CARGO_HOME: "$CI_PROJECT_DIR/.cargo-home"
+  RUST_IMAGE: docker.io/library/rust:1.100.1-bookworm
+
+default:
+  image: $RUST_IMAGE
+  cache:
+    key: cargo-$CI_COMMIT_REF_SLUG
+    paths: [.cargo-home/registry, target/]
+
+checks:
+  stage: checks
+  script:
+    - rustup component add rustfmt clippy
+    - cargo fmt --all --check
+    - cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+    - scripts/check-boundaries.sh
+
+unit:
+  stage: test
+  script:
+    - cargo test --workspace --all-features --locked --lib --bins
+    - cargo test -p core-api --locked --test openapi
+
+integration:
+  stage: test
+  needs: [unit]
+  services:
+    - name: docker.io/library/docker:29.10.2-dind
+      alias: docker
+  variables:
+    DOCKER_HOST: tcp://docker:2375
+    DOCKER_TLS_CERTDIR: ""
+  script:
+    - cargo test --workspace --all-features --locked --test '*'
+
+supply-chain:
+  stage: supply-chain
+  script:
+    - cargo install --locked cargo-deny@0.22.3 cargo-audit@0.23.0
+    - cargo deny --locked check
+    - cargo audit
+
+image:
+  stage: image
+  image: docker.io/library/docker:29.10.2
+  services:
+    - name: docker.io/library/docker:29.10.2-dind
+      alias: docker
+  parallel:
+    matrix:
+      - BIN: [core-api, worker]
+  script:
+    - docker build --build-arg BIN=$BIN -t kubesec-$BIN:ci .
+    - apk add --no-cache bash curl && scripts/smoke-test.sh $BIN kubesec-$BIN:ci
+    - docker save --output kubesec-$BIN.tar kubesec-$BIN:ci
+  artifacts:
+    paths: [kubesec-$BIN.tar]
+    expire_in: 1 day
+
+scan:
+  stage: scan
+  image:
+    name: docker.io/aquasec/trivy:0.77.0
+    entrypoint: [""]
+  parallel:
+    matrix:
+      - BIN: [core-api, worker]
+  script:
+    - trivy image --input kubesec-$BIN.tar --severity CRITICAL --exit-code 1

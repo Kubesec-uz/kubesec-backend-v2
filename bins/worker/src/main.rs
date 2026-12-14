@@ -1,1 +1,97 @@
-fn main() {}
+//! `worker` — delivers outbox events to consumers and runs periodic jobs. Serves `/healthz` and
+//! `/readyz` on `KUBESEC_WORKER_HEALTH_ADDR` (default `0.0.0.0:8081`) for Kubernetes probes.
+#![forbid(unsafe_code)]
+
+use std::net::SocketAddr;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+use platform::config::{Config, parse_or};
+use platform::http::{PostgresCheck, ReadinessCheck, RedisCheck, health_router};
+use platform::outbox::{Relay, RelayConfig};
+use tokio::sync::watch;
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    match run().await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            tracing::error!(error = %format!("{e:#}"), "worker failed");
+            eprintln!("worker: {e:#}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run() -> anyhow::Result<()> {
+    let config = Config::from_env("worker")?;
+    let _telemetry = platform::telemetry::init(&config)?;
+    let health_addr: SocketAddr = parse_or(
+        "KUBESEC_WORKER_HEALTH_ADDR",
+        SocketAddr::from(([0, 0, 0, 0], 8081)),
+    )?;
+    let pool = platform::db::connect(&config.database_url, config.database_max_connections).await?;
+    let redis = platform::cache::connect(&config.redis_url).await?;
+    let deps = worker::Deps {
+        pool: pool.clone(),
+        redis: redis.clone(),
+        public_web_url: config.public_web_url.clone(),
+    };
+
+    let (stop_tx, stop_rx) = watch::channel(false);
+    let stopped = move || {
+        let mut rx = stop_rx.clone();
+        async move {
+            let _ = rx.wait_for(|stop| *stop).await;
+        }
+    };
+
+    let relay = Relay::new(
+        pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps)?,
+        RelayConfig::default(),
+    );
+    tracing::info!(?relay, "starting outbox relay");
+    let mut tasks = tokio::task::JoinSet::new();
+    tasks.spawn(relay.run(stopped()));
+
+    for job in worker::jobs(&deps)? {
+        let stop = stopped();
+        tasks.spawn(async move {
+            tokio::pin!(stop);
+            let mut ticker = tokio::time::interval(job.every);
+            ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+            loop {
+                tokio::select! {
+                    () = &mut stop => break,
+                    _ = ticker.tick() => {
+                        if let Err(e) = (job.run)().await {
+                            tracing::warn!(job = job.name, error = %format!("{e:#}"), "job failed");
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    let checks: Vec<Arc<dyn ReadinessCheck>> =
+        vec![Arc::new(PostgresCheck(pool)), Arc::new(RedisCheck(redis))];
+    let listener = tokio::net::TcpListener::bind(health_addr).await?;
+    tracing::info!(addr = %health_addr, "worker health endpoint listening");
+    let health_stop = stopped();
+    tasks.spawn(async move {
+        if let Err(e) = axum::serve(listener, health_router(checks))
+            .with_graceful_shutdown(health_stop)
+            .await
+        {
+            tracing::error!(error = %e, "health server failed");
+        }
+    });
+
+    platform::telemetry::shutdown_signal().await;
+    let _ = stop_tx.send(true);
+    while tasks.join_next().await.is_some() {}
+    tracing::info!("worker stopped");
+    Ok(())
+}

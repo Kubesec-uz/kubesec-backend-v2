@@ -1,5 +1,6 @@
 [package]
 name = "worker"
+description = "KubeSec worker: outbox consumer and background jobs (spec §4.2)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,3 +13,9 @@ workspace = true
 [dependencies]
 platform.workspace = true
 tokio.workspace = true
+axum.workspace = true
+anyhow.workspace = true
+tracing.workspace = true
+sqlx.workspace = true
+redis.workspace = true
+futures.workspace = true

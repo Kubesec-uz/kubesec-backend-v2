@@ -71,3 +71,67 @@ DECISION (overnight) — Mock display values become raw API values: machine keys
 a question (Q1–Q28) in `docs/api-mapping.md`. — §8.1: differences must be decided explicitly; raw
 values keep copy and formatting in the frontend. — Change the DTOs in the module's `adapters/http.rs`
 and regenerate `api/openapi.json`.
+
+## Skeleton (step 1)
+
+### D-09
+DECISION (overnight) — Each module crate has its own `sqlx.toml` (`migrate.table-name =
+"<schema>._sqlx_migrations"`, `create-schemas = ["<schema>"]`) and its own `migrations/`. `core-api
+migrate` runs every module's `sqlx::migrate!()`; `make migrate` runs the same files with sqlx-cli. —
+"Migrations per module schema" with independent version numbers and no shared migrations table;
+sqlx 0.9 supports this directly. — Merge the folders into one `migrations/` and drop the per-crate
+`sqlx.toml` files (migration history tables would need copying).
+
+### D-10
+DECISION (overnight) — Every writing schema has the same `outbox` table (spec §5) with three extra
+columns: `available_at` (retry backoff), `failed_at` (parked after 10 attempts for a human), `attempts`
+and `last_error`; consumers dedupe in an `inbox(consumer, event_id)` table in their own schema. The
+whole event is retried when one handler fails, so handlers must be idempotent. The outbox SQL is the one
+place with runtime-built SQL (schema names come from a `[a-z_]` allow-list, wrapped in `AssertSqlSafe`).
+— At-least-once delivery without a broker; no cross-schema writes. — Per-consumer delivery state
+(one row per handler and event) if retries of healthy handlers become expensive.
+
+### D-11
+DECISION (overnight) — Unit tests live in `src/` (`cargo test --lib --bins`), integration tests in
+`tests/` (`cargo test --test '*'`). Testcontainers start one reusable PostgreSQL and one Redis
+(`kubesec-test-postgres`, `kubesec-test-redis`); every test gets a fresh database, and databases older
+than one hour are dropped. `KUBESEC_TEST_DATABASE_URL` / `KUBESEC_TEST_REDIS_URL` use existing servers.
+— One container per test is slow on CI runners; one per binary leaks containers because statics are
+never dropped. — Remove `ReuseDirective::Always` in `platform::testing`.
+
+### D-12
+DECISION (overnight) — The real-token test (`crates/platform/tests/keycloak_live.rs`, `make
+test-keycloak`) creates a temporary user with `kubesec-admin` through the admin REST API, signs in with
+the real `kubesec-web` client (authorization code + PKCE through the login form), checks
+`realm_access.roles`, `aud` and `azp`, validates the token with `JwksVerifier`, and deletes the user.
+It is `#[ignore]`d in CI because it needs the compose Keycloak. — Tests the real client configuration,
+not a test-only client with password grant. — Run it in CI with a Keycloak service container.
+
+### D-13
+DECISION (overnight) — Admin 2FA (spec §4.5: "required for all admin roles") is not in the realm export
+yet: a conditional-OTP browser flow written by hand could break the import, and it could not be checked
+against the docs overnight. The realm has the TOTP policy; the flow is listed under Unverified. —
+Safer than an unverified authentication flow in the one shared realm. — Add a copy of the browser flow
+with "Condition - user role" + "OTP Form" for the admin roles, export the realm, replace the file.
+
+### D-14
+DECISION (overnight) — Identity providers (GitHub, Telegram) are not in the realm export: GitHub needs
+an OAuth app's id and secret, Telegram is open decision #1. The frontend's `kc_idp_hint` buttons fail
+until they are added. — No invented client ids. — Add `identityProviders` with `${ENV}` placeholders.
+
+### D-15
+DECISION (overnight) — Builds use `SQLX_OFFLINE=true` by default (`.cargo/config.toml`), so compiling
+never needs a database; `make sqlx-prepare` refreshes `.sqlx` from the compose database. — The
+checked-in query data is what CI and Docker builds use anyway. — Remove the `[env]` entry.
+
+### D-16
+DECISION (overnight) — Workspace lints forbid `unsafe_code` and deny `unwrap_used`, `expect_used`,
+`panic`, `todo`, `dbg_macro` (clippy); tests are exempt (`clippy.toml`, and an `allow` at the top of
+integration-test files). — Enforces "no unwrap()/expect() outside tests and startup" mechanically. —
+Edit `[workspace.lints]`.
+
+### D-17
+DECISION (overnight) — One Dockerfile builds either binary (`--build-arg BIN=core-api|worker`):
+cargo-chef layers, static musl build on `rust:1.100.1-alpine3.25`, final image
+`gcr.io/distroless/static-debian13:nonroot` pinned by digest, user 65532. — Same pattern as the
+frontend's `APP` argument. — Split into two Dockerfiles if the images diverge.

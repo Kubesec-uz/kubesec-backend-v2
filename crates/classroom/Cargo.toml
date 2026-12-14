@@ -1,5 +1,6 @@
 [package]
 name = "classroom"
+description = "Phase 1b: application traits only (no implementation yet)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,3 +12,6 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+uuid.workspace = true
+time.workspace = true
+futures.workspace = true

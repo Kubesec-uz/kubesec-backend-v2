@@ -1,0 +1,29 @@
+//! The committed `api/openapi.json` must match the code. Regenerate with `make openapi`.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+#[test]
+fn committed_openapi_is_current() {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../api/openapi.json");
+    let generated = core_api::openapi::document_json().unwrap();
+    if std::env::var_os("UPDATE_OPENAPI").is_some() {
+        std::fs::write(path, &generated).unwrap();
+        return;
+    }
+    let committed = std::fs::read_to_string(path).unwrap_or_default();
+    assert!(
+        committed == generated,
+        "api/openapi.json is stale: run `make openapi` (or UPDATE_OPENAPI=1 cargo test -p core-api --test openapi)"
+    );
+}
+
+#[test]
+fn document_is_openapi_3_1_with_bearer_auth() {
+    let doc: serde_json::Value =
+        serde_json::from_str(&core_api::openapi::document_json().unwrap()).unwrap();
+    assert!(doc["openapi"].as_str().unwrap().starts_with("3.1"));
+    assert_eq!(
+        doc["components"]["securitySchemes"]["bearer"]["scheme"],
+        "bearer"
+    );
+    assert!(doc["components"]["schemas"]["Problem"].is_object());
+}
