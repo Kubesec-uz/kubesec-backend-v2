@@ -15,9 +15,1047 @@
       "description": "Same origin"
     }
   ],
-  "paths": {},
+  "paths": {
+    "/api/v1/articles": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Published articles, newest first.",
+        "operationId": "list_articles",
+        "parameters": [
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Only articles with this topic.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ArticleTag"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of articles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_ArticleCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/articles/{slug}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A published article.",
+        "operationId": "get_article",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Article slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The article",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Article"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published article with this slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/courses": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Published courses: featured first, then in creation order.",
+        "operationId": "list_courses",
+        "parameters": [
+          {
+            "name": "level",
+            "in": "query",
+            "description": "Level 1–3.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 3,
+              "minimum": 1
+            }
+          },
+          {
+            "name": "tag",
+            "in": "query",
+            "description": "Badge key.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/CourseTag"
+            }
+          },
+          {
+            "name": "plan",
+            "in": "query",
+            "description": "Plan needed.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            }
+          },
+          {
+            "name": "track",
+            "in": "query",
+            "description": "Career track facet.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cert",
+            "in": "query",
+            "description": "Certification facet.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text search in title and code (1–100 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "featured",
+            "in": "query",
+            "description": "Only featured courses (home page \"top\" tab), in featured order.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of courses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_CourseCard"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed query",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/courses/{slug}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A published course with its outline.",
+        "operationId": "get_course",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The course",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseDetail"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published course with this slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "The docs sidebar: published pages by group.",
+        "operationId": "list_docs",
+        "responses": {
+          "200": {
+            "description": "Docs groups",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocGroup"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/{group}/{slug}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A published docs page with its neighbours.",
+        "operationId": "get_doc",
+        "parameters": [
+          {
+            "name": "group",
+            "in": "path",
+            "description": "Group slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/paths": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Published learning paths in display order.",
+        "operationId": "list_paths",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "Only paths of this kind.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/PathKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paths",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PathCard"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown kind",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
   "components": {
     "schemas": {
+      "Article": {
+        "type": "object",
+        "description": "An article.",
+        "required": [
+          "slug",
+          "tag",
+          "title",
+          "excerpt",
+          "authorName",
+          "publishedAt",
+          "readMinutes",
+          "blocks"
+        ],
+        "properties": {
+          "authorName": {
+            "type": "string",
+            "description": "Byline."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleBlock"
+            },
+            "description": "Content."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "Excerpt."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "Publication time (RFC 3339)."
+          },
+          "readMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reading time in minutes."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/ArticleTag",
+            "description": "Topic."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "ArticleBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Section heading.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Heading text."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "h2"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Paragraph.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Paragraph text."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "p"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Code listing.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Code text."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "code"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A block of an article."
+      },
+      "ArticleCard": {
+        "type": "object",
+        "description": "Article card of the blog list.",
+        "required": [
+          "slug",
+          "tag",
+          "title",
+          "excerpt",
+          "authorName",
+          "publishedAt"
+        ],
+        "properties": {
+          "authorName": {
+            "type": "string",
+            "description": "Byline."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "Excerpt."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "Publication time (RFC 3339)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/ArticleTag",
+            "description": "Topic."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "ArticleTag": {
+        "type": "string",
+        "description": "Blog topic (shown as `#kubernetes` etc. by the frontend).",
+        "enum": [
+          "Kubernetes",
+          "Security",
+          "Devops"
+        ]
+      },
+      "Author": {
+        "type": "object",
+        "description": "Course author card.",
+        "required": [
+          "name",
+          "role"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "role": {
+            "type": "string",
+            "description": "Role or position."
+          }
+        }
+      },
+      "CourseCard": {
+        "type": "object",
+        "description": "Course card of the catalog and home page.",
+        "required": [
+          "id",
+          "slug",
+          "code",
+          "title",
+          "level",
+          "tag",
+          "cover",
+          "description",
+          "plan"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Course code (`POD-210`)."
+          },
+          "cover": {
+            "$ref": "#/components/schemas/Cover",
+            "description": "Cover token."
+          },
+          "description": {
+            "type": "string",
+            "description": "Short card text."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "maximum": 3,
+            "minimum": 1
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan needed to open the course."
+          },
+          "slug": {
+            "type": "string",
+            "description": "URL slug."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/CourseTag",
+            "description": "Badge key."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "CourseDetail": {
+        "type": "object",
+        "description": "Course page.",
+        "required": [
+          "id",
+          "slug",
+          "code",
+          "title",
+          "level",
+          "tag",
+          "cover",
+          "plan",
+          "topics",
+          "summary",
+          "description",
+          "authors",
+          "outcomes",
+          "modules",
+          "stats",
+          "hasCertificate"
+        ],
+        "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Author"
+            },
+            "description": "Authors."
+          },
+          "code": {
+            "type": "string",
+            "description": "Course code."
+          },
+          "cover": {
+            "$ref": "#/components/schemas/Cover",
+            "description": "Cover token."
+          },
+          "description": {
+            "type": "string",
+            "description": "\"About the course\" text."
+          },
+          "hasCertificate": {
+            "type": "boolean",
+            "description": "Whether finishing the course earns a certificate."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "maximum": 3,
+            "minimum": 1
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleOutline"
+            },
+            "description": "Modules and lessons."
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the learner will be able to do."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan needed."
+          },
+          "slug": {
+            "type": "string",
+            "description": "URL slug."
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CourseStats",
+            "description": "Counts for the \"includes\" tiles."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Lead paragraph."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/CourseTag",
+            "description": "Badge key."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Topic chips."
+          }
+        }
+      },
+      "CourseStats": {
+        "type": "object",
+        "description": "What a course contains (the \"includes\" tiles of the course page).",
+        "required": [
+          "modules",
+          "lessons",
+          "videoSeconds",
+          "labs",
+          "quizzes"
+        ],
+        "properties": {
+          "labs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of labs.",
+            "minimum": 0
+          },
+          "lessons": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of lessons.",
+            "minimum": 0
+          },
+          "modules": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of modules.",
+            "minimum": 0
+          },
+          "quizzes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of quizzes.",
+            "minimum": 0
+          },
+          "videoSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total video length in seconds.",
+            "minimum": 0
+          }
+        }
+      },
+      "CourseTag": {
+        "type": "string",
+        "description": "Course badge on catalog cards (the frontend maps the key to its label).",
+        "enum": [
+          "Practical",
+          "New",
+          "CertPrep",
+          "CareerTrack",
+          "LearningPath"
+        ]
+      },
+      "Cover": {
+        "type": "string",
+        "description": "Cover gradient design token.",
+        "enum": [
+          "Navy",
+          "Blue",
+          "Cyan",
+          "Green",
+          "Amber",
+          "Rust"
+        ]
+      },
+      "DocBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Section heading with an anchor id.",
+            "required": [
+              "id",
+              "text",
+              "type"
+            ],
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "Anchor id."
+              },
+              "text": {
+                "type": "string",
+                "description": "Heading text."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "h2"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Paragraph.",
+            "required": [
+              "content",
+              "type"
+            ],
+            "properties": {
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "description": "Paragraph content."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "p"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Code listing.",
+            "required": [
+              "text",
+              "type"
+            ],
+            "properties": {
+              "text": {
+                "type": "string",
+                "description": "Code text."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "code"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Highlighted note.",
+            "required": [
+              "content",
+              "type"
+            ],
+            "properties": {
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Inline"
+                },
+                "description": "Callout content."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "callout"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A block of a docs page."
+      },
+      "DocGroup": {
+        "type": "object",
+        "description": "A docs sidebar group.",
+        "required": [
+          "slug",
+          "title",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocItem"
+            },
+            "description": "Pages in order."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Group slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "DocItem": {
+        "type": "object",
+        "description": "A docs page in the sidebar.",
+        "required": [
+          "slug",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Sidebar label."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Page slug."
+          }
+        }
+      },
+      "DocLink": {
+        "type": "object",
+        "description": "Link to a neighbouring docs page.",
+        "required": [
+          "group",
+          "slug",
+          "label"
+        ],
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "Group slug."
+          },
+          "label": {
+            "type": "string",
+            "description": "Label."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Page slug."
+          }
+        }
+      },
+      "DocPage": {
+        "type": "object",
+        "description": "A docs page.",
+        "required": [
+          "group",
+          "slug",
+          "title",
+          "lead",
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "description": "Content."
+          },
+          "group": {
+            "type": "string",
+            "description": "Group slug."
+          },
+          "lead": {
+            "type": "string",
+            "description": "Lead paragraph."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocLink",
+                "description": "Next page in reading order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "prev": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocLink",
+                "description": "Previous page in reading order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "type": "string",
+            "description": "Page slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid field.",
@@ -40,6 +1078,337 @@
             "description": "Human-readable message (English)."
           }
         }
+      },
+      "Inline": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Plain text."
+          },
+          {
+            "type": "object",
+            "description": "Inline code.",
+            "required": [
+              "code"
+            ],
+            "properties": {
+              "code": {
+                "type": "string",
+                "description": "Code text."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Link.",
+            "required": [
+              "text",
+              "href"
+            ],
+            "properties": {
+              "href": {
+                "type": "string",
+                "description": "Target URL or path."
+              },
+              "text": {
+                "type": "string",
+                "description": "Link text."
+              }
+            }
+          }
+        ],
+        "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
+      },
+      "LessonKind": {
+        "type": "string",
+        "description": "Lesson kind.",
+        "enum": [
+          "Video",
+          "Text",
+          "Lab",
+          "Quiz"
+        ]
+      },
+      "LessonOutline": {
+        "type": "object",
+        "description": "A lesson in a course outline.",
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "title"
+        ],
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Video length in seconds (video lessons)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LessonKind",
+            "description": "Kind."
+          },
+          "questionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of questions (quiz lessons)."
+          },
+          "short": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name for \"next: …\" links (e.g. \"Lab 03\"); `null` means use the title."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug, unique within the course."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "ModuleOutline": {
+        "type": "object",
+        "description": "A module in a course outline.",
+        "required": [
+          "id",
+          "title",
+          "lessons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Module id."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LessonOutline"
+            },
+            "description": "Lessons in order."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "Page_ArticleCard": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Article card of the blog list.",
+              "required": [
+                "slug",
+                "tag",
+                "title",
+                "excerpt",
+                "authorName",
+                "publishedAt"
+              ],
+              "properties": {
+                "authorName": {
+                  "type": "string",
+                  "description": "Byline."
+                },
+                "excerpt": {
+                  "type": "string",
+                  "description": "Excerpt."
+                },
+                "publishedAt": {
+                  "type": "string",
+                  "description": "Publication time (RFC 3339)."
+                },
+                "slug": {
+                  "type": "string",
+                  "description": "Slug."
+                },
+                "tag": {
+                  "$ref": "#/components/schemas/ArticleTag",
+                  "description": "Topic."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Title."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "Page_CourseCard": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "Course card of the catalog and home page.",
+              "required": [
+                "id",
+                "slug",
+                "code",
+                "title",
+                "level",
+                "tag",
+                "cover",
+                "description",
+                "plan"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "Course code (`POD-210`)."
+                },
+                "cover": {
+                  "$ref": "#/components/schemas/Cover",
+                  "description": "Cover token."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Short card text."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Course id."
+                },
+                "level": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Level 1–3.",
+                  "maximum": 3,
+                  "minimum": 1
+                },
+                "plan": {
+                  "$ref": "#/components/schemas/Plan",
+                  "description": "Plan needed to open the course."
+                },
+                "slug": {
+                  "type": "string",
+                  "description": "URL slug."
+                },
+                "tag": {
+                  "$ref": "#/components/schemas/CourseTag",
+                  "description": "Badge key."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Title."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "PathCard": {
+        "type": "object",
+        "description": "Learning path card (home page career / paths / cert tabs).",
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "title",
+          "level",
+          "description"
+        ],
+        "properties": {
+          "courseSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First published course of the path, which the card opens."
+          },
+          "description": {
+            "type": "string",
+            "description": "Card text."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Path id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/PathKind",
+            "description": "Kind (home page tab)."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "maximum": 3,
+            "minimum": 1
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "PathKind": {
+        "type": "string",
+        "description": "Kind of a learning path card on the home page.",
+        "enum": [
+          "Career",
+          "Path",
+          "Cert"
+        ]
+      },
+      "Plan": {
+        "type": "string",
+        "description": "Subscription plan tier. Course access: `free` courses are open to everyone, `pro` courses\nneed `pro` or `team`, `team` courses need `team`.",
+        "enum": [
+          "Free",
+          "Pro",
+          "Team"
+        ]
       },
       "Problem": {
         "type": "object",

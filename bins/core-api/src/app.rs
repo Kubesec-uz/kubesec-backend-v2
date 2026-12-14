@@ -30,14 +30,16 @@ impl std::fmt::Debug for Deps {
     }
 }
 
-/// Every module's router without state, for the OpenAPI document.
-pub fn module_routers() -> Vec<OpenApiRouter> {
-    Vec::new()
+/// Every module's OpenAPI paths and schemas (no state needed).
+pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
+    vec![catalog::router().split_for_parts().1]
 }
 
 /// Every module's router with its state.
-fn module_routes(_deps: &Deps) -> anyhow::Result<OpenApiRouter> {
-    Ok(OpenApiRouter::new())
+fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
+    let catalog_db = catalog::PgCatalog::new(deps.pool.clone());
+    Ok(OpenApiRouter::new()
+        .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db))))
 }
 
 /// The complete HTTP application.
@@ -69,5 +71,5 @@ pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
 
 /// Module migrators in a stable order.
 pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
-    Vec::new()
+    vec![("catalog", &catalog::MIGRATOR)]
 }

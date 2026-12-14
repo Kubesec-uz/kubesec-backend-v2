@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT lab_template, body FROM catalog.lessons WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "lab_template",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "lab_template"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "body",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "4bb240700ed148800035847dd2d94581334eefa85cae31a9ae877b0984ae8d27"
+}

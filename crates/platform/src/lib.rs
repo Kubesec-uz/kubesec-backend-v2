@@ -13,6 +13,7 @@ pub mod outbox;
 pub mod pagination;
 pub mod telemetry;
 pub mod time_fmt;
+pub mod vocab;
 
 #[cfg(feature = "test-support")]
 pub mod testing;

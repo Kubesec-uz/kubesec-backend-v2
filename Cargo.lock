@@ -450,7 +450,22 @@ dependencies = [
 name = "catalog"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "async-trait",
+ "axum",
+ "catalog",
  "platform",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "thiserror",
+ "time",
+ "tokio",
+ "tracing",
+ "utoipa",
+ "utoipa-axum",
+ "uuid",
+ "validator",
 ]
 
 [[package]]
@@ -600,6 +615,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "axum",
+ "catalog",
  "platform",
  "redis",
  "serde_json",

@@ -38,8 +38,8 @@ struct ApiDoc;
 /// The full document.
 pub fn document() -> utoipa::openapi::OpenApi {
     let mut doc = ApiDoc::openapi();
-    for module in crate::app::module_routers() {
-        doc.merge(module.into_openapi());
+    for module in crate::app::module_docs() {
+        doc.merge(module);
     }
     doc
 }

@@ -1,0 +1,62 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT g.slug AS group_slug, g.title AS group_title, p.slug, p.label\n            FROM catalog.docs_pages p\n            JOIN catalog.doc_groups g ON g.id = p.group_id\n            WHERE p.status = 'published'\n            ORDER BY g.position, g.id, p.position, p.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "group_slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.doc_groups",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "group_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.doc_groups",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.docs_pages",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "label",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.docs_pages",
+            "name": "label"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0b8fbb055b9d13d3e1f2c24565926262c486583fb9b6002161902ca48d7316db"
+}

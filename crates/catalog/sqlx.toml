@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["catalog"]
+table-name = "catalog._sqlx_migrations"
