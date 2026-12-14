@@ -51,3 +51,35 @@ pub trait AccountsQueries: Send + Sync + 'static {
     /// Several profiles (unknown ids are skipped).
     async fn profiles(&self, ids: &[Uuid]) -> anyhow::Result<Vec<ProfileSummary>>;
 }
+
+/// Filters of the admin user list.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct UserFilter {
+    /// Text in the display name or e-mail (case-insensitive).
+    pub q: Option<String>,
+    /// Only blocked (`true`) or only active (`false`) accounts.
+    pub blocked: Option<bool>,
+    /// Only these ids.
+    pub only: Option<Vec<Uuid>>,
+    /// Not these ids.
+    pub except: Vec<Uuid>,
+}
+
+/// Account administration (admin module).
+#[async_trait::async_trait]
+pub trait AccountsAdmin: Send + Sync + 'static {
+    /// Profiles, newest first, after the `(joined_at, id)` cursor.
+    async fn users(
+        &self,
+        filter: &UserFilter,
+        after: Option<(OffsetDateTime, Uuid)>,
+        fetch: i64,
+    ) -> anyhow::Result<Vec<ProfileSummary>>;
+    /// Number of profiles.
+    async fn user_count(&self) -> anyhow::Result<i64>;
+    /// New profiles per calendar month (UTC, `YYYY-MM`), oldest first: the last `months` months
+    /// including the current one; months without sign-ups have 0.
+    async fn signups_by_month(&self, months: i32) -> anyhow::Result<Vec<(String, i64)>>;
+    /// Blocks (`Some(reason)`) or unblocks (`None`) an account. `false` when there is no profile.
+    async fn set_blocked(&self, id: Uuid, reason: Option<&str>) -> anyhow::Result<bool>;
+}

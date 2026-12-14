@@ -24,6 +24,10 @@ pub struct Deps {
     pub config: Config,
     /// Payment provider settings.
     pub billing: billing::config::BillingConfig,
+    /// Support address shown on the admin settings page (`KUBESEC_SUPPORT_EMAIL`).
+    pub support_email: Option<String>,
+    /// Whether the worker has SMTP settings (shown on the admin settings page).
+    pub smtp_configured: bool,
 }
 
 impl std::fmt::Debug for Deps {
@@ -44,6 +48,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         billing::router().split_for_parts().1,
         notifications::router().split_for_parts().1,
         community::router().split_for_parts().1,
+        admin::router().split_for_parts().1,
     ]
 }
 
@@ -108,7 +113,34 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 Arc::new(accounts_db.clone()),
                 Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
             )),
-        ))
+        )
+        .merge(admin::router().with_state(admin_state(deps))))
+}
+
+/// The admin module over the other modules' admin traits.
+fn admin_state(deps: &Deps) -> admin::AdminState {
+    let pool = &deps.pool;
+    let accounts = accounts::PgAccounts::new(pool.clone());
+    let catalog = catalog::PgCatalog::new(pool.clone());
+    let ports = admin::AdminPorts {
+        accounts: Arc::new(accounts.clone()),
+        profiles: Arc::new(accounts),
+        billing: Arc::new(billing::PgBilling::new(pool.clone())),
+        catalog: Arc::new(catalog.clone()),
+        courses: Arc::new(catalog),
+        learning: Arc::new(learning::PgLearning::new(pool.clone())),
+        assessment: Arc::new(assessment::PgAssessment::new(pool.clone())),
+        certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
+        community: Arc::new(community::PgCommunity::new(pool.clone())),
+    };
+    let settings = admin::AdminSettings::from_flags(
+        deps.support_email.clone(),
+        deps.billing.payme.is_some(),
+        deps.billing.click.is_some(),
+        deps.smtp_configured,
+        deps.config.s3.is_some(),
+    );
+    admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
 }
 
 /// The token verifier plus the checks every authenticated request passes (blocked accounts).
@@ -158,5 +190,6 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("billing", &billing::MIGRATOR),
         ("community", &community::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
+        ("admin", &admin::MIGRATOR),
     ]
 }

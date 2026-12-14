@@ -1,0 +1,99 @@
+//! Catalog administration reads.
+
+use platform::vocab::decode;
+use uuid::Uuid;
+
+use super::db::PgCatalog;
+use crate::app::{AdminArticleRow, AdminCourseRow, CatalogAdmin};
+use crate::domain::ContentStatus;
+
+#[async_trait::async_trait]
+impl CatalogAdmin for PgCatalog {
+    async fn admin_courses(
+        &self,
+        status: Option<ContentStatus>,
+        before: Option<Uuid>,
+        fetch: i64,
+    ) -> anyhow::Result<Vec<AdminCourseRow>> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT id, slug, code, title, level, price_plan, status, description, updated_at
+            FROM catalog.courses
+            WHERE ($1::text IS NULL OR status = $1) AND ($2::uuid IS NULL OR id < $2)
+            ORDER BY id DESC
+            LIMIT $3
+            "#,
+            status.map(|s| s.as_str()),
+            before,
+            fetch
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(AdminCourseRow {
+                    id: r.id,
+                    slug: r.slug,
+                    code: r.code,
+                    title: r.title,
+                    level: u8::try_from(r.level)?,
+                    plan: decode(&r.price_plan)?,
+                    status: decode(&r.status)?,
+                    description: r.description,
+                    updated_at: r.updated_at,
+                })
+            })
+            .collect()
+    }
+
+    async fn admin_course(&self, id: Uuid) -> anyhow::Result<Option<AdminCourseRow>> {
+        let row = sqlx::query!(
+            r#"
+            SELECT id, slug, code, title, level, price_plan, status, description, updated_at
+            FROM catalog.courses WHERE id = $1
+            "#,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            Ok(AdminCourseRow {
+                id: r.id,
+                slug: r.slug,
+                code: r.code,
+                title: r.title,
+                level: u8::try_from(r.level)?,
+                plan: decode(&r.price_plan)?,
+                status: decode(&r.status)?,
+                description: r.description,
+                updated_at: r.updated_at,
+            })
+        })
+        .transpose()
+    }
+
+    async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT id, slug, title, tag, author_name, status, published_at
+            FROM catalog.articles
+            ORDER BY coalesce(published_at, created_at) DESC, id DESC
+            "#
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(AdminArticleRow {
+                    id: r.id,
+                    slug: r.slug,
+                    title: r.title,
+                    tag: decode(&r.tag)?,
+                    author_name: r.author_name,
+                    status: decode(&r.status)?,
+                    published_at: r.published_at,
+                })
+            })
+            .collect()
+    }
+}

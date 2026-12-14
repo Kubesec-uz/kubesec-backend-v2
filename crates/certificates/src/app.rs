@@ -35,3 +35,11 @@ pub trait PdfStore: Send + Sync + 'static {
     /// A URL the browser can download `key` from for a limited time.
     async fn download_url(&self, key: &str) -> anyhow::Result<String>;
 }
+
+/// Certificate administration (admin module).
+#[async_trait::async_trait]
+pub trait CertificatesAdmin: Send + Sync + 'static {
+    /// Revokes a certificate: verification then shows it as not valid and the holder's list
+    /// drops it. `false` when there is no such certificate or it is already revoked.
+    async fn revoke(&self, id: Uuid, reason: &str) -> anyhow::Result<bool>;
+}

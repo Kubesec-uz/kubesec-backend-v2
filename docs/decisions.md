@@ -393,3 +393,22 @@ stored as plain text; the frontend must not render it as HTML. Moderation hides 
 threads and comments through `CommunityModeration`, used by the admin module. Replying to someone
 else's thread emits `thread.replied`. Events have no admin API yet (seeded; managed with SQL). —
 Simplest model that matches the design and resists spam. — Limits are constants in `domain.rs`.
+
+### D-44
+DECISION (overnight) — Admin API: every `/api/v1/admin/*` route needs the realm role `kubesec-admin`
+(401 without a token, 403 without the role). The admin module reads and changes other modules only
+through admin traits added to their `app` (`AccountsAdmin`, `BillingAdmin`, `CatalogAdmin`,
+`AssessmentAdmin`, `CertificatesAdmin`, `CommunityModeration`). Built: overview (users, active
+subscriptions, 30-day revenue, `labSessions: null`, 12 months of sign-ups, latest payments as
+`recentEvents`), users (filters `q`, `plan`, `status`; `invited` is not supported because invitations
+live in Keycloak), block/unblock (block needs a reason; admins cannot block themselves), courses and
+course outline in every status with `students` = enrolments, exams with the answer key (served only
+here), articles (`views: null`), payments with the real order statuses `pending|paid|cancelled|refunded`
+(the design's "failed" is `cancelled`) and totals, read-only settings from configuration (`auditLog`
+always on; admin 2FA lives in Keycloak and is not reported), the audit log, certificate revocation
+(reason required), and hiding threads and comments. Every mutation writes `admin.audit_log` in a
+transaction committed only when the change happened; because the change is in another schema, a
+crash between the change and the commit loses the audit row (logged risk). Not built, answering 501:
+course, exam and article create/edit, and `/admin/labs` (lab orchestrator). No admin host restriction
+in the app: restrict the admin host at the ingress. — Secure reads first; editing needs its own design
+(drafts, review, slugs). — Each 501 handler is a stub in `crates/admin/src/adapters/http.rs`.

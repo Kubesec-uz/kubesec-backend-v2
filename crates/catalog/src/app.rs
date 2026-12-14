@@ -185,3 +185,61 @@ pub trait CatalogQueries: Send + Sync + 'static {
     /// Whether a docs page is published (comment targets).
     async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool>;
 }
+
+/// A course as the admin sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminCourseRow {
+    /// Id.
+    pub id: Uuid,
+    /// Slug.
+    pub slug: String,
+    /// Code, e.g. `POD-210`.
+    pub code: String,
+    /// Title.
+    pub title: String,
+    /// Level 1–3.
+    pub level: u8,
+    /// Plan needed to open it.
+    pub plan: Plan,
+    /// Status.
+    pub status: ContentStatus,
+    /// "About" text.
+    pub description: String,
+    /// Last change.
+    pub updated_at: time::OffsetDateTime,
+}
+
+/// An article as the admin sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminArticleRow {
+    /// Id.
+    pub id: Uuid,
+    /// Slug.
+    pub slug: String,
+    /// Title.
+    pub title: String,
+    /// Tag.
+    pub tag: crate::domain::ArticleTag,
+    /// Author's name as printed.
+    pub author_name: String,
+    /// Status.
+    pub status: crate::domain::ArticleStatus,
+    /// Publication time.
+    pub published_at: Option<time::OffsetDateTime>,
+}
+
+/// Catalog administration reads (admin module). Every status is included.
+#[async_trait::async_trait]
+pub trait CatalogAdmin: Send + Sync + 'static {
+    /// Courses, newest first, older than `before`, with `status` if given.
+    async fn admin_courses(
+        &self,
+        status: Option<ContentStatus>,
+        before: Option<Uuid>,
+        fetch: i64,
+    ) -> anyhow::Result<Vec<AdminCourseRow>>;
+    /// One course.
+    async fn admin_course(&self, id: Uuid) -> anyhow::Result<Option<AdminCourseRow>>;
+    /// Every article, newest first.
+    async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>>;
+}

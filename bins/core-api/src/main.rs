@@ -65,6 +65,8 @@ async fn serve() -> anyhow::Result<()> {
         auth,
         config: config.clone(),
         billing: billing::config::BillingConfig::from_env(&config.public_web_url)?,
+        support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
+        smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
     };
     let router = app::router(&deps)?;
     let listener = tokio::net::TcpListener::bind(config.http_addr).await?;

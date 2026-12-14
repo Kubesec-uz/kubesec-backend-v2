@@ -32,7 +32,24 @@ checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 name = "admin"
 version = "0.1.0"
 dependencies = [
+ "accounts",
+ "anyhow",
+ "assessment",
+ "axum",
+ "billing",
+ "catalog",
+ "certificates",
+ "community",
+ "learning",
  "platform",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "utoipa",
+ "utoipa-axum",
+ "uuid",
 ]
 
 [[package]]
@@ -928,6 +945,7 @@ name = "core-api"
 version = "0.1.0"
 dependencies = [
  "accounts",
+ "admin",
  "anyhow",
  "assessment",
  "async-trait",

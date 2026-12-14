@@ -22,7 +22,7 @@ pub(crate) const UNRANKED: i32 = i32::MAX;
 /// Catalog storage.
 #[derive(Debug, Clone)]
 pub struct PgCatalog {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 impl PgCatalog {

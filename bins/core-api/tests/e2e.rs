@@ -45,6 +45,8 @@ async fn app_with(billing: billing::config::BillingConfig) -> App {
         auth: issuer.authenticator(),
         config,
         billing,
+        support_email: None,
+        smtp_configured: false,
     };
     let client = TestClient::new(router(&deps).unwrap());
     App { db, issuer, client }
@@ -156,6 +158,22 @@ async fn blocked_account_is_rejected_by_every_module() {
         app.client.get("/api/v1/courses", None).await.status,
         StatusCode::OK
     );
+}
+
+#[tokio::test]
+async fn admin_routes_need_the_admin_role_in_the_real_app() {
+    let app = app().await;
+    let student = app.issuer.token(Uuid::now_v7(), &["student"]);
+    let admin = app.issuer.token(Uuid::now_v7(), &["kubesec-admin"]);
+    let refused = app
+        .client
+        .get("/api/v1/admin/overview", Some(&student))
+        .await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    let allowed = app.client.get("/api/v1/admin/overview", Some(&admin)).await;
+    assert_eq!(allowed.status, StatusCode::OK);
+    let settings = app.client.get("/api/v1/admin/settings", Some(&admin)).await;
+    assert_eq!(settings.json["integrations"][0]["key"], "payme");
 }
 
 /// Every path and method in the OpenAPI document is served (no fallback 404, no 405).

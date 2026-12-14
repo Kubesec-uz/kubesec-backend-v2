@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT q.id, q.position, q.text, o.text AS \"option?\", o.is_correct AS \"is_correct?\"\n            FROM assessment.questions q\n            LEFT JOIN assessment.options o ON o.question_id = q.id\n            WHERE q.exam_id = $1\n            ORDER BY q.position, o.position\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.questions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "position",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.questions",
+            "name": "position"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "text",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assessment.questions",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "option?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assessment.options",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "is_correct?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "assessment.options",
+            "name": "is_correct"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "acacf54ea31cd1fd958229edad4cfd9da489676b679cddfdbdc41f0ca04ad585"
+}

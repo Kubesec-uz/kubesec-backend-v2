@@ -78,3 +78,49 @@ pub trait PointsLookup: Send + Sync + 'static {
     /// Points granted for the event, `None` while not processed yet.
     async fn awarded_for(&self, event_id: Uuid) -> anyhow::Result<Option<i64>>;
 }
+
+/// An exam as the admin sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminExam {
+    /// Id.
+    pub id: Uuid,
+    /// Course.
+    pub course_id: Uuid,
+    /// Title.
+    pub title: String,
+    /// Number of questions.
+    pub questions: i64,
+    /// Pass mark, percent.
+    pub pass_mark: i32,
+    /// Time limit in seconds.
+    pub time_limit_seconds: i32,
+    /// Attempts allowed; `None`: unlimited.
+    pub attempts_allowed: Option<i32>,
+    /// Status.
+    pub status: crate::domain::ExamStatus,
+}
+
+/// A question with its answer key (admin only).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminQuestion {
+    /// Id.
+    pub id: Uuid,
+    /// Position, from 1.
+    pub position: i32,
+    /// Text.
+    pub text: String,
+    /// Option texts in order.
+    pub options: Vec<String>,
+    /// Index of the correct option; `None` if none is marked.
+    pub correct_index: Option<usize>,
+}
+
+/// Assessment administration reads (admin module).
+#[async_trait::async_trait]
+pub trait AssessmentAdmin: Send + Sync + 'static {
+    /// Every exam, by title.
+    async fn admin_exams(&self) -> anyhow::Result<Vec<AdminExam>>;
+    /// One exam with its questions and answer key.
+    async fn admin_exam(&self, id: Uuid)
+    -> anyhow::Result<Option<(AdminExam, Vec<AdminQuestion>)>>;
+}

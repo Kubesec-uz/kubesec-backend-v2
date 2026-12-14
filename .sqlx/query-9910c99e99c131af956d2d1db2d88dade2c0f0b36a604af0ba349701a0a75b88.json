@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT e.id, e.course_id, e.title, e.pass_mark, e.time_limit_seconds,\n                   e.attempts_allowed, e.status,\n                   (SELECT count(*) FROM assessment.questions q WHERE q.exam_id = e.id) AS \"questions!\"\n            FROM assessment.exams e\n            ORDER BY e.title, e.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "course_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "course_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "pass_mark",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "pass_mark"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "time_limit_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "time_limit_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "attempts_allowed",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "attempts_allowed"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assessment.exams",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "questions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      null
+    ]
+  },
+  "hash": "9910c99e99c131af956d2d1db2d88dade2c0f0b36a604af0ba349701a0a75b88"
+}

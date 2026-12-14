@@ -13,7 +13,7 @@ use crate::domain::{ExamStatus, grade, may_start};
 /// Assessment storage.
 #[derive(Debug, Clone)]
 pub struct PgAssessment {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 /// An exam.

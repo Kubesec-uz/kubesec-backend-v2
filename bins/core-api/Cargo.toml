@@ -21,6 +21,7 @@ certificates.workspace = true
 billing.workspace = true
 notifications.workspace = true
 community.workspace = true
+admin.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
 tokio.workspace = true

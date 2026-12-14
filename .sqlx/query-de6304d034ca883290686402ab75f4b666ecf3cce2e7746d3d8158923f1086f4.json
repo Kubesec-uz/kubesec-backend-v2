@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT to_char(m, 'YYYY-MM') AS \"month!\",\n                   (SELECT count(*) FROM accounts.profiles p\n                    WHERE p.created_at >= (m AT TIME ZONE 'UTC')\n                      AND p.created_at < ((m + interval '1 month') AT TIME ZONE 'UTC')) AS \"count!\"\n            FROM generate_series(\n                date_trunc('month', now() AT TIME ZONE 'UTC') - make_interval(months => $1 - 1),\n                date_trunc('month', now() AT TIME ZONE 'UTC'),\n                interval '1 month') AS m\n            ORDER BY m\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "month!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "de6304d034ca883290686402ab75f4b666ecf3cce2e7746d3d8158923f1086f4"
+}

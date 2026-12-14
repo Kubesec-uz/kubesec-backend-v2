@@ -20,7 +20,7 @@ use crate::domain::new_code;
 /// Certificate storage.
 #[derive(Debug, Clone)]
 pub struct PgCertificates {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 /// A certificate in the holder's list.

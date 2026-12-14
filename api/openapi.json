@@ -16,6 +16,1456 @@
     }
   ],
   "paths": {
+    "/api/v1/admin/articles": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every article (all statuses), newest first.",
+        "operationId": "list_articles",
+        "responses": {
+          "200": {
+            "description": "Articles",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminArticle"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates an article. Not built yet: answers 501.",
+        "operationId": "create_article",
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not built yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/articles/{id}": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes an article. Not built yet: answers 501.",
+        "operationId": "update_article",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Article id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not built yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/audit": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The audit log, newest first.",
+        "operationId": "audit",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page's `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of entries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AuditEntry"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/certificates/{id}/revoke": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Revokes a certificate: public verification then reports it as not valid.",
+        "operationId": "revoke_certificate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Certificate id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such certificate, or already revoked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/comments/{id}/hide": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Hides a comment.",
+        "operationId": "hide_comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Comment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Hidden"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such comment, or already hidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/courses": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every course (all statuses), newest first.",
+        "operationId": "list_courses",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Status.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ContentStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of courses",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminCourse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates a course. Not built yet: answers 501.",
+        "operationId": "create_course",
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not built yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One course with modules and lessons (any status).",
+        "operationId": "course_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The course",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCourseDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a course. Not built yet: answers 501.",
+        "operationId": "update_course",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not built yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every exam, by title.",
+        "operationId": "list_exams",
+        "responses": {
+          "200": {
+            "description": "Exams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminExamItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One exam with its answer key. Answers are only ever served here.",
+        "operationId": "exam_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The exam",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such exam",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes exam settings. Not built yet: answers 501.",
+        "operationId": "update_exam",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not built yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/questions/{qid}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replaces a question. Not built yet: answers 501.",
+        "operationId": "update_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "description": "Question id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Not built yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Lab pools, templates and sessions belong to the lab orchestrator (out of scope): 501.",
+        "operationId": "labs",
+        "responses": {
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "Lab orchestrator not built",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/overview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Dashboard numbers for the admin home page.",
+        "operationId": "overview",
+        "responses": {
+          "200": {
+            "description": "Overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payments": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Orders, newest first.",
+        "operationId": "list_payments",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Status.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/OrderStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminPayment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payments/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Payment totals.",
+        "operationId": "payment_stats",
+        "responses": {
+          "200": {
+            "description": "Totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PaymentStats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Read-only platform settings, from the server's configuration.",
+        "operationId": "settings",
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/threads/{id}/hide": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Hides a forum thread.",
+        "operationId": "hide_thread",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Thread id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Hidden"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such thread, or already hidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Accounts, newest first.",
+        "operationId": "list_users",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text in name or e-mail (1–100 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plan",
+            "in": "query",
+            "description": "Current plan.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Plan"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Status.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/UserStatus"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of accounts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminUserItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/block": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Blocks an account: its tokens are refused by every module from the next request.",
+        "operationId": "block_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Blocked"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason, or blocking yourself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/unblock": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Unblocks an account.",
+        "operationId": "unblock_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unblocked"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/articles": {
       "get": {
         "tags": [
@@ -2792,6 +4242,501 @@
           }
         }
       },
+      "AdminArticle": {
+        "type": "object",
+        "description": "An article in the admin list.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "tag",
+          "authorName",
+          "status"
+        ],
+        "properties": {
+          "authorName": {
+            "type": "string",
+            "description": "Author's name as printed."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Publication time (RFC 3339), if set."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ArticleStatus",
+            "description": "Status."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/ArticleTag",
+            "description": "Tag."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "views": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Views; `null` (not counted in Phase 1)."
+          }
+        }
+      },
+      "AdminCourse": {
+        "type": "object",
+        "description": "A course in the admin list.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "code",
+          "level",
+          "students",
+          "status",
+          "updatedAt"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Code."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContentStatus",
+            "description": "Status."
+          },
+          "students": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Enrolled learners."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          }
+        }
+      },
+      "AdminCourseDetail": {
+        "type": "object",
+        "description": "A course with its outline (course editor).",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "code",
+          "level",
+          "students",
+          "status",
+          "updatedAt",
+          "plan",
+          "description",
+          "modules"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Code."
+          },
+          "description": {
+            "type": "string",
+            "description": "\"About\" text."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "minimum": 0
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminModule"
+            },
+            "description": "Modules in order."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan needed to open it."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ContentStatus",
+            "description": "Status."
+          },
+          "students": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Enrolled learners."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          }
+        }
+      },
+      "AdminExamDetail": {
+        "type": "object",
+        "description": "An exam with questions and answers (exam builder).",
+        "required": [
+          "id",
+          "title",
+          "courseId",
+          "status",
+          "settings",
+          "questions"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminQuestionItem"
+            },
+            "description": "Questions in order."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/ExamSettings",
+            "description": "Settings."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExamStatus",
+            "description": "Status."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "AdminExamItem": {
+        "type": "object",
+        "description": "An exam in the admin list.",
+        "required": [
+          "id",
+          "title",
+          "courseId",
+          "questions",
+          "passMark",
+          "status"
+        ],
+        "properties": {
+          "courseCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Course code; `null` if the course is gone."
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "questions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Number of questions."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExamStatus",
+            "description": "Status."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "AdminLesson": {
+        "type": "object",
+        "description": "A lesson in the course editor.",
+        "required": [
+          "id",
+          "title",
+          "kind"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LessonKind",
+            "description": "Kind."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "AdminModule": {
+        "type": "object",
+        "description": "A module in the course editor.",
+        "required": [
+          "id",
+          "title",
+          "lessons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminLesson"
+            },
+            "description": "Lessons in order."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "AdminPayment": {
+        "type": "object",
+        "description": "An order in the admin list.",
+        "required": [
+          "id",
+          "userId",
+          "plan",
+          "period",
+          "provider",
+          "amountTiyin",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "amountTiyin": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Amount in tiyin."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Order time (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Order id."
+          },
+          "period": {
+            "$ref": "#/components/schemas/Period",
+            "description": "Period."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Plan."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/Provider",
+            "description": "Provider."
+          },
+          "status": {
+            "$ref": "#/components/schemas/OrderStatus",
+            "description": "`pending`, `paid`, `cancelled` (failed or abandoned) or `refunded`."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Buyer."
+          },
+          "userName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Buyer's display name; `null` without a profile."
+          }
+        }
+      },
+      "AdminQuestionItem": {
+        "type": "object",
+        "description": "A question with its answer key.",
+        "required": [
+          "id",
+          "position",
+          "text",
+          "options"
+        ],
+        "properties": {
+          "correctIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Index of the correct option; `null` if none is marked.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Option texts in order."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Position, from 1."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text."
+          }
+        }
+      },
+      "AdminSettings": {
+        "type": "object",
+        "description": "Read-only platform settings (Phase 1: from configuration, D-44).",
+        "required": [
+          "name",
+          "integrations",
+          "security"
+        ],
+        "properties": {
+          "integrations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Toggle"
+            },
+            "description": "Integrations the server has settings for."
+          },
+          "name": {
+            "type": "string",
+            "description": "Platform name."
+          },
+          "security": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Toggle"
+            },
+            "description": "Security features the server enforces itself."
+          },
+          "supportEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Support address (`KUBESEC_SUPPORT_EMAIL`), if set."
+          }
+        }
+      },
+      "AdminUserItem": {
+        "type": "object",
+        "description": "An account in the admin list.",
+        "required": [
+          "id",
+          "displayName",
+          "plan",
+          "status",
+          "registeredAt"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail from the last token seen."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Current plan."
+          },
+          "registeredAt": {
+            "type": "string",
+            "description": "Profile creation time (RFC 3339)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/UserStatus",
+            "description": "Status."
+          }
+        }
+      },
       "AnswerRequest": {
         "type": "object",
         "description": "Body of `PUT /attempts/{id}/answers/{questionId}`.",
@@ -2961,6 +4906,15 @@
             "description": "Title."
           }
         }
+      },
+      "ArticleStatus": {
+        "type": "string",
+        "description": "Editorial status of an article.",
+        "enum": [
+          "Draft",
+          "Scheduled",
+          "Published"
+        ]
       },
       "ArticleTag": {
         "type": "string",
@@ -3179,6 +5133,46 @@
           }
         }
       },
+      "AuditEntry": {
+        "type": "object",
+        "description": "An audit entry.",
+        "required": [
+          "id",
+          "actorId",
+          "action",
+          "target",
+          "at",
+          "details"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "Action, e.g. `user.block`."
+          },
+          "actorId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Administrator who acted."
+          },
+          "at": {
+            "type": "string",
+            "description": "Time (RFC 3339)."
+          },
+          "details": {
+            "type": "object",
+            "description": "Extra facts, e.g. the reason."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "target": {
+            "type": "string",
+            "description": "Target, e.g. `user:<id>`."
+          }
+        }
+      },
       "Author": {
         "type": "object",
         "description": "Course author card.",
@@ -3320,6 +5314,15 @@
             "description": "Title."
           }
         }
+      },
+      "ContentStatus": {
+        "type": "string",
+        "description": "Editorial status of courses, paths and docs pages.",
+        "enum": [
+          "Draft",
+          "Review",
+          "Published"
+        ]
       },
       "CourseCard": {
         "type": "object",
@@ -3955,6 +5958,42 @@
             "description": "Title."
           }
         }
+      },
+      "ExamSettings": {
+        "type": "object",
+        "description": "Exam settings.",
+        "required": [
+          "timeLimitSeconds",
+          "passMark"
+        ],
+        "properties": {
+          "attemptsAllowed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Attempts allowed; `null`: unlimited."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "timeLimitSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Time limit in seconds."
+          }
+        }
+      },
+      "ExamStatus": {
+        "type": "string",
+        "description": "Editorial status of an exam.",
+        "enum": [
+          "Draft",
+          "Published"
+        ]
       },
       "FieldError": {
         "type": "object",
@@ -4671,6 +6710,25 @@
           }
         }
       },
+      "MonthCount": {
+        "type": "object",
+        "description": "Sign-ups in one month.",
+        "required": [
+          "month",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "New accounts."
+          },
+          "month": {
+            "type": "string",
+            "description": "`YYYY-MM` (UTC)."
+          }
+        }
+      },
       "MyCertificate": {
         "type": "object",
         "description": "A certificate of the caller.",
@@ -5000,6 +7058,267 @@
           "Refunded"
         ]
       },
+      "Overview": {
+        "type": "object",
+        "description": "Dashboard numbers.",
+        "required": [
+          "users",
+          "activeSubscriptions",
+          "revenueTiyin30d",
+          "signupsByMonth",
+          "recentEvents"
+        ],
+        "properties": {
+          "activeSubscriptions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users whose paid period has not ended."
+          },
+          "labSessions": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Lab sessions; `null` until the lab orchestrator exists."
+          },
+          "recentEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecentEvent"
+            },
+            "description": "Latest payments, newest first."
+          },
+          "revenueTiyin30d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid, not refunded, in the last 30 days."
+          },
+          "signupsByMonth": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthCount"
+            },
+            "description": "Sign-ups in the last 12 months, oldest first."
+          },
+          "users": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Accounts (profiles)."
+          }
+        }
+      },
+      "Page_AdminCourse": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A course in the admin list.",
+              "required": [
+                "id",
+                "slug",
+                "title",
+                "code",
+                "level",
+                "students",
+                "status",
+                "updatedAt"
+              ],
+              "properties": {
+                "code": {
+                  "type": "string",
+                  "description": "Code."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "level": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Level 1–3.",
+                  "minimum": 0
+                },
+                "slug": {
+                  "type": "string",
+                  "description": "Slug."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ContentStatus",
+                  "description": "Status."
+                },
+                "students": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Enrolled learners."
+                },
+                "title": {
+                  "type": "string",
+                  "description": "Title."
+                },
+                "updatedAt": {
+                  "type": "string",
+                  "description": "Last change (RFC 3339)."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "Page_AdminPayment": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An order in the admin list.",
+              "required": [
+                "id",
+                "userId",
+                "plan",
+                "period",
+                "provider",
+                "amountTiyin",
+                "status",
+                "createdAt"
+              ],
+              "properties": {
+                "amountTiyin": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Amount in tiyin."
+                },
+                "createdAt": {
+                  "type": "string",
+                  "description": "Order time (RFC 3339)."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Order id."
+                },
+                "period": {
+                  "$ref": "#/components/schemas/Period",
+                  "description": "Period."
+                },
+                "plan": {
+                  "$ref": "#/components/schemas/Plan",
+                  "description": "Plan."
+                },
+                "provider": {
+                  "$ref": "#/components/schemas/Provider",
+                  "description": "Provider."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/OrderStatus",
+                  "description": "`pending`, `paid`, `cancelled` (failed or abandoned) or `refunded`."
+                },
+                "userId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Buyer."
+                },
+                "userName": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "Buyer's display name; `null` without a profile."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "Page_AdminUserItem": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An account in the admin list.",
+              "required": [
+                "id",
+                "displayName",
+                "plan",
+                "status",
+                "registeredAt"
+              ],
+              "properties": {
+                "displayName": {
+                  "type": "string",
+                  "description": "Display name."
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "E-mail from the last token seen."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Keycloak user id."
+                },
+                "plan": {
+                  "$ref": "#/components/schemas/Plan",
+                  "description": "Current plan."
+                },
+                "registeredAt": {
+                  "type": "string",
+                  "description": "Profile creation time (RFC 3339)."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/UserStatus",
+                  "description": "Status."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
       "Page_ArticleCard": {
         "type": "object",
         "description": "One page of results.",
@@ -5044,6 +7363,66 @@
                 "title": {
                   "type": "string",
                   "description": "Title."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "Page_AuditEntry": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An audit entry.",
+              "required": [
+                "id",
+                "actorId",
+                "action",
+                "target",
+                "at",
+                "details"
+              ],
+              "properties": {
+                "action": {
+                  "type": "string",
+                  "description": "Action, e.g. `user.block`."
+                },
+                "actorId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Administrator who acted."
+                },
+                "at": {
+                  "type": "string",
+                  "description": "Time (RFC 3339)."
+                },
+                "details": {
+                  "type": "object",
+                  "description": "Extra facts, e.g. the reason."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "target": {
+                  "type": "string",
+                  "description": "Target, e.g. `user:<id>`."
                 }
               }
             },
@@ -5306,6 +7685,44 @@
           "Cert"
         ]
       },
+      "PaymentStats": {
+        "type": "object",
+        "description": "Payment totals.",
+        "required": [
+          "revenueTiyin",
+          "revenueTiyin30d",
+          "activeSubscriptions",
+          "cancelled",
+          "refunded"
+        ],
+        "properties": {
+          "activeSubscriptions": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Users whose paid period has not ended."
+          },
+          "cancelled": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Cancelled orders."
+          },
+          "refunded": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Refunded orders."
+          },
+          "revenueTiyin": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid and not refunded, all time."
+          },
+          "revenueTiyin30d": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Paid and not refunded, last 30 days."
+          }
+        }
+      },
       "Period": {
         "type": "string",
         "description": "Billing period of a price or order.",
@@ -5497,6 +7914,52 @@
         "enum": [
           "Payme",
           "Click"
+        ]
+      },
+      "Reason": {
+        "type": "object",
+        "description": "Why an account is blocked or a certificate revoked.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "1–500 characters; kept in the audit log."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecentEvent": {
+        "type": "object",
+        "description": "A recent event on the overview.",
+        "required": [
+          "kind",
+          "text",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "Time (RFC 3339)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RecentKind",
+            "description": "Kind."
+          },
+          "text": {
+            "type": "string",
+            "description": "Uzbek sentence."
+          }
+        }
+      },
+      "RecentKind": {
+        "type": "string",
+        "description": "Kind of a recent event on the overview.",
+        "enum": [
+          "Payment",
+          "Lab",
+          "Content"
         ]
       },
       "Recommendation": {
@@ -5736,6 +8199,24 @@
           }
         }
       },
+      "Toggle": {
+        "type": "object",
+        "description": "An on/off fact.",
+        "required": [
+          "key",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether it is on."
+          },
+          "key": {
+            "type": "string",
+            "description": "Key, e.g. `payme`."
+          }
+        }
+      },
       "UpdateMe": {
         "type": "object",
         "description": "Profile changes. Absent fields are kept; `null` or `\"\"` clears an optional field.",
@@ -5805,6 +8286,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "UserStatus": {
+        "type": "string",
+        "description": "Account status in the admin list.",
+        "enum": [
+          "Active",
+          "Blocked"
+        ]
       },
       "Verification": {
         "type": "object",

@@ -15,7 +15,7 @@ use crate::domain::{Locale, initial_display_name};
 /// Accounts storage.
 #[derive(Debug, Clone)]
 pub struct PgAccounts {
-    pool: PgPool,
+    pub(crate) pool: PgPool,
 }
 
 /// A stored profile.
@@ -174,18 +174,18 @@ impl PgAccounts {
     }
 }
 
-struct SummaryRow {
-    id: Uuid,
-    display_name: String,
-    email: Option<String>,
-    locale: String,
-    blocked: bool,
-    profile_public: bool,
-    created_at: OffsetDateTime,
+pub(crate) struct SummaryRow {
+    pub(crate) id: Uuid,
+    pub(crate) display_name: String,
+    pub(crate) email: Option<String>,
+    pub(crate) locale: String,
+    pub(crate) blocked: bool,
+    pub(crate) profile_public: bool,
+    pub(crate) created_at: OffsetDateTime,
 }
 
 impl SummaryRow {
-    fn into_summary(self) -> anyhow::Result<ProfileSummary> {
+    pub(crate) fn into_summary(self) -> anyhow::Result<ProfileSummary> {
         Ok(ProfileSummary {
             id: self.id,
             display_name: self.display_name,

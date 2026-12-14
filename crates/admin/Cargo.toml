@@ -1,5 +1,6 @@
 [package]
 name = "admin"
+description = "Admin module: the admin app's API over the other modules' admin traits, with an audit log."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,3 +12,26 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+accounts.workspace = true
+assessment.workspace = true
+billing.workspace = true
+catalog.workspace = true
+certificates.workspace = true
+community.workspace = true
+learning.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+time.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+catalog = { workspace = true, features = ["test-support"] }
+billing = { workspace = true, features = ["test-support"] }
+assessment = { workspace = true, features = ["test-support"] }
+tokio.workspace = true
