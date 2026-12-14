@@ -135,3 +135,91 @@ DECISION (overnight) — One Dockerfile builds either binary (`--build-arg BIN=c
 cargo-chef layers, static musl build on `rust:1.100.1-alpine3.25`, final image
 `gcr.io/distroless/static-debian13:nonroot` pinned by digest, user 65532. — Same pattern as the
 frontend's `APP` argument. — Split into two Dockerfiles if the images diverge.
+
+### D-18
+DECISION (overnight) — `sqlx-cli` was reinstalled with the `sqlx-toml` feature (`cargo install
+sqlx-cli --version 0.9.1 --no-default-features --features postgres,rustls,sqlx-toml`); without it the
+CLI refuses the per-module `sqlx.toml`. Image builds and the container smoke test run from a
+`git archive HEAD` export in `.work/build-ctx`, so edits made while a build runs cannot race it. — The
+first build failed because `Cargo.toml` changed under `--locked` mid-build. — Use the Makefile targets
+directly once nothing edits the tree.
+
+## Step 2: catalog, accounts, learning
+
+### D-19
+DECISION (overnight) — Course text: the short catalog-card text is stored as `courses.blurb` and sent as
+`CourseCard.description`; the course page's long text is `CourseDetail.description`, and the page also
+has `summary` (lead). `CourseDetail` is its own schema (not card + fields) and has no `hasExam`: the
+catalog may not depend on assessment, and the frontend learns about an exam from
+`GET /courses/{slug}/exam` (404 when there is none). — The mock uses `description` for both texts. —
+Add `hasExam` through a port in `core-api/src/ports.rs` if the page needs it before loading the exam.
+
+### D-20
+DECISION (overnight) — Catalog order: featured courses first (`featured_rank` ascending), then the rest
+in creation order (UUIDv7); the cursor is `(rank, id)`. `?featured=true` returns only featured courses
+(home page "top" tab). Text search `q` matches title and code (`ILIKE`, wildcards escaped, ≤100 chars). —
+Stable keyset pagination without a separate sort field. — Add a `sort` parameter.
+
+### D-21
+DECISION (overnight) — Lesson pages, lab content (`GET /courses/{slug}/labs/{labSlug}`) and progress
+are served by `learning`, which checks enrolment (else 404 `not-found`) and the plan on every request
+(else 402 `plan-required`). A downgraded user keeps enrolment and progress but cannot open paid
+lessons until the plan returns. Lesson `previous`/`next` are plain neighbours in course order (the
+mock's "previous video / next non-video" rule is a design artefact). — Course content of paid courses
+must not be public. — Move lab content to catalog if labs become public previews.
+
+### D-22
+DECISION (overnight) — Progress rules: `completed` is final; `secondsWatched` only grows; values are
+clamped to 0–86 400 and out-of-range input is 422. In Phase 1 every lesson kind, including labs and
+quizzes, is completed by the client's `PUT /lessons/{id}/progress`, because lab-checker does not exist
+yet and quizzes have no server-side grading. — Without it no course could be completed. — When
+lab-checker emits `lab.passed`, reject client completion of `lab` lessons and complete them from the
+event.
+
+### D-23
+DECISION (overnight) — No separate `course.completed` event: `lesson.completed` carries
+`courseCompleted: true` on the lesson that finished the course (spec §6 lists `lesson.completed` as the
+certificates trigger). Completion is serialized by locking the enrolment row, so concurrent reports
+complete a course exactly once (tested). — Fewer event types; follows the spec table. — Add the event
+and emit it next to `lesson.completed`.
+
+### D-24
+DECISION (overnight) — Activity heatmap: count = lessons started + lessons completed per UTC day;
+levels 0 → 0, 1–2 → 1, 3–5 → 2, ≥6 → 3. `GET /me/activity` defaults to the last 30 days and allows at
+most 366 days. — The mock's shading is a design formula, not data. — Change `domain::activity_level`.
+
+### D-25
+DECISION (overnight) — Recommendations: published courses the user is not enrolled in, at the highest
+level they are enrolled in or one above (level 1 when none), same level first, at most 4; only
+`kind: "course"` in Phase 1 (labs and paths later). — Simple, explainable rule as the mapping planned. —
+Change `recommendations` in `learning`.
+
+### D-26
+DECISION (overnight) — Accounts: a profile is created on the first authenticated accounts call
+(`GET /me`, `PATCH /me`, settings); `user.registered` is emitted once and carries only `userId` (PII
+minimization, spec §9) — consumers read the profile via `AccountsQueries`. The e-mail is copied from the
+token on each call; the first display name is the token's `name`, else the e-mail's local part, else
+`[ISM]`. — Keycloak has no webhook to the API in Phase 1. — Add a Keycloak event listener later.
+
+### D-27
+DECISION (overnight) — Settings are `locale` (`uz` | `ru` | `en`, default `uz`) and `profilePublic`
+(default `false`, privacy by default). Request bodies reject unknown fields (422) so typos never
+silently do nothing; in PATCH bodies an absent field is kept and `null` or `""` clears an optional one.
+— Q13 is open. — Edit `domain::Locale` / remove `deny_unknown_fields`.
+
+### D-28
+DECISION (overnight) — Blocked accounts: `platform::auth::UserGate` runs after token verification for
+every authenticated extractor; `accounts::BlockedAccountGate` checks `accounts.profiles.blocked_at`
+(one primary-key lookup per authenticated request) and answers 403 `account-blocked`. This does not end
+Keycloak sessions. — Must hold across all modules without each one checking. — Also disable the user
+in Keycloak when the admin API gets a service account (Phase 2); cache the flag in Redis if the lookup
+shows up in latency.
+
+### D-29
+DECISION (overnight) — Cross-module wiring: a module that needs another module defines a port trait in
+its own `app` (e.g. `learning::app::Entitlements`, `CertificateCounter`), and `core-api/src/ports.rs`
+adapts the provider's `app` trait to it. Module crates keep `adapters` private; others see `app` and
+`domain` only. No cross-schema foreign keys: `learning` stores catalog ids and filters missing or
+unpublished courses at read time. Until steps 3–4, `core-api` wires `FreePlanOnly` and `NoCertificates`.
+— Keeps the crate graph acyclic (catalog ← learning ← certificates ← …) and boundaries compile-checked.
+— None needed.
