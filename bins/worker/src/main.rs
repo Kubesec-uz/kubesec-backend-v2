@@ -41,6 +41,10 @@ async fn run() -> anyhow::Result<()> {
             Some(s3) => Some(Arc::new(certificates::S3PdfStore::new(s3)?)),
             None => None,
         },
+        mailer: match notifications::config::EmailConfig::from_env()? {
+            Some(email) => Some(Arc::new(notifications::SmtpMailer::new(&email)?)),
+            None => None,
+        },
     };
 
     let (stop_tx, stop_rx) = watch::channel(false);

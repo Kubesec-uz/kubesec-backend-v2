@@ -22,6 +22,8 @@ pub struct Deps {
     pub redis_prefix: String,
     /// Where certificate PDFs go; `None` disables PDF rendering (certificates are still issued).
     pub pdf_store: Option<Arc<dyn certificates::app::PdfStore>>,
+    /// Mail transport; `None` leaves e-mail queued (notifications are still created).
+    pub mailer: Option<Arc<dyn notifications::app::Mailer>>,
 }
 
 impl std::fmt::Debug for Deps {
@@ -75,6 +77,12 @@ pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
             Arc::new(assessment::PgAssessment::new(pool.clone())),
             Arc::new(accounts::PgAccounts::new(pool.clone())),
         )),
+        Arc::new(notifications::NotifyConsumer::new(
+            notifications::PgNotifications::new(pool.clone()),
+            Arc::new(accounts::PgAccounts::new(pool.clone())),
+            Arc::new(catalog::PgCatalog::new(pool.clone())),
+            deps.public_web_url.clone(),
+        )),
     ];
     match pdf_consumer(deps) {
         Some(consumer) => handlers.push(Arc::new(consumer)),
@@ -124,6 +132,32 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
                 Box::pin(async move { consumer.render_missing(50).await.map(|_| ()) })
             }),
         });
+    }
+    match &deps.mailer {
+        Some(mailer) => {
+            let sender = notifications::EmailSender::new(
+                notifications::PgNotifications::new(deps.pool.clone()),
+                Arc::clone(mailer),
+            );
+            let purger = sender.clone();
+            jobs.push(Job {
+                name: "email-send",
+                every: Duration::from_secs(15),
+                run: Arc::new(move || {
+                    let sender = sender.clone();
+                    Box::pin(async move { sender.send_due(50).await.map(|_| ()) })
+                }),
+            });
+            jobs.push(Job {
+                name: "email-purge",
+                every: Duration::from_secs(3600),
+                run: Arc::new(move || {
+                    let purger = purger.clone();
+                    Box::pin(async move { purger.purge().await.map(|_| ()) })
+                }),
+            });
+        }
+        None => tracing::warn!("SMTP is not configured: e-mails stay queued"),
     }
     Ok(jobs)
 }

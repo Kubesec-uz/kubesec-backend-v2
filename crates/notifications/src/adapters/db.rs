@@ -1,0 +1,493 @@
+//! PostgreSQL access to the `notifications` schema, the event consumer and the e-mail sender.
+
+use std::sync::Arc;
+
+use accounts::app::{AccountsQueries, UserRegistered};
+use assessment::app::ExamPassed;
+use billing::app::{PaymentRefunded, PaymentSucceeded};
+use catalog::app::CatalogQueries;
+use certificates::app::CertificateIssued;
+use futures::future::BoxFuture;
+use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler, backoff, claim};
+use platform::vocab::decode;
+use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use crate::SCHEMA;
+use crate::app::{Mailer, SendError};
+use crate::domain::{Channels, Kind, Message, PrefKey, email_body};
+
+/// A stored notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NotificationRow {
+    /// Id (UUIDv7, so ordering by id is ordering by time).
+    pub id: Uuid,
+    /// Kind.
+    pub kind: Kind,
+    /// Title.
+    pub title: String,
+    /// Body.
+    pub body: String,
+    /// Creation time.
+    pub created_at: OffsetDateTime,
+    /// When the user read it.
+    pub read_at: Option<OffsetDateTime>,
+}
+
+/// Storage of the notifications module.
+#[derive(Debug, Clone)]
+pub struct PgNotifications {
+    pub(crate) pool: PgPool,
+}
+
+impl PgNotifications {
+    /// Storage over a pool.
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
+    }
+
+    /// Up to `fetch` notifications of `user`, newest first, older than `before` if given.
+    pub async fn page(
+        &self,
+        user: Uuid,
+        before: Option<Uuid>,
+        fetch: i64,
+    ) -> anyhow::Result<Vec<NotificationRow>> {
+        let rows = sqlx::query!(
+            r#"
+            SELECT id, kind, title, body, created_at, read_at
+            FROM notifications.notifications
+            WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)
+            ORDER BY id DESC
+            LIMIT $3
+            "#,
+            user,
+            before,
+            fetch
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|r| {
+                Ok(NotificationRow {
+                    id: r.id,
+                    kind: decode(&r.kind)?,
+                    title: r.title,
+                    body: r.body,
+                    created_at: r.created_at,
+                    read_at: r.read_at,
+                })
+            })
+            .collect()
+    }
+
+    /// Number of unread notifications of `user`.
+    pub async fn unread_count(&self, user: Uuid) -> anyhow::Result<i64> {
+        let count = sqlx::query_scalar!(
+            r#"SELECT count(*) AS "count!" FROM notifications.notifications
+               WHERE user_id = $1 AND read_at IS NULL"#,
+            user
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(count)
+    }
+
+    /// Marks notifications of `user` read: the given ids (others' ids are ignored), or all when
+    /// `ids` is `None`. Returns how many changed.
+    pub async fn mark_read(&self, user: Uuid, ids: Option<&[Uuid]>) -> anyhow::Result<u64> {
+        let result = match ids {
+            None => {
+                sqlx::query!(
+                    "UPDATE notifications.notifications SET read_at = now()
+                     WHERE user_id = $1 AND read_at IS NULL",
+                    user
+                )
+                .execute(&self.pool)
+                .await?
+            }
+            Some(ids) => {
+                sqlx::query!(
+                    "UPDATE notifications.notifications SET read_at = now()
+                     WHERE user_id = $1 AND read_at IS NULL AND id = ANY($2)",
+                    user,
+                    ids
+                )
+                .execute(&self.pool)
+                .await?
+            }
+        };
+        Ok(result.rows_affected())
+    }
+
+    /// Every preference key of `user`, with defaults for keys never changed.
+    pub async fn preferences(&self, user: Uuid) -> anyhow::Result<Vec<(PrefKey, Channels)>> {
+        let rows = sqlx::query!(
+            "SELECT key, email, telegram FROM notifications.preferences WHERE user_id = $1",
+            user
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        let mut out = Vec::with_capacity(PrefKey::ALL.len());
+        for key in PrefKey::ALL {
+            let stored = rows.iter().find(|r| r.key == key.as_str());
+            let channels = stored.map_or_else(
+                || key.default_channels(),
+                |r| Channels {
+                    email: r.email,
+                    telegram: r.telegram,
+                },
+            );
+            out.push((*key, channels));
+        }
+        Ok(out)
+    }
+
+    /// Stores the given keys; keys not given keep their value.
+    pub async fn set_preferences(
+        &self,
+        user: Uuid,
+        prefs: &[(PrefKey, Channels)],
+    ) -> anyhow::Result<()> {
+        let mut tx = self.pool.begin().await?;
+        for (key, channels) in prefs {
+            sqlx::query!(
+                r#"
+                INSERT INTO notifications.preferences (user_id, key, email, telegram)
+                VALUES ($1, $2, $3, $4)
+                ON CONFLICT (user_id, key)
+                DO UPDATE SET email = EXCLUDED.email, telegram = EXCLUDED.telegram,
+                              updated_at = now()
+                "#,
+                user,
+                key.as_str(),
+                channels.email,
+                channels.telegram
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+/// Whether `user` gets e-mail for `kind`.
+async fn wants_email(conn: &mut PgConnection, user: Uuid, kind: Kind) -> anyhow::Result<bool> {
+    let Some(key) = kind.pref_key() else {
+        return Ok(true);
+    };
+    let stored = sqlx::query_scalar!(
+        "SELECT email FROM notifications.preferences WHERE user_id = $1 AND key = $2",
+        user,
+        key.as_str()
+    )
+    .fetch_optional(conn)
+    .await?;
+    Ok(stored.unwrap_or(key.default_channels().email))
+}
+
+/// Turns events into in-app notifications and queues e-mail (`notifications.events`).
+/// Idempotent: the inbox claim and `UNIQUE (source_event_id, user_id)` make replays no-ops.
+#[derive(Clone)]
+pub struct NotifyConsumer {
+    db: PgNotifications,
+    accounts: Arc<dyn AccountsQueries>,
+    catalog: Arc<dyn CatalogQueries>,
+    public_web_url: String,
+}
+
+impl std::fmt::Debug for NotifyConsumer {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("NotifyConsumer").finish_non_exhaustive()
+    }
+}
+
+impl NotifyConsumer {
+    /// Consumer over storage, profile reads (name and address), course titles and the public
+    /// web origin for links in e-mails.
+    pub fn new(
+        db: PgNotifications,
+        accounts: Arc<dyn AccountsQueries>,
+        catalog: Arc<dyn CatalogQueries>,
+        public_web_url: impl Into<String>,
+    ) -> Self {
+        Self {
+            db,
+            accounts,
+            catalog,
+            public_web_url: public_web_url.into(),
+        }
+    }
+
+    async fn course_title(&self, course: Uuid) -> anyhow::Result<Option<String>> {
+        Ok(self.catalog.course_by_id(course).await?.map(|c| c.title))
+    }
+
+    async fn message(&self, event: &EventEnvelope) -> anyhow::Result<Option<(Uuid, Message)>> {
+        let out = match event.kind.as_str() {
+            UserRegistered::TYPE => {
+                let e: UserRegistered = event.decode()?;
+                (e.user_id, Message::Welcome)
+            }
+            CertificateIssued::TYPE => {
+                let e: CertificateIssued = event.decode()?;
+                let course = self.course_title(e.course_id).await?;
+                (
+                    e.user_id,
+                    Message::CertificateIssued {
+                        course,
+                        code: e.code,
+                    },
+                )
+            }
+            ExamPassed::TYPE => {
+                let e: ExamPassed = event.decode()?;
+                let course = self.course_title(e.course_id).await?;
+                (
+                    e.user_id,
+                    Message::ExamPassed {
+                        course,
+                        score_percent: e.score_percent,
+                    },
+                )
+            }
+            PaymentSucceeded::TYPE => {
+                let e: PaymentSucceeded = event.decode()?;
+                (
+                    e.user_id,
+                    Message::PaymentSucceeded {
+                        plan: e.plan,
+                        period: e.period,
+                        amount_tiyin: e.amount_tiyin,
+                    },
+                )
+            }
+            PaymentRefunded::TYPE => {
+                let e: PaymentRefunded = event.decode()?;
+                (
+                    e.user_id,
+                    Message::PaymentRefunded {
+                        amount_tiyin: e.amount_tiyin,
+                    },
+                )
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(out))
+    }
+
+    async fn apply(&self, event: &EventEnvelope) -> anyhow::Result<()> {
+        let Some((user, message)) = self.message(event).await? else {
+            return Ok(());
+        };
+        // Every event here follows an authenticated request, which creates the profile first.
+        // If it is missing, fail so the relay retries.
+        let profile = self
+            .accounts
+            .profile(user)
+            .await?
+            .ok_or_else(|| anyhow::anyhow!("no profile for user {user}"))?;
+        let kind = message.kind();
+        let text = message.text();
+
+        let mut tx = self.db.pool.begin().await?;
+        if !claim(&mut tx, SCHEMA, self.name(), event.id).await? {
+            return Ok(());
+        }
+        let inserted = sqlx::query_scalar!(
+            r#"
+            INSERT INTO notifications.notifications (id, user_id, kind, title, body, source_event_id)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (source_event_id, user_id) DO NOTHING
+            RETURNING id
+            "#,
+            Uuid::now_v7(),
+            user,
+            kind.as_str(),
+            text.title,
+            text.body,
+            event.id
+        )
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some(notification_id) = inserted
+            && !profile.blocked
+            && let Some(to) = profile.email.as_deref().filter(|a| a.contains('@'))
+            && wants_email(&mut tx, user, kind).await?
+        {
+            sqlx::query!(
+                r#"
+                INSERT INTO notifications.emails
+                    (id, user_id, notification_id, to_address, subject, body)
+                VALUES ($1, $2, $3, $4, $5, $6)
+                "#,
+                Uuid::now_v7(),
+                user,
+                notification_id,
+                to,
+                text.title,
+                email_body(&profile.display_name, &text, &self.public_web_url)
+            )
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+}
+
+impl EventHandler for NotifyConsumer {
+    fn name(&self) -> &'static str {
+        "notifications.events"
+    }
+
+    fn event_types(&self) -> &'static [&'static str] {
+        &[
+            UserRegistered::TYPE,
+            CertificateIssued::TYPE,
+            ExamPassed::TYPE,
+            PaymentSucceeded::TYPE,
+            PaymentRefunded::TYPE,
+        ]
+    }
+
+    fn handle<'a>(&'a self, event: &'a EventEnvelope) -> BoxFuture<'a, anyhow::Result<()>> {
+        Box::pin(self.apply(event))
+    }
+}
+
+/// Attempts after which a transiently failing e-mail is given up.
+pub const MAX_EMAIL_ATTEMPTS: i32 = 8;
+/// How long a leased e-mail stays invisible to other senders.
+const LEASE_SECS: f64 = 600.0;
+/// Sent and failed e-mails are deleted after this many days.
+const RETENTION_DAYS: i32 = 30;
+
+/// Result of one sending pass.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SendStats {
+    /// Sent.
+    pub sent: usize,
+    /// Will be retried.
+    pub retried: usize,
+    /// Given up.
+    pub failed: usize,
+}
+
+/// Sends queued e-mail (the worker's `email-send` job). Delivery is at-least-once: a crash
+/// between sending and recording sends the message again after the lease ends.
+#[derive(Clone)]
+pub struct EmailSender {
+    pool: PgPool,
+    mailer: Arc<dyn Mailer>,
+}
+
+impl std::fmt::Debug for EmailSender {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("EmailSender").finish_non_exhaustive()
+    }
+}
+
+fn short_error(error: &str) -> String {
+    error.chars().take(500).collect()
+}
+
+impl EmailSender {
+    /// A sender over storage and a mail transport.
+    pub fn new(db: PgNotifications, mailer: Arc<dyn Mailer>) -> Self {
+        Self {
+            pool: db.pool,
+            mailer,
+        }
+    }
+
+    /// Sends up to `limit` due e-mails.
+    pub async fn send_due(&self, limit: i64) -> anyhow::Result<SendStats> {
+        let due = sqlx::query!(
+            r#"
+            UPDATE notifications.emails AS e
+            SET attempts = e.attempts + 1,
+                next_attempt_at = now() + make_interval(secs => $2)
+            WHERE e.id IN (
+                SELECT id FROM notifications.emails
+                WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()
+                ORDER BY next_attempt_at
+                LIMIT $1
+                FOR UPDATE SKIP LOCKED)
+            RETURNING e.id, e.to_address, e.subject, e.body, e.attempts
+            "#,
+            limit,
+            LEASE_SECS
+        )
+        .fetch_all(&self.pool)
+        .await?;
+
+        let mut stats = SendStats::default();
+        for email in due {
+            match self
+                .mailer
+                .send(&email.to_address, &email.subject, &email.body)
+                .await
+            {
+                Ok(()) => {
+                    sqlx::query!(
+                        "UPDATE notifications.emails SET sent_at = now(), last_error = NULL
+                         WHERE id = $1",
+                        email.id
+                    )
+                    .execute(&self.pool)
+                    .await?;
+                    stats.sent += 1;
+                }
+                Err(error) => {
+                    let give_up = matches!(error, SendError::Permanent(_))
+                        || email.attempts >= MAX_EMAIL_ATTEMPTS;
+                    tracing::warn!(email = %email.id, attempts = email.attempts, give_up,
+                        error = %error, "e-mail not sent");
+                    let message = short_error(&error.to_string());
+                    if give_up {
+                        sqlx::query!(
+                            "UPDATE notifications.emails SET failed_at = now(), last_error = $2
+                             WHERE id = $1",
+                            email.id,
+                            message
+                        )
+                        .execute(&self.pool)
+                        .await?;
+                        stats.failed += 1;
+                    } else {
+                        let next = OffsetDateTime::now_utc() + backoff(email.attempts);
+                        sqlx::query!(
+                            "UPDATE notifications.emails SET next_attempt_at = $2, last_error = $3
+                             WHERE id = $1",
+                            email.id,
+                            next,
+                            message
+                        )
+                        .execute(&self.pool)
+                        .await?;
+                        stats.retried += 1;
+                    }
+                }
+            }
+        }
+        Ok(stats)
+    }
+
+    /// Deletes sent and failed e-mails older than the retention period. Returns how many.
+    pub async fn purge(&self) -> anyhow::Result<u64> {
+        let result = sqlx::query!(
+            r#"
+            DELETE FROM notifications.emails
+            WHERE (sent_at IS NOT NULL OR failed_at IS NOT NULL)
+              AND created_at < now() - make_interval(days => $1)
+            "#,
+            RETENTION_DAYS
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(result.rows_affected())
+    }
+}

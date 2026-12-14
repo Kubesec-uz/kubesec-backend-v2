@@ -5,9 +5,29 @@ use std::sync::Arc;
 
 use catalog::testing::{NewCourse, insert_course};
 use certificates::testing::MemoryPdfStore;
+use notifications::testing::MemoryMailer;
 use platform::outbox::{Actor, Relay, RelayConfig, enqueue};
 use platform::testing::{TestDb, redis, test_db};
 use uuid::Uuid;
+
+async fn profile(pool: &sqlx::PgPool, user: Uuid) {
+    sqlx::query("INSERT INTO accounts.profiles (id, display_name, email) VALUES ($1, '[ISM]', $2)")
+        .bind(user)
+        .bind(format!("{}@example.test", user.simple()))
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+async fn kinds(pool: &sqlx::PgPool, user: Uuid) -> Vec<String> {
+    sqlx::query_scalar(
+        "SELECT kind FROM notifications.notifications WHERE user_id = $1 ORDER BY id",
+    )
+    .bind(user)
+    .fetch_all(pool)
+    .await
+    .unwrap()
+}
 
 async fn database() -> TestDb {
     test_db(&[
@@ -18,6 +38,7 @@ async fn database() -> TestDb {
         &gamification::MIGRATOR,
         &certificates::MIGRATOR,
         &billing::MIGRATOR,
+        &notifications::MIGRATOR,
     ])
     .await
 }
@@ -31,6 +52,7 @@ async fn learning_and_assessment_events_grant_points() {
         public_web_url: "http://localhost:3000".to_owned(),
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         pdf_store: None,
+        mailer: None,
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -39,6 +61,7 @@ async fn learning_and_assessment_events_grant_points() {
         RelayConfig::default(),
     );
     let user = Uuid::now_v7();
+    profile(&db.pool, user).await;
     let mut conn = db.pool.acquire().await.unwrap();
     enqueue(
         &mut conn,
@@ -81,6 +104,8 @@ async fn learning_and_assessment_events_grant_points() {
     .unwrap();
     assert_eq!(total, 30 + 100 + 50);
     assert_eq!(relay.poll_once().await.unwrap().published, 0);
+    // exam.passed also reached the notifications consumer.
+    assert_eq!(kinds(&db.pool, user).await, ["exam_passed"]);
 
     // The rebuild job runs against the same data.
     let jobs = worker::jobs(&deps).unwrap();
@@ -109,6 +134,7 @@ async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
         public_web_url: "http://localhost:3000".to_owned(),
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         pdf_store: Some(store.clone()),
+        mailer: None,
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -118,11 +144,7 @@ async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
     );
     let user = Uuid::now_v7();
     let course = insert_course(&db.pool, &NewCourse::sample("worker-sertifikat")).await;
-    sqlx::query("INSERT INTO accounts.profiles (id, display_name) VALUES ($1, '[ISM]')")
-        .bind(user)
-        .execute(&db.pool)
-        .await
-        .unwrap();
+    profile(&db.pool, user).await;
     sqlx::query(
         "INSERT INTO learning.enrollments (user_id, course_id, completed_at) VALUES ($1, $2, now())",
     )
@@ -162,6 +184,7 @@ async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
     assert_eq!(key.as_deref(), Some(expected.as_str()));
     assert!(store.get(&expected).unwrap().starts_with(b"%PDF-"));
     assert_eq!(relay.poll_once().await.unwrap().published, 0);
+    assert_eq!(kinds(&db.pool, user).await, ["certificate_issued"]);
 
     // The backfill job finds nothing left to render.
     let jobs = worker::jobs(&deps).unwrap();
@@ -170,4 +193,49 @@ async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
         .find(|j| j.name == "certificate-pdf-backfill")
         .unwrap();
     (backfill.run)().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_new_account_gets_a_welcome_notification_and_email() {
+    let db = database().await;
+    let mailer = Arc::new(MemoryMailer::new());
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
+        mailer: Some(mailer.clone()),
+    };
+    let relay = Relay::new(
+        db.pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps).unwrap(),
+        RelayConfig::default(),
+    );
+    let user = Uuid::now_v7();
+    profile(&db.pool, user).await;
+    let mut conn = db.pool.acquire().await.unwrap();
+    enqueue(
+        &mut conn,
+        accounts::SCHEMA,
+        Actor::User { id: user },
+        &accounts::app::UserRegistered { user_id: user },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    assert_eq!(relay.poll_once().await.unwrap().published, 1);
+    assert_eq!(kinds(&db.pool, user).await, ["welcome"]);
+
+    let jobs = worker::jobs(&deps).unwrap();
+    let send = jobs.iter().find(|j| j.name == "email-send").unwrap();
+    (send.run)().await.unwrap();
+    let sent = mailer.sent();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, format!("{}@example.test", user.simple()));
+    assert!(sent[0].body.contains("http://localhost:3000/notifications"));
+    let purge = jobs.iter().find(|j| j.name == "email-purge").unwrap();
+    (purge.run)().await.unwrap();
 }

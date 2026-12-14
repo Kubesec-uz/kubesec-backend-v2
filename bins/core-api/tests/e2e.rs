@@ -140,7 +140,13 @@ async fn blocked_account_is_rejected_by_every_module() {
         .execute(&app.db.pool)
         .await
         .unwrap();
-    for uri in ["/api/v1/me", "/api/v1/me/learning", "/api/v1/me/activity"] {
+    for uri in [
+        "/api/v1/me",
+        "/api/v1/me/learning",
+        "/api/v1/me/activity",
+        "/api/v1/me/notifications",
+        "/api/v1/me/notification-preferences",
+    ] {
         let res = app.client.get(uri, Some(&token)).await;
         assert_eq!(res.status, StatusCode::FORBIDDEN, "{uri}");
         assert_eq!(res.json["code"], "account-blocked", "{uri}");

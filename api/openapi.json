@@ -1716,6 +1716,223 @@
         ]
       }
     },
+    "/api/v1/me/notification-preferences": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "The caller's notification switches, one entry per key (defaults included).",
+        "operationId": "get_preferences",
+        "responses": {
+          "200": {
+            "description": "Preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Preference"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Sets the caller's switches. Keys left out keep their value; each key at most once. Account\nand payment messages are always e-mailed and have no switch.",
+        "operationId": "put_preferences",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Preference"
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "All preferences after the change",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Preference"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown or repeated key",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/notifications": {
+      "get": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "The caller's notifications, newest first.",
+        "operationId": "list",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page's `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Bad cursor or limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/notifications/read": {
+      "post": {
+        "tags": [
+          "notifications"
+        ],
+        "summary": "Marks the caller's notifications read. Send `{}` to mark all.",
+        "operationId": "mark_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Marked"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Too many ids",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/orders": {
       "get": {
         "tags": [
@@ -3361,6 +3578,17 @@
         ],
         "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
       },
+      "Kind": {
+        "type": "string",
+        "description": "What a notification is about. The frontend maps it to a tone (colour).",
+        "enum": [
+          "Welcome",
+          "CertificateIssued",
+          "ExamPassed",
+          "PaymentSucceeded",
+          "PaymentRefunded"
+        ]
+      },
       "LabContent": {
         "type": "object",
         "description": "Content of a lab lesson.",
@@ -3869,6 +4097,24 @@
           "En"
         ]
       },
+      "MarkRead": {
+        "type": "object",
+        "description": "Which notifications to mark read.",
+        "properties": {
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Ids to mark (at most 100); omit or `null` to mark all. Ids of other users' notifications\nare ignored."
+          }
+        },
+        "additionalProperties": false
+      },
       "Me": {
         "type": "object",
         "description": "The signed-in user's profile.",
@@ -4191,6 +4437,74 @@
           }
         }
       },
+      "NotificationItem": {
+        "type": "object",
+        "description": "A notification.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body",
+          "createdAt",
+          "read"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Body."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Creation time (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/Kind",
+            "description": "What it is about; the frontend picks the tone from it."
+          },
+          "read": {
+            "type": "boolean",
+            "description": "Whether the user has read it."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "NotificationPage": {
+        "type": "object",
+        "description": "A page of notifications, newest first.",
+        "required": [
+          "items",
+          "unreadCount"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NotificationItem"
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          },
+          "unreadCount": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Unread notifications in total (not only on this page)."
+          }
+        }
+      },
       "OrderStatus": {
         "type": "string",
         "description": "Order status. `pending → paid | cancelled`, `paid → refunded`.",
@@ -4463,6 +4777,39 @@
             "description": "Billing period."
           }
         }
+      },
+      "PrefKey": {
+        "type": "string",
+        "description": "A group of notifications the user can switch per channel (the settings page's switches).",
+        "enum": [
+          "Courses",
+          "Reminders",
+          "Community"
+        ]
+      },
+      "Preference": {
+        "type": "object",
+        "description": "Channel switches of one preference key.",
+        "required": [
+          "key",
+          "email",
+          "telegram"
+        ],
+        "properties": {
+          "email": {
+            "type": "boolean",
+            "description": "Send e-mail."
+          },
+          "key": {
+            "$ref": "#/components/schemas/PrefKey",
+            "description": "Group of notifications."
+          },
+          "telegram": {
+            "type": "boolean",
+            "description": "Send Telegram messages (stored; sending is not built yet)."
+          }
+        },
+        "additionalProperties": false
       },
       "Problem": {
         "type": "object",

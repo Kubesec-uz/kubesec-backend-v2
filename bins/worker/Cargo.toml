@@ -19,6 +19,7 @@ catalog.workspace = true
 certificates.workspace = true
 gamification.workspace = true
 learning.workspace = true
+notifications.workspace = true
 tokio.workspace = true
 axum.workspace = true
 anyhow.workspace = true
@@ -31,6 +32,7 @@ futures.workspace = true
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
 certificates = { workspace = true, features = ["test-support"] }
+notifications = { workspace = true, features = ["test-support"] }
 sqlx.workspace = true
 serde_json.workspace = true
 uuid.workspace = true

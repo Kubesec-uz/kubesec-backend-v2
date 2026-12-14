@@ -344,3 +344,37 @@ without it Click checkout answers 503. The Payme link follows the documented GET
 `{checkout_url}/base64("m=…;ac.order_id=…;a=…;l=uz;c=…")` with standard base64. — The Click payment
 page format could not be verified and must not be invented (brief). — Set the template from Click's
 docs; replace with code once verified.
+
+## Notifications, community, admin (step 5)
+
+### D-40
+DECISION (overnight) — Notifications: one in-app notification per (event, user), made by the worker
+consumer `notifications.events` from `user.registered` (welcome), `certificate.issued`, `exam.passed`,
+`payment.succeeded` and `payment.refunded`. `kind` is one of `welcome`, `certificate_issued`,
+`exam_passed`, `payment_succeeded`, `payment_refunded`; the frontend maps it to a tone. Texts are fixed
+Uzbek sentences (no per-locale texts yet); course titles come from catalog at delivery time and are
+cleaned to one line. `exam.submitted` (failed attempts) and `subscription.changed` make no
+notification: the payment events already cover the change. The consumer fails (relay retries) when the
+profile is missing, like the certificates consumer. — The design has one Uzbek UI; the spec's event
+table lists these consumers. — Add kinds to the `CHECK` list and `domain::Message`.
+
+### D-41
+DECISION (overnight) — Preferences: the three keys of the design (`courses`, `reminders`, `community`),
+each with `email` and `telegram` switches. Defaults follow the design (courses and reminders on,
+community off) and are not stored until the user changes something. `PUT` sets only the keys it
+contains; a repeated or unknown key is 422. Account and payment messages are transactional: always
+e-mailed, no switch. Telegram switches are stored only; nothing sends Telegram yet. `POST
+/me/notifications/read` takes `{ "ids": [...] }` (max 100; other users' ids are ignored) or `{}` for
+all, and always answers 204. — Q12 is open; this keeps the design's switches meaningful. — Change
+`PrefKey::default_channels` and `Kind::pref_key`.
+
+### D-42
+DECISION (overnight) — E-mail: queued in `notifications.emails` in the same transaction as the
+notification, with the address copied from the profile (taken from the Keycloak token; the realm has
+`verifyEmail: true`). No e-mail for blocked accounts or profiles without an address. The worker's
+`email-send` job (every 15 s, 50 per pass) leases rows for 10 minutes with `FOR UPDATE SKIP LOCKED`,
+sends plain text with lettre, retries transient failures with the outbox backoff up to 8 attempts,
+and gives up at once on permanent (5xx, bad address) failures. Delivery is at-least-once. Sent and
+failed rows are deleted after 30 days (`email-purge`, hourly). Without `KUBESEC_SMTP_URL` mail stays
+queued and the worker logs a warning; a plain `smtp://` URL without `tls=required` logs a warning
+too. — Same pattern as the outbox; minimal PII retention. — Tune in `adapters/db.rs`.

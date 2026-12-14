@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications.emails SET failed_at = now(), last_error = $2\n                             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b65d577867734525b2b9586d440f66d4a4a95bad4c3a56efecd46405ebfe8f8"
+}

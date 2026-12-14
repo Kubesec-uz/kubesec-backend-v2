@@ -1,0 +1,327 @@
+//! Notification kinds, preference keys and the texts of each notification.
+//!
+//! Texts are Uzbek only (the interface language of Phase 1, D-40). Values that come from other
+//! modules (course titles, names) are made single-line and shortened before they are used.
+
+use billing::domain::Period;
+use platform::vocab::Plan;
+
+platform::string_enum! {
+    /// What a notification is about. The frontend maps it to a tone (colour).
+    pub enum Kind {
+        /// The account was created.
+        Welcome = "welcome",
+        /// A certificate was issued.
+        CertificateIssued = "certificate_issued",
+        /// An exam was passed.
+        ExamPassed = "exam_passed",
+        /// A payment was received.
+        PaymentSucceeded = "payment_succeeded",
+        /// A payment was refunded.
+        PaymentRefunded = "payment_refunded",
+    }
+}
+
+platform::string_enum! {
+    /// A group of notifications the user can switch per channel (the settings page's switches).
+    pub enum PrefKey {
+        /// Course progress: certificates, exams, new content.
+        Courses = "courses",
+        /// Reminders (deadlines, live sessions); nothing sends them in Phase 1.
+        Reminders = "reminders",
+        /// Community replies and events; nothing sends them in Phase 1.
+        Community = "community",
+    }
+}
+
+/// Channel switches of one key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Channels {
+    /// Send e-mail.
+    pub email: bool,
+    /// Send Telegram messages (stored only; Telegram sending is not built yet).
+    pub telegram: bool,
+}
+
+impl PrefKey {
+    /// The switch positions before the user changes anything (the design's initial state:
+    /// courses and reminders on, community off).
+    pub fn default_channels(self) -> Channels {
+        let on = !matches!(self, PrefKey::Community);
+        Channels {
+            email: on,
+            telegram: on,
+        }
+    }
+}
+
+impl Kind {
+    /// The preference key that controls e-mail for this kind; `None` for transactional
+    /// messages (account and payment), which are always e-mailed.
+    pub fn pref_key(self) -> Option<PrefKey> {
+        match self {
+            Kind::Welcome | Kind::PaymentSucceeded | Kind::PaymentRefunded => None,
+            Kind::CertificateIssued | Kind::ExamPassed => Some(PrefKey::Courses),
+        }
+    }
+}
+
+/// Longest course title put into a text.
+const TITLE_MAX: usize = 150;
+/// Longest display name put into an e-mail greeting.
+const NAME_MAX: usize = 80;
+
+/// Makes text from another module safe for one line: control characters become spaces, runs of
+/// whitespace collapse, and the result is cut to `max` characters.
+pub fn one_line(text: &str, max: usize) -> String {
+    let cleaned: String = text
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let mut out = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    if out.chars().count() > max {
+        out = out.chars().take(max.saturating_sub(1)).collect::<String>();
+        out.push('…');
+    }
+    out
+}
+
+/// An amount in tiyin as soʻm: `1 250 000` or `1 250,50`.
+pub fn format_soum(tiyin: i64) -> String {
+    let negative = tiyin < 0;
+    let abs = tiyin.unsigned_abs();
+    let whole = (abs / 100).to_string();
+    let frac = abs % 100;
+    let mut grouped = String::new();
+    for (i, c) in whole.chars().enumerate() {
+        if i > 0 && (whole.len() - i).is_multiple_of(3) {
+            grouped.push(' ');
+        }
+        grouped.push(c);
+    }
+    let sign = if negative { "-" } else { "" };
+    if frac == 0 {
+        format!("{sign}{grouped}")
+    } else {
+        format!("{sign}{grouped},{frac:02}")
+    }
+}
+
+fn plan_name(plan: Plan) -> &'static str {
+    match plan {
+        Plan::Free => "Bepul",
+        Plan::Pro => "Pro",
+        Plan::Team => "Jamoa",
+    }
+}
+
+fn period_name(period: Period) -> &'static str {
+    match period {
+        Period::Monthly => "oylik",
+        Period::Yearly => "yillik",
+    }
+}
+
+/// Title and body of a notification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Text {
+    /// Short title.
+    pub title: String,
+    /// One or two sentences.
+    pub body: String,
+}
+
+/// What a notification says, before it is turned into text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// Account created.
+    Welcome,
+    /// Certificate issued for a course.
+    CertificateIssued {
+        /// Course title, if the course still exists.
+        course: Option<String>,
+        /// Verification code.
+        code: String,
+    },
+    /// Exam passed.
+    ExamPassed {
+        /// Course title, if the course still exists.
+        course: Option<String>,
+        /// Score, 0–100.
+        score_percent: i32,
+    },
+    /// Payment received.
+    PaymentSucceeded {
+        /// Plan bought.
+        plan: Plan,
+        /// Billing period.
+        period: Period,
+        /// Amount in tiyin.
+        amount_tiyin: i64,
+    },
+    /// Payment refunded.
+    PaymentRefunded {
+        /// Amount in tiyin.
+        amount_tiyin: i64,
+    },
+}
+
+impl Message {
+    /// The kind.
+    pub fn kind(&self) -> Kind {
+        match self {
+            Message::Welcome => Kind::Welcome,
+            Message::CertificateIssued { .. } => Kind::CertificateIssued,
+            Message::ExamPassed { .. } => Kind::ExamPassed,
+            Message::PaymentSucceeded { .. } => Kind::PaymentSucceeded,
+            Message::PaymentRefunded { .. } => Kind::PaymentRefunded,
+        }
+    }
+
+    /// The Uzbek text.
+    pub fn text(&self) -> Text {
+        let course = |c: &Option<String>| c.as_deref().map(|c| one_line(c, TITLE_MAX));
+        match self {
+            Message::Welcome => Text {
+                title: "Xush kelibsiz!".to_owned(),
+                body: "Hisobingiz yaratildi. Oʻqishni kurslar boʻlimidan boshlang.".to_owned(),
+            },
+            Message::CertificateIssued { course: c, code } => Text {
+                title: "Sertifikat berildi".to_owned(),
+                body: match course(c) {
+                    Some(c) => format!("«{c}» kursi uchun sertifikat tayyor. Kod: {code}"),
+                    None => format!("Sertifikat tayyor. Kod: {code}"),
+                },
+            },
+            Message::ExamPassed {
+                course: c,
+                score_percent,
+            } => Text {
+                title: "Imtihondan oʻtdingiz".to_owned(),
+                body: match course(c) {
+                    Some(c) => format!("«{c}» imtihoni natijasi: {score_percent}%"),
+                    None => format!("Imtihon natijasi: {score_percent}%"),
+                },
+            },
+            Message::PaymentSucceeded {
+                plan,
+                period,
+                amount_tiyin,
+            } => Text {
+                title: "Toʻlov qabul qilindi".to_owned(),
+                body: format!(
+                    "{} tarifi ({}) faollashtirildi. Summa: {} soʻm.",
+                    plan_name(*plan),
+                    period_name(*period),
+                    format_soum(*amount_tiyin)
+                ),
+            },
+            Message::PaymentRefunded { amount_tiyin } => Text {
+                title: "Toʻlov qaytarildi".to_owned(),
+                body: format!(
+                    "{} soʻm qaytarildi. Tarifingiz holati yangilandi.",
+                    format_soum(*amount_tiyin)
+                ),
+            },
+        }
+    }
+}
+
+/// The plain-text e-mail for a notification.
+pub fn email_body(display_name: &str, text: &Text, public_web_url: &str) -> String {
+    let name = one_line(display_name, NAME_MAX);
+    let web = public_web_url.trim_end_matches('/');
+    let greeting = if name.is_empty() {
+        "Assalomu alaykum!".to_owned()
+    } else {
+        format!("Assalomu alaykum, {name}!")
+    };
+    format!(
+        "{greeting}\n\n{body}\n\nBarcha bildirishnomalar: {web}/notifications\n\
+         Xabarnomalarni sozlash: {web}/settings\n\n— KubeSec\n",
+        body = text.body
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn soum_formatting_groups_thousands_and_keeps_tiyin() {
+        assert_eq!(format_soum(0), "0");
+        assert_eq!(format_soum(100), "1");
+        assert_eq!(format_soum(99), "0,99");
+        assert_eq!(format_soum(10_000_000), "100 000");
+        assert_eq!(format_soum(125_000_050), "1 250 000,50");
+        assert_eq!(format_soum(-5_00), "-5");
+    }
+
+    #[test]
+    fn one_line_removes_control_characters_and_shortens() {
+        assert_eq!(one_line("a\r\nBcc: x@y\tz", 50), "a Bcc: x@y z");
+        assert_eq!(one_line("  many   spaces ", 50), "many spaces");
+        let long = "x".repeat(10);
+        assert_eq!(one_line(&long, 5), "xxxx…");
+        assert_eq!(one_line(&long, 5).chars().count(), 5);
+    }
+
+    #[test]
+    fn transactional_kinds_have_no_switch() {
+        assert_eq!(Kind::Welcome.pref_key(), None);
+        assert_eq!(Kind::PaymentSucceeded.pref_key(), None);
+        assert_eq!(Kind::PaymentRefunded.pref_key(), None);
+        assert_eq!(Kind::CertificateIssued.pref_key(), Some(PrefKey::Courses));
+        assert_eq!(Kind::ExamPassed.pref_key(), Some(PrefKey::Courses));
+    }
+
+    #[test]
+    fn defaults_follow_the_design() {
+        assert!(PrefKey::Courses.default_channels().email);
+        assert!(PrefKey::Reminders.default_channels().email);
+        assert!(!PrefKey::Community.default_channels().email);
+        assert!(!PrefKey::Community.default_channels().telegram);
+    }
+
+    #[test]
+    fn texts_use_the_event_values() {
+        let text = Message::CertificateIssued {
+            course: Some("Kurs\nnomi".to_owned()),
+            code: "KS-AAAA-BBBB-CCCC".to_owned(),
+        }
+        .text();
+        assert_eq!(
+            text.body,
+            "«Kurs nomi» kursi uchun sertifikat tayyor. Kod: KS-AAAA-BBBB-CCCC"
+        );
+        let text = Message::PaymentSucceeded {
+            plan: Plan::Pro,
+            period: Period::Yearly,
+            amount_tiyin: 1_000_000,
+        }
+        .text();
+        assert_eq!(
+            text.body,
+            "Pro tarifi (yillik) faollashtirildi. Summa: 10 000 soʻm."
+        );
+        assert_eq!(
+            Message::ExamPassed {
+                course: None,
+                score_percent: 80
+            }
+            .text()
+            .body,
+            "Imtihon natijasi: 80%"
+        );
+    }
+
+    #[test]
+    fn email_has_greeting_and_links() {
+        let text = Message::Welcome.text();
+        let body = email_body("Ism\r\nFamiliya", &text, "https://kubesec.example/");
+        assert!(body.starts_with("Assalomu alaykum, Ism Familiya!\n\n"));
+        assert!(body.contains("https://kubesec.example/notifications"));
+        assert!(body.contains("https://kubesec.example/settings"));
+        assert!(email_body("", &text, "https://k.example").starts_with("Assalomu alaykum!\n"));
+    }
+}

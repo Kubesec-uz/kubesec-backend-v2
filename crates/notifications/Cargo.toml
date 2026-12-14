@@ -1,5 +1,6 @@
 [package]
 name = "notifications"
+description = "Notifications module: in-app notifications, channel preferences and the e-mail queue."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -11,3 +12,34 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+accounts.workspace = true
+assessment.workspace = true
+billing.workspace = true
+catalog.workspace = true
+certificates.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+futures.workspace = true
+lettre.workspace = true
+secrecy.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+catalog = { workspace = true, features = ["test-support"] }
+notifications = { path = ".", features = ["test-support"] }
+reqwest.workspace = true
+testcontainers.workspace = true
+tokio.workspace = true
+
+[features]
+test-support = []

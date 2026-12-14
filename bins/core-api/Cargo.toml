@@ -19,6 +19,7 @@ assessment.workspace = true
 gamification.workspace = true
 certificates.workspace = true
 billing.workspace = true
+notifications.workspace = true
 async-trait.workspace = true
 uuid.workspace = true
 tokio.workspace = true

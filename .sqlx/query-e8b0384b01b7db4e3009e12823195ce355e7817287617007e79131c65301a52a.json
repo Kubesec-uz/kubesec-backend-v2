@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            DELETE FROM notifications.emails\n            WHERE (sent_at IS NOT NULL OR failed_at IS NOT NULL)\n              AND created_at < now() - make_interval(days => $1)\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e8b0384b01b7db4e3009e12823195ce355e7817287617007e79131c65301a52a"
+}

@@ -42,6 +42,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         gamification::router().split_for_parts().1,
         certificates::router().split_for_parts().1,
         billing::router().split_for_parts().1,
+        notifications::router().split_for_parts().1,
     ]
 }
 
@@ -94,6 +95,11 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         .merge(
             billing::router()
                 .with_state(billing::BillingState::new(billing_db, deps.billing.clone())),
+        )
+        .merge(
+            notifications::router().with_state(notifications::NotificationsState::new(
+                notifications::PgNotifications::new(deps.pool.clone()),
+            )),
         ))
 }
 
@@ -142,5 +148,6 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("gamification", &gamification::MIGRATOR),
         ("certificates", &certificates::MIGRATOR),
         ("billing", &billing::MIGRATOR),
+        ("notifications", &notifications::MIGRATOR),
     ]
 }
