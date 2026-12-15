@@ -120,6 +120,12 @@ services:
       KUBESEC_S3_PUBLIC_ENDPOINT: http://127.0.0.1:${KUBESEC_MINIO_PORT:-9000}
     ports:
       - "127.0.0.1:${KUBESEC_API_PORT:-8080}:8080"
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/service", "healthcheck"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10s
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }
@@ -139,6 +145,12 @@ services:
       KUBESEC_SMTP_URL: smtp://mailpit:1025
       KUBESEC_S3_ENDPOINT: http://minio:9000
       KUBESEC_S3_PUBLIC_ENDPOINT: http://127.0.0.1:${KUBESEC_MINIO_PORT:-9000}
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/service", "healthcheck"]
+      interval: 10s
+      timeout: 6s
+      retries: 6
+      start_period: 10s
     depends_on:
       postgres: { condition: service_healthy }
       redis: { condition: service_healthy }

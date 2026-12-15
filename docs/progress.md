@@ -99,3 +99,5 @@ None.
 | 4d. Admin: payment page and refund (D-53) | done, sandbox only | No provider call exists for real refunds: neither provider's merchant refund API could be verified |
 | 4e. Admin: CSV export (D-55) | done | Accounts and payments, made by the worker, own exports only, deleted after 24 h |
 | 4f. Admin: articles (D-54) | done | Not named in the brief, but the design has the screen: create, edit, publish, schedule, unpublish |
+| API fixes found by the frontend | done | Enum values and operation ids in the OpenAPI document, author and video length on course cards, the leaderboard's own periods |
+| `healthcheck` command (D-56) | done | core-api and worker probe their own `/readyz`, for container healthchecks |

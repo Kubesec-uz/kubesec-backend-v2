@@ -28,6 +28,11 @@ To run the two services as containers instead of with cargo:
 `docker compose --profile app up --build`. Compose overrides the host addresses from `.env` with the
 compose service names (database, Redis, MinIO, Mailpit, Keycloak JWKS).
 
+Both binaries have a `healthcheck` command. It asks the running process on the same host for
+`/readyz` and exits with 1 when the answer is not 200. The images have no shell and no HTTP client,
+so container healthchecks use this command. The whole product (these services, web, admin, proxy)
+runs from the separate `kubesec-deploy` repository.
+
 Optional integrations stay off while their variables are empty:
 
 - **Payme / Click** — webhooks answer 503 and checkout refuses that provider.

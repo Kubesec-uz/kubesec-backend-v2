@@ -1,5 +1,7 @@
 //! `worker` — delivers outbox events to consumers and runs periodic jobs. Serves `/healthz` and
 //! `/readyz` on `KUBESEC_WORKER_HEALTH_ADDR` (default `0.0.0.0:8081`) for Kubernetes probes.
+//!
+//! Commands: `serve` (default), `healthcheck` (exit 0 when the worker of this container is ready).
 #![forbid(unsafe_code)]
 
 use std::net::SocketAddr;
@@ -10,6 +12,8 @@ use platform::config::{Config, parse_or};
 use platform::http::{PostgresCheck, ReadinessCheck, RedisCheck, health_router};
 use platform::outbox::{Relay, RelayConfig};
 use tokio::sync::watch;
+
+const USAGE: &str = "usage: worker [serve | healthcheck]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -24,12 +28,24 @@ async fn main() -> ExitCode {
 }
 
 async fn run() -> anyhow::Result<()> {
-    let config = Config::from_env("worker")?;
-    let _telemetry = platform::telemetry::init(&config)?;
     let health_addr: SocketAddr = parse_or(
         "KUBESEC_WORKER_HEALTH_ADDR",
         SocketAddr::from(([0, 0, 0, 0], 8081)),
     )?;
+    match std::env::args().nth(1).as_deref() {
+        None | Some("serve") => serve(health_addr).await,
+        Some("healthcheck") => platform::http::probe_readiness(health_addr).await,
+        Some("-h" | "--help" | "help") => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        Some(other) => anyhow::bail!("unknown command {other:?}; {USAGE}"),
+    }
+}
+
+async fn serve(health_addr: SocketAddr) -> anyhow::Result<()> {
+    let config = Config::from_env("worker")?;
+    let _telemetry = platform::telemetry::init(&config)?;
     let pool = platform::db::connect(&config.database_url, config.database_max_connections).await?;
     let redis = platform::cache::connect(&config.redis_url).await?;
     let deps = worker::Deps {

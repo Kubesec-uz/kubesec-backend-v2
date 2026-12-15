@@ -2,6 +2,7 @@
 //! health and readiness.
 
 use std::any::Any;
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -13,6 +14,7 @@ use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
 use tower_http::limit::RequestBodyLimitLayer;
@@ -266,6 +268,34 @@ async fn readiness(checks: &[Arc<dyn ReadinessCheck>]) -> Response {
     (status, Json(body)).into_response()
 }
 
+/// Asks the server of this container whether it is ready: an error unless `GET /readyz` on `listen`
+/// answers 200 within 5 seconds. For the `healthcheck` commands: the images have no shell or HTTP
+/// client that a container healthcheck could use.
+pub async fn probe_readiness(listen: SocketAddr) -> anyhow::Result<()> {
+    tokio::time::timeout(Duration::from_secs(5), ask_readiness(listen))
+        .await
+        .map_err(|_| anyhow::anyhow!("{listen}: no answer within 5 seconds"))?
+}
+
+async fn ask_readiness(listen: SocketAddr) -> anyhow::Result<()> {
+    let mut address = listen;
+    if address.ip().is_unspecified() {
+        address.set_ip(IpAddr::V4(Ipv4Addr::LOCALHOST));
+    }
+    let mut stream = tokio::net::TcpStream::connect(address).await?;
+    stream
+        .write_all(b"GET /readyz HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")
+        .await?;
+    let mut status = String::new();
+    BufReader::new(stream).read_line(&mut status).await?;
+    anyhow::ensure!(
+        status.split(' ').nth(1) == Some("200"),
+        "{address}: {}",
+        status.trim_end()
+    );
+    Ok(())
+}
+
 /// 404 for unknown routes, as problem+json.
 pub async fn not_found() -> ApiError {
     ApiError::not_found("no such endpoint")
@@ -353,4 +383,44 @@ pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum
         );
     }
     router
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fixed(bool);
+
+    impl ReadinessCheck for Fixed {
+        fn name(&self) -> &'static str {
+            "fixed"
+        }
+        fn check(&self) -> futures::future::BoxFuture<'_, bool> {
+            Box::pin(async { self.0 })
+        }
+    }
+
+    async fn probe_with(ready: bool) -> anyhow::Result<()> {
+        let listener = tokio::net::TcpListener::bind(("0.0.0.0", 0)).await?;
+        let address = listener.local_addr()?;
+        let router = health_router(vec![Arc::new(Fixed(ready))]);
+        let server = tokio::spawn(async move { axum::serve(listener, router).await });
+        let answer = probe_readiness(address).await;
+        server.abort();
+        answer
+    }
+
+    #[tokio::test]
+    async fn the_probe_reports_readiness() {
+        assert!(probe_with(true).await.is_ok());
+        let error = probe_with(false).await.unwrap_err().to_string();
+        assert!(error.contains("503"), "{error}");
+    }
+
+    #[tokio::test]
+    async fn the_probe_fails_without_a_server() {
+        // Port 1 is never listened on here.
+        let nobody = SocketAddr::from((Ipv4Addr::LOCALHOST, 1));
+        assert!(probe_readiness(nobody).await.is_err());
+    }
 }

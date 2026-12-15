@@ -1,7 +1,8 @@
 //! `core-api` — serves the KubeSec API.
 //!
 //! Commands: `serve` (default), `migrate` (run all module migrations, for the pre-sync Job),
-//! `openapi` (print the OpenAPI document).
+//! `openapi` (print the OpenAPI document), `healthcheck` (exit 0 when the server of this container
+//! is ready).
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
@@ -11,7 +12,7 @@ use core_api::{app, openapi};
 use platform::auth::{Authenticator, JwksVerifier};
 use platform::config::{AuthConfig, Config};
 
-const USAGE: &str = "usage: core-api [serve | migrate | openapi]";
+const USAGE: &str = "usage: core-api [serve | migrate | openapi | healthcheck]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -42,6 +43,7 @@ async fn run() -> anyhow::Result<()> {
             tracing::info!("migrations complete");
             Ok(())
         }
+        "healthcheck" => platform::http::probe_readiness(platform::config::http_addr()?).await,
         "serve" => serve().await,
         "-h" | "--help" | "help" => {
             println!("{USAGE}");

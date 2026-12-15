@@ -37,7 +37,7 @@ admin = { path = "crates/admin" }
 # crate depends on them, so Cargo does not warn about unused workspace dependencies.
 
 # Runtime and HTTP
-tokio = { version = "1.54", features = ["macros", "rt-multi-thread", "signal", "time", "net", "sync"] }
+tokio = { version = "1.54", features = ["io-util", "macros", "rt-multi-thread", "signal", "time", "net", "sync"] }
 axum = { version = "0.8.9", features = ["macros"] }
 tower = { version = "0.5", features = ["util"] }
 tower-http = { version = "0.7", features = ["trace", "request-id", "cors", "timeout", "limit", "sensitive-headers", "catch-panic", "util"] }

@@ -556,3 +556,9 @@ because it holds names and e-mails. Cells that start like a formula get a leadin
 choose their own names. A worker that dies leaves the export `running`; another one takes it over after
 ten minutes, three attempts in all. — "CSV export as a background job" without more detail. — Change
 `crates/admin/src/adapters/exports.rs`.
+
+### D-56
+DECISION (overnight) — `core-api healthcheck` and `worker healthcheck` ask the running process for
+`/readyz` and report the result as exit code. — Compose needs a healthcheck for
+`condition: service_healthy`, and the distroless image has no shell, `wget` or `curl`. A second binary or a
+bigger base image would only serve this. — Remove the commands and probe from outside, as Kubernetes does.

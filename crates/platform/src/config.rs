@@ -196,6 +196,11 @@ impl S3Config {
     }
 }
 
+/// Listen address of the API (`KUBESEC_HTTP_ADDR`, default `0.0.0.0:8080`).
+pub fn http_addr() -> Result<SocketAddr, ConfigError> {
+    parse_or("KUBESEC_HTTP_ADDR", SocketAddr::from(([0, 0, 0, 0], 8080)))
+}
+
 /// Settings shared by `core-api` and `worker`.
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -227,7 +232,7 @@ impl Config {
     /// Reads the shared settings. `service_name` names the binary.
     pub fn from_env(service_name: &str) -> Result<Self, ConfigError> {
         Ok(Self {
-            http_addr: parse_or("KUBESEC_HTTP_ADDR", SocketAddr::from(([0, 0, 0, 0], 8080)))?,
+            http_addr: http_addr()?,
             database_url: secret("KUBESEC_DATABASE_URL")?,
             database_max_connections: parse_or("KUBESEC_DATABASE_MAX_CONNECTIONS", 10)?,
             redis_url: secret("KUBESEC_REDIS_URL")?,
