@@ -58,6 +58,11 @@ jobs:
         run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
       - name: Module boundaries (no cross-schema SQL)
         run: scripts/check-boundaries.sh
+      - name: Disk after build
+        if: always()
+        run: |
+          df -h
+          du -sh target
 
   unit:
     name: Unit tests and OpenAPI freshness
@@ -82,6 +87,11 @@ jobs:
       # Fails when api/openapi.json does not match the code (`make openapi` regenerates it).
       - name: OpenAPI document is current
         run: cargo test -p core-api --locked --test openapi
+      - name: Disk after build
+        if: always()
+        run: |
+          df -h
+          du -sh target
 
   integration:
     name: Integration tests (testcontainers)
@@ -101,9 +111,28 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           cache-targets: "false"
+      # Disk reports around the build: the linker once died with SIGBUS (a full disk is the likely
+      # cause). `if: always()` keeps the numbers when the build fails.
+      - name: Disk before build
+        run: |
+          df -h
+          du -sh ~/.cargo ~/.rustup
+      - name: Build integration tests
+        run: cargo test --workspace --all-features --locked --test '*' --no-run
+      - name: Disk after build
+        if: always()
+        run: |
+          df -h
+          du -sh target
+          du -sh ~/.cache/sccache 2>/dev/null || echo "no local sccache dir"
       # Containers come from the runner's Docker daemon; tests reuse one PostgreSQL and one Redis.
       - name: Integration tests
         run: cargo test --workspace --all-features --locked --test '*'
+      - name: Disk after tests
+        if: always()
+        run: |
+          df -h
+          docker system df
 
   supply-chain:
     name: cargo deny and cargo audit
