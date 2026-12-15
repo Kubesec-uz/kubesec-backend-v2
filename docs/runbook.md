@@ -52,6 +52,10 @@ make deny audit
 - **Podman instead of Docker.** Set `DOCKER_HOST` to the Podman API socket.
 - **Offline builds.** Builds use the committed `.sqlx` data (`SQLX_OFFLINE=true` in
   `.cargo/config.toml`), so `cargo build` and `cargo test` do not need a database.
+- **One test binary per crate.** A crate with several integration test files keeps them as
+  modules of `tests/it/main.rs`. Each test binary links every dependency again, so one binary
+  per crate saves link time and disk. Run one module with, for example,
+  `cargo test -p billing --test it payme::`.
 
 **Ignored tests.** Five tests are `#[ignore]`:
 

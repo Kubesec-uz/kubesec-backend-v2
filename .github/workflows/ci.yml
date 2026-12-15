@@ -91,7 +91,7 @@ jobs:
         run: cargo test --workspace --all-features --locked --lib --bins
       # Fails when api/openapi.json does not match the code (`make openapi` regenerates it).
       - name: OpenAPI document is current
-        run: cargo test -p core-api --locked --test openapi
+        run: cargo test -p core-api --locked --test it 'openapi::'
       - name: Disk after build
         if: always()
         run: |

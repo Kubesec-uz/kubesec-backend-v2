@@ -2,13 +2,13 @@
 //! reference implementation).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod common;
+use crate::common;
 
+use crate::common::{CLICK_SECRET, CLICK_SERVICE, setup};
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use billing::app::BillingQueries as _;
 use billing::domain::{ClickSigned, click_sign};
-use common::{CLICK_SECRET, CLICK_SERVICE, setup};
 use platform::vocab::Plan;
 use serde_json::Value;
 use uuid::Uuid;

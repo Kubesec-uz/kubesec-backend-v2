@@ -100,7 +100,7 @@ than one hour are dropped. `KUBESEC_TEST_DATABASE_URL` / `KUBESEC_TEST_REDIS_URL
 never dropped. — Remove `ReuseDirective::Always` in `platform::testing`.
 
 ### D-12
-DECISION (overnight) — The real-token test (`crates/platform/tests/keycloak_live.rs`, `make
+DECISION (overnight) — The real-token test (`crates/platform/tests/it/keycloak_live.rs`, `make
 test-keycloak`) creates a temporary user with `kubesec-admin` through the admin REST API, signs in with
 the real `kubesec-web` client (authorization code + PKCE through the login form), checks
 `realm_access.roles`, `aud` and `azp`, validates the token with `JwksVerifier`, and deletes the user.
@@ -323,7 +323,7 @@ compared in constant time; unauthenticated requests get -32504 even when the bod
 are stored with millisecond precision so repeated calls get identical answers. Responses include
 `"jsonrpc": "2.0"` and always use HTTP 200; other HTTP methods get -32300. Payme's source IPs
 (185.234.113.1–15) are to be allow-listed at the ingress, not in the app. — Payme docs leave these to
-the merchant. — Listed in the ignored test `billing/tests/unverified.rs`.
+the merchant. — Listed in the ignored test `billing/tests/it/unverified.rs`.
 
 ### D-38
 DECISION (overnight) — Click details (reference implementation, D-06): requests are read as
@@ -335,7 +335,7 @@ request for another `service_id` is -8. Repeated Prepare/Complete for the same `
 same answer (the reference answers a repeated Complete with -4; we answer 0, because the payment did
 succeed). A new Prepare for an order replaces an abandoned created attempt. Complete with `error < 0`
 cancels the attempt and the order and answers -9. Storage failures answer HTTP 500 so Click retries
-(unverified). — Click's docs were unreadable. — See `billing/tests/unverified.rs`.
+(unverified). — Click's docs were unreadable. — See `billing/tests/it/unverified.rs`.
 
 ### D-39
 DECISION (overnight) — The Click checkout link is built from `KUBESEC_CLICK_CHECKOUT_URL_TEMPLATE`
@@ -419,7 +419,7 @@ per event type and version, `api/events/<type>.v<version>.schema.json`, JSON Sch
 generated from the Rust payload types (utoipa) plus a hand-written envelope and `Actor`. The worker
 test `event_schemas` fails when a file is stale or missing, when a reference does not resolve, or when
 a real envelope's keys differ from the documented ones. Regenerate with
-`UPDATE_EVENT_SCHEMAS=1 cargo test -p worker --test event_schemas`. — Same pattern as
+`make event-schemas`. — Same pattern as
 `api/openapi.json`; no extra validator dependency. — A breaking payload change needs a new `VERSION`.
 
 ### D-46

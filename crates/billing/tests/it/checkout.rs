@@ -1,13 +1,13 @@
 //! Plans, checkout (idempotency, links), orders and the subscription endpoint.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod common;
+use crate::common;
 
+use crate::common::{PRO_MONTHLY, PRO_YEARLY, WEB, setup, setup_with};
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
-use common::{PRO_MONTHLY, PRO_YEARLY, WEB, setup, setup_with};
 use platform::testing::TestResponse;
 use serde_json::{Value, json};
 use uuid::Uuid;

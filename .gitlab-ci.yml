@@ -27,7 +27,7 @@ unit:
   stage: test
   script:
     - cargo test --workspace --all-features --locked --lib --bins
-    - cargo test -p core-api --locked --test openapi
+    - cargo test -p core-api --locked --test it 'openapi::'
 
 integration:
   stage: test

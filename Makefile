@@ -71,7 +71,7 @@ test-integration: ## Integration tests only (testcontainers: PostgreSQL, Redis)
 
 .PHONY: test-keycloak
 test-keycloak: .env ## Decode a real token from the compose Keycloak (needs `make up`)
-	@$(LOAD_ENV) $(CARGO) test -p platform --test keycloak_live -- --ignored
+	@$(LOAD_ENV) $(CARGO) test -p platform --test it keycloak_live:: -- --ignored
 
 .PHONY: test-clean
 test-clean: ## Remove the reusable test containers
@@ -79,11 +79,11 @@ test-clean: ## Remove the reusable test containers
 
 .PHONY: openapi
 openapi: ## Regenerate api/openapi.json
-	UPDATE_OPENAPI=1 $(CARGO) test -p core-api --test openapi committed_openapi_is_current
+	UPDATE_OPENAPI=1 $(CARGO) test -p core-api --test it openapi::committed_openapi_is_current
 
 .PHONY: event-schemas
 event-schemas: ## Regenerate api/events/*.schema.json (event contracts)
-	UPDATE_EVENT_SCHEMAS=1 $(CARGO) test -p worker --test event_schemas committed_event_schemas_are_current
+	UPDATE_EVENT_SCHEMAS=1 $(CARGO) test -p worker --test it event_schemas::committed_event_schemas_are_current
 
 .PHONY: sqlx-prepare
 sqlx-prepare: migrate ## Refresh .sqlx query data from the compose database

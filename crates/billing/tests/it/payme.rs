@@ -1,11 +1,11 @@
 //! Payme Merchant API: every method, state transition and error code.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-mod common;
+use crate::common;
 
+use crate::common::{PAYME_KEY, PAYME_LOGIN, PRO_MONTHLY, basic, code, setup};
 use axum::http::Method;
 use billing::app::BillingQueries as _;
-use common::{PAYME_KEY, PAYME_LOGIN, PRO_MONTHLY, basic, code, setup};
 use platform::vocab::Plan;
 use serde_json::{Value, json};
 use time::OffsetDateTime;

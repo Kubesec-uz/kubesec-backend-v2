@@ -1,6 +1,6 @@
 //! Event contracts (spec §6): one JSON Schema (draft 2020-12) per event type and version in
 //! `api/events/`, generated from the Rust payload types. The committed files must match the code;
-//! regenerate with `UPDATE_EVENT_SCHEMAS=1 cargo test -p worker --test event_schemas`.
+//! regenerate with `make event-schemas`.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeSet;
@@ -215,7 +215,7 @@ fn committed_event_schemas_are_current() {
             let committed = std::fs::read_to_string(&path).unwrap_or_default();
             assert!(
                 committed == text,
-                "{path} is stale: run UPDATE_EVENT_SCHEMAS=1 cargo test -p worker --test event_schemas"
+                "{path} is stale: run `make event-schemas`"
             );
         }
         expected.insert(file);

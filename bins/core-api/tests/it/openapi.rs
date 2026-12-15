@@ -12,7 +12,7 @@ fn committed_openapi_is_current() {
     let committed = std::fs::read_to_string(path).unwrap_or_default();
     assert!(
         committed == generated,
-        "api/openapi.json is stale: run `make openapi` (or UPDATE_OPENAPI=1 cargo test -p core-api --test openapi)"
+        "api/openapi.json is stale: run `make openapi` (or UPDATE_OPENAPI=1 cargo test -p core-api --test it openapi::)"
     );
 }
 

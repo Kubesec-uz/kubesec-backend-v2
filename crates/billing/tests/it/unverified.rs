@@ -1,6 +1,6 @@
 //! Protocol details that could not be verified against official documentation overnight.
 //! Each test fails on purpose and says what a person must check; remove a test (and fix the code
-//! if needed) once its point is confirmed. Run with `cargo test -p billing --test unverified --
+//! if needed) once its point is confirmed. Run with `cargo test -p billing --test it unverified:: --
 //! --ignored`. See docs/decisions.md D-06, D-36–D-39 and docs/REPORT-overnight.md.
 #![allow(clippy::panic)]
 
