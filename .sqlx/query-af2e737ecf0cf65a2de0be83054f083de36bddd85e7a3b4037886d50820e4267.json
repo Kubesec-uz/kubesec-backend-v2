@@ -1,0 +1,148 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, course_id, module_id, slug, title, short_title, kind, duration_seconds,\n                   question_count, lab_template, body\n            FROM catalog.lessons WHERE id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "course_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "course_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "module_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "module_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "short_title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "short_title"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "duration_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "duration_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "question_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "question_count"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "lab_template",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "lab_template"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "body",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "af2e737ecf0cf65a2de0be83054f083de36bddd85e7a3b4037886d50820e4267"
+}

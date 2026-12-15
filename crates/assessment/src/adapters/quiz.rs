@@ -45,7 +45,7 @@ pub(crate) enum Submission {
 }
 
 impl PgAssessment {
-    async fn quiz_for_lesson(&self, lesson: Uuid) -> anyhow::Result<Option<QuizRow>> {
+    pub(crate) async fn quiz_for_lesson(&self, lesson: Uuid) -> anyhow::Result<Option<QuizRow>> {
         Ok(sqlx::query_as!(
             QuizRow,
             "SELECT id, pass_mark FROM assessment.quizzes WHERE lesson_id = $1",

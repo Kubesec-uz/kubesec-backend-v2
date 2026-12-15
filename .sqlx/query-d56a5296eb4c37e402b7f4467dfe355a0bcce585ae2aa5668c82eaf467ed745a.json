@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.modules m SET position = o.position - 1, updated_at = now()\n             FROM unnest($1::uuid[]) WITH ORDINALITY AS o (id, position)\n             WHERE m.id = o.id AND m.position <> o.position - 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d56a5296eb4c37e402b7f4467dfe355a0bcce585ae2aa5668c82eaf467ed745a"
+}

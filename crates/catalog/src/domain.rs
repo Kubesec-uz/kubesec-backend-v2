@@ -132,6 +132,44 @@ pub fn is_slug(value: &str) -> bool {
         })
 }
 
+/// A slug for a title: ASCII letters and digits, other characters become hyphens. Apostrophes
+/// (`oʻ`, `gʻ`) are dropped. `None` when nothing is left (e.g. a Cyrillic title).
+pub fn slug_from(title: &str) -> Option<String> {
+    let mut slug = String::new();
+    for c in title.chars() {
+        match c.to_ascii_lowercase() {
+            c if c.is_ascii_alphanumeric() => slug.push(c),
+            'ʻ' | 'ʼ' | '‘' | '’' | '\'' | '`' => {}
+            _ if !slug.is_empty() && !slug.ends_with('-') => slug.push('-'),
+            _ => {}
+        }
+    }
+    slug.truncate(100);
+    let slug = slug.trim_end_matches('-').to_owned();
+    (!slug.is_empty()).then_some(slug)
+}
+
+/// True for a course code such as `POD-210`.
+pub fn is_course_code(value: &str) -> bool {
+    value.len() <= 20
+        && value.split('-').all(|part| {
+            !part.is_empty()
+                && part
+                    .bytes()
+                    .all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        })
+}
+
+/// True for a link a reader may be sent to: a web address, an e-mail address, a path on the site
+/// or an anchor. Scripts (`javascript:`) and other schemes are not links.
+pub fn is_safe_href(href: &str) -> bool {
+    let site_path = href.starts_with('/') && !href.starts_with("//");
+    let known = ["https://", "http://", "mailto:", "#"]
+        .iter()
+        .any(|prefix| href.starts_with(prefix));
+    (site_path || known) && !href.chars().any(|c| c.is_control() || c == '\\')
+}
+
 /// Text inside a docs paragraph or callout: plain text, inline code or a link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(untagged)]
@@ -287,6 +325,62 @@ impl CourseStats {
     }
 }
 
+/// Content of a lesson, by kind.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LessonContent {
+    /// Video.
+    Video {
+        /// Length in seconds.
+        duration_seconds: Option<i32>,
+    },
+    /// Text.
+    Text {
+        /// Blocks in order.
+        blocks: Vec<DocBlock>,
+    },
+    /// Lab.
+    Lab {
+        /// Template the lab orchestrator starts.
+        template: Option<String>,
+        /// Task, steps and files.
+        body: LabBody,
+    },
+    /// Quiz; the questions are in the assessment module.
+    Quiz {
+        /// Number of questions.
+        questions: i32,
+    },
+}
+
+impl LessonContent {
+    /// The lesson kind.
+    pub fn kind(&self) -> LessonKind {
+        match self {
+            Self::Video { .. } => LessonKind::Video,
+            Self::Text { .. } => LessonKind::Text,
+            Self::Lab { .. } => LessonKind::Lab,
+            Self::Quiz { .. } => LessonKind::Quiz,
+        }
+    }
+
+    /// What learners would miss if the lesson were published now.
+    pub fn missing(&self) -> Option<&'static str> {
+        match self {
+            Self::Video { duration_seconds } => {
+                duration_seconds.is_none().then_some("the video length")
+            }
+            Self::Text { blocks } => blocks.is_empty().then_some("text"),
+            Self::Lab { body, .. } => body.steps.is_empty().then_some("steps"),
+            Self::Quiz { questions } => (*questions < 1).then_some("questions"),
+        }
+    }
+}
+
+/// Minutes it takes to read `words` words (200 per minute, at least one minute).
+pub fn read_minutes(words: usize) -> i32 {
+    i32::try_from(words.div_ceil(200).max(1)).unwrap_or(i32::MAX)
+}
+
 /// Previous and next entries around `index` in an ordered list.
 pub fn neighbours<T: Clone>(items: &[T], index: usize) -> (Option<T>, Option<T>) {
     let prev = index.checked_sub(1).and_then(|i| items.get(i)).cloned();
@@ -308,6 +402,79 @@ mod tests {
         assert!(!is_slug("Pod"));
         assert!(!is_slug("a_b"));
         assert!(!is_slug(&"a".repeat(121)));
+    }
+
+    #[test]
+    fn slugs_from_titles() {
+        let slug = |title: &str| slug_from(title);
+        assert_eq!(
+            slug("Pod Security: asoslar").as_deref(),
+            Some("pod-security-asoslar")
+        );
+        assert_eq!(slug("Boʻlim — oʼqish!").as_deref(), Some("bolim-oqish"));
+        assert_eq!(slug("  K8s  ").as_deref(), Some("k8s"));
+        assert_eq!(slug("Курс"), None);
+        assert!(is_slug(&slug(&"uzun nom ".repeat(40)).unwrap()));
+    }
+
+    #[test]
+    fn course_codes() {
+        assert!(is_course_code("POD-210"));
+        assert!(is_course_code("K8S"));
+        for bad in ["", "pod-210", "POD--210", "POD 210", "A-", &"A".repeat(21)] {
+            assert!(!is_course_code(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn links_are_checked() {
+        for good in [
+            "https://kubernetes.io",
+            "/docs/a",
+            "#a",
+            "mailto:a@example.test",
+        ] {
+            assert!(is_safe_href(good), "{good}");
+        }
+        for bad in [
+            "javascript:alert(1)",
+            "JAVASCRIPT:alert(1)",
+            " javascript:alert(1)",
+            "java\nscript:alert(1)",
+            "data:text/html,x",
+            "//evil.example",
+            "/\\evil.example",
+            "docs",
+            "",
+        ] {
+            assert!(!is_safe_href(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn unfinished_lessons_are_recognized() {
+        let video = |duration_seconds| LessonContent::Video { duration_seconds };
+        assert_eq!(video(Some(60)).missing(), None);
+        assert!(video(None).missing().is_some());
+        assert!(LessonContent::Text { blocks: vec![] }.missing().is_some());
+        let mut body = LabBody::default();
+        let lab = |body: &LabBody| LessonContent::Lab {
+            template: None,
+            body: body.clone(),
+        };
+        assert!(lab(&body).missing().is_some());
+        body.steps.push(LabStep {
+            text: "a".to_owned(),
+            command: String::new(),
+        });
+        assert_eq!(lab(&body).missing(), None);
+        assert!(LessonContent::Quiz { questions: 0 }.missing().is_some());
+        assert_eq!(LessonContent::Quiz { questions: 1 }.missing(), None);
+    }
+
+    #[test]
+    fn reading_time() {
+        assert_eq!([0, 1, 200, 201].map(read_minutes), [1, 1, 1, 2]);
     }
 
     #[test]

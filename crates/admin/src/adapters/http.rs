@@ -6,15 +6,15 @@ use std::sync::Arc;
 
 use accounts::app::{AccountsAdmin, AccountsQueries};
 use accounts::identity::{IdentityAdmin, IdentityError};
-use assessment::app::AssessmentAdmin;
+use assessment::app::{AssessmentAdmin, AssessmentEditor};
 use assessment::domain::ExamStatus;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use billing::app::{BillingAdmin, OrderSummary};
 use billing::domain::{OrderStatus, Period, Provider};
-use catalog::app::{CatalogAdmin, CatalogQueries};
-use catalog::domain::{ArticleStatus, ArticleTag, ContentStatus, LessonKind};
+use catalog::app::{CatalogAdmin, CatalogQueries, CourseEditor};
+use catalog::domain::{ArticleStatus, ArticleTag};
 use certificates::app::CertificatesAdmin;
 use community::app::CommunityModeration;
 use learning::app::{LearningQueries, LessonVerification};
@@ -32,7 +32,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{progress, users};
+use super::{courses, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -55,8 +55,12 @@ pub struct AdminPorts {
     pub learning: Arc<dyn LearningQueries>,
     /// Lesson completions confirmed by an admin.
     pub verification: Arc<dyn LessonVerification>,
+    /// Course editing.
+    pub course_editor: Arc<dyn CourseEditor>,
     /// Exams with answer keys.
     pub assessment: Arc<dyn AssessmentAdmin>,
+    /// Quiz and exam editing.
+    pub assessment_editor: Arc<dyn AssessmentEditor>,
     /// Certificate revocation.
     pub certificates: Arc<dyn CertificatesAdmin>,
     /// Community moderation.
@@ -145,8 +149,17 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(users::block_user))
         .routes(routes!(users::unblock_user))
         .routes(routes!(progress::complete_lesson))
-        .routes(routes!(list_courses, create_course))
-        .routes(routes!(course_detail, update_course))
+        .routes(routes!(courses::list_courses, courses::create_course))
+        .routes(routes!(courses::course_detail, courses::update_course))
+        .routes(routes!(courses::reorder_course))
+        .routes(routes!(courses::add_module))
+        .routes(routes!(courses::rename_module, courses::delete_module))
+        .routes(routes!(courses::add_lesson))
+        .routes(routes!(
+            courses::lesson_detail,
+            courses::update_lesson,
+            courses::delete_lesson
+        ))
         .routes(routes!(list_exams))
         .routes(routes!(exam_detail, update_exam))
         .routes(routes!(update_question))
@@ -321,243 +334,6 @@ async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResu
 }
 
 // ---------------------------------------------------------------------------------------------
-// Courses
-
-/// A course in the admin list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminCourse {
-    /// Id.
-    pub id: Uuid,
-    /// Slug.
-    pub slug: String,
-    /// Title.
-    pub title: String,
-    /// Code.
-    pub code: String,
-    /// Level 1–3.
-    pub level: u8,
-    /// Enrolled learners.
-    pub students: i64,
-    /// Status.
-    pub status: ContentStatus,
-    /// Last change (RFC 3339).
-    pub updated_at: String,
-}
-
-/// Course list filters.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct CourseQuery {
-    /// Status.
-    #[param(value_type = Option<ContentStatus>)]
-    pub status: Option<ContentStatus>,
-    /// Cursor from the previous page.
-    pub cursor: Option<String>,
-    /// Page size, 1–100 (default 20).
-    #[param(minimum = 1, maximum = 100)]
-    pub limit: Option<u32>,
-}
-
-/// Every course (all statuses), newest first.
-#[utoipa::path(
-    get, path = "/api/v1/admin/courses", tag = "admin",
-    security(("bearer" = [])),
-    params(CourseQuery),
-    responses(
-        (status = 200, description = "A page of courses", body = Page<AdminCourse>),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "Invalid filter or cursor", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn list_courses(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-    ApiQuery(query): ApiQuery<CourseQuery>,
-) -> ApiResult<Json<Page<AdminCourse>>> {
-    let page = PageQuery {
-        cursor: query.cursor,
-        limit: query.limit,
-    };
-    let limit = page.limit()?;
-    let rows = state
-        .ports
-        .catalog
-        .admin_courses(query.status, page.after_id()?, page.fetch_limit()?)
-        .await?;
-    let rows = Page::from_rows(rows, limit, |c| vec![c.id.to_string()]);
-    let ids: Vec<Uuid> = rows.items.iter().map(|c| c.id).collect();
-    let students: HashMap<Uuid, i64> = state
-        .ports
-        .learning
-        .enrollment_counts(&ids)
-        .await?
-        .into_iter()
-        .collect();
-    Ok(Json(rows.map(|c| AdminCourse {
-        students: students.get(&c.id).copied().unwrap_or(0),
-        id: c.id,
-        slug: c.slug,
-        title: c.title,
-        code: c.code,
-        level: c.level,
-        status: c.status,
-        updated_at: rfc3339(c.updated_at),
-    })))
-}
-
-/// A lesson in the course editor.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminLesson {
-    /// Id.
-    pub id: Uuid,
-    /// Title.
-    pub title: String,
-    /// Kind.
-    pub kind: LessonKind,
-}
-
-/// A module in the course editor.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminModule {
-    /// Id.
-    pub id: Uuid,
-    /// Title.
-    pub title: String,
-    /// Lessons in order.
-    pub lessons: Vec<AdminLesson>,
-}
-
-/// A course with its outline (course editor).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminCourseDetail {
-    /// Id.
-    pub id: Uuid,
-    /// Slug.
-    pub slug: String,
-    /// Title.
-    pub title: String,
-    /// Code.
-    pub code: String,
-    /// Level 1–3.
-    pub level: u8,
-    /// Enrolled learners.
-    pub students: i64,
-    /// Status.
-    pub status: ContentStatus,
-    /// Last change (RFC 3339).
-    pub updated_at: String,
-    /// Plan needed to open it.
-    pub plan: Plan,
-    /// "About" text.
-    pub description: String,
-    /// Modules in order.
-    pub modules: Vec<AdminModule>,
-}
-
-/// One course with modules and lessons (any status).
-#[utoipa::path(
-    get, path = "/api/v1/admin/courses/{id}", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Course id")),
-    responses(
-        (status = 200, description = "The course", body = AdminCourseDetail),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such course", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn course_detail(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-    ApiPath(id): ApiPath<Uuid>,
-) -> ApiResult<Json<AdminCourseDetail>> {
-    let not_found = || ApiError::not_found("course");
-    let row = state
-        .ports
-        .catalog
-        .admin_course(id)
-        .await?
-        .ok_or_else(not_found)?;
-    let outline = state
-        .ports
-        .courses
-        .course_by_id(id)
-        .await?
-        .ok_or_else(not_found)?;
-    let students = state
-        .ports
-        .learning
-        .enrollment_counts(&[id])
-        .await?
-        .into_iter()
-        .find_map(|(course, n)| (course == id).then_some(n))
-        .unwrap_or(0);
-    Ok(Json(AdminCourseDetail {
-        id: row.id,
-        slug: row.slug,
-        title: row.title,
-        code: row.code,
-        level: row.level,
-        students,
-        status: row.status,
-        updated_at: rfc3339(row.updated_at),
-        plan: row.plan,
-        description: row.description,
-        modules: outline
-            .modules
-            .into_iter()
-            .map(|m| AdminModule {
-                id: m.id,
-                title: m.title,
-                lessons: m
-                    .lessons
-                    .into_iter()
-                    .map(|l| AdminLesson {
-                        id: l.id,
-                        title: l.title,
-                        kind: l.kind,
-                    })
-                    .collect(),
-            })
-            .collect(),
-    }))
-}
-
-/// Creates a course. Not built yet: answers 501.
-#[utoipa::path(
-    post, path = "/api/v1/admin/courses", tag = "admin",
-    security(("bearer" = [])),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Not built yet", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn create_course(_admin: AdminUser) -> ApiResult<StatusCode> {
-    Err(not_built("course editing"))
-}
-
-/// Changes a course. Not built yet: answers 501.
-#[utoipa::path(
-    patch, path = "/api/v1/admin/courses/{id}", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Course id")),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Not built yet", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn update_course(_admin: AdminUser, ApiPath(_id): ApiPath<Uuid>) -> ApiResult<StatusCode> {
-    Err(not_built("course editing"))
-}
-
-// ---------------------------------------------------------------------------------------------
 // Exams
 
 /// An exam in the admin list.
@@ -638,10 +414,10 @@ pub struct ExamSettings {
 pub struct AdminQuestionItem {
     /// Id.
     pub id: Uuid,
-    /// Position, from 1.
-    pub position: i32,
     /// Text.
     pub text: String,
+    /// Hint.
+    pub hint: Option<String>,
     /// Option texts in order.
     pub options: Vec<String>,
     /// Index of the correct option; `null` if none is marked.
@@ -703,8 +479,8 @@ async fn exam_detail(
             .into_iter()
             .map(|q| AdminQuestionItem {
                 id: q.id,
-                position: q.position,
                 text: q.text,
+                hint: q.hint,
                 options: q.options,
                 correct_index: q.correct_index,
             })

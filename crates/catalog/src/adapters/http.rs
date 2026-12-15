@@ -14,7 +14,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{CardRow, CourseFilter, PgCatalog};
-use crate::app::ModuleOutline;
+use crate::app::{Author, ModuleOutline};
 use crate::domain::{
     ArticleBlock, ArticleTag, CourseStats, CourseTag, Cover, DocBlock, LessonFacts, PathKind,
     neighbours,
@@ -170,15 +170,6 @@ async fn list_courses(
 
 fn bad_cursor() -> ApiError {
     ApiError::field("cursor", "invalid", "cursor is not valid for this list")
-}
-
-/// Course author card.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct Author {
-    /// Name.
-    pub name: String,
-    /// Role or position.
-    pub role: String,
 }
 
 /// Course page.

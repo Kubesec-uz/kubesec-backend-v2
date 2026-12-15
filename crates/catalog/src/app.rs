@@ -1,11 +1,15 @@
 //! What other modules may use: read models and the [`CatalogQueries`] trait.
 
+use platform::error::ApiResult;
 use platform::vocab::Plan;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{ContentStatus, Cover, DocBlock, LabBody, LessonKind};
+use crate::domain::{
+    ContentStatus, CourseTag, Cover, DocBlock, LabBody, LessonContent, LessonKind,
+};
 
 /// A lesson in a course outline.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
@@ -240,6 +244,240 @@ pub trait CatalogAdmin: Send + Sync + 'static {
     ) -> anyhow::Result<Vec<AdminCourseRow>>;
     /// One course.
     async fn admin_course(&self, id: Uuid) -> anyhow::Result<Option<AdminCourseRow>>;
+    /// The texts and lists of a course page.
+    async fn admin_course_texts(&self, id: Uuid) -> anyhow::Result<Option<CourseTexts>>;
+    /// One lesson with its content.
+    async fn admin_lesson(&self, id: Uuid) -> anyhow::Result<Option<AdminLessonRow>>;
     /// Every article, newest first.
     async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>>;
+}
+
+/// Author card of a course.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct Author {
+    /// Name.
+    pub name: String,
+    /// Role or position.
+    pub role: String,
+}
+
+/// What the course page shows besides the outline.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CourseTexts {
+    /// Badge.
+    pub tag: CourseTag,
+    /// Cover token.
+    pub cover: Cover,
+    /// Short text on catalog cards.
+    pub blurb: String,
+    /// Lead of the course page.
+    pub summary: String,
+    /// Topics.
+    pub topics: Vec<String>,
+    /// What a learner can do afterwards.
+    pub outcomes: Vec<String>,
+    /// Authors.
+    pub authors: Vec<Author>,
+    /// Whether finishing the course earns a certificate.
+    pub has_certificate: bool,
+    /// Place among the featured courses; `None`: not featured.
+    pub featured_rank: Option<i32>,
+    /// First publication.
+    pub published_at: Option<time::OffsetDateTime>,
+}
+
+/// A lesson as the course editor sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminLessonRow {
+    /// Id.
+    pub id: Uuid,
+    /// Course.
+    pub course_id: Uuid,
+    /// Module.
+    pub module_id: Uuid,
+    /// Slug.
+    pub slug: String,
+    /// Title.
+    pub title: String,
+    /// Short name for links.
+    pub short_title: Option<String>,
+    /// Content.
+    pub content: LessonContent,
+}
+
+/// A course to create. It starts as a draft without modules.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CourseDraft {
+    /// Title (1–200 characters).
+    pub title: String,
+    /// Unique code, e.g. `POD-210`.
+    pub code: String,
+    /// Level 1–3.
+    pub level: u8,
+    /// URL slug; made from the title when absent.
+    pub slug: Option<String>,
+    /// Plan needed to open it (default `free`).
+    #[serde(default)]
+    pub plan: Option<Plan>,
+    /// Badge (default `practical`).
+    #[serde(default)]
+    pub tag: Option<CourseTag>,
+    /// "About" text.
+    #[serde(default)]
+    pub description: String,
+}
+
+/// Fields of a course to change; absent fields stay as they are.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct CoursePatch {
+    /// Title (1–200 characters).
+    pub title: Option<String>,
+    /// Unique code, e.g. `POD-210`.
+    pub code: Option<String>,
+    /// URL slug; fixed once the course has been published.
+    pub slug: Option<String>,
+    /// Level 1–3.
+    pub level: Option<u8>,
+    /// Plan needed to open it.
+    pub plan: Option<Plan>,
+    /// Badge.
+    pub tag: Option<CourseTag>,
+    /// Cover token.
+    pub cover: Option<Cover>,
+    /// Short text on catalog cards (at most 300 characters).
+    pub blurb: Option<String>,
+    /// Lead of the course page (at most 1000 characters).
+    pub summary: Option<String>,
+    /// "About" text (at most 20 000 characters).
+    pub description: Option<String>,
+    /// Topics (at most 50).
+    pub topics: Option<Vec<String>>,
+    /// Outcomes (at most 50).
+    pub outcomes: Option<Vec<String>>,
+    /// Authors (at most 20).
+    pub authors: Option<Vec<Author>>,
+    /// Whether finishing the course earns a certificate.
+    pub has_certificate: Option<bool>,
+    /// Place among the featured courses; `null`: not featured.
+    #[serde(default, deserialize_with = "platform::patch::double_option")]
+    #[schema(value_type = Option<i32>)]
+    pub featured_rank: Option<Option<i32>>,
+    /// Status. `published` needs at least one lesson, and every lesson must have its content.
+    pub status: Option<ContentStatus>,
+}
+
+impl CoursePatch {
+    /// Names of the fields to change, for the audit log.
+    pub fn changed(&self) -> Vec<&'static str> {
+        let fields = [
+            ("title", self.title.is_some()),
+            ("code", self.code.is_some()),
+            ("slug", self.slug.is_some()),
+            ("level", self.level.is_some()),
+            ("plan", self.plan.is_some()),
+            ("tag", self.tag.is_some()),
+            ("cover", self.cover.is_some()),
+            ("blurb", self.blurb.is_some()),
+            ("summary", self.summary.is_some()),
+            ("description", self.description.is_some()),
+            ("topics", self.topics.is_some()),
+            ("outcomes", self.outcomes.is_some()),
+            ("authors", self.authors.is_some()),
+            ("hasCertificate", self.has_certificate.is_some()),
+            ("featuredRank", self.featured_rank.is_some()),
+            ("status", self.status.is_some()),
+        ];
+        fields
+            .into_iter()
+            .filter_map(|(name, set)| set.then_some(name))
+            .collect()
+    }
+}
+
+/// A lesson to create at the end of a module.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LessonDraft {
+    /// Title.
+    pub title: String,
+    /// Slug, unique within the course; made from the title when absent.
+    pub slug: Option<String>,
+    /// Short name for links.
+    pub short_title: Option<String>,
+    /// Content.
+    pub content: LessonContent,
+}
+
+/// Fields of a lesson to change; absent fields stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LessonPatch {
+    /// Title.
+    pub title: Option<String>,
+    /// Slug.
+    pub slug: Option<String>,
+    /// Short name; `Some(None)` removes it.
+    pub short_title: Option<Option<String>>,
+    /// Content of the same kind.
+    pub content: Option<LessonContent>,
+}
+
+/// A module with its lessons in the wanted order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ModuleOrder {
+    /// Module id.
+    pub id: Uuid,
+    /// Lesson ids in order.
+    pub lessons: Vec<Uuid>,
+}
+
+/// Changes to courses (admin module). Every method validates its input, locks the course and runs
+/// on the caller's transaction, so a change is committed together with its audit entry.
+#[async_trait::async_trait]
+pub trait CourseEditor: Send + Sync + 'static {
+    /// Creates a draft course and returns its id.
+    async fn create_course(&self, conn: &mut PgConnection, new: &CourseDraft) -> ApiResult<Uuid>;
+    /// Changes a course.
+    async fn update_course(
+        &self,
+        conn: &mut PgConnection,
+        id: Uuid,
+        patch: &CoursePatch,
+    ) -> ApiResult<()>;
+    /// Adds an empty module at the end and returns its id.
+    async fn add_module(
+        &self,
+        conn: &mut PgConnection,
+        course: Uuid,
+        title: &str,
+    ) -> ApiResult<Uuid>;
+    /// Renames a module.
+    async fn rename_module(&self, conn: &mut PgConnection, id: Uuid, title: &str) -> ApiResult<()>;
+    /// Deletes a module of an unpublished course and returns the ids of its lessons.
+    async fn delete_module(&self, conn: &mut PgConnection, id: Uuid) -> ApiResult<Vec<Uuid>>;
+    /// Adds a lesson at the end of a module and returns its id.
+    async fn add_lesson(
+        &self,
+        conn: &mut PgConnection,
+        module: Uuid,
+        new: &LessonDraft,
+    ) -> ApiResult<Uuid>;
+    /// Changes a lesson. Its kind stays the same.
+    async fn update_lesson(
+        &self,
+        conn: &mut PgConnection,
+        id: Uuid,
+        patch: &LessonPatch,
+    ) -> ApiResult<()>;
+    /// Deletes a lesson of an unpublished course.
+    async fn delete_lesson(&self, conn: &mut PgConnection, id: Uuid) -> ApiResult<()>;
+    /// Puts the modules and lessons of a course in this order. Lessons may change modules; the
+    /// order must name every module and lesson once.
+    async fn reorder(
+        &self,
+        conn: &mut PgConnection,
+        course: Uuid,
+        order: &[ModuleOrder],
+    ) -> ApiResult<()>;
 }

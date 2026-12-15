@@ -490,3 +490,19 @@ the link replaces the password. *Block* stays in our database (it works at once,
 issued); "end sessions" stops new tokens, so access lasts at most the 5-minute token life. An admin
 cannot take away their own admin role. — Follows spec §4.5 (identity is in Keycloak) and D-49. — Another
 identity provider is another implementation of the trait.
+
+### D-51
+DECISION (overnight) — Course editing. A course is written in small steps, each a request of its own
+(draft, modules, lessons, order, status), so the admin wizard can save at any point and nothing is lost
+when the browser closes. Unfinished content is allowed until the course is published; publishing needs
+at least one lesson, and every lesson must have its content (video length, text blocks, lab steps, quiz
+questions). While a course is published, every saved lesson must stay complete and nothing can be
+deleted, because learners may be in the middle of it; set it to draft or review first. Slugs are fixed
+after the first publication, and the kind of a lesson never changes. Lesson content has one JSON shape
+for reading and writing, told apart by `kind`; it replaces the old content as a whole. Quiz questions
+are stored by the assessment module and the question count by the catalog, in one transaction. Links in
+texts may only be web or e-mail addresses, site paths or anchors (no `javascript:`). There is no
+"delete course": a draft that is never published is invisible. Only `kubesec-admin` may edit; the
+`content-editor` role exists in Keycloak but has no API rights yet. — Follows the course editor screen
+and D-49. — Loosen `LessonContent::missing` or `Course::may_delete` in the catalog module.
+*Not built:* video upload (there is no media module), so a video lesson stores only its length.

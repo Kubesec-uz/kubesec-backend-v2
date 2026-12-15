@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.modules (id, course_id, position, title)\n             SELECT $1, $2, coalesce(max(position) + 1, 0), $3\n             FROM catalog.modules WHERE course_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40ecaa9b0e5d00449f5ff39a55aedf63ca987c10bdaf557b9fdb552e9ebdc580"
+}

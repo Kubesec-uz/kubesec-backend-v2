@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.lessons SET duration_seconds = $3, question_count = $4,\n                   lab_template = $5, body = $6\n                 WHERE id = $1 AND kind = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Int4",
+        "Int4",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8b942f16b6ceba963f85010126acd7f250e5b5f911e5af7310708c0b52d27956"
+}

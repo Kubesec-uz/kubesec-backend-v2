@@ -43,15 +43,30 @@ impl AssessmentAdmin for PgAssessment {
         let Some(exam) = self.admin_exams().await?.into_iter().find(|e| e.id == id) else {
             return Ok(None);
         };
+        Ok(Some((exam, self.keyed_questions(id).await?)))
+    }
+
+    async fn admin_quiz(&self, lesson: Uuid) -> anyhow::Result<Option<(i32, Vec<AdminQuestion>)>> {
+        let Some(quiz) = self.quiz_for_lesson(lesson).await? else {
+            return Ok(None);
+        };
+        let questions = self.keyed_questions(quiz.id).await?;
+        Ok(Some((quiz.pass_mark, questions)))
+    }
+}
+
+impl PgAssessment {
+    /// Questions of an exam or a quiz with their answer key, in order.
+    async fn keyed_questions(&self, owner: Uuid) -> anyhow::Result<Vec<AdminQuestion>> {
         let rows = sqlx::query!(
             r#"
-            SELECT q.id, q.position, q.text, o.text AS "option?", o.is_correct AS "is_correct?"
+            SELECT q.id, q.text, q.hint, o.text AS "option?", o.is_correct AS "is_correct?"
             FROM assessment.questions q
             LEFT JOIN assessment.options o ON o.question_id = q.id
-            WHERE q.exam_id = $1
-            ORDER BY q.position, o.position
+            WHERE q.exam_id = $1 OR q.quiz_id = $1
+            ORDER BY q.position, q.id, o.position, o.id
             "#,
-            id
+            owner
         )
         .fetch_all(&self.pool)
         .await?;
@@ -60,8 +75,8 @@ impl AssessmentAdmin for PgAssessment {
             if questions.last().is_none_or(|q| q.id != row.id) {
                 questions.push(AdminQuestion {
                     id: row.id,
-                    position: row.position,
-                    text: row.text.clone(),
+                    text: row.text,
+                    hint: row.hint,
                     options: Vec::new(),
                     correct_index: None,
                 });
@@ -73,6 +88,6 @@ impl AssessmentAdmin for PgAssessment {
                 question.options.push(option);
             }
         }
-        Ok(Some((exam, questions)))
+        Ok(questions)
     }
 }

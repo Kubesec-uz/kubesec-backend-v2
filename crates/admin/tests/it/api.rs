@@ -308,8 +308,6 @@ async fn content_editing_and_labs_answer_501() {
     let id = Uuid::now_v7();
     let token = ctx.token();
     for (method, uri) in [
-        (Method::POST, "/api/v1/admin/courses".to_owned()),
-        (Method::PATCH, format!("/api/v1/admin/courses/{id}")),
         (Method::PATCH, format!("/api/v1/admin/exams/{id}")),
         (
             Method::PUT,

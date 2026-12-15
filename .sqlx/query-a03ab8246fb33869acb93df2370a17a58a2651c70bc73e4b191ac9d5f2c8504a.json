@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.lessons (id, course_id, module_id, slug, kind, position, title,\n               short_title, duration_seconds, question_count, lab_template, body)\n             SELECT $1, $2, $3, $4, $5, coalesce(max(position) + 1, 0), $6, $7, $8, $9, $10, $11\n             FROM catalog.lessons WHERE module_id = $3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a03ab8246fb33869acb93df2370a17a58a2651c70bc73e4b191ac9d5f2c8504a"
+}

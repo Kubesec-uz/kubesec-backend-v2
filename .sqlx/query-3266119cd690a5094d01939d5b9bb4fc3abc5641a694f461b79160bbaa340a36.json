@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.lessons SET\n               title = coalesce($2, title),\n               slug = coalesce($3, slug),\n               short_title = CASE WHEN $4 THEN $5 ELSE short_title END,\n               updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Bool",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3266119cd690a5094d01939d5b9bb4fc3abc5641a694f461b79160bbaa340a36"
+}

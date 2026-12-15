@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO assessment.options (id, question_id, position, text, is_correct)\n         SELECT o.id, $1, (o.n - 1)::int, o.text, o.n - 1 = $4\n         FROM unnest($2::uuid[], $3::text[]) WITH ORDINALITY AS o (id, text, n)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray",
+        "TextArray",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cf6c5ee17f2e4c8e0cfb1c9766d848514b2edc9c8a1831f953b4fd93f0f02714"
+}

@@ -4,7 +4,8 @@
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
-use axum::http::StatusCode;
+use axum::http::{Method, StatusCode};
+use catalog::domain::ContentStatus;
 use catalog::testing::{NewCourse, insert_course};
 use serde_json::{Value, json};
 use sqlx::PgPool;
@@ -78,6 +79,7 @@ async fn is_blocked(pool: &PgPool, user: Uuid) -> bool {
 
 /// An admin request and a query that counts what it changes.
 struct Mutation {
+    method: Method,
     uri: String,
     body: Option<Value>,
     changed: String,
@@ -133,6 +135,7 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
     let (thread, comment, lab) = (thread.id, comment.id, course.lesson_ids[2]);
     vec![
         Mutation {
+            method: Method::POST,
             uri: format!("/api/v1/admin/users/{user}/block"),
             body: reason(),
             changed: format!(
@@ -140,6 +143,7 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
             ),
         },
         Mutation {
+            method: Method::POST,
             uri: format!("/api/v1/admin/users/{blocked}/unblock"),
             body: None,
             changed: format!(
@@ -147,6 +151,7 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
             ),
         },
         Mutation {
+            method: Method::POST,
             uri: format!("/api/v1/admin/users/{user}/lessons/{lab}/complete"),
             body: reason(),
             changed: "SELECT (SELECT count(*) FROM learning.lesson_progress) \
@@ -154,23 +159,119 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
                 .to_owned(),
         },
         Mutation {
+            method: Method::POST,
             uri: format!("/api/v1/admin/certificates/{certificate}/revoke"),
             body: reason(),
             changed: "SELECT count(*) FROM certificates.certificates WHERE revoked_at IS NOT NULL"
                 .to_owned(),
         },
         Mutation {
+            method: Method::POST,
             uri: format!("/api/v1/admin/comments/{comment}/hide"),
             body: None,
             changed: "SELECT count(*) FROM community.comments WHERE hidden_at IS NOT NULL"
                 .to_owned(),
         },
         Mutation {
+            method: Method::POST,
             uri: format!("/api/v1/admin/threads/{thread}/hide"),
             body: None,
             changed: "SELECT count(*) FROM community.threads WHERE hidden_at IS NOT NULL"
                 .to_owned(),
         },
+    ]
+    .into_iter()
+    .chain(course_mutations(pool).await)
+    .collect()
+}
+
+/// Every mutation of the course editor, in an order in which each one can succeed.
+async fn course_mutations(pool: &PgPool) -> Vec<Mutation> {
+    let draft = NewCourse::sample("qoralama").status(ContentStatus::Draft);
+    let course = insert_course(pool, &draft).await;
+    let (id, modules, lessons) = (course.id, course.module_ids, course.lesson_ids);
+    let quiz = lessons[3];
+    assessment::testing::insert_quiz(pool, quiz, 2, 50).await;
+    let mutation = |method: Method, uri: String, body: Option<Value>, changed: String| Mutation {
+        method,
+        uri: format!("/api/v1/admin/{uri}"),
+        body,
+        changed,
+    };
+    let in_course = |table: &str, condition: &str| {
+        format!("SELECT count(*) FROM catalog.{table} WHERE course_id = '{id}' AND {condition}")
+    };
+    vec![
+        mutation(
+            Method::POST,
+            "courses".to_owned(),
+            Some(json!({"title": "Yangi", "code": "NEW-1", "level": 1})),
+            "SELECT count(*) FROM catalog.courses WHERE code = 'NEW-1'".to_owned(),
+        ),
+        mutation(
+            Method::PATCH,
+            format!("courses/{id}"),
+            Some(json!({"status": "review"})),
+            format!("SELECT count(*) FROM catalog.courses WHERE id = '{id}' AND status = 'review'"),
+        ),
+        mutation(
+            Method::PATCH,
+            format!("lessons/{quiz}"),
+            Some(
+                json!({"content": {"kind": "quiz", "passMark": 90, "questions":
+                [{"text": "x", "options": ["a", "b"], "correctIndex": 0}]}}),
+            ),
+            format!(
+                "SELECT count(*) FROM assessment.quizzes z JOIN catalog.lessons l \
+                 ON l.id = z.lesson_id WHERE l.id = '{quiz}' AND pass_mark = 90 \
+                 AND question_count = 1"
+            ),
+        ),
+        mutation(
+            Method::PUT,
+            format!("courses/{id}/outline"),
+            Some(json!({"modules": [
+                {"id": modules[0], "lessons": lessons[..2]},
+                {"id": modules[1], "lessons": [quiz, lessons[2]]},
+            ]})),
+            format!("SELECT count(*) FROM catalog.lessons WHERE id = '{quiz}' AND position = 0"),
+        ),
+        mutation(
+            Method::DELETE,
+            format!("lessons/{quiz}"),
+            None,
+            format!(
+                "SELECT 1 - count(*) FROM catalog.lessons l JOIN assessment.quizzes z \
+                 ON z.lesson_id = l.id WHERE l.id = '{quiz}'"
+            ),
+        ),
+        mutation(
+            Method::POST,
+            format!("modules/{}/lessons", modules[0]),
+            Some(json!({"title": "Dars", "content": {"kind": "video", "durationSeconds": 5}})),
+            in_course("lessons", "slug = 'dars'"),
+        ),
+        mutation(
+            Method::PATCH,
+            format!("modules/{}", modules[1]),
+            Some(json!({"title": "[YANGI NOM]"})),
+            in_course("modules", "title = '[YANGI NOM]'"),
+        ),
+        mutation(
+            Method::DELETE,
+            format!("modules/{}", modules[1]),
+            None,
+            format!(
+                "SELECT 1 - count(*) FROM catalog.modules WHERE id = '{}'",
+                modules[1]
+            ),
+        ),
+        mutation(
+            Method::POST,
+            format!("courses/{id}/modules"),
+            Some(json!({"title": "[QOʻSHILGAN]"})),
+            in_course("modules", "title = '[QOʻSHILGAN]'"),
+        ),
     ]
 }
 
@@ -189,7 +290,7 @@ async fn when_the_audit_entry_fails_no_mutation_happens() {
     on_audit_insert(pool, "RAISE EXCEPTION 'audit storage is broken';").await;
     for m in &mutations {
         let before = count(pool, &m.changed).await;
-        let res = ctx.post(&m.uri, m.body.clone()).await;
+        let res = ctx.send(m.method.clone(), &m.uri, m.body.clone()).await;
         assert_eq!(res.status, StatusCode::INTERNAL_SERVER_ERROR, "{}", m.uri);
         assert_eq!(
             count(pool, &m.changed).await,
@@ -203,8 +304,8 @@ async fn when_the_audit_entry_fails_no_mutation_happens() {
     // The same requests succeed, each with one entry, once the audit log works.
     on_audit_insert(pool, "").await;
     for (i, m) in mutations.iter().enumerate() {
-        let res = ctx.post(&m.uri, m.body.clone()).await;
-        assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", m.uri);
+        let res = ctx.send(m.method.clone(), &m.uri, m.body.clone()).await;
+        assert!(res.status.is_success(), "{} {}", m.uri, res.json);
         assert_eq!(count(pool, &m.changed).await, 1, "{}", m.uri);
         assert_eq!(audit_actions(pool).await.len(), i + 1, "{}", m.uri);
     }
@@ -242,7 +343,7 @@ async fn child_process_for_the_kill_test() {
     let token = issuer.token(Uuid::now_v7(), &[ADMIN_ROLE]);
     client
         .json(
-            axum::http::Method::POST,
+            Method::POST,
             &uri,
             Some(&token),
             Some(json!({"reason": "spam"})),

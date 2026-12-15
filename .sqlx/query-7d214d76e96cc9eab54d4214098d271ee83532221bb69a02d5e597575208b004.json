@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT q.id, q.position, q.text, o.text AS \"option?\", o.is_correct AS \"is_correct?\"\n            FROM assessment.questions q\n            LEFT JOIN assessment.options o ON o.question_id = q.id\n            WHERE q.exam_id = $1\n            ORDER BY q.position, o.position\n            ",
+  "query": "\n            SELECT q.id, q.text, q.hint, o.text AS \"option?\", o.is_correct AS \"is_correct?\"\n            FROM assessment.questions q\n            LEFT JOIN assessment.options o ON o.question_id = q.id\n            WHERE q.exam_id = $1 OR q.quiz_id = $1\n            ORDER BY q.position, q.id, o.position, o.id\n            ",
   "describe": {
     "columns": [
       {
@@ -16,23 +16,23 @@
       },
       {
         "ordinal": 1,
-        "name": "position",
-        "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "assessment.questions",
-            "name": "position"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
         "name": "text",
         "type_info": "Text",
         "origin": {
           "Table": {
             "table": "assessment.questions",
             "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "hint",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "assessment.questions",
+            "name": "hint"
           }
         }
       },
@@ -67,10 +67,10 @@
     "nullable": [
       false,
       false,
-      false,
+      true,
       false,
       false
     ]
   },
-  "hash": "acacf54ea31cd1fd958229edad4cfd9da489676b679cddfdbdc41f0ca04ad585"
+  "hash": "7d214d76e96cc9eab54d4214098d271ee83532221bb69a02d5e597575208b004"
 }

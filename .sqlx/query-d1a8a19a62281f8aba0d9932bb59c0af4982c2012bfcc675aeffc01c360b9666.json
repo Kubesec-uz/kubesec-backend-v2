@@ -1,0 +1,88 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT l.title, l.kind, l.duration_seconds, l.question_count, l.lab_template, l.body\n        FROM catalog.lessons l JOIN catalog.modules m ON m.id = l.module_id\n        WHERE l.course_id = $1\n        ORDER BY m.position, l.position\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "duration_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "duration_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "question_count",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "question_count"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "lab_template",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "lab_template"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "d1a8a19a62281f8aba0d9932bb59c0af4982c2012bfcc675aeffc01c360b9666"
+}

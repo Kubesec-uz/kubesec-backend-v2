@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.lessons l\n             SET module_id = o.module_id, position = o.position, updated_at = now()\n             FROM unnest($1::uuid[], $2::uuid[], $3::int[]) AS o (id, module_id, position)\n             WHERE l.id = o.id AND (l.module_id, l.position) <> (o.module_id, o.position)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "UuidArray",
+        "Int4Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7b798b21da9977c3b356eb9b5543568e53d45a746230b24a0a11ea065aebfe53"
+}

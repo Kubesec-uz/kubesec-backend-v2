@@ -1,0 +1,31 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE catalog.courses SET\n              title = coalesce($2, title),\n              code = coalesce($3, code),\n              slug = coalesce($4, slug),\n              level = coalesce($5, level),\n              price_plan = coalesce($6, price_plan),\n              tag = coalesce($7, tag),\n              cover = coalesce($8, cover),\n              blurb = coalesce($9, blurb),\n              summary = coalesce($10, summary),\n              description = coalesce($11, description),\n              topics = coalesce($12, topics),\n              outcomes = coalesce($13, outcomes),\n              authors = coalesce($14, authors),\n              has_certificate = coalesce($15, has_certificate),\n              featured_rank = CASE WHEN $16 THEN $17 ELSE featured_rank END,\n              status = coalesce($18, status),\n              published_at = CASE WHEN $18 = 'published' THEN coalesce(published_at, now())\n                                  ELSE published_at END,\n              updated_at = now()\n            WHERE id = $1\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int2",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray",
+        "Jsonb",
+        "Bool",
+        "Bool",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1d5b09f8596f86ae2c728fe41750a9552a51a966ff2a0f3e3ffc85f1dffad982"
+}

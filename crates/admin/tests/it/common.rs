@@ -134,10 +134,12 @@ pub fn app(pool: &PgPool, identity: Option<Arc<dyn IdentityAdmin>>) -> (TestIssu
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
         catalog: Arc::new(catalog.clone()),
-        courses: Arc::new(catalog),
+        courses: Arc::new(catalog.clone()),
+        course_editor: Arc::new(catalog),
         learning: Arc::new(learning.clone()),
         verification: Arc::new(learning),
         assessment: Arc::new(assessment::PgAssessment::new(pool.clone())),
+        assessment_editor: Arc::new(assessment::PgAssessment::new(pool.clone())),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
     };

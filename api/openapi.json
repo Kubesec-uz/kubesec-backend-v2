@@ -479,9 +479,29 @@
         "tags": [
           "admin"
         ],
-        "summary": "Creates a course. Not built yet: answers 501.",
+        "summary": "Creates a draft course without modules.",
         "operationId": "create_course",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourseDraft"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCourseDetail"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -502,8 +522,18 @@
               }
             }
           },
-          "501": {
-            "description": "Not built yet",
+          "409": {
+            "description": "Another course has this code or slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -591,7 +621,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Changes a course. Not built yet: answers 501.",
+        "summary": "Changes a course: texts, plan, status. Publishing needs at least one lesson, and every lesson\nmust have its content. Learners no longer see a published course that is set back to draft.",
         "operationId": "update_course",
         "parameters": [
           {
@@ -605,7 +635,27 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CoursePatch"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCourseDetail"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -626,8 +676,204 @@
               }
             }
           },
-          "501": {
-            "description": "Not built yet",
+          "404": {
+            "description": "No such course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The code or slug is taken, or the slug is fixed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or the course is not ready to publish",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{id}/modules": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds an empty module at the end of a course.",
+        "operationId": "add_module",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleTitle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminModule"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid title",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{id}/outline": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Puts modules and lessons in a new order. Lessons may move to another module.",
+        "operationId": "reorder_course",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourseOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Reordered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCourseDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The order misses, repeats or adds a module or lesson",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -915,6 +1161,487 @@
           },
           "501": {
             "description": "Lab orchestrator not built",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/lessons/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One lesson with its content; quizzes include the answer key.",
+        "operationId": "lesson_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLessonDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a lesson. Not possible while the course is published.",
+        "operationId": "delete_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The course is published",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a lesson.",
+        "operationId": "update_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateLesson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLessonDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another kind of content, or the slug is taken or fixed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or incomplete content in a published course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a module with its lessons. Not possible while the course is published.",
+        "operationId": "delete_module",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such module",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The course is published",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Renames a module.",
+        "operationId": "rename_module",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ModuleTitle"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Renamed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such module",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid title",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/modules/{id}/lessons": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a lesson at the end of a module.",
+        "operationId": "add_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLesson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLessonDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such module",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another lesson of the course has this slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or incomplete content in a published course",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5103,17 +5830,52 @@
           "status",
           "updatedAt",
           "plan",
+          "tag",
+          "cover",
+          "blurb",
+          "summary",
           "description",
+          "topics",
+          "outcomes",
+          "authors",
+          "hasCertificate",
           "modules"
         ],
         "properties": {
+          "authors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Author"
+            },
+            "description": "Authors."
+          },
+          "blurb": {
+            "type": "string",
+            "description": "Short text on catalog cards."
+          },
           "code": {
             "type": "string",
             "description": "Code."
           },
+          "cover": {
+            "$ref": "#/components/schemas/Cover",
+            "description": "Cover token."
+          },
           "description": {
             "type": "string",
             "description": "\"About\" text."
+          },
+          "featuredRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Place among the featured courses; `null`: not featured."
+          },
+          "hasCertificate": {
+            "type": "boolean",
+            "description": "Whether finishing the course earns a certificate."
           },
           "id": {
             "type": "string",
@@ -5133,9 +5895,23 @@
             },
             "description": "Modules in order."
           },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Outcomes."
+          },
           "plan": {
             "$ref": "#/components/schemas/Plan",
             "description": "Plan needed to open it."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First publication (RFC 3339); the slug is fixed from then on."
           },
           "slug": {
             "type": "string",
@@ -5150,9 +5926,24 @@
             "format": "int64",
             "description": "Enrolled learners."
           },
+          "summary": {
+            "type": "string",
+            "description": "Lead of the course page."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/CourseTag",
+            "description": "Badge."
+          },
           "title": {
             "type": "string",
             "description": "Title."
+          },
+          "topics": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Topics."
           },
           "updatedAt": {
             "type": "string",
@@ -5252,15 +6043,64 @@
           }
         }
       },
+      "AdminLabContent": {
+        "type": "object",
+        "description": "A lab.",
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Task."
+          },
+          "files": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabFile"
+            },
+            "description": "Files opened in the editor."
+          },
+          "hint": {
+            "type": "string",
+            "description": "Hint."
+          },
+          "name": {
+            "type": "string",
+            "description": "Breadcrumb name."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabStep"
+            },
+            "description": "Steps."
+          },
+          "template": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Template the lab orchestrator starts, e.g. `pod-security`."
+          }
+        },
+        "additionalProperties": false
+      },
       "AdminLesson": {
         "type": "object",
         "description": "A lesson in the course editor.",
         "required": [
           "id",
+          "slug",
           "title",
           "kind"
         ],
         "properties": {
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Video length in seconds (video lessons)."
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -5269,6 +6109,170 @@
           "kind": {
             "$ref": "#/components/schemas/LessonKind",
             "description": "Kind."
+          },
+          "questionCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of questions (quiz lessons)."
+          },
+          "shortTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name for links, if set."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug, unique within the course."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "AdminLessonContent": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminVideoContent",
+                "description": "Video."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "video"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Video."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminTextContent",
+                "description": "Text."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "text"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Text."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminLabContent",
+                "description": "Lab."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "lab"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Lab."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminQuizContent",
+                "description": "Quiz."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "quiz"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Quiz."
+          }
+        ],
+        "description": "Content of a lesson; `kind` says which."
+      },
+      "AdminLessonDetail": {
+        "type": "object",
+        "description": "A lesson with its content.",
+        "required": [
+          "id",
+          "courseId",
+          "moduleId",
+          "slug",
+          "title",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/AdminLessonContent",
+            "description": "Content."
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "moduleId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Module."
+          },
+          "shortTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name for links, if set."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug, unique within the course."
           },
           "title": {
             "type": "string",
@@ -5366,7 +6370,6 @@
         "description": "A question with its answer key.",
         "required": [
           "id",
-          "position",
           "text",
           "options"
         ],
@@ -5378,6 +6381,13 @@
             ],
             "description": "Index of the correct option; `null` if none is marked.",
             "minimum": 0
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hint."
           },
           "id": {
             "type": "string",
@@ -5391,16 +6401,34 @@
             },
             "description": "Option texts in order."
           },
-          "position": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Position, from 1."
-          },
           "text": {
             "type": "string",
             "description": "Text."
           }
         }
+      },
+      "AdminQuizContent": {
+        "type": "object",
+        "description": "A quiz with its answer key.",
+        "required": [
+          "passMark",
+          "questions"
+        ],
+        "properties": {
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuestionDraft"
+            },
+            "description": "Questions in order."
+          }
+        },
+        "additionalProperties": false
       },
       "AdminSettings": {
         "type": "object",
@@ -5437,6 +6465,23 @@
             "description": "Support address (`KUBESEC_SUPPORT_EMAIL`), if set."
           }
         }
+      },
+      "AdminTextContent": {
+        "type": "object",
+        "description": "A text.",
+        "required": [
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocBlock"
+            },
+            "description": "Blocks in order."
+          }
+        },
+        "additionalProperties": false
       },
       "AdminUserDetail": {
         "type": "object",
@@ -5578,6 +6623,21 @@
             "description": "Status."
           }
         }
+      },
+      "AdminVideoContent": {
+        "type": "object",
+        "description": "A video. Uploading is not built yet, so only the length is stored.",
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Length in seconds."
+          }
+        },
+        "additionalProperties": false
       },
       "AnswerRequest": {
         "type": "object",
@@ -6022,7 +7082,7 @@
       },
       "Author": {
         "type": "object",
-        "description": "Course author card.",
+        "description": "Author card of a course.",
         "required": [
           "name",
           "role"
@@ -6331,6 +7391,229 @@
             "description": "Topic chips."
           }
         }
+      },
+      "CourseDraft": {
+        "type": "object",
+        "description": "A course to create. It starts as a draft without modules.",
+        "required": [
+          "title",
+          "code",
+          "level"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Unique code, e.g. `POD-210`."
+          },
+          "description": {
+            "type": "string",
+            "description": "\"About\" text."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1–3.",
+            "minimum": 0
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Plan",
+                "description": "Plan needed to open it (default `free`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL slug; made from the title when absent."
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CourseTag",
+                "description": "Badge (default `practical`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CourseOrder": {
+        "type": "object",
+        "description": "Body of `PUT /admin/courses/{id}/outline`.",
+        "required": [
+          "modules"
+        ],
+        "properties": {
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ModuleOrder"
+            },
+            "description": "Every module with every lesson of the course, in the wanted order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CoursePatch": {
+        "type": "object",
+        "description": "Fields of a course to change; absent fields stay as they are.",
+        "properties": {
+          "authors": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Author"
+            },
+            "description": "Authors (at most 20)."
+          },
+          "blurb": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short text on catalog cards (at most 300 characters)."
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unique code, e.g. `POD-210`."
+          },
+          "cover": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Cover",
+                "description": "Cover token."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "\"About\" text (at most 20 000 characters)."
+          },
+          "featuredRank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Place among the featured courses; `null`: not featured."
+          },
+          "hasCertificate": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether finishing the course earns a certificate."
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Level 1–3.",
+            "minimum": 0
+          },
+          "outcomes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Outcomes (at most 50)."
+          },
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Plan",
+                "description": "Plan needed to open it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL slug; fixed once the course has been published."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContentStatus",
+                "description": "Status. `published` needs at least one lesson, and every lesson must have its content."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "summary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lead of the course page (at most 1000 characters)."
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CourseTag",
+                "description": "Badge."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (1–200 characters)."
+          },
+          "topics": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Topics (at most 50)."
+          }
+        },
+        "additionalProperties": false
       },
       "CourseStats": {
         "type": "object",
@@ -7559,6 +8842,30 @@
           }
         }
       },
+      "ModuleOrder": {
+        "type": "object",
+        "description": "A module with its lessons in the wanted order.",
+        "required": [
+          "id",
+          "lessons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Module id."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Lesson ids in order."
+          }
+        },
+        "additionalProperties": false
+      },
       "ModuleOutline": {
         "type": "object",
         "description": "A module in a course outline.",
@@ -7604,6 +8911,20 @@
             "description": "Title."
           }
         }
+      },
+      "ModuleTitle": {
+        "type": "object",
+        "description": "A module's title.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "MonthCount": {
         "type": "object",
@@ -7819,6 +9140,39 @@
           "text": {
             "type": "string",
             "description": "Text, 1–5 000 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewLesson": {
+        "type": "object",
+        "description": "Body of `POST /admin/modules/{id}/lessons`.",
+        "required": [
+          "title",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "$ref": "#/components/schemas/AdminLessonContent",
+            "description": "Content; its `kind` cannot change later. In an unpublished course it may be incomplete."
+          },
+          "shortTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name for links (1–50 characters)."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slug, unique within the course; made from the title when absent."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
           }
         },
         "additionalProperties": false
@@ -8828,6 +10182,43 @@
           "Click"
         ]
       },
+      "QuestionDraft": {
+        "type": "object",
+        "description": "A question with its answer key, as an author writes it.",
+        "required": [
+          "text",
+          "options"
+        ],
+        "properties": {
+          "correctIndex": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "Index of the right option, from 0. Required when saving; `null` only in questions stored\nwithout a key.",
+            "minimum": 0
+          },
+          "hint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Hint shown on request."
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "2–8 different options in order."
+          },
+          "text": {
+            "type": "string",
+            "description": "Text (1–2000 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
       "Quiz": {
         "type": "object",
         "description": "A lesson's quiz for the caller (without the answers).",
@@ -9311,6 +10702,45 @@
             "description": "Key, e.g. `payme`."
           }
         }
+      },
+      "UpdateLesson": {
+        "type": "object",
+        "description": "Body of `PATCH /admin/lessons/{id}`; absent fields stay as they are.",
+        "properties": {
+          "content": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminLessonContent",
+                "description": "New content of the same kind; it replaces the old content as a whole."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "shortTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name for links; `null` removes it."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slug; fixed once the course has been published."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "UpdateMe": {
         "type": "object",
