@@ -182,6 +182,7 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
     ]
     .into_iter()
     .chain(course_mutations(pool).await)
+    .chain(exam_mutations(pool).await)
     .collect()
 }
 
@@ -271,6 +272,78 @@ async fn course_mutations(pool: &PgPool) -> Vec<Mutation> {
             format!("courses/{id}/modules"),
             Some(json!({"title": "[QOʻSHILGAN]"})),
             in_course("modules", "title = '[QOʻSHILGAN]'"),
+        ),
+    ]
+}
+
+/// Every mutation of the exam builder, in an order in which each one can succeed.
+async fn exam_mutations(pool: &PgPool) -> Vec<Mutation> {
+    let exam = assessment::testing::insert_exam(pool, Uuid::now_v7(), 2, 50, None, 600).await;
+    sqlx::query("UPDATE assessment.exams SET status = 'draft'")
+        .execute(pool)
+        .await
+        .unwrap();
+    let course = insert_course(pool, &NewCourse::sample("imtihonli"))
+        .await
+        .id;
+    let (id, first, second) = (exam.id, exam.questions[0].0, exam.questions[1].0);
+    let question =
+        |text: &str| Some(json!({"text": text, "options": ["a", "b", "c"], "correctIndex": 2}));
+    let texts = |text: &str| {
+        format!(
+            "SELECT count(*) FROM assessment.questions q JOIN assessment.options o \
+             ON o.question_id = q.id WHERE q.text = '{text}' AND o.is_correct AND o.position = 2"
+        )
+    };
+    let mutation = |method: Method, uri: String, body: Option<Value>, changed: String| Mutation {
+        method,
+        uri: format!("/api/v1/admin/exams{uri}"),
+        body,
+        changed,
+    };
+    vec![
+        mutation(
+            Method::POST,
+            String::new(),
+            Some(
+                json!({"courseId": course, "title": "Yakuniy", "timeLimitSeconds": 600,
+                        "passMark": 70}),
+            ),
+            "SELECT count(*) FROM assessment.exams WHERE title = 'Yakuniy'".to_owned(),
+        ),
+        mutation(
+            Method::PUT,
+            format!("/{id}/question-order"),
+            Some(json!({"questionIds": [second, first]})),
+            format!(
+                "SELECT count(*) FROM assessment.questions WHERE id = '{second}' AND position = 0"
+            ),
+        ),
+        mutation(
+            Method::PUT,
+            format!("/{id}/questions/{first}"),
+            question("[TUZATILGAN]"),
+            texts("[TUZATILGAN]"),
+        ),
+        mutation(
+            Method::POST,
+            format!("/{id}/questions"),
+            question("[YANGI SAVOL]"),
+            texts("[YANGI SAVOL]"),
+        ),
+        mutation(
+            Method::DELETE,
+            format!("/{id}/questions/{second}"),
+            None,
+            format!("SELECT 1 - count(*) FROM assessment.questions WHERE id = '{second}'"),
+        ),
+        mutation(
+            Method::PATCH,
+            format!("/{id}"),
+            Some(json!({"status": "published"})),
+            format!(
+                "SELECT count(*) FROM assessment.exams WHERE id = '{id}' AND status = 'published'"
+            ),
         ),
     ]
 }

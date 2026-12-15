@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assessment.questions q SET position = n.place - 1, updated_at = now()\n             FROM unnest($1::uuid[]) WITH ORDINALITY AS n (id, place)\n             WHERE q.id = n.id AND q.position <> n.place - 1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f5e054d58c7e7b208e0bf565bd54f87ea6875eab917126431c696b47cba9f36"
+}

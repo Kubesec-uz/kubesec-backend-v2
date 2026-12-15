@@ -7,7 +7,6 @@ use std::sync::Arc;
 use accounts::app::{AccountsAdmin, AccountsQueries};
 use accounts::identity::{IdentityAdmin, IdentityError};
 use assessment::app::{AssessmentAdmin, AssessmentEditor};
-use assessment::domain::ExamStatus;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -32,7 +31,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{courses, progress, users};
+use super::{courses, exams, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -160,9 +159,11 @@ pub fn router() -> OpenApiRouter<AdminState> {
             courses::update_lesson,
             courses::delete_lesson
         ))
-        .routes(routes!(list_exams))
-        .routes(routes!(exam_detail, update_exam))
-        .routes(routes!(update_question))
+        .routes(routes!(exams::list_exams, exams::create_exam))
+        .routes(routes!(exams::exam_detail, exams::update_exam))
+        .routes(routes!(exams::add_question))
+        .routes(routes!(exams::update_question, exams::delete_question))
+        .routes(routes!(exams::order_questions))
         .routes(routes!(list_articles, create_article))
         .routes(routes!(update_article))
         .routes(routes!(list_payments))
@@ -331,197 +332,6 @@ async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResu
             .collect(),
         recent_events,
     }))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Exams
-
-/// An exam in the admin list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminExamItem {
-    /// Id.
-    pub id: Uuid,
-    /// Title.
-    pub title: String,
-    /// Course id.
-    pub course_id: Uuid,
-    /// Course code; `null` if the course is gone.
-    pub course_code: Option<String>,
-    /// Number of questions.
-    pub questions: i64,
-    /// Pass mark in percent.
-    pub pass_mark: i32,
-    /// Status.
-    pub status: ExamStatus,
-}
-
-/// Every exam, by title.
-#[utoipa::path(
-    get, path = "/api/v1/admin/exams", tag = "admin",
-    security(("bearer" = [])),
-    responses(
-        (status = 200, description = "Exams", body = Vec<AdminExamItem>),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn list_exams(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-) -> ApiResult<Json<Vec<AdminExamItem>>> {
-    let exams = state.ports.assessment.admin_exams().await?;
-    let course_ids: Vec<Uuid> = exams.iter().map(|e| e.course_id).collect();
-    let codes: HashMap<Uuid, String> = state
-        .ports
-        .courses
-        .course_summaries(&course_ids)
-        .await?
-        .into_iter()
-        .map(|c| (c.id, c.code))
-        .collect();
-    Ok(Json(
-        exams
-            .into_iter()
-            .map(|e| AdminExamItem {
-                course_code: codes.get(&e.course_id).cloned(),
-                id: e.id,
-                title: e.title,
-                course_id: e.course_id,
-                questions: e.questions,
-                pass_mark: e.pass_mark,
-                status: e.status,
-            })
-            .collect(),
-    ))
-}
-
-/// Exam settings.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct ExamSettings {
-    /// Time limit in seconds.
-    pub time_limit_seconds: i32,
-    /// Pass mark in percent.
-    pub pass_mark: i32,
-    /// Attempts allowed; `null`: unlimited.
-    pub attempts_allowed: Option<i32>,
-}
-
-/// A question with its answer key.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminQuestionItem {
-    /// Id.
-    pub id: Uuid,
-    /// Text.
-    pub text: String,
-    /// Hint.
-    pub hint: Option<String>,
-    /// Option texts in order.
-    pub options: Vec<String>,
-    /// Index of the correct option; `null` if none is marked.
-    pub correct_index: Option<usize>,
-}
-
-/// An exam with questions and answers (exam builder).
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminExamDetail {
-    /// Id.
-    pub id: Uuid,
-    /// Title.
-    pub title: String,
-    /// Course id.
-    pub course_id: Uuid,
-    /// Status.
-    pub status: ExamStatus,
-    /// Settings.
-    pub settings: ExamSettings,
-    /// Questions in order.
-    pub questions: Vec<AdminQuestionItem>,
-}
-
-/// One exam with its answer key. Answers are only ever served here.
-#[utoipa::path(
-    get, path = "/api/v1/admin/exams/{id}", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Exam id")),
-    responses(
-        (status = 200, description = "The exam", body = AdminExamDetail),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such exam", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn exam_detail(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-    ApiPath(id): ApiPath<Uuid>,
-) -> ApiResult<Json<AdminExamDetail>> {
-    let (exam, questions) = state
-        .ports
-        .assessment
-        .admin_exam(id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("exam"))?;
-    Ok(Json(AdminExamDetail {
-        id: exam.id,
-        title: exam.title,
-        course_id: exam.course_id,
-        status: exam.status,
-        settings: ExamSettings {
-            time_limit_seconds: exam.time_limit_seconds,
-            pass_mark: exam.pass_mark,
-            attempts_allowed: exam.attempts_allowed,
-        },
-        questions: questions
-            .into_iter()
-            .map(|q| AdminQuestionItem {
-                id: q.id,
-                text: q.text,
-                hint: q.hint,
-                options: q.options,
-                correct_index: q.correct_index,
-            })
-            .collect(),
-    }))
-}
-
-/// Changes exam settings. Not built yet: answers 501.
-#[utoipa::path(
-    patch, path = "/api/v1/admin/exams/{id}", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Exam id")),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Not built yet", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn update_exam(_admin: AdminUser, ApiPath(_id): ApiPath<Uuid>) -> ApiResult<StatusCode> {
-    Err(not_built("exam editing"))
-}
-
-/// Replaces a question. Not built yet: answers 501.
-#[utoipa::path(
-    put, path = "/api/v1/admin/exams/{id}/questions/{qid}", tag = "admin",
-    security(("bearer" = [])),
-    params(
-        ("id" = Uuid, Path, description = "Exam id"),
-        ("qid" = Uuid, Path, description = "Question id"),
-    ),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Not built yet", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn update_question(
-    _admin: AdminUser,
-    ApiPath(_ids): ApiPath<(Uuid, Uuid)>,
-) -> ApiResult<StatusCode> {
-    Err(not_built("exam editing"))
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -506,3 +506,14 @@ texts may only be web or e-mail addresses, site paths or anchors (no `javascript
 `content-editor` role exists in Keycloak but has no API rights yet. — Follows the course editor screen
 and D-49. — Loosen `LessonContent::missing` or `Course::may_delete` in the catalog module.
 *Not built:* video upload (there is no media module), so a video lesson stores only its length.
+
+### D-52
+DECISION (overnight) — Exam editing. Same model as courses (D-51): an exam starts as a draft, each
+question is saved on its own, and publishing needs at least one question, each with a right option. A
+question has 2–8 different options and exactly one right option, given as `correctIndex`. While an exam
+is published, texts, hints, settings and the right option can be corrected, but questions and options
+are not added or removed, because the score is computed over all questions. The options of a question
+keep their ids when their number stays the same, so answers that learners already saved stay valid;
+finished attempts are not graded again. Setting an exam back to draft hides it, also from learners in
+a running attempt. — An author must be able to fix a wrong key at once. — Change `may_restructure` in
+the assessment module to allow more.

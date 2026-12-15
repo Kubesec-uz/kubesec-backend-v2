@@ -937,6 +937,80 @@
             "bearer": []
           }
         ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates a draft exam for a course.",
+        "operationId": "create_exam",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The course has an exam",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field or unknown course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/admin/exams/{id}": {
@@ -1010,7 +1084,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Changes exam settings. Not built yet: answers 501.",
+        "summary": "Changes an exam: title, settings, status. Publishing needs at least one question. Learners\ncannot continue a running attempt while the exam is a draft.",
         "operationId": "update_exam",
         "parameters": [
           {
@@ -1024,7 +1098,27 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExamPatch"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamDetail"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -1045,8 +1139,204 @@
               }
             }
           },
-          "501": {
-            "description": "Not built yet",
+          "404": {
+            "description": "No such exam",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or the exam is not ready to publish",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/question-order": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Puts the questions of an exam in a new order.",
+        "operationId": "order_questions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionOrder"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Reordered",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminExamDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such exam",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The order misses, repeats or adds a question",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exams/{id}/questions": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a question at the end of a draft exam.",
+        "operationId": "add_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminQuestionItem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such exam",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The exam is published",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid question",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1068,7 +1358,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Replaces a question. Not built yet: answers 501.",
+        "summary": "Replaces a question. In a published exam, texts and the right answer can be corrected but the\nnumber of options stays. Learners' saved answers stay with the option at the same place, so do\nnot reorder options there. Finished attempts are not graded again.",
         "operationId": "update_question",
         "parameters": [
           {
@@ -1092,7 +1382,27 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionDraft"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminQuestionItem"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -1113,8 +1423,107 @@
               }
             }
           },
-          "501": {
-            "description": "Not built yet",
+          "404": {
+            "description": "No such exam or question",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The exam is published and the number of options differs",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid question",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a question of a draft exam.",
+        "operationId": "delete_question",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Exam id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "description": "Question id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such exam or question",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The exam is published",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -8070,6 +8479,46 @@
           "Workshop"
         ]
       },
+      "ExamDraft": {
+        "type": "object",
+        "description": "An exam to create; it starts as a draft without questions.",
+        "required": [
+          "courseId",
+          "title",
+          "timeLimitSeconds",
+          "passMark"
+        ],
+        "properties": {
+          "attemptsAllowed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Attempts allowed; absent or `null`: unlimited."
+          },
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course; each course has at most one exam."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent (1–100)."
+          },
+          "timeLimitSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Time limit in seconds (60–86 400)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
       "ExamInfo": {
         "type": "object",
         "description": "A course's exam for the caller.",
@@ -8138,6 +8587,55 @@
             "description": "Title."
           }
         }
+      },
+      "ExamPatch": {
+        "type": "object",
+        "description": "Fields of an exam to change; absent fields stay as they are.",
+        "properties": {
+          "attemptsAllowed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Attempts allowed; `null`: unlimited."
+          },
+          "passMark": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Pass mark in percent (1–100)."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ExamStatus",
+                "description": "Status. `published` needs at least one question, and every question a right option."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timeLimitSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Time limit in seconds (60–86 400); running attempts keep their deadline."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "ExamSettings": {
         "type": "object",
@@ -10215,6 +10713,24 @@
           "text": {
             "type": "string",
             "description": "Text (1–2000 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuestionOrder": {
+        "type": "object",
+        "description": "Body of `PUT /admin/exams/{id}/question-order`.",
+        "required": [
+          "questionIds"
+        ],
+        "properties": {
+          "questionIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Every question of the exam, in the wanted order."
           }
         },
         "additionalProperties": false

@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assessment.questions SET text = $3, hint = $4, updated_at = now()\n             WHERE id = $1 AND exam_id = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1691fe526a7d96e1c7e246489db9d1f7bdbd13e54c36a6eb14459fd4a63619ed"
+}

@@ -156,6 +156,58 @@ impl From<AdminQuestion> for QuestionDraft {
     }
 }
 
+/// An exam to create; it starts as a draft without questions.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExamDraft {
+    /// Course; each course has at most one exam.
+    pub course_id: Uuid,
+    /// Title (1–200 characters).
+    pub title: String,
+    /// Time limit in seconds (60–86 400).
+    pub time_limit_seconds: i32,
+    /// Pass mark in percent (1–100).
+    pub pass_mark: i32,
+    /// Attempts allowed; absent or `null`: unlimited.
+    #[serde(default)]
+    pub attempts_allowed: Option<i32>,
+}
+
+/// Fields of an exam to change; absent fields stay as they are.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ExamPatch {
+    /// Title (1–200 characters).
+    pub title: Option<String>,
+    /// Time limit in seconds (60–86 400); running attempts keep their deadline.
+    pub time_limit_seconds: Option<i32>,
+    /// Pass mark in percent (1–100).
+    pub pass_mark: Option<i32>,
+    /// Attempts allowed; `null`: unlimited.
+    #[serde(default, deserialize_with = "platform::patch::double_option")]
+    #[schema(value_type = Option<i32>)]
+    pub attempts_allowed: Option<Option<i32>>,
+    /// Status. `published` needs at least one question, and every question a right option.
+    pub status: Option<crate::domain::ExamStatus>,
+}
+
+impl ExamPatch {
+    /// Names of the fields to change, for the audit log.
+    pub fn changed(&self) -> Vec<&'static str> {
+        let fields = [
+            ("title", self.title.is_some()),
+            ("timeLimitSeconds", self.time_limit_seconds.is_some()),
+            ("passMark", self.pass_mark.is_some()),
+            ("attemptsAllowed", self.attempts_allowed.is_some()),
+            ("status", self.status.is_some()),
+        ];
+        fields
+            .into_iter()
+            .filter_map(|(name, set)| set.then_some(name))
+            .collect()
+    }
+}
+
 /// Changes to quizzes and exams (admin module). Every method validates its input and runs on the
 /// caller's transaction, so a change is committed together with its audit entry.
 #[async_trait::async_trait]
@@ -170,4 +222,38 @@ pub trait AssessmentEditor: Send + Sync + 'static {
     ) -> ApiResult<()>;
     /// Deletes the quizzes of deleted lessons, with their results.
     async fn delete_quizzes(&self, conn: &mut PgConnection, lessons: &[Uuid]) -> ApiResult<()>;
+    /// Creates a draft exam without questions and returns its id. The caller checks the course.
+    async fn create_exam(&self, conn: &mut PgConnection, new: &ExamDraft) -> ApiResult<Uuid>;
+    /// Changes an exam.
+    async fn update_exam(
+        &self,
+        conn: &mut PgConnection,
+        id: Uuid,
+        patch: &ExamPatch,
+    ) -> ApiResult<()>;
+    /// Adds a question at the end of a draft exam and returns its id.
+    async fn add_question(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        question: &QuestionDraft,
+    ) -> ApiResult<Uuid>;
+    /// Replaces a question. In a published exam the number of options stays.
+    async fn update_question(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        id: Uuid,
+        question: &QuestionDraft,
+    ) -> ApiResult<()>;
+    /// Deletes a question of a draft exam.
+    async fn delete_question(&self, conn: &mut PgConnection, exam: Uuid, id: Uuid)
+    -> ApiResult<()>;
+    /// Puts the questions of an exam in this order, which must name each once.
+    async fn order_questions(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        order: &[Uuid],
+    ) -> ApiResult<()>;
 }

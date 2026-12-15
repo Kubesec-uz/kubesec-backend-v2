@@ -5,4 +5,5 @@ mod api;
 mod atomicity;
 mod common;
 mod courses;
+mod exams;
 mod users;

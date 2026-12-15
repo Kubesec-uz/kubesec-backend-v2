@@ -95,3 +95,4 @@ None.
 | 3. Atomic audit log (D-44 → D-49) | done | Change and audit row in one transaction for every admin mutation; crash tests with a lost connection and a SIGKILLed process |
 | 4a. Admin: users (D-50) | done | Create with invitation, detail, roles, invitation and reset links, end sessions through the Keycloak Admin API; tested with a fake provider, a fake HTTP Keycloak and once against the compose Keycloak 26.8 (mail arrived in Mailpit) |
 | 4b. Admin: courses (D-51) | done | Draft, texts, modules, lessons of all four kinds, order, publish check; every edit is in the atomicity test |
+| 4c. Admin: exams and questions (D-52) | done | Draft, settings, questions, order, publish check; a published exam only takes corrections |

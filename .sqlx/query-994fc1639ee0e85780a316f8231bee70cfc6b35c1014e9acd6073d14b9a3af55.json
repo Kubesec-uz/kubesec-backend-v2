@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE assessment.options SET is_correct = false WHERE question_id = $1 AND is_correct",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "994fc1639ee0e85780a316f8231bee70cfc6b35c1014e9acd6073d14b9a3af55"
+}

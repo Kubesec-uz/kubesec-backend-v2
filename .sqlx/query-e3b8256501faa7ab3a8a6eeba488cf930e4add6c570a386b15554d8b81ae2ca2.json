@@ -1,0 +1,30 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT count(*) AS \"questions!\",\n               count(*) FILTER (WHERE NOT EXISTS (\n                 SELECT 1 FROM assessment.options o WHERE o.question_id = q.id AND o.is_correct\n               )) AS \"keyless!\"\n        FROM assessment.questions q WHERE q.exam_id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "questions!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "keyless!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "e3b8256501faa7ab3a8a6eeba488cf930e4add6c570a386b15554d8b81ae2ca2"
+}

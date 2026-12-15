@@ -1,12 +1,14 @@
 //! Editing of quizzes and exams (admin module).
 
 use platform::error::{ApiError, ApiResult};
-use platform::input::{range, text};
+use platform::input::{range, text, violated_unique};
+use platform::vocab::decode;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::db::PgAssessment;
-use crate::app::{AssessmentEditor, QuestionDraft};
+use crate::app::{AssessmentEditor, ExamDraft, ExamPatch, QuestionDraft};
+use crate::domain::ExamStatus;
 
 const QUESTIONS_MAX: usize = 200;
 const OPTIONS: std::ops::RangeInclusive<usize> = 2..=8;
@@ -80,6 +82,73 @@ async fn insert_options(
     Ok(())
 }
 
+/// Locks an exam, so edits of one exam run one after the other, and returns its status.
+async fn lock_exam(conn: &mut PgConnection, id: Uuid) -> ApiResult<ExamStatus> {
+    let status = sqlx::query_scalar!(
+        "SELECT status FROM assessment.exams WHERE id = $1 FOR UPDATE",
+        id
+    )
+    .fetch_optional(conn)
+    .await?
+    .ok_or_else(|| ApiError::not_found("exam"))?;
+    Ok(decode(&status)?)
+}
+
+/// Learners may be taking a published exam, so its questions neither appear nor disappear.
+fn may_restructure(status: ExamStatus) -> ApiResult<()> {
+    if status == ExamStatus::Published {
+        return Err(ApiError::Conflict(
+            "the exam is published; set it to draft before adding or deleting questions or options"
+                .to_owned(),
+        ));
+    }
+    Ok(())
+}
+
+async fn touch_exam(conn: &mut PgConnection, id: Uuid) -> ApiResult<()> {
+    sqlx::query!(
+        "UPDATE assessment.exams SET updated_at = now() WHERE id = $1",
+        id
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+fn clean_attempts(value: Option<i32>) -> ApiResult<Option<i32>> {
+    value
+        .map(|n| range("attemptsAllowed", n, 1, 1_000))
+        .transpose()
+}
+
+/// Refuses to publish an exam without questions, or with one that cannot be answered correctly.
+async fn check_publishable(conn: &mut PgConnection, exam: Uuid) -> ApiResult<()> {
+    let counts = sqlx::query!(
+        r#"
+        SELECT count(*) AS "questions!",
+               count(*) FILTER (WHERE NOT EXISTS (
+                 SELECT 1 FROM assessment.options o WHERE o.question_id = q.id AND o.is_correct
+               )) AS "keyless!"
+        FROM assessment.questions q WHERE q.exam_id = $1
+        "#,
+        exam
+    )
+    .fetch_one(conn)
+    .await?;
+    if counts.questions == 0 {
+        return Err(ApiError::Unprocessable(
+            "an exam without questions cannot be published".to_owned(),
+        ));
+    }
+    if counts.keyless > 0 {
+        return Err(ApiError::Unprocessable(format!(
+            "{} questions have no right option",
+            counts.keyless
+        )));
+    }
+    Ok(())
+}
+
 #[async_trait::async_trait]
 impl AssessmentEditor for PgAssessment {
     async fn put_quiz(
@@ -143,6 +212,227 @@ impl AssessmentEditor for PgAssessment {
         .execute(conn)
         .await?;
         Ok(())
+    }
+
+    async fn create_exam(&self, conn: &mut PgConnection, new: &ExamDraft) -> ApiResult<Uuid> {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO assessment.exams
+               (id, course_id, title, time_limit_seconds, pass_mark, attempts_allowed)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+            id,
+            new.course_id,
+            text("title", &new.title, 200)?,
+            range("timeLimitSeconds", new.time_limit_seconds, 60, 86_400)?,
+            range("passMark", new.pass_mark, 1, 100)?,
+            clean_attempts(new.attempts_allowed)?
+        )
+        .execute(conn)
+        .await
+        .map_err(|error| match violated_unique(&error) {
+            Some("exams_course_id_key") => {
+                ApiError::Conflict("the course already has an exam".to_owned())
+            }
+            _ => error.into(),
+        })?;
+        Ok(id)
+    }
+
+    async fn update_exam(
+        &self,
+        conn: &mut PgConnection,
+        id: Uuid,
+        patch: &ExamPatch,
+    ) -> ApiResult<()> {
+        let status = lock_exam(conn, id).await?;
+        if patch.status == Some(ExamStatus::Published) && status != ExamStatus::Published {
+            check_publishable(conn, id).await?;
+        }
+        let title = patch
+            .title
+            .as_ref()
+            .map(|t| text("title", t, 200))
+            .transpose()?;
+        let time_limit = patch
+            .time_limit_seconds
+            .map(|s| range("timeLimitSeconds", s, 60, 86_400))
+            .transpose()?;
+        let pass_mark = patch
+            .pass_mark
+            .map(|m| range("passMark", m, 1, 100))
+            .transpose()?;
+        sqlx::query!(
+            "UPDATE assessment.exams SET
+               title = coalesce($2, title),
+               time_limit_seconds = coalesce($3, time_limit_seconds),
+               pass_mark = coalesce($4, pass_mark),
+               attempts_allowed = CASE WHEN $5 THEN $6 ELSE attempts_allowed END,
+               status = coalesce($7, status),
+               updated_at = now()
+             WHERE id = $1",
+            id,
+            title,
+            time_limit,
+            pass_mark,
+            patch.attempts_allowed.is_some(),
+            clean_attempts(patch.attempts_allowed.flatten())?,
+            patch.status.map(|s| s.as_str())
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    async fn add_question(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        question: &QuestionDraft,
+    ) -> ApiResult<Uuid> {
+        let clean = clean_question("", question)?;
+        may_restructure(lock_exam(conn, exam).await?)?;
+        let last = sqlx::query!(
+            r#"
+            SELECT count(*) AS "n!", coalesce(max(position) + 1, 0) AS "next!"
+            FROM assessment.questions WHERE exam_id = $1
+            "#,
+            exam
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        if usize::try_from(last.n).map_err(anyhow::Error::from)? >= QUESTIONS_MAX {
+            return Err(ApiError::Conflict(format!(
+                "an exam has at most {QUESTIONS_MAX} questions"
+            )));
+        }
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO assessment.questions (id, exam_id, position, text, hint)
+             VALUES ($1, $2, $3, $4, $5)",
+            id,
+            exam,
+            last.next,
+            clean.text,
+            clean.hint
+        )
+        .execute(&mut *conn)
+        .await?;
+        insert_options(conn, id, &clean).await?;
+        touch_exam(conn, exam).await?;
+        Ok(id)
+    }
+
+    async fn update_question(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        id: Uuid,
+        question: &QuestionDraft,
+    ) -> ApiResult<()> {
+        let clean = clean_question("", question)?;
+        let status = lock_exam(conn, exam).await?;
+        let changed = sqlx::query!(
+            "UPDATE assessment.questions SET text = $3, hint = $4, updated_at = now()
+             WHERE id = $1 AND exam_id = $2",
+            id,
+            exam,
+            clean.text,
+            clean.hint
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if changed == 0 {
+            return Err(ApiError::not_found("question"));
+        }
+        let existing = sqlx::query_scalar!(
+            "SELECT id FROM assessment.options WHERE question_id = $1 ORDER BY position, id",
+            id
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        if existing.len() == clean.options.len() {
+            // Saved answers point to the options, so an option keeps its id. The key is cleared
+            // first: a question never has two right options, not even between two rows.
+            sqlx::query!(
+                "UPDATE assessment.options SET is_correct = false WHERE question_id = $1 AND is_correct",
+                id
+            )
+            .execute(&mut *conn)
+            .await?;
+            sqlx::query!(
+                "UPDATE assessment.options o SET text = n.text, is_correct = n.place - 1 = $3
+                 FROM unnest($1::uuid[], $2::text[]) WITH ORDINALITY AS n (id, text, place)
+                 WHERE o.id = n.id",
+                &existing,
+                &clean.options,
+                i64::try_from(clean.correct).map_err(anyhow::Error::from)?
+            )
+            .execute(&mut *conn)
+            .await?;
+        } else {
+            may_restructure(status)?;
+            sqlx::query!("DELETE FROM assessment.options WHERE question_id = $1", id)
+                .execute(&mut *conn)
+                .await?;
+            insert_options(conn, id, &clean).await?;
+        }
+        touch_exam(conn, exam).await
+    }
+
+    async fn delete_question(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        id: Uuid,
+    ) -> ApiResult<()> {
+        may_restructure(lock_exam(conn, exam).await?)?;
+        let deleted = sqlx::query!(
+            "DELETE FROM assessment.questions WHERE id = $1 AND exam_id = $2",
+            id,
+            exam
+        )
+        .execute(&mut *conn)
+        .await?
+        .rows_affected();
+        if deleted == 0 {
+            return Err(ApiError::not_found("question"));
+        }
+        touch_exam(conn, exam).await
+    }
+
+    async fn order_questions(
+        &self,
+        conn: &mut PgConnection,
+        exam: Uuid,
+        order: &[Uuid],
+    ) -> ApiResult<()> {
+        lock_exam(conn, exam).await?;
+        let mut existing = sqlx::query_scalar!(
+            "SELECT id FROM assessment.questions WHERE exam_id = $1",
+            exam
+        )
+        .fetch_all(&mut *conn)
+        .await?;
+        let mut named = order.to_vec();
+        existing.sort_unstable();
+        named.sort_unstable();
+        if existing != named {
+            return Err(ApiError::field(
+                "questionIds",
+                "mismatch",
+                "must name every question of the exam exactly once",
+            ));
+        }
+        sqlx::query!(
+            "UPDATE assessment.questions q SET position = n.place - 1, updated_at = now()
+             FROM unnest($1::uuid[]) WITH ORDINALITY AS n (id, place)
+             WHERE q.id = n.id AND q.position <> n.place - 1",
+            order
+        )
+        .execute(&mut *conn)
+        .await?;
+        touch_exam(conn, exam).await
     }
 }
 
