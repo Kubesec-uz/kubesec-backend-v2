@@ -50,9 +50,9 @@
 
 - `cargo fmt --all --check` — OK
 - `cargo clippy --workspace --all-targets --all-features --locked -- -D warnings` (SQLX_OFFLINE=true)
-  — OK. Cargo still notes 2 unused workspace dependencies (`classroom`, `live`: placeholder crates
-  for later phases). Two real leftovers (`tokio-util`, `testcontainers-modules`) were removed;
-  `Cargo.lock` did not change.
+  — OK, with no Cargo warnings. Four unused workspace dependencies were removed: the leftovers
+  `tokio-util` and `testcontainers-modules`, then `classroom` and `live`. The last two stay
+  workspace members until a crate depends on them. `Cargo.lock` did not change.
 - `bash scripts/check-boundaries.sh` — OK (scope: `src/` and `migrations/`, D-46)
 - `cargo test --workspace --all-features --no-fail-fast` (SQLX_OFFLINE=true, Podman) — **170
   passed, 0 failed, 5 ignored**:
