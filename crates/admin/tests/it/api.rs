@@ -303,22 +303,11 @@ async fn courses_exams_and_articles_are_readable_in_every_status() {
 }
 
 #[tokio::test]
-async fn content_editing_and_labs_answer_501() {
+async fn labs_answer_501() {
     let ctx = setup().await;
-    let id = Uuid::now_v7();
-    let token = ctx.token();
-    for (method, uri) in [
-        (Method::POST, "/api/v1/admin/articles".to_owned()),
-        (Method::PATCH, format!("/api/v1/admin/articles/{id}")),
-        (Method::GET, "/api/v1/admin/labs".to_owned()),
-    ] {
-        let res = ctx
-            .client
-            .json(method.clone(), &uri, Some(&token), Some(json!({})))
-            .await;
-        assert_eq!(res.status, StatusCode::NOT_IMPLEMENTED, "{method} {uri}");
-        assert_eq!(res.json["code"], "not-implemented");
-    }
+    let res = ctx.get("/api/v1/admin/labs").await;
+    assert_eq!(res.status, StatusCode::NOT_IMPLEMENTED);
+    assert_eq!(res.json["code"], "not-implemented");
 }
 
 #[tokio::test]

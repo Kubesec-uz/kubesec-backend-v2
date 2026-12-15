@@ -1,6 +1,7 @@
 //! Catalog vocabulary and rules that need no I/O.
 
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 
 platform::string_enum! {
@@ -373,6 +374,32 @@ impl LessonContent {
             Self::Lab { body, .. } => body.steps.is_empty().then_some("steps"),
             Self::Quiz { questions } => (*questions < 1).then_some("questions"),
         }
+    }
+}
+
+/// Number of words in an article.
+pub fn word_count(blocks: &[ArticleBlock]) -> usize {
+    blocks
+        .iter()
+        .map(|block| match block {
+            ArticleBlock::H2 { text } | ArticleBlock::P { text } | ArticleBlock::Code { text } => {
+                text.split_whitespace().count()
+            }
+        })
+        .sum()
+}
+
+/// The status readers notice: a scheduled article whose time has come is published.
+pub fn effective_article_status(
+    status: ArticleStatus,
+    published_at: Option<OffsetDateTime>,
+    now: OffsetDateTime,
+) -> ArticleStatus {
+    match status {
+        ArticleStatus::Scheduled if published_at.is_some_and(|at| at <= now) => {
+            ArticleStatus::Published
+        }
+        other => other,
     }
 }
 

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.articles SET\n               title = coalesce($2, title),\n               tag = coalesce($3, tag),\n               author_name = coalesce($4, author_name),\n               slug = coalesce($5, slug),\n               excerpt = coalesce($6, excerpt),\n               blocks = coalesce($7, blocks),\n               read_minutes = coalesce($8, read_minutes),\n               status = coalesce($9, status),\n               published_at = $10,\n               updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Jsonb",
+        "Int4",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "22281216f9650492789c7c905baaec0f0fb2841b6f9715e65190468324458212"
+}

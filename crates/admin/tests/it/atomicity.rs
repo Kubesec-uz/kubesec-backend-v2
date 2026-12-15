@@ -183,6 +183,7 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
     .into_iter()
     .chain(course_mutations(pool).await)
     .chain(exam_mutations(pool).await)
+    .chain(article_mutations(pool).await)
     .collect()
 }
 
@@ -345,6 +346,32 @@ async fn exam_mutations(pool: &PgPool) -> Vec<Mutation> {
                 "SELECT count(*) FROM assessment.exams WHERE id = '{id}' AND status = 'published'"
             ),
         ),
+    ]
+}
+
+async fn article_mutations(pool: &PgPool) -> [Mutation; 2] {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO catalog.articles (id, slug, tag, title, author_name) \
+         VALUES ($1, 'qoralama', 'devops', '[SARLAVHA]', '[MUALLIF]')",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    [
+        Mutation {
+            method: Method::POST,
+            uri: "/api/v1/admin/articles".to_owned(),
+            body: Some(json!({"title": "Yangi", "tag": "security", "authorName": "[MUALLIF]"})),
+            changed: "SELECT count(*) FROM catalog.articles WHERE slug = 'yangi'".to_owned(),
+        },
+        Mutation {
+            method: Method::PATCH,
+            uri: format!("/api/v1/admin/articles/{id}"),
+            body: Some(json!({"status": "published", "blocks": [{"type": "p", "text": "[MATN]"}]})),
+            changed: "SELECT count(*) FROM catalog.articles WHERE status = 'published'".to_owned(),
+        },
     ]
 }
 

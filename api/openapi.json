@@ -68,9 +68,29 @@
         "tags": [
           "admin"
         ],
-        "summary": "Creates an article. Not built yet: answers 501.",
+        "summary": "Creates a draft article.",
         "operationId": "create_article",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticleDraft"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminArticleDetail"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -91,8 +111,18 @@
               }
             }
           },
-          "501": {
-            "description": "Not built yet",
+          "409": {
+            "description": "Another article has this slug",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -110,12 +140,12 @@
       }
     },
     "/api/v1/admin/articles/{id}": {
-      "patch": {
+      "get": {
         "tags": [
           "admin"
         ],
-        "summary": "Changes an article. Not built yet: answers 501.",
-        "operationId": "update_article",
+        "summary": "One article with its content (any status).",
+        "operationId": "article_detail",
         "parameters": [
           {
             "name": "id",
@@ -129,6 +159,16 @@
           }
         ],
         "responses": {
+          "200": {
+            "description": "The article",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminArticleDetail"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -149,8 +189,104 @@
               }
             }
           },
-          "501": {
-            "description": "Not built yet",
+          "404": {
+            "description": "No such article",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes an article: content, publish now, schedule, or back to draft.",
+        "operationId": "update_article",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Article id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ArticlePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminArticleDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such article",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The slug is taken or fixed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, no text to publish, or a time that is not in the future",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6350,6 +6486,38 @@
           }
         }
       },
+      "AdminArticleDetail": {
+        "type": "object",
+        "description": "An article with its content (article editor).",
+        "required": [
+          "article",
+          "excerpt",
+          "blocks",
+          "readMinutes"
+        ],
+        "properties": {
+          "article": {
+            "$ref": "#/components/schemas/AdminArticle",
+            "description": "The article, as in the list."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleBlock"
+            },
+            "description": "Blocks in order."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "Short text on cards."
+          },
+          "readMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Reading time in minutes, computed from the text."
+          }
+        }
+      },
       "AdminCourse": {
         "type": "object",
         "description": "A course in the admin list.",
@@ -7455,6 +7623,123 @@
             "description": "Title."
           }
         }
+      },
+      "ArticleDraft": {
+        "type": "object",
+        "description": "An article to create; it starts as a draft.",
+        "required": [
+          "title",
+          "tag",
+          "authorName"
+        ],
+        "properties": {
+          "authorName": {
+            "type": "string",
+            "description": "Author's name as printed (1–100 characters)."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ArticleBlock"
+            },
+            "description": "Blocks in order."
+          },
+          "excerpt": {
+            "type": "string",
+            "description": "Short text on cards (at most 500 characters)."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL slug; made from the title when absent."
+          },
+          "tag": {
+            "$ref": "#/components/schemas/ArticleTag",
+            "description": "Topic."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ArticlePatch": {
+        "type": "object",
+        "description": "Fields of an article to change; absent fields stay as they are.",
+        "properties": {
+          "authorName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author's name as printed (1–100 characters)."
+          },
+          "blocks": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ArticleBlock"
+            },
+            "description": "Blocks in order; they replace the old ones."
+          },
+          "excerpt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short text on cards (at most 500 characters)."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When a `scheduled` article appears (RFC 3339, in the future). Only with\n`\"status\": \"scheduled\"`."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "URL slug; fixed once readers could see the article."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArticleStatus",
+                "description": "Status. `published` and `scheduled` need at least one block."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ArticleTag",
+                "description": "Topic."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "ArticleStatus": {
         "type": "string",

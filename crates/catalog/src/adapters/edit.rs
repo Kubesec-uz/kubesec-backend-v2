@@ -106,7 +106,7 @@ impl Course {
     }
 }
 
-fn clean_slug(value: &str) -> ApiResult<String> {
+pub(crate) fn clean_slug(value: &str) -> ApiResult<String> {
     if !is_slug(value) {
         return Err(ApiError::field(
             "slug",

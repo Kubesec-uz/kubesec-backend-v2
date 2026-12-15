@@ -8,7 +8,8 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::domain::{
-    ContentStatus, CourseTag, Cover, DocBlock, LabBody, LessonContent, LessonKind,
+    ArticleBlock, ArticleStatus, ArticleTag, ContentStatus, CourseTag, Cover, DocBlock, LabBody,
+    LessonContent, LessonKind,
 };
 
 /// A lesson in a course outline.
@@ -223,11 +224,11 @@ pub struct AdminArticleRow {
     /// Title.
     pub title: String,
     /// Tag.
-    pub tag: crate::domain::ArticleTag,
+    pub tag: ArticleTag,
     /// Author's name as printed.
     pub author_name: String,
     /// Status.
-    pub status: crate::domain::ArticleStatus,
+    pub status: ArticleStatus,
     /// Publication time.
     pub published_at: Option<time::OffsetDateTime>,
 }
@@ -248,8 +249,102 @@ pub trait CatalogAdmin: Send + Sync + 'static {
     async fn admin_course_texts(&self, id: Uuid) -> anyhow::Result<Option<CourseTexts>>;
     /// One lesson with its content.
     async fn admin_lesson(&self, id: Uuid) -> anyhow::Result<Option<AdminLessonRow>>;
-    /// Every article, newest first.
+    /// Every article, newest first. A scheduled article whose time has come is `published`.
     async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>>;
+    /// One article with its content.
+    async fn admin_article(&self, id: Uuid) -> anyhow::Result<Option<AdminArticleDetailRow>>;
+}
+
+/// An article with its content.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AdminArticleDetailRow {
+    /// The article, as in the list.
+    pub article: AdminArticleRow,
+    /// Short text on cards.
+    pub excerpt: String,
+    /// Blocks in order.
+    pub blocks: Vec<ArticleBlock>,
+    /// Reading time.
+    pub read_minutes: i32,
+}
+
+/// An article to create; it starts as a draft.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArticleDraft {
+    /// Title (1–200 characters).
+    pub title: String,
+    /// Topic.
+    pub tag: ArticleTag,
+    /// Author's name as printed (1–100 characters).
+    pub author_name: String,
+    /// URL slug; made from the title when absent.
+    pub slug: Option<String>,
+    /// Short text on cards (at most 500 characters).
+    #[serde(default)]
+    pub excerpt: String,
+    /// Blocks in order.
+    #[serde(default)]
+    pub blocks: Vec<ArticleBlock>,
+}
+
+/// Fields of an article to change; absent fields stay as they are.
+#[derive(Debug, Clone, Default, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ArticlePatch {
+    /// Title (1–200 characters).
+    pub title: Option<String>,
+    /// Topic.
+    pub tag: Option<ArticleTag>,
+    /// Author's name as printed (1–100 characters).
+    pub author_name: Option<String>,
+    /// URL slug; fixed once readers could see the article.
+    pub slug: Option<String>,
+    /// Short text on cards (at most 500 characters).
+    pub excerpt: Option<String>,
+    /// Blocks in order; they replace the old ones.
+    pub blocks: Option<Vec<ArticleBlock>>,
+    /// Status. `published` and `scheduled` need at least one block.
+    pub status: Option<ArticleStatus>,
+    /// When a `scheduled` article appears (RFC 3339, in the future). Only with
+    /// `"status": "scheduled"`.
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    #[schema(value_type = Option<String>, format = DateTime)]
+    pub published_at: Option<time::OffsetDateTime>,
+}
+
+impl ArticlePatch {
+    /// Names of the fields to change, for the audit log.
+    pub fn changed(&self) -> Vec<&'static str> {
+        let fields = [
+            ("title", self.title.is_some()),
+            ("tag", self.tag.is_some()),
+            ("authorName", self.author_name.is_some()),
+            ("slug", self.slug.is_some()),
+            ("excerpt", self.excerpt.is_some()),
+            ("blocks", self.blocks.is_some()),
+            ("status", self.status.is_some()),
+            ("publishedAt", self.published_at.is_some()),
+        ];
+        fields
+            .into_iter()
+            .filter_map(|(name, set)| set.then_some(name))
+            .collect()
+    }
+}
+
+/// Changes to articles (admin module), on the caller's transaction like [`CourseEditor`].
+#[async_trait::async_trait]
+pub trait ArticleEditor: Send + Sync + 'static {
+    /// Creates a draft article and returns its id.
+    async fn create_article(&self, conn: &mut PgConnection, new: &ArticleDraft) -> ApiResult<Uuid>;
+    /// Changes an article.
+    async fn update_article(
+        &self,
+        conn: &mut PgConnection,
+        id: Uuid,
+        patch: &ArticlePatch,
+    ) -> ApiResult<()>;
 }
 
 /// Author card of a course.

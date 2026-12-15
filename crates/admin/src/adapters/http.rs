@@ -12,8 +12,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use billing::app::{BillingAdmin, RefundGateway};
 use billing::domain::OrderStatus;
-use catalog::app::{CatalogAdmin, CatalogQueries, CourseEditor};
-use catalog::domain::{ArticleStatus, ArticleTag};
+use catalog::app::{ArticleEditor, CatalogAdmin, CatalogQueries, CourseEditor};
 use certificates::app::CertificatesAdmin;
 use community::app::CommunityModeration;
 use learning::app::{LearningQueries, LessonVerification};
@@ -31,7 +30,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{courses, exams, payments, progress, users};
+use super::{articles, courses, exams, payments, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -58,6 +57,8 @@ pub struct AdminPorts {
     pub verification: Arc<dyn LessonVerification>,
     /// Course editing.
     pub course_editor: Arc<dyn CourseEditor>,
+    /// Article editing.
+    pub article_editor: Arc<dyn ArticleEditor>,
     /// Exams with answer keys.
     pub assessment: Arc<dyn AssessmentAdmin>,
     /// Quiz and exam editing.
@@ -166,8 +167,8 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(exams::add_question))
         .routes(routes!(exams::update_question, exams::delete_question))
         .routes(routes!(exams::order_questions))
-        .routes(routes!(list_articles, create_article))
-        .routes(routes!(update_article))
+        .routes(routes!(articles::list_articles, articles::create_article))
+        .routes(routes!(articles::article_detail, articles::update_article))
         .routes(routes!(payments::list_payments))
         .routes(routes!(payments::payment_stats))
         .routes(routes!(payments::payment_detail))
@@ -221,10 +222,6 @@ pub(super) fn clean_reason(reason: &str) -> Result<String, ApiError> {
         ));
     }
     Ok(reason.to_owned())
-}
-
-fn not_built(what: &str) -> ApiError {
-    ApiError::NotImplemented(format!("{what} is not built yet"))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -336,91 +333,6 @@ async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResu
             .collect(),
         recent_events,
     }))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Articles
-
-/// An article in the admin list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminArticle {
-    /// Id.
-    pub id: Uuid,
-    /// Slug.
-    pub slug: String,
-    /// Title.
-    pub title: String,
-    /// Tag.
-    pub tag: ArticleTag,
-    /// Author's name as printed.
-    pub author_name: String,
-    /// Status.
-    pub status: ArticleStatus,
-    /// Views; `null` (not counted in Phase 1).
-    pub views: Option<i64>,
-    /// Publication time (RFC 3339), if set.
-    pub published_at: Option<String>,
-}
-
-/// Every article (all statuses), newest first.
-#[utoipa::path(
-    get, path = "/api/v1/admin/articles", tag = "admin",
-    security(("bearer" = [])),
-    responses(
-        (status = 200, description = "Articles", body = Vec<AdminArticle>),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn list_articles(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-) -> ApiResult<Json<Vec<AdminArticle>>> {
-    let rows = state.ports.catalog.admin_articles().await?;
-    Ok(Json(
-        rows.into_iter()
-            .map(|a| AdminArticle {
-                id: a.id,
-                slug: a.slug,
-                title: a.title,
-                tag: a.tag,
-                author_name: a.author_name,
-                status: a.status,
-                views: None,
-                published_at: a.published_at.map(rfc3339),
-            })
-            .collect(),
-    ))
-}
-
-/// Creates an article. Not built yet: answers 501.
-#[utoipa::path(
-    post, path = "/api/v1/admin/articles", tag = "admin",
-    security(("bearer" = [])),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Not built yet", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn create_article(_admin: AdminUser) -> ApiResult<StatusCode> {
-    Err(not_built("article editing"))
-}
-
-/// Changes an article. Not built yet: answers 501.
-#[utoipa::path(
-    patch, path = "/api/v1/admin/articles/{id}", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Article id")),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Not built yet", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn update_article(_admin: AdminUser, ApiPath(_id): ApiPath<Uuid>) -> ApiResult<StatusCode> {
-    Err(not_built("article editing"))
 }
 
 // ---------------------------------------------------------------------------------------------

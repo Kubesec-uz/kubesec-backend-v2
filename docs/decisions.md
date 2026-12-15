@@ -536,3 +536,12 @@ subscription, the `payment.refunded` event and the audit row are one transaction
 as a refund reported by a webhook. Only full refunds. — The brief asks for "refund only in sandbox
 mode". — Implement `RefundGateway` for Payme or Click when their documentation for it is available, and
 choose it in `core-api`'s `admin_state`.
+
+### D-54
+DECISION (overnight) — Article editing. The design has an article editor, so articles are part of "every
+admin screen" although the brief does not name them. An article starts as a draft; `published` shows it
+at once, `scheduled` needs a `publishedAt` in the future, and both need some text. No job flips the
+status: readers see a scheduled article when its time has come, and the admin list then reports it as
+`published`. The first publication date survives an unpublish, and the slug is fixed once readers could
+see the article. The reading time is computed (200 words per minute, my choice). — Reuses the visibility
+rule of the public article list. — Change `publication` in the catalog module.

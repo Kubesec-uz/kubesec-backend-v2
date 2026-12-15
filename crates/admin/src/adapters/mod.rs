@@ -1,3 +1,4 @@
+pub(crate) mod articles;
 pub(crate) mod courses;
 pub(crate) mod db;
 pub(crate) mod exams;

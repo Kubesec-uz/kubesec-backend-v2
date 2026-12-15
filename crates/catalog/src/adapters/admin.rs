@@ -1,12 +1,16 @@
 //! Catalog administration reads.
 
 use platform::vocab::decode;
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::db::PgCatalog;
 use super::edit::content_from;
-use crate::app::{AdminArticleRow, AdminCourseRow, AdminLessonRow, CatalogAdmin, CourseTexts};
-use crate::domain::ContentStatus;
+use crate::app::{
+    AdminArticleDetailRow, AdminArticleRow, AdminCourseRow, AdminLessonRow, CatalogAdmin,
+    CourseTexts,
+};
+use crate::domain::{ContentStatus, effective_article_status};
 
 #[async_trait::async_trait]
 impl CatalogAdmin for PgCatalog {
@@ -133,6 +137,7 @@ impl CatalogAdmin for PgCatalog {
     }
 
     async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>> {
+        let now = OffsetDateTime::now_utc();
         let rows = sqlx::query!(
             r#"
             SELECT id, slug, title, tag, author_name, status, published_at
@@ -150,10 +155,41 @@ impl CatalogAdmin for PgCatalog {
                     title: r.title,
                     tag: decode(&r.tag)?,
                     author_name: r.author_name,
-                    status: decode(&r.status)?,
+                    status: effective_article_status(decode(&r.status)?, r.published_at, now),
                     published_at: r.published_at,
                 })
             })
             .collect()
+    }
+
+    async fn admin_article(&self, id: Uuid) -> anyhow::Result<Option<AdminArticleDetailRow>> {
+        let row = sqlx::query!(
+            r#"
+            SELECT id, slug, title, tag, author_name, status, published_at, excerpt, blocks,
+                   read_minutes
+            FROM catalog.articles WHERE id = $1
+            "#,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            let now = OffsetDateTime::now_utc();
+            Ok(AdminArticleDetailRow {
+                article: AdminArticleRow {
+                    id: r.id,
+                    slug: r.slug,
+                    title: r.title,
+                    tag: decode(&r.tag)?,
+                    author_name: r.author_name,
+                    status: effective_article_status(decode(&r.status)?, r.published_at, now),
+                    published_at: r.published_at,
+                },
+                excerpt: r.excerpt,
+                blocks: serde_json::from_value(r.blocks)?,
+                read_minutes: r.read_minutes,
+            })
+        })
+        .transpose()
     }
 }
