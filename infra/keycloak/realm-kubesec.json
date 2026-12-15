@@ -115,6 +115,41 @@
           }
         }
       ]
+    },
+    {
+      "clientId": "kubesec-core-api",
+      "name": "KubeSec core-api",
+      "description": "Service account of core-api: invites users, sets roles, ends sessions (admin module). No login flow.",
+      "enabled": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "${KUBESEC_KC_SERVICE_CLIENT_SECRET}",
+      "protocol": "openid-connect",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": true,
+      "fullScopeAllowed": false,
+      "defaultClientScopes": ["basic", "roles", "kc-admin-api"]
     }
-  ]
+  ],
+  "clientScopeMappings": {
+    "realm-management": [
+      { "client": "kubesec-core-api", "roles": ["manage-users", "view-users"] }
+    ]
+  },
+  "users": [
+    {
+      "username": "service-account-kubesec-core-api",
+      "enabled": true,
+      "serviceAccountClientId": "kubesec-core-api",
+      "clientRoles": { "realm-management": ["manage-users", "view-users"] }
+    }
+  ],
+  "smtpServer": {
+    "host": "${KUBESEC_KC_SMTP_HOST}",
+    "port": "${KUBESEC_KC_SMTP_PORT}",
+    "from": "${KUBESEC_KC_SMTP_FROM}",
+    "fromDisplayName": "KubeSec.uz"
+  }
 }

@@ -16,10 +16,14 @@ anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
 futures.workspace = true
+reqwest = { workspace = true, features = ["form", "query"] }
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
+thiserror.workspace = true
 time.workspace = true
+tokio.workspace = true
 tracing.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
@@ -27,4 +31,3 @@ uuid.workspace = true
 
 [dev-dependencies]
 platform = { workspace = true, features = ["test-support"] }
-tokio.workspace = true

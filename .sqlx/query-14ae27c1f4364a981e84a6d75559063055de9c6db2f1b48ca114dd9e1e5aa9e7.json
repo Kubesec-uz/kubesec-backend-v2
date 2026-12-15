@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE admin.audit_log\n         SET outcome = $2, finished_at = now(), target = coalesce($3, target)\n         WHERE id = $1 AND outcome = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "14ae27c1f4364a981e84a6d75559063055de9c6db2f1b48ca114dd9e1e5aa9e7"
+}

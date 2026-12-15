@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use accounts::app::{AccountsQueries, UserRegistered};
+use accounts::domain::AccountStatus;
 use assessment::app::ExamPassed;
 use billing::app::{PaymentRefunded, PaymentSucceeded};
 use catalog::app::CatalogQueries;
@@ -328,7 +329,7 @@ impl NotifyConsumer {
         .await?;
         if let Some(notification_id) = inserted
             && let Some(profile) = &profile
-            && !profile.blocked
+            && profile.status != AccountStatus::Blocked
             && let Some(to) = profile.email.as_deref().filter(|a| a.contains('@'))
             && wants_email(&mut tx, user, kind).await?
         {

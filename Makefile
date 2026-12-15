@@ -70,8 +70,9 @@ test-integration: ## Integration tests only (testcontainers: PostgreSQL, Redis)
 	$(CARGO) test --workspace --all-features --test '*'
 
 .PHONY: test-keycloak
-test-keycloak: .env ## Decode a real token from the compose Keycloak (needs `make up`)
+test-keycloak: .env ## Tokens and the Admin API of the compose Keycloak (needs `make up`)
 	@$(LOAD_ENV) $(CARGO) test -p platform --test it keycloak_live:: -- --ignored
+	@$(LOAD_ENV) $(CARGO) test -p accounts --lib real_keycloak -- --ignored
 
 .PHONY: test-clean
 test-clean: ## Remove the reusable test containers

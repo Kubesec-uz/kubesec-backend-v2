@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts.profiles SET invited_at = NULL WHERE id = $1 AND invited_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ac8db024a020a481f973f51e79275d8658059c8842f273adff02735744788cba"
+}

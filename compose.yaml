@@ -68,6 +68,10 @@ services:
       KUBESEC_WEB_URL: ${KUBESEC_WEB_URL:-http://localhost:3000}
       KUBESEC_ADMIN_URL: ${KUBESEC_ADMIN_URL:-http://localhost:3001}
       KUBESEC_KC_ADMIN_CLIENT_SECRET: ${KUBESEC_KC_ADMIN_CLIENT_SECRET:?set KUBESEC_KC_ADMIN_CLIENT_SECRET in .env}
+      KUBESEC_KC_SERVICE_CLIENT_SECRET: ${KUBESEC_KC_SERVICE_CLIENT_SECRET:?set KUBESEC_KC_SERVICE_CLIENT_SECRET in .env}
+      KUBESEC_KC_SMTP_HOST: mailpit
+      KUBESEC_KC_SMTP_PORT: "1025"
+      KUBESEC_KC_SMTP_FROM: no-reply@kubesec.example
     ports:
       - "127.0.0.1:${KUBESEC_KEYCLOAK_PORT:-8081}:8080"
     volumes:
@@ -109,6 +113,8 @@ services:
       KUBESEC_REDIS_URL: redis://:${REDIS_PASSWORD}@redis:6379
       KUBESEC_AUTH_ISSUER: http://127.0.0.1:${KUBESEC_KEYCLOAK_PORT:-8081}/realms/kubesec
       KUBESEC_AUTH_JWKS_URL: http://keycloak:8080/realms/kubesec/protocol/openid-connect/certs
+      KUBESEC_KEYCLOAK_URL: http://keycloak:8080
+      KUBESEC_KEYCLOAK_CLIENT_SECRET: ${KUBESEC_KC_SERVICE_CLIENT_SECRET}
       KUBESEC_SMTP_URL: smtp://mailpit:1025
       KUBESEC_S3_ENDPOINT: http://minio:9000
       KUBESEC_S3_PUBLIC_ENDPOINT: http://127.0.0.1:${KUBESEC_MINIO_PORT:-9000}

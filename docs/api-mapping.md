@@ -75,7 +75,10 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `overview.ts` → `overviewStats` | `GET /admin/overview` | `{ users, activeSubscriptions, revenueTiyin30d, labSessions: null }` | admin (reads via `app` traits) | `delta` → Q18 |
 | `overview.ts` → `signupBars` | `GET /admin/overview` → `signupsByMonth` | `{ month, count }[]` (12) | admin | |
 | `overview.ts` → `recentEvents` | `GET /admin/overview` → `recentEvents` | `{ kind: "payment"\|"lab"\|"content", text, at }[]` | admin | Phase 1: the 10 latest paid orders only (D-44) |
-| `users.ts` → `AdminUser` | `GET /admin/users?q=&plan=&status=&cursor=` | `Page<AdminUser { id, displayName, email\|null, plan, status: "active"\|"blocked", registeredAt }>` | admin → accounts, billing | `invited` → Q19 |
+| `users.ts` → `AdminUser` | `GET /admin/users?q=&plan=&status=&cursor=` | `Page<AdminUser { id, displayName, email\|null, plan, status: "active"\|"blocked"\|"invited", registeredAt }>` | admin → accounts, billing | `invited` until the first sign-in (Q19, D-50) |
+| (added) create and invite | `POST /admin/users` `{ email, firstName, lastName, roles[] }`, `POST /admin/users/{id}/invite` (send again) | `201 { id, inviteSent }`, `204` | admin → accounts → Keycloak | Roles: `teacher`, `content-editor`, `lab-operator`, `support`, `kubesec-admin`. `409` when the e-mail is taken, `503` without Keycloak |
+| (added) account page | `GET /admin/users/{id}` | `AdminUserDetail { …AdminUser, headline, city, invitedAt\|null, blockedAt\|null, blockedReason\|null, identity: { emailVerified, enabled, twoFactor, roles[], sessions[] }\|null, learning: { courses, coursesCompleted, labsCompleted }, payments: AdminPayment[] }` | admin → accounts, billing, learning, Keycloak | `identity` is `null` when Keycloak is off or down |
+| (added) roles, reset link, sessions | `PUT /admin/users/{id}/roles` `{ roles[] }`, `POST /admin/users/{id}/reset-password`, `DELETE /admin/users/{id}/sessions` | `204` | admin → accounts → Keycloak | Audited (D-50) |
 | `users.ts` → block/unblock (implicit) | `POST /admin/users/{id}/block` `{ reason }`, `POST /admin/users/{id}/unblock` | `204` | admin → accounts | Audited; admins cannot block themselves |
 | `courses.ts` → `AdminCourse` | `GET /admin/courses?status=&cursor=` | `Page<AdminCourse { id, slug, title, code, level: 1\|2\|3, students, status: "draft"\|"review"\|"published", updatedAt }>` | admin → catalog, learning | Q20 (level strings) |
 | `course-editor.ts` → `courseEditor` | `GET /admin/courses/{id}`, `POST /admin/courses`, `PATCH /admin/courses/{id}` | `AdminCourseDetail { …AdminCourse, plan, description, modules: { id, title, lessons: { id, title, kind }[] }[] }` | admin → catalog | `price` → Q21; lesson kind `test` → `quiz` (Q22). `POST`/`PATCH` answer 501 (not built, D-44) |
@@ -86,7 +89,7 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `labs.ts` → pools, templates, sessions | `GET /admin/labs` | — | lab-orchestrator | Out of scope; answers `501` with problem+json |
 | `settings.ts` → `platformSettings`, `integrations`, `securityOptions` | `GET /admin/settings` | `{ name, supportEmail\|null, integrations: { key, enabled }[], security: { key, enabled }[] }` | admin | Read-only from config in Phase 1 (Q25). Integration keys: `payme`, `click`, `smtp`, `objectStorage`, `telegram`; security keys: `auditLog`, `ipAllowlist` (admin 2FA is Keycloak's, not reported) |
 | `settings.ts` → `roles` (member counts) | — | — | Keycloak | Q26 |
-| (spec §9) audit log | `GET /admin/audit?cursor=&limit=` | `Page<{ id, actorId, action, target, at, details }>` | admin | Every admin mutation writes one row |
+| (spec §9) audit log | `GET /admin/audit?cursor=&limit=` | `Page<{ id, actorId, action, target, at, outcome: "pending"\|"done"\|"failed", details }>` | admin | Every admin mutation writes one row; `pending` and `failed` only occur for actions in Keycloak or at a payment provider (D-50) |
 | (added) single-lesson override | `POST /admin/users/{id}/lessons/{lessonId}/complete` `{ reason }` | `204` | admin → learning | Audited; `409` when the lesson already counts (D-47) |
 | (added) moderation and revocation | `POST /admin/certificates/{id}/revoke` `{ reason }`, `POST /admin/threads/{id}/hide`, `POST /admin/comments/{id}/hide` | `204` | admin → certificates, community | Audited (D-43, D-44) |
 
@@ -146,8 +149,8 @@ Each item says what the mock and the spec say, what the API does now (decided ov
     maps `kubesec-admin` → "Super admin", `content-editor` → "Kontent muharriri", etc. OK?
 18. **Q18 — overview `delta`.** No analytics period comparison exists. API returns current values
     only. Which period should deltas compare?
-19. **Q19 — `UserStatus "invited"`.** No invitation flow exists in the spec (team plan seats?).
-    API status is `active | blocked`. Is "invited" for team seats? Then it belongs to billing.
+19. **Q19 — `UserStatus "invited"`.** *Answered by the second overnight brief:* admins create accounts
+    with an invitation; `invited` until the first sign-in (D-50).
 20. **Q20 — `CourseLevel`.** Web uses `1 | 2 | 3`, admin uses `"beginner" | "intermediate" |
     "advanced"`. API: integer `1–3`. *Change the admin mock.*
 21. **Q21 — per-course `price`** in the course editor vs spec §4.5 "plan entitlements live in billing"

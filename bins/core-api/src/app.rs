@@ -22,6 +22,8 @@ pub struct Deps {
     pub auth: Authenticator,
     /// Shared settings.
     pub config: Config,
+    /// Keycloak Admin API settings; `None` turns user management off.
+    pub keycloak: Option<accounts::identity::KeycloakConfig>,
     /// Payment provider settings.
     pub billing: billing::config::BillingConfig,
     /// Support address shown on the admin settings page (`KUBESEC_SUPPORT_EMAIL`).
@@ -115,16 +117,24 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
             )),
         )
-        .merge(admin::router().with_state(admin_state(deps))))
+        .merge(admin::router().with_state(admin_state(deps)?)))
 }
 
 /// The admin module over the other modules' admin traits.
-fn admin_state(deps: &Deps) -> admin::AdminState {
+fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     let pool = &deps.pool;
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
     let learning = learning::PgLearning::new(pool.clone());
+    let identity = match &deps.keycloak {
+        Some(config) => {
+            let keycloak = accounts::identity::KeycloakAdmin::new(config.clone())?;
+            Some(Arc::new(keycloak) as Arc<dyn accounts::identity::IdentityAdmin>)
+        }
+        None => None,
+    };
     let ports = admin::AdminPorts {
+        identity,
         accounts: Arc::new(accounts.clone()),
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
@@ -143,7 +153,11 @@ fn admin_state(deps: &Deps) -> admin::AdminState {
         deps.smtp_configured,
         deps.config.s3.is_some(),
     );
-    admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
+    Ok(admin::AdminState::new(
+        admin::PgAdmin::new(pool.clone()),
+        ports,
+        settings,
+    ))
 }
 
 /// The token verifier plus the checks every authenticated request passes (blocked accounts).

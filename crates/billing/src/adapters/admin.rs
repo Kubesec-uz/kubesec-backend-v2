@@ -7,6 +7,32 @@ use super::db::PgBilling;
 use crate::app::{BillingAdmin, BillingStats, OrderSummary};
 use crate::domain::OrderStatus;
 
+struct SummaryRow {
+    id: Uuid,
+    user_id: Uuid,
+    plan: String,
+    period: String,
+    provider: String,
+    amount_tiyin: i64,
+    status: String,
+    created_at: time::OffsetDateTime,
+}
+
+impl SummaryRow {
+    fn into_summary(self) -> anyhow::Result<OrderSummary> {
+        Ok(OrderSummary {
+            id: self.id,
+            user_id: self.user_id,
+            plan: decode(&self.plan)?,
+            period: decode(&self.period)?,
+            provider: decode(&self.provider)?,
+            amount_tiyin: self.amount_tiyin,
+            status: decode(&self.status)?,
+            created_at: self.created_at,
+        })
+    }
+}
+
 #[async_trait::async_trait]
 impl BillingAdmin for PgBilling {
     async fn orders(
@@ -15,7 +41,8 @@ impl BillingAdmin for PgBilling {
         before: Option<Uuid>,
         fetch: i64,
     ) -> anyhow::Result<Vec<OrderSummary>> {
-        let rows = sqlx::query!(
+        let rows = sqlx::query_as!(
+            SummaryRow,
             r#"
             SELECT id, user_id, plan, period, provider, amount_tiyin, status, created_at
             FROM billing.orders
@@ -29,20 +56,24 @@ impl BillingAdmin for PgBilling {
         )
         .fetch_all(&self.pool)
         .await?;
-        rows.into_iter()
-            .map(|r| {
-                Ok(OrderSummary {
-                    id: r.id,
-                    user_id: r.user_id,
-                    plan: decode(&r.plan)?,
-                    period: decode(&r.period)?,
-                    provider: decode(&r.provider)?,
-                    amount_tiyin: r.amount_tiyin,
-                    status: decode(&r.status)?,
-                    created_at: r.created_at,
-                })
-            })
-            .collect()
+        rows.into_iter().map(SummaryRow::into_summary).collect()
+    }
+
+    async fn orders_of(&self, user: Uuid, limit: i64) -> anyhow::Result<Vec<OrderSummary>> {
+        let rows = sqlx::query_as!(
+            SummaryRow,
+            r#"
+            SELECT id, user_id, plan, period, provider, amount_tiyin, status, created_at
+            FROM billing.orders WHERE user_id = $1
+            ORDER BY id DESC
+            LIMIT $2
+            "#,
+            user,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter().map(SummaryRow::into_summary).collect()
     }
 
     async fn stats(&self) -> anyhow::Result<BillingStats> {

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, actor_id, action, target, details, at\n            FROM admin.audit_log\n            WHERE ($1::uuid IS NULL OR id < $1)\n            ORDER BY id DESC\n            LIMIT $2\n            ",
+  "query": "\n            SELECT id, actor_id, action, target, details, at, outcome\n            FROM admin.audit_log\n            WHERE ($1::uuid IS NULL OR id < $1)\n            ORDER BY id DESC\n            LIMIT $2\n            ",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "at"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "outcome",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "admin.audit_log",
+            "name": "outcome"
+          }
+        }
       }
     ],
     "parameters": {
@@ -82,8 +93,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "f180b4321abd182845d633b3cacb5baff650b5e391aa321c6607561a3da41a26"
+  "hash": "02bafe36a9905952a041f0720125adf89df1dd995bcdb005c07d3bbec3e440cf"
 }

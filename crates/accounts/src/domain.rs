@@ -14,6 +14,29 @@ platform::string_enum! {
     }
 }
 
+platform::string_enum! {
+    /// Account status as the admin sees it.
+    pub enum AccountStatus {
+        /// Has signed in and may do so.
+        Active = "active",
+        /// Blocked by an administrator (also when the invitation is still open).
+        Blocked = "blocked",
+        /// Invited by an administrator, not signed in yet.
+        Invited = "invited",
+    }
+}
+
+impl AccountStatus {
+    /// The status that follows from the two facts stored about an account.
+    pub fn of(blocked: bool, invited: bool) -> Self {
+        match (blocked, invited) {
+            (true, _) => Self::Blocked,
+            (false, true) => Self::Invited,
+            (false, false) => Self::Active,
+        }
+    }
+}
+
 /// Longest display name.
 pub const DISPLAY_NAME_MAX: usize = 80;
 /// Longest headline.

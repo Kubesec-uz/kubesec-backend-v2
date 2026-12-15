@@ -470,3 +470,23 @@ one database. Tests (`crates/admin/tests/it/atomicity.rs`): a failing audit inse
 mutation; a connection lost, and a process killed with SIGKILL, between the change and the audit row
 leave neither. All three fail when the change runs on its own connection. — No audit row can be lost. —
 If a module gets its own database, write the audit entry through that module's outbox instead.
+
+### D-50
+DECISION (overnight) — User management. Sign-in, roles and sessions stay in Keycloak; core-api reaches
+them through the port `accounts::identity::IdentityAdmin` (Keycloak Admin API, service account of the
+confidential client `kubesec-core-api` with only `manage-users` and `view-users`). Without
+`KUBESEC_KEYCLOAK_CLIENT_SECRET` these endpoints answer 503 and everything else works.
+*Audit:* Keycloak cannot join our database transaction (D-49), so such an action writes its audit row
+first, as `pending`, and settles it as `done` or `failed` afterwards; a row that stays `pending` means
+the process died in between and somebody has to look. Nothing can happen in Keycloak without a row.
+Where our database changes too (a new account), that change and the settling are one transaction.
+*Invitations:* `POST /admin/users` creates the account without a password, stores an `invited` profile
+and e-mails a link (valid 3 days) to confirm the address and choose a password; admins never see or set
+passwords. The first API call with the person's token accepts the invitation and emits
+`user.registered`. If the process died after Keycloak created the account, repeating the request
+finishes it: an existing account without a profile is taken over. That account may also be somebody who
+registered and never opened the site; this is safe because the realm requires a confirmed address and
+the link replaces the password. *Block* stays in our database (it works at once, also for tokens already
+issued); "end sessions" stops new tokens, so access lasts at most the 5-minute token life. An admin
+cannot take away their own admin role. — Follows spec §4.5 (identity is in Keycloak) and D-49. — Another
+identity provider is another implementation of the trait.

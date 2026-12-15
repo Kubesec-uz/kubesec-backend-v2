@@ -1,7 +1,11 @@
 //! Shared fixtures: the admin router over every module, accounts, orders, the audit log.
 
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
 
+use accounts::identity::{
+    Identity, IdentityAdmin, IdentityError, IdentitySession, LinkPurpose, NewIdentity, Role,
+};
 use admin::{AdminPorts, AdminSettings, AdminState, PgAdmin};
 use axum::http::Method;
 use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
@@ -11,19 +15,121 @@ use uuid::Uuid;
 
 pub const ADMIN_ROLE: &str = "kubesec-admin";
 
+/// An identity provider in memory. `down` makes every call fail, `mail_down` only the links.
+#[derive(Debug, Default)]
+pub struct FakeIdentity {
+    pub accounts: Mutex<HashMap<Uuid, (String, Vec<Role>)>>,
+    pub links: Mutex<Vec<(Uuid, LinkPurpose)>>,
+    pub ended: Mutex<Vec<Uuid>>,
+    pub down: Mutex<bool>,
+    pub mail_down: Mutex<bool>,
+}
+
+impl FakeIdentity {
+    pub fn add(&self, id: Uuid, email: &str, roles: &[Role]) {
+        let account = (email.to_owned(), roles.to_vec());
+        self.accounts.lock().unwrap().insert(id, account);
+    }
+
+    pub fn roles(&self, id: Uuid) -> Vec<Role> {
+        self.accounts.lock().unwrap()[&id].1.clone()
+    }
+
+    fn up(&self) -> Result<(), IdentityError> {
+        if *self.down.lock().unwrap() {
+            return Err(outage());
+        }
+        Ok(())
+    }
+
+    fn known(&self, id: Uuid) -> Result<(), IdentityError> {
+        self.up()?;
+        if self.accounts.lock().unwrap().contains_key(&id) {
+            return Ok(());
+        }
+        Err(IdentityError::NotFound)
+    }
+}
+
+fn outage() -> IdentityError {
+    IdentityError::Unavailable(std::io::Error::other("down").into())
+}
+
+#[async_trait::async_trait]
+impl IdentityAdmin for FakeIdentity {
+    async fn create(&self, new: &NewIdentity) -> Result<Uuid, IdentityError> {
+        if self.find_by_email(&new.email).await?.is_some() {
+            return Err(IdentityError::EmailTaken);
+        }
+        let id = Uuid::now_v7();
+        self.add(id, &new.email, &[]);
+        Ok(id)
+    }
+
+    async fn find_by_email(&self, email: &str) -> Result<Option<Uuid>, IdentityError> {
+        self.up()?;
+        let accounts = self.accounts.lock().unwrap();
+        Ok(accounts
+            .iter()
+            .find(|(_, (e, _))| e == email)
+            .map(|(id, _)| *id))
+    }
+
+    async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError> {
+        self.known(id)?;
+        let now = time::OffsetDateTime::UNIX_EPOCH;
+        Ok(Identity {
+            id,
+            email_verified: true,
+            enabled: true,
+            two_factor: false,
+            roles: self.roles(id),
+            sessions: vec![IdentitySession {
+                ip_address: Some("192.0.2.1".to_owned()),
+                started_at: now,
+                last_access_at: now,
+                clients: vec!["kubesec-web".to_owned()],
+            }],
+        })
+    }
+
+    async fn set_roles(&self, id: Uuid, roles: &[Role]) -> Result<(), IdentityError> {
+        self.known(id)?;
+        self.accounts.lock().unwrap().get_mut(&id).unwrap().1 = roles.to_vec();
+        Ok(())
+    }
+
+    async fn end_sessions(&self, id: Uuid) -> Result<(), IdentityError> {
+        self.known(id)?;
+        self.ended.lock().unwrap().push(id);
+        Ok(())
+    }
+
+    async fn send_link(&self, id: Uuid, purpose: LinkPurpose) -> Result<(), IdentityError> {
+        self.known(id)?;
+        if *self.mail_down.lock().unwrap() {
+            return Err(outage());
+        }
+        self.links.lock().unwrap().push((id, purpose));
+        Ok(())
+    }
+}
+
 pub struct Ctx {
     pub db: TestDb,
     pub issuer: TestIssuer,
     pub client: TestClient,
     pub admin: Uuid,
+    pub identity: Arc<FakeIdentity>,
 }
 
 /// The admin router over every module on `pool`, with the issuer it trusts.
-pub fn app(pool: &PgPool) -> (TestIssuer, TestClient) {
+pub fn app(pool: &PgPool, identity: Option<Arc<dyn IdentityAdmin>>) -> (TestIssuer, TestClient) {
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
     let learning = learning::PgLearning::new(pool.clone());
     let ports = AdminPorts {
+        identity,
         accounts: Arc::new(accounts.clone()),
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
@@ -55,13 +161,15 @@ pub async fn setup() -> Ctx {
         &admin::MIGRATOR,
     ])
     .await;
-    let (issuer, client) = app(&db.pool);
+    let identity = Arc::new(FakeIdentity::default());
+    let (issuer, client) = app(&db.pool, Some(identity.clone()));
     let admin = Uuid::now_v7();
     Ctx {
         db,
         issuer,
         client,
         admin,
+        identity,
     }
 }
 
@@ -77,6 +185,12 @@ impl Ctx {
     pub async fn post(&self, uri: &str, body: Option<Value>) -> TestResponse {
         self.client
             .json(Method::POST, uri, Some(&self.token()), body)
+            .await
+    }
+
+    pub async fn send(&self, method: Method, uri: &str, body: Option<Value>) -> TestResponse {
+        self.client
+            .json(method, uri, Some(&self.token()), body)
             .await
     }
 }
@@ -138,6 +252,14 @@ pub async fn cancelled_order(pool: &PgPool, user: Uuid) {
 
 pub async fn audit_actions(pool: &PgPool) -> Vec<(String, String)> {
     sqlx::query_as::<_, (String, String)>("SELECT action, target FROM admin.audit_log ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}
+
+/// Action, target and outcome of every audit entry.
+pub async fn audit_outcomes(pool: &PgPool) -> Vec<(String, String, String)> {
+    sqlx::query_as("SELECT action, target, outcome FROM admin.audit_log ORDER BY id")
         .fetch_all(pool)
         .await
         .unwrap()

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, email, display_name, headline, city, github_username, skills, locale,\n                   profile_public, created_at\n            FROM accounts.profiles WHERE id = $1\n            ",
+  "query": "\n            SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS \"blocked!\",\n                   invited_at IS NOT NULL AS \"invited!\", profile_public, created_at\n            FROM accounts.profiles WHERE id = ANY($1)\n            ",
   "describe": {
     "columns": [
       {
@@ -16,17 +16,6 @@
       },
       {
         "ordinal": 1,
-        "name": "email",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "accounts.profiles",
-            "name": "email"
-          }
-        }
-      },
-      {
-        "ordinal": 2,
         "name": "display_name",
         "type_info": "Text",
         "origin": {
@@ -37,51 +26,18 @@
         }
       },
       {
+        "ordinal": 2,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "email"
+          }
+        }
+      },
+      {
         "ordinal": 3,
-        "name": "headline",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "accounts.profiles",
-            "name": "headline"
-          }
-        }
-      },
-      {
-        "ordinal": 4,
-        "name": "city",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "accounts.profiles",
-            "name": "city"
-          }
-        }
-      },
-      {
-        "ordinal": 5,
-        "name": "github_username",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "accounts.profiles",
-            "name": "github_username"
-          }
-        }
-      },
-      {
-        "ordinal": 6,
-        "name": "skills",
-        "type_info": "TextArray",
-        "origin": {
-          "Table": {
-            "table": "accounts.profiles",
-            "name": "skills"
-          }
-        }
-      },
-      {
-        "ordinal": 7,
         "name": "locale",
         "type_info": "Text",
         "origin": {
@@ -92,7 +48,19 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 4,
+        "name": "blocked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "invited!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
         "name": "profile_public",
         "type_info": "Bool",
         "origin": {
@@ -103,7 +71,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -116,21 +84,19 @@
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "UuidArray"
       ]
     },
     "nullable": [
       false,
-      true,
       false,
       true,
-      true,
-      true,
       false,
-      false,
+      null,
+      null,
       false,
       false
     ]
   },
-  "hash": "f0770cc8af2a06f743193d12b04283cc5ceb5f075cb0f68c8b31e69fc0649e8c"
+  "hash": "12de3574da276ee1b021b61885c36c958869f7583af1935ca9b9793c41442753"
 }

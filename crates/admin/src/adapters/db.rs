@@ -19,6 +19,15 @@ pub struct AuditRow {
     pub details: serde_json::Value,
     /// When.
     pub at: OffsetDateTime,
+    /// `done`, or for actions outside the database also `pending` and `failed`.
+    pub outcome: String,
+}
+
+/// How an action outside the database ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Outcome {
+    Done,
+    Failed,
 }
 
 /// Storage of the admin module.
@@ -65,6 +74,76 @@ impl AuditTx {
     }
 }
 
+/// The committed `pending` audit entry of an action outside the database. If the process dies
+/// before it is settled, the entry stays `pending`: somebody has to check the other system.
+#[derive(Debug)]
+#[must_use = "settle the entry once the outcome is known"]
+pub(crate) struct AuditIntent {
+    id: Uuid,
+    pool: PgPool,
+}
+
+impl AuditIntent {
+    /// Stores the outcome.
+    pub(crate) async fn settle(self, outcome: Outcome) -> anyhow::Result<()> {
+        let mut conn = self.pool.acquire().await?;
+        settle(&mut conn, self.id, outcome, None).await
+    }
+
+    /// Opens the transaction of the change in our database that follows the action. Committing it
+    /// also settles the entry as done.
+    pub(crate) async fn follow_up(self) -> anyhow::Result<FollowUpTx> {
+        Ok(FollowUpTx {
+            tx: self.pool.begin().await?,
+            id: self.id,
+        })
+    }
+}
+
+/// See [`AuditIntent::follow_up`].
+#[derive(Debug)]
+pub(crate) struct FollowUpTx {
+    tx: Transaction<'static, Postgres>,
+    id: Uuid,
+}
+
+impl FollowUpTx {
+    /// Connection of the transaction, for the module that makes the change.
+    pub(crate) fn conn(&mut self) -> &mut PgConnection {
+        &mut self.tx
+    }
+
+    /// Settles the audit entry as done, with a better target if one is known now, and commits.
+    pub(crate) async fn commit(mut self, target: Option<String>) -> anyhow::Result<()> {
+        settle(&mut self.tx, self.id, Outcome::Done, target).await?;
+        self.tx.commit().await?;
+        Ok(())
+    }
+}
+
+async fn settle(
+    conn: &mut PgConnection,
+    id: Uuid,
+    outcome: Outcome,
+    target: Option<String>,
+) -> anyhow::Result<()> {
+    let outcome = match outcome {
+        Outcome::Done => "done",
+        Outcome::Failed => "failed",
+    };
+    sqlx::query!(
+        "UPDATE admin.audit_log
+         SET outcome = $2, finished_at = now(), target = coalesce($3, target)
+         WHERE id = $1 AND outcome = 'pending'",
+        id,
+        outcome,
+        target
+    )
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
 impl PgAdmin {
     /// Storage over a pool.
     pub fn new(pool: PgPool) -> Self {
@@ -79,6 +158,32 @@ impl PgAdmin {
         })
     }
 
+    /// Commits a `pending` entry for an action outside the database that is about to start.
+    pub(crate) async fn intent(
+        &self,
+        actor: Uuid,
+        action: &str,
+        target: String,
+        details: serde_json::Value,
+    ) -> anyhow::Result<AuditIntent> {
+        let id = Uuid::now_v7();
+        sqlx::query!(
+            "INSERT INTO admin.audit_log (id, actor_id, action, target, details, outcome)
+             VALUES ($1, $2, $3, $4, $5, 'pending')",
+            id,
+            actor,
+            action,
+            target,
+            details
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(AuditIntent {
+            id,
+            pool: self.pool.clone(),
+        })
+    }
+
     /// Entries, newest first, older than `before`.
     pub async fn audit_page(
         &self,
@@ -88,7 +193,7 @@ impl PgAdmin {
         let rows = sqlx::query_as!(
             AuditRow,
             r#"
-            SELECT id, actor_id, action, target, details, at
+            SELECT id, actor_id, action, target, details, at, outcome
             FROM admin.audit_log
             WHERE ($1::uuid IS NULL OR id < $1)
             ORDER BY id DESC

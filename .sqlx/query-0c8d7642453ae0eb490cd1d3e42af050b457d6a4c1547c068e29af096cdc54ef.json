@@ -1,0 +1,151 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE accounts.profiles SET\n              display_name = coalesce($2, display_name),\n              headline = CASE WHEN $3 THEN $4 ELSE headline END,\n              city = CASE WHEN $5 THEN $6 ELSE city END,\n              github_username = CASE WHEN $7 THEN $8 ELSE github_username END,\n              skills = coalesce($9, skills),\n              updated_at = now()\n            WHERE id = $1\n            RETURNING id, email, display_name, headline, city, github_username, skills, locale,\n                      profile_public, created_at, invited_at IS NOT NULL AS \"invited!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "email",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "email"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "headline",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "headline"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "city",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "city"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "github_username",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "github_username"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "skills",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "skills"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "locale"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "profile_public",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "profile_public"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "invited!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Bool",
+        "Text",
+        "Bool",
+        "Text",
+        "Bool",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "0c8d7642453ae0eb490cd1d3e42af050b457d6a4c1547c068e29af096cdc54ef"
+}

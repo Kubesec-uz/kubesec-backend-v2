@@ -4,3 +4,4 @@
 mod api;
 mod atomicity;
 mod common;
+mod users;

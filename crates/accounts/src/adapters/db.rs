@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use crate::SCHEMA;
 use crate::app::{AccountsQueries, ProfileSummary, UserRegistered};
-use crate::domain::{Locale, initial_display_name};
+use crate::domain::{AccountStatus, Locale, initial_display_name};
 
 /// Accounts storage.
 #[derive(Debug, Clone)]
@@ -31,6 +31,8 @@ pub(crate) struct ProfileRow {
     pub locale: String,
     pub profile_public: bool,
     pub created_at: OffsetDateTime,
+    /// Created by an administrator; the person has not called the API yet.
+    pub invited: bool,
 }
 
 /// Profile changes; `None` keeps a field, `Some(None)` clears it.
@@ -54,7 +56,7 @@ impl PgAccounts {
             ProfileRow,
             r#"
             SELECT id, email, display_name, headline, city, github_username, skills, locale,
-                   profile_public, created_at
+                   profile_public, created_at, invited_at IS NOT NULL AS "invited!"
             FROM accounts.profiles WHERE id = $1
             "#,
             id
@@ -63,10 +65,12 @@ impl PgAccounts {
         .await?)
     }
 
-    /// The caller's profile, created on first use (emits `user.registered` once). Keeps the
+    /// The caller's profile, created on first use. An invited account has a profile already; its
+    /// first call accepts the invitation. Either way `user.registered` is emitted once. Keeps the
     /// stored e-mail in step with the token.
     pub(crate) async fn ensure_profile(&self, user: &AuthUser) -> anyhow::Result<ProfileRow> {
         if let Some(row) = self.find(user.id).await?
+            && !row.invited
             && (user.email.is_none() || row.email == user.email)
         {
             return Ok(row);
@@ -89,7 +93,16 @@ impl PgAccounts {
         )
         .fetch_one(&mut *tx)
         .await?;
-        if row.inserted {
+        // The upsert holds the row lock, so concurrent first calls accept one after the other.
+        let accepted = sqlx::query!(
+            "UPDATE accounts.profiles SET invited_at = NULL WHERE id = $1 AND invited_at IS NOT NULL",
+            user.id
+        )
+        .execute(&mut *tx)
+        .await?
+        .rows_affected()
+            == 1;
+        if row.inserted || accepted {
             enqueue(
                 &mut tx,
                 SCHEMA,
@@ -121,7 +134,7 @@ impl PgAccounts {
               updated_at = now()
             WHERE id = $1
             RETURNING id, email, display_name, headline, city, github_username, skills, locale,
-                      profile_public, created_at
+                      profile_public, created_at, invited_at IS NOT NULL AS "invited!"
             "#,
             id,
             c.display_name.as_deref(),
@@ -152,7 +165,7 @@ impl PgAccounts {
               updated_at = now()
             WHERE id = $1
             RETURNING id, email, display_name, headline, city, github_username, skills, locale,
-                      profile_public, created_at
+                      profile_public, created_at, invited_at IS NOT NULL AS "invited!"
             "#,
             id,
             locale.map(|l| l.as_str()),
@@ -180,6 +193,7 @@ pub(crate) struct SummaryRow {
     pub(crate) email: Option<String>,
     pub(crate) locale: String,
     pub(crate) blocked: bool,
+    pub(crate) invited: bool,
     pub(crate) profile_public: bool,
     pub(crate) created_at: OffsetDateTime,
 }
@@ -191,7 +205,7 @@ impl SummaryRow {
             display_name: self.display_name,
             email: self.email,
             locale: decode(&self.locale)?,
-            blocked: self.blocked,
+            status: AccountStatus::of(self.blocked, self.invited),
             profile_public: self.profile_public,
             joined_at: self.created_at,
         })
@@ -209,7 +223,7 @@ impl AccountsQueries for PgAccounts {
             SummaryRow,
             r#"
             SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS "blocked!",
-                   profile_public, created_at
+                   invited_at IS NOT NULL AS "invited!", profile_public, created_at
             FROM accounts.profiles WHERE id = ANY($1)
             "#,
             ids

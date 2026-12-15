@@ -1250,7 +1250,7 @@
             "description": "Status.",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/UserStatus"
+              "$ref": "#/components/schemas/AccountStatus"
             }
           },
           {
@@ -1308,6 +1308,158 @@
           },
           "422": {
             "description": "Invalid filter or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates an account in Keycloak and e-mails an invitation: the person confirms the address and\nchooses a password. The account is `invited` until its first sign-in. If an earlier attempt\nstopped half-way, repeating it finishes the job.",
+        "operationId": "create_user",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateUser"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedUser"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An account with this e-mail exists",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid e-mail or name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak is not configured or does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One account with its roles, sessions, learning totals and latest orders.",
+        "operationId": "user_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminUserDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1389,6 +1541,87 @@
           },
           "422": {
             "description": "Missing reason, or blocking yourself",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/invite": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sends the invitation again. The earlier link stays valid until it expires (3 days).",
+        "operationId": "resend_invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "E-mailed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The account is not waiting for its first sign-in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak is not configured or cannot send mail",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1490,6 +1723,239 @@
           },
           "422": {
             "description": "Missing reason",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/reset-password": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "E-mails a link to choose a new password (valid for 1 hour). The old password keeps working\nuntil then.",
+        "operationId": "reset_password",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "E-mailed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak is not configured or cannot send mail",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/roles": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replaces an account's roles. They are in the person's tokens from the next token refresh\n(within 5 minutes).",
+        "operationId": "set_roles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown role, or taking away your own admin role",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak is not configured or does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/users/{id}/sessions": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ends every session of an account. Access tokens already issued work until they expire (at most\n5 minutes); to shut an account out at once, block it.",
+        "operationId": "end_sessions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Ended"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such account",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak is not configured or does not answer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4452,6 +4918,15 @@
   },
   "components": {
     "schemas": {
+      "AccountStatus": {
+        "type": "string",
+        "description": "Account status as the admin sees it.",
+        "enum": [
+          "Active",
+          "Blocked",
+          "Invited"
+        ]
+      },
       "Achievement": {
         "type": "object",
         "description": "An achievement.",
@@ -4963,6 +5438,106 @@
           }
         }
       },
+      "AdminUserDetail": {
+        "type": "object",
+        "description": "One account.",
+        "required": [
+          "id",
+          "displayName",
+          "plan",
+          "status",
+          "registeredAt",
+          "learning",
+          "payments"
+        ],
+        "properties": {
+          "blockedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the account was blocked (RFC 3339)."
+          },
+          "blockedReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the account is blocked."
+          },
+          "city": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "City."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail."
+          },
+          "headline": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Headline."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
+          },
+          "identity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/UserIdentity",
+                "description": "Roles and sessions; `null` when Keycloak is not configured or does not answer."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "invitedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the open invitation was made (RFC 3339)."
+          },
+          "learning": {
+            "$ref": "#/components/schemas/UserLearning",
+            "description": "Learning totals."
+          },
+          "payments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminPayment"
+            },
+            "description": "The latest 10 orders."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Current plan."
+          },
+          "registeredAt": {
+            "type": "string",
+            "description": "Profile creation time (RFC 3339)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/AccountStatus",
+            "description": "Status."
+          }
+        }
+      },
       "AdminUserItem": {
         "type": "object",
         "description": "An account in the admin list.",
@@ -4999,7 +5574,7 @@
             "description": "Profile creation time (RFC 3339)."
           },
           "status": {
-            "$ref": "#/components/schemas/UserStatus",
+            "$ref": "#/components/schemas/AccountStatus",
             "description": "Status."
           }
         }
@@ -5409,6 +5984,7 @@
           "action",
           "target",
           "at",
+          "outcome",
           "details"
         ],
         "properties": {
@@ -5433,6 +6009,10 @@
             "type": "string",
             "format": "uuid",
             "description": "Id."
+          },
+          "outcome": {
+            "type": "string",
+            "description": "`done`; for actions in Keycloak or at a payment provider also `pending` (not finished, or\nthe server stopped meanwhile) and `failed`."
           },
           "target": {
             "type": "string",
@@ -5817,6 +6397,56 @@
           "Amber",
           "Rust"
         ]
+      },
+      "CreateUser": {
+        "type": "object",
+        "description": "Body of `POST /admin/users`.",
+        "required": [
+          "email",
+          "firstName",
+          "lastName"
+        ],
+        "properties": {
+          "email": {
+            "type": "string",
+            "description": "E-mail; also the sign-in name."
+          },
+          "firstName": {
+            "type": "string",
+            "description": "First name (1–100 characters)."
+          },
+          "lastName": {
+            "type": "string",
+            "description": "Last name (1–100 characters)."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "description": "Extra roles; every account is a student."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatedUser": {
+        "type": "object",
+        "description": "A created account.",
+        "required": [
+          "id",
+          "inviteSent"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
+          },
+          "inviteSent": {
+            "type": "boolean",
+            "description": "Whether the invitation was e-mailed. If not, the account exists and the invitation can be\nsent again."
+          }
+        }
       },
       "DashboardCourse": {
         "type": "object",
@@ -7580,7 +8210,7 @@
                   "description": "Profile creation time (RFC 3339)."
                 },
                 "status": {
-                  "$ref": "#/components/schemas/UserStatus",
+                  "$ref": "#/components/schemas/AccountStatus",
                   "description": "Status."
                 }
               }
@@ -7672,6 +8302,7 @@
                 "action",
                 "target",
                 "at",
+                "outcome",
                 "details"
               ],
               "properties": {
@@ -7696,6 +8327,10 @@
                   "type": "string",
                   "format": "uuid",
                   "description": "Id."
+                },
+                "outcome": {
+                  "type": "string",
+                  "description": "`done`; for actions in Keycloak or at a payment provider also `pending` (not finished, or\nthe server stopped meanwhile) and `failed`."
                 },
                 "target": {
                   "type": "string",
@@ -8460,6 +9095,34 @@
           }
         }
       },
+      "Role": {
+        "type": "string",
+        "description": "Realm roles an admin can give. `student` is not here: every account has it.",
+        "enum": [
+          "Teacher",
+          "ContentEditor",
+          "LabOperator",
+          "Support",
+          "KubesecAdmin"
+        ]
+      },
+      "SetRoles": {
+        "type": "object",
+        "description": "Body of `PUT /admin/users/{id}/roles`.",
+        "required": [
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "description": "The roles the account has from now on, besides `student`."
+          }
+        },
+        "additionalProperties": false
+      },
       "Settings": {
         "type": "object",
         "description": "Account settings.",
@@ -8719,13 +9382,103 @@
         },
         "additionalProperties": false
       },
-      "UserStatus": {
-        "type": "string",
-        "description": "Account status in the admin list.",
-        "enum": [
-          "Active",
-          "Blocked"
-        ]
+      "UserIdentity": {
+        "type": "object",
+        "description": "What Keycloak knows about an account.",
+        "required": [
+          "emailVerified",
+          "enabled",
+          "twoFactor",
+          "roles",
+          "sessions"
+        ],
+        "properties": {
+          "emailVerified": {
+            "type": "boolean",
+            "description": "Whether the e-mail address is confirmed."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the account may sign in."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Role"
+            },
+            "description": "Roles besides `student`."
+          },
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/UserSession"
+            },
+            "description": "Open sessions."
+          },
+          "twoFactor": {
+            "type": "boolean",
+            "description": "Whether two-factor sign-in is set up."
+          }
+        }
+      },
+      "UserLearning": {
+        "type": "object",
+        "description": "What an account learned.",
+        "required": [
+          "courses",
+          "coursesCompleted",
+          "labsCompleted"
+        ],
+        "properties": {
+          "courses": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Courses enrolled in."
+          },
+          "coursesCompleted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Courses finished."
+          },
+          "labsCompleted": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Labs finished."
+          }
+        }
+      },
+      "UserSession": {
+        "type": "object",
+        "description": "A sign-in session.",
+        "required": [
+          "startedAt",
+          "lastAccessAt",
+          "clients"
+        ],
+        "properties": {
+          "clients": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Apps used in this session."
+          },
+          "ipAddress": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Address the person signed in from."
+          },
+          "lastAccessAt": {
+            "type": "string",
+            "description": "Last use (RFC 3339)."
+          },
+          "startedAt": {
+            "type": "string",
+            "description": "Start (RFC 3339)."
+          }
+        }
       },
       "Verification": {
         "type": "object",

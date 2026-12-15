@@ -4,7 +4,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::db::{PgAccounts, SummaryRow};
-use crate::app::{AccountsAdmin, ProfileSummary, UserFilter};
+use crate::app::{AccountDetail, AccountsAdmin, ProfileSummary, UserFilter};
 
 /// `%text%` for ILIKE, with `\`, `%` and `_` escaped.
 fn like_pattern(text: &str) -> String {
@@ -33,10 +33,12 @@ impl AccountsAdmin for PgAccounts {
             SummaryRow,
             r#"
             SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS "blocked!",
-                   profile_public, created_at
+                   invited_at IS NOT NULL AS "invited!", profile_public, created_at
             FROM accounts.profiles
             WHERE ($1::text IS NULL OR display_name ILIKE $1 OR email ILIKE $1)
-              AND ($2::bool IS NULL OR (blocked_at IS NOT NULL) = $2)
+              AND ($2::text IS NULL OR $2 = CASE WHEN blocked_at IS NOT NULL THEN 'blocked'
+                                                WHEN invited_at IS NOT NULL THEN 'invited'
+                                                ELSE 'active' END)
               AND ($3::uuid[] IS NULL OR id = ANY($3))
               AND NOT (id = ANY($4))
               AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6::uuid))
@@ -44,7 +46,7 @@ impl AccountsAdmin for PgAccounts {
             LIMIT $7
             "#,
             pattern,
-            filter.blocked,
+            filter.status.map(|s| s.as_str()),
             filter.only.as_deref(),
             &filter.except,
             after.map(|(at, _)| at),
@@ -54,6 +56,60 @@ impl AccountsAdmin for PgAccounts {
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter().map(SummaryRow::into_summary).collect()
+    }
+
+    async fn account(&self, id: Uuid) -> anyhow::Result<Option<AccountDetail>> {
+        let Some(row) = sqlx::query!(
+            r#"
+            SELECT id, display_name, email, locale, profile_public, created_at, headline, city,
+                   blocked_at, blocked_reason, invited_at
+            FROM accounts.profiles WHERE id = $1
+            "#,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        else {
+            return Ok(None);
+        };
+        let profile = SummaryRow {
+            id: row.id,
+            display_name: row.display_name,
+            email: row.email,
+            locale: row.locale,
+            blocked: row.blocked_at.is_some(),
+            invited: row.invited_at.is_some(),
+            profile_public: row.profile_public,
+            created_at: row.created_at,
+        }
+        .into_summary()?;
+        Ok(Some(AccountDetail {
+            profile,
+            headline: row.headline,
+            city: row.city,
+            blocked_reason: row.blocked_reason,
+            blocked_at: row.blocked_at,
+            invited_at: row.invited_at,
+        }))
+    }
+
+    async fn add_invited(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        email: &str,
+        display_name: &str,
+    ) -> anyhow::Result<bool> {
+        let result = sqlx::query!(
+            "INSERT INTO accounts.profiles (id, email, display_name, invited_at)
+             VALUES ($1, $2, $3, now()) ON CONFLICT (id) DO NOTHING",
+            id,
+            email,
+            display_name
+        )
+        .execute(conn)
+        .await?;
+        Ok(result.rows_affected() == 1)
     }
 
     async fn user_count(&self) -> anyhow::Result<i64> {

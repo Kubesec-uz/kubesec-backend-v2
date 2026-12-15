@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE accounts.profiles SET\n              locale = coalesce($2, locale),\n              profile_public = coalesce($3, profile_public),\n              updated_at = now()\n            WHERE id = $1\n            RETURNING id, email, display_name, headline, city, github_username, skills, locale,\n                      profile_public, created_at\n            ",
+  "query": "\n            SELECT id, email, display_name, headline, city, github_username, skills, locale,\n                   profile_public, created_at, invited_at IS NOT NULL AS \"invited!\"\n            FROM accounts.profiles WHERE id = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -112,13 +112,17 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 10,
+        "name": "invited!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Text",
-        "Bool"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -131,8 +135,9 @@
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "9efab60fe0ae90e952767f4b9ec33f50b23d7962f879528a181fc3d169780ced"
+  "hash": "47e1f3d1994ea714a6ab9375173ebe3bc430e7022dcb3199abf7e16f3301d656"
 }

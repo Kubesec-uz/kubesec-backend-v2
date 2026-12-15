@@ -44,6 +44,7 @@ async fn app_with(billing: billing::config::BillingConfig) -> App {
         redis: redis().await,
         auth: issuer.authenticator(),
         config,
+        keycloak: None,
         billing,
         support_email: None,
         smtp_configured: false,

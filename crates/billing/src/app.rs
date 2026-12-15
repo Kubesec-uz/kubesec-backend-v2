@@ -129,6 +129,8 @@ pub trait BillingAdmin: Send + Sync + 'static {
         before: Option<Uuid>,
         fetch: i64,
     ) -> anyhow::Result<Vec<OrderSummary>>;
+    /// The latest orders of one user, newest first.
+    async fn orders_of(&self, user: Uuid, limit: i64) -> anyhow::Result<Vec<OrderSummary>>;
     /// Totals.
     async fn stats(&self) -> anyhow::Result<BillingStats>;
     /// Current paid plans of the given users (users on the free plan are left out).

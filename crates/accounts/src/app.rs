@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::Locale;
+use crate::domain::{AccountStatus, Locale};
 
 /// `user.registered`: a profile was created on the user's first API call. Carries only the id
 /// (PII minimization, spec §9); consumers read the profile through [`AccountsQueries`].
@@ -35,8 +35,8 @@ pub struct ProfileSummary {
     pub email: Option<String>,
     /// Interface language.
     pub locale: Locale,
-    /// Whether an administrator blocked the account.
-    pub blocked: bool,
+    /// Active, blocked or invited.
+    pub status: AccountStatus,
     /// Whether the user lets others see the profile (name on leaderboards, public profile).
     pub profile_public: bool,
     /// Profile creation time.
@@ -57,12 +57,29 @@ pub trait AccountsQueries: Send + Sync + 'static {
 pub struct UserFilter {
     /// Text in the display name or e-mail (case-insensitive).
     pub q: Option<String>,
-    /// Only blocked (`true`) or only active (`false`) accounts.
-    pub blocked: Option<bool>,
+    /// Only accounts with this status.
+    pub status: Option<AccountStatus>,
     /// Only these ids.
     pub only: Option<Vec<Uuid>>,
     /// Not these ids.
     pub except: Vec<Uuid>,
+}
+
+/// One account with what only the admin sees.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AccountDetail {
+    /// Profile facts.
+    pub profile: ProfileSummary,
+    /// Headline.
+    pub headline: Option<String>,
+    /// City.
+    pub city: Option<String>,
+    /// Why the account is blocked.
+    pub blocked_reason: Option<String>,
+    /// When the account was blocked.
+    pub blocked_at: Option<OffsetDateTime>,
+    /// When the open invitation was made; `None` once the person signed in.
+    pub invited_at: Option<OffsetDateTime>,
 }
 
 /// Account administration (admin module).
@@ -75,6 +92,18 @@ pub trait AccountsAdmin: Send + Sync + 'static {
         after: Option<(OffsetDateTime, Uuid)>,
         fetch: i64,
     ) -> anyhow::Result<Vec<ProfileSummary>>;
+    /// One account.
+    async fn account(&self, id: Uuid) -> anyhow::Result<Option<AccountDetail>>;
+    /// Stores the profile of an account an administrator just created in Keycloak, as invited.
+    /// `false` when there is a profile already.
+    /// Runs in the caller's transaction (the admin module commits it with its audit entry).
+    async fn add_invited(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        email: &str,
+        display_name: &str,
+    ) -> anyhow::Result<bool>;
     /// Number of profiles.
     async fn user_count(&self) -> anyhow::Result<i64>;
     /// New profiles per calendar month (UTC, `YYYY-MM`), oldest first: the last `months` months

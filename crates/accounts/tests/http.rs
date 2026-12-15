@@ -3,7 +3,8 @@
 
 use std::sync::Arc;
 
-use accounts::app::AccountsQueries;
+use accounts::app::{AccountsAdmin as _, AccountsQueries};
+use accounts::domain::AccountStatus;
 use accounts::{AccountsState, BlockedAccountGate, PgAccounts};
 use axum::http::{Method, StatusCode};
 use platform::testing::{TestClient, TestDb, TestIssuer, test_db};
@@ -64,6 +65,30 @@ async fn first_call_creates_profile_and_emits_user_registered_once() {
     assert_eq!(events[0].0, "user.registered");
     assert_eq!(events[0].1["data"], json!({"userId": user}));
     assert_eq!(events[0].1["actor"], json!({"kind": "user", "id": user}));
+}
+
+#[tokio::test]
+async fn the_first_call_accepts_an_invitation_once() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let store = PgAccounts::new(ctx.db.pool.clone());
+    let mut conn = ctx.db.pool.acquire().await.unwrap();
+    store
+        .add_invited(&mut conn, user, "invited@example.test", "Taklif Qilingan")
+        .await
+        .unwrap();
+    let status = async || store.account(user).await.unwrap().unwrap().profile.status;
+    assert_eq!(status().await, AccountStatus::Invited);
+    assert!(outbox(&ctx.db).await.is_empty(), "not registered yet");
+
+    let token = ctx.issuer.token(user, &["student"]);
+    let calls = (0..4).map(|_| ctx.client.get("/api/v1/me", Some(&token)));
+    for res in futures::future::join_all(calls).await {
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.json["displayName"], "Taklif Qilingan");
+    }
+    assert_eq!(status().await, AccountStatus::Active);
+    assert_eq!(outbox(&ctx.db).await.len(), 1);
 }
 
 #[tokio::test]
@@ -266,7 +291,7 @@ async fn blocked_accounts_get_403_and_queries_report_it() {
 
     let store = PgAccounts::new(ctx.db.pool.clone());
     let profile = store.profile(user).await.unwrap().unwrap();
-    assert!(profile.blocked);
+    assert_eq!(profile.status, accounts::domain::AccountStatus::Blocked);
     assert_eq!(profile.display_name, "[ISM]");
     assert!(store.profile(Uuid::now_v7()).await.unwrap().is_none());
     assert!(!store.is_blocked(Uuid::now_v7()).await.unwrap());

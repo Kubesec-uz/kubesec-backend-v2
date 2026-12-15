@@ -4,13 +4,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use accounts::app::{AccountsAdmin, AccountsQueries, UserFilter};
+use accounts::app::{AccountsAdmin, AccountsQueries};
+use accounts::identity::{IdentityAdmin, IdentityError};
 use assessment::app::AssessmentAdmin;
 use assessment::domain::ExamStatus;
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use billing::app::BillingAdmin;
+use billing::app::{BillingAdmin, OrderSummary};
 use billing::domain::{OrderStatus, Period, Provider};
 use catalog::app::{CatalogAdmin, CatalogQueries};
 use catalog::domain::{ArticleStatus, ArticleTag, ContentStatus, LessonKind};
@@ -21,7 +22,7 @@ use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use platform::pagination::{Page, PageQuery};
-use platform::time_fmt::{parse_rfc3339, rfc3339};
+use platform::time_fmt::rfc3339;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,8 +31,8 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::db::PgAdmin;
-use super::progress;
+use super::db::{AuditIntent, Outcome, PgAdmin};
+use super::{progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -41,6 +42,9 @@ pub struct AdminPorts {
     pub accounts: Arc<dyn AccountsAdmin>,
     /// Profile reads (names).
     pub profiles: Arc<dyn AccountsQueries>,
+    /// Accounts in Keycloak; `None` when the Admin API is not configured (those routes then answer
+    /// 503).
+    pub identity: Option<Arc<dyn IdentityAdmin>>,
     /// Payments and subscriptions.
     pub billing: Arc<dyn BillingAdmin>,
     /// Catalog administration reads.
@@ -89,7 +93,28 @@ impl AdminState {
         }
     }
 
-    async fn names(&self, ids: &[Uuid]) -> anyhow::Result<HashMap<Uuid, String>> {
+    /// Keycloak, or 503 when it is not configured.
+    pub(super) fn identity(&self) -> ApiResult<&Arc<dyn IdentityAdmin>> {
+        self.ports.identity.as_ref().ok_or_else(|| {
+            ApiError::Unavailable("user management in Keycloak is not configured".to_owned())
+        })
+    }
+
+    /// Records the outcome of an action outside the database and turns its error into a response.
+    pub(super) async fn settle<T>(
+        &self,
+        intent: AuditIntent,
+        result: Result<T, IdentityError>,
+    ) -> ApiResult<T> {
+        let outcome = match &result {
+            Ok(_) => Outcome::Done,
+            Err(_) => Outcome::Failed,
+        };
+        intent.settle(outcome).await?;
+        result.map_err(identity_error)
+    }
+
+    pub(super) async fn names(&self, ids: &[Uuid]) -> anyhow::Result<HashMap<Uuid, String>> {
         let mut ids = ids.to_vec();
         ids.sort_unstable();
         ids.dedup();
@@ -111,9 +136,14 @@ impl AdminState {
 pub fn router() -> OpenApiRouter<AdminState> {
     OpenApiRouter::new()
         .routes(routes!(overview))
-        .routes(routes!(list_users))
-        .routes(routes!(block_user))
-        .routes(routes!(unblock_user))
+        .routes(routes!(users::list_users, users::create_user))
+        .routes(routes!(users::user_detail))
+        .routes(routes!(users::set_roles))
+        .routes(routes!(users::resend_invite))
+        .routes(routes!(users::reset_password))
+        .routes(routes!(users::end_sessions))
+        .routes(routes!(users::block_user))
+        .routes(routes!(users::unblock_user))
         .routes(routes!(progress::complete_lesson))
         .routes(routes!(list_courses, create_course))
         .routes(routes!(course_detail, update_course))
@@ -137,8 +167,42 @@ const OVERVIEW_MONTHS: i32 = 12;
 const RECENT_EVENTS: i64 = 10;
 const REASON_MAX: usize = 500;
 
-fn bad_cursor() -> ApiError {
+pub(super) fn identity_error(error: IdentityError) -> ApiError {
+    match error {
+        IdentityError::NotFound => ApiError::not_found("user"),
+        IdentityError::EmailTaken => {
+            ApiError::Conflict("an account with this e-mail exists already".to_owned())
+        }
+        IdentityError::Rejected(reason) => ApiError::Unprocessable(reason),
+        IdentityError::Unavailable(cause) => {
+            tracing::error!(error = %format!("{cause:#}"), "Keycloak Admin API call failed");
+            ApiError::Unavailable("Keycloak did not answer; try again".to_owned())
+        }
+    }
+}
+
+pub(super) fn bad_cursor() -> ApiError {
     ApiError::field("cursor", "invalid", "cursor is not valid for this list")
+}
+
+/// Why an account is blocked, a certificate revoked or a lesson completed by hand.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Reason {
+    /// 1–500 characters; kept in the audit log.
+    pub reason: String,
+}
+
+pub(super) fn clean_reason(reason: &str) -> Result<String, ApiError> {
+    let reason = reason.trim();
+    if reason.is_empty() || reason.chars().count() > REASON_MAX {
+        return Err(ApiError::field(
+            "reason",
+            "length",
+            "reason must be 1–500 characters",
+        ));
+    }
+    Ok(reason.to_owned())
 }
 
 fn not_built(what: &str) -> ApiError {
@@ -254,232 +318,6 @@ async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResu
             .collect(),
         recent_events,
     }))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Users
-
-platform::string_enum! {
-    /// Account status in the admin list.
-    pub enum UserStatus {
-        /// Can sign in.
-        Active = "active",
-        /// Blocked by an administrator.
-        Blocked = "blocked",
-    }
-}
-
-/// An account in the admin list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminUserItem {
-    /// Keycloak user id.
-    pub id: Uuid,
-    /// Display name.
-    pub display_name: String,
-    /// E-mail from the last token seen.
-    pub email: Option<String>,
-    /// Current plan.
-    pub plan: Plan,
-    /// Status.
-    pub status: UserStatus,
-    /// Profile creation time (RFC 3339).
-    pub registered_at: String,
-}
-
-/// User list filters.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct UserQuery {
-    /// Text in name or e-mail (1–100 characters).
-    pub q: Option<String>,
-    /// Current plan.
-    #[param(value_type = Option<Plan>)]
-    pub plan: Option<Plan>,
-    /// Status.
-    #[param(value_type = Option<UserStatus>)]
-    pub status: Option<UserStatus>,
-    /// Cursor from the previous page.
-    pub cursor: Option<String>,
-    /// Page size, 1–100 (default 20).
-    #[param(minimum = 1, maximum = 100)]
-    pub limit: Option<u32>,
-}
-
-/// Accounts, newest first.
-#[utoipa::path(
-    get, path = "/api/v1/admin/users", tag = "admin",
-    security(("bearer" = [])),
-    params(UserQuery),
-    responses(
-        (status = 200, description = "A page of accounts", body = Page<AdminUserItem>),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "Invalid filter or cursor", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn list_users(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-    ApiQuery(query): ApiQuery<UserQuery>,
-) -> ApiResult<Json<Page<AdminUserItem>>> {
-    let page = PageQuery {
-        cursor: query.cursor,
-        limit: query.limit,
-    };
-    let limit = page.limit()?;
-    let after = match page.cursor_parts()? {
-        None => None,
-        Some(parts) => match parts.as_slice() {
-            [at, id] => Some((
-                parse_rfc3339(at).ok_or_else(bad_cursor)?,
-                Uuid::parse_str(id).map_err(|_| bad_cursor())?,
-            )),
-            _ => return Err(bad_cursor()),
-        },
-    };
-    let q = match query.q.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(q) if q.chars().count() > 100 => {
-            return Err(ApiError::field("q", "length", "q must be 1–100 characters"));
-        }
-        Some(q) => Some(q.to_owned()),
-    };
-    let mut filter = UserFilter {
-        q,
-        blocked: query.status.map(|s| s == UserStatus::Blocked),
-        ..UserFilter::default()
-    };
-    match query.plan {
-        None => {}
-        Some(Plan::Free) => filter.except = state.ports.billing.subscribers(None).await?,
-        Some(plan) => filter.only = Some(state.ports.billing.subscribers(Some(plan)).await?),
-    }
-    let rows = state
-        .ports
-        .accounts
-        .users(&filter, after, page.fetch_limit()?)
-        .await?;
-    let rows = Page::from_rows(rows, limit, |p| {
-        vec![rfc3339(p.joined_at), p.id.to_string()]
-    });
-    let ids: Vec<Uuid> = rows.items.iter().map(|p| p.id).collect();
-    let plans: HashMap<Uuid, Plan> = state
-        .ports
-        .billing
-        .paid_plans(&ids)
-        .await?
-        .into_iter()
-        .collect();
-    Ok(Json(rows.map(|p| AdminUserItem {
-        plan: plans.get(&p.id).copied().unwrap_or(Plan::Free),
-        status: if p.blocked {
-            UserStatus::Blocked
-        } else {
-            UserStatus::Active
-        },
-        registered_at: rfc3339(p.joined_at),
-        id: p.id,
-        display_name: p.display_name,
-        email: p.email,
-    })))
-}
-
-/// Why an account is blocked, a certificate revoked or a lesson completed by hand.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Reason {
-    /// 1–500 characters; kept in the audit log.
-    pub reason: String,
-}
-
-pub(super) fn clean_reason(reason: &str) -> Result<String, ApiError> {
-    let reason = reason.trim();
-    if reason.is_empty() || reason.chars().count() > REASON_MAX {
-        return Err(ApiError::field(
-            "reason",
-            "length",
-            "reason must be 1–500 characters",
-        ));
-    }
-    Ok(reason.to_owned())
-}
-
-/// Blocks an account: its tokens are refused by every module from the next request.
-#[utoipa::path(
-    post, path = "/api/v1/admin/users/{id}/block", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "User id")),
-    request_body = Reason,
-    responses(
-        (status = 204, description = "Blocked"),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such account", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "Missing reason, or blocking yourself", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn block_user(
-    State(state): State<AdminState>,
-    AdminUser(admin): AdminUser,
-    ApiPath(id): ApiPath<Uuid>,
-    ApiJson(body): ApiJson<Reason>,
-) -> ApiResult<StatusCode> {
-    let reason = clean_reason(&body.reason)?;
-    if id == admin.id {
-        return Err(ApiError::Unprocessable(
-            "administrators cannot block themselves".to_owned(),
-        ));
-    }
-    let mut change = state.db.change(admin.id).await?;
-    let changed = state
-        .ports
-        .accounts
-        .set_blocked(change.conn(), id, Some(&reason))
-        .await?;
-    if !changed {
-        return Err(ApiError::not_found("user"));
-    }
-    change
-        .commit(
-            "user.block",
-            format!("user:{id}"),
-            json!({ "reason": reason }),
-        )
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Unblocks an account.
-#[utoipa::path(
-    post, path = "/api/v1/admin/users/{id}/unblock", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "User id")),
-    responses(
-        (status = 204, description = "Unblocked"),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such account", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn unblock_user(
-    State(state): State<AdminState>,
-    AdminUser(admin): AdminUser,
-    ApiPath(id): ApiPath<Uuid>,
-) -> ApiResult<StatusCode> {
-    let mut change = state.db.change(admin.id).await?;
-    let changed = state
-        .ports
-        .accounts
-        .set_blocked(change.conn(), id, None)
-        .await?;
-    if !changed {
-        return Err(ApiError::not_found("user"));
-    }
-    change
-        .commit("user.unblock", format!("user:{id}"), json!({}))
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1022,6 +860,22 @@ pub struct AdminPayment {
     pub created_at: String,
 }
 
+impl AdminPayment {
+    pub(super) fn new(o: OrderSummary, user_name: Option<String>) -> Self {
+        Self {
+            user_name,
+            id: o.id,
+            user_id: o.user_id,
+            plan: o.plan,
+            period: o.period,
+            provider: o.provider,
+            amount_tiyin: o.amount_tiyin,
+            status: o.status,
+            created_at: rfc3339(o.created_at),
+        }
+    }
+}
+
 /// Payment list filters.
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
@@ -1066,16 +920,9 @@ async fn list_payments(
     let rows = Page::from_rows(rows, limit, |o| vec![o.id.to_string()]);
     let buyers: Vec<Uuid> = rows.items.iter().map(|o| o.user_id).collect();
     let names = state.names(&buyers).await?;
-    Ok(Json(rows.map(|o| AdminPayment {
-        user_name: names.get(&o.user_id).cloned(),
-        id: o.id,
-        user_id: o.user_id,
-        plan: o.plan,
-        period: o.period,
-        provider: o.provider,
-        amount_tiyin: o.amount_tiyin,
-        status: o.status,
-        created_at: rfc3339(o.created_at),
+    Ok(Json(rows.map(|o| {
+        let name = names.get(&o.user_id).cloned();
+        AdminPayment::new(o, name)
     })))
 }
 
@@ -1169,6 +1016,9 @@ pub struct AuditEntry {
     pub target: String,
     /// Time (RFC 3339).
     pub at: String,
+    /// `done`; for actions in Keycloak or at a payment provider also `pending` (not finished, or
+    /// the server stopped meanwhile) and `failed`.
+    pub outcome: String,
     /// Extra facts, e.g. the reason.
     #[schema(value_type = Object)]
     pub details: serde_json::Value,
@@ -1203,6 +1053,7 @@ async fn audit(
         action: r.action,
         target: r.target,
         at: rfc3339(r.at),
+        outcome: r.outcome,
         details: r.details,
     })))
 }

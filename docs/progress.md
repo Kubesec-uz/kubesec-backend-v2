@@ -93,3 +93,4 @@ None.
 | 1. CI disk headroom | done | `.github/actions/free-runner-disk` before every workspace build |
 | 2. Verified completions (D-22 → D-47, D-48) | done | Reported labs and quizzes do not count, quizzes graded on the server, audited single-lesson override. 182 tests pass, 5 ignored |
 | 3. Atomic audit log (D-44 → D-49) | done | Change and audit row in one transaction for every admin mutation; crash tests with a lost connection and a SIGKILLed process |
+| 4a. Admin: users (D-50) | done | Create with invitation, detail, roles, invitation and reset links, end sessions through the Keycloak Admin API; tested with a fake provider, a fake HTTP Keycloak and once against the compose Keycloak 26.8 (mail arrived in Mailpit) |

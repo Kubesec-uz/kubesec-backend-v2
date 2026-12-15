@@ -25,11 +25,14 @@ serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 time.workspace = true
+tracing.workspace = true
 utoipa.workspace = true
 utoipa-axum.workspace = true
 uuid.workspace = true
+validator.workspace = true
 
 [dev-dependencies]
+async-trait.workspace = true
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
 billing = { workspace = true, features = ["test-support"] }

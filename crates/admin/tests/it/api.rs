@@ -111,7 +111,8 @@ async fn users_are_listed_filtered_and_blocked_with_an_audit_trail() {
         ids(&ctx.get("/api/v1/admin/users?q=%25").await),
         [vali.to_string()]
     );
-    let bad = ctx.get("/api/v1/admin/users?status=invited").await;
+    assert!(ids(&ctx.get("/api/v1/admin/users?status=invited").await).is_empty());
+    let bad = ctx.get("/api/v1/admin/users?status=deleted").await;
     assert!(bad.status.is_client_error());
 
     // Block: reason required, not yourself, unknown user 404, nothing audited for refusals.

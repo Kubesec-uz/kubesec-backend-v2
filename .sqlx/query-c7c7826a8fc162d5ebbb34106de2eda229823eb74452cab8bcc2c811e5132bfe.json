@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO admin.audit_log (id, actor_id, action, target, details, outcome)\n             VALUES ($1, $2, $3, $4, $5, 'pending')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Jsonb"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c7c7826a8fc162d5ebbb34106de2eda229823eb74452cab8bcc2c811e5132bfe"
+}
