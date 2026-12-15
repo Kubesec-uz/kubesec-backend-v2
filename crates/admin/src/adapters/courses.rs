@@ -65,7 +65,7 @@ pub struct CourseQuery {
 
 /// Every course (all statuses), newest first.
 #[utoipa::path(
-    get, path = "/api/v1/admin/courses", tag = "admin",
+    get, path = "/api/v1/admin/courses", tag = "admin", operation_id = "admin_list_courses",
     security(("bearer" = [])),
     params(CourseQuery),
     responses(

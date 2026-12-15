@@ -22,7 +22,7 @@
           "admin"
         ],
         "summary": "Every article (all statuses), newest first.",
-        "operationId": "list_articles",
+        "operationId": "admin_list_articles",
         "responses": {
           "200": {
             "description": "Articles",
@@ -530,7 +530,7 @@
           "admin"
         ],
         "summary": "Every course (all statuses), newest first.",
-        "operationId": "list_courses",
+        "operationId": "admin_list_courses",
         "parameters": [
           {
             "name": "status",

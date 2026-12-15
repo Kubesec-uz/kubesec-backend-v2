@@ -55,7 +55,7 @@ impl From<AdminArticleRow> for AdminArticle {
 
 /// Every article (all statuses), newest first.
 #[utoipa::path(
-    get, path = "/api/v1/admin/articles", tag = "admin",
+    get, path = "/api/v1/admin/articles", tag = "admin", operation_id = "admin_list_articles",
     security(("bearer" = [])),
     responses(
         (status = 200, description = "Articles", body = Vec<AdminArticle>),

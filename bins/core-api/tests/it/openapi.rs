@@ -58,3 +58,18 @@ fn enum_values_are_machine_keys() {
         serde_json::from_str(&core_api::openapi::document_json().unwrap()).unwrap();
     check(&doc, "");
 }
+
+#[test]
+fn operation_ids_are_unique() {
+    let doc: serde_json::Value =
+        serde_json::from_str(&core_api::openapi::document_json().unwrap()).unwrap();
+    let mut seen = std::collections::HashSet::new();
+    for path in doc["paths"].as_object().unwrap().values() {
+        for operation in path.as_object().unwrap().values() {
+            if let Some(id) = operation["operationId"].as_str() {
+                assert!(seen.insert(id.to_owned()), "{id} is used twice");
+            }
+        }
+    }
+    assert!(seen.len() > 50);
+}
