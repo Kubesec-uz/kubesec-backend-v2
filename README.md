@@ -42,4 +42,30 @@ make event-schemas   # regenerate api/events/*.schema.json (CI fails when one is
 make sqlx-prepare    # refresh .sqlx after changing SQL
 ```
 
+## CI
+
+`.github/workflows/ci.yml` runs on pushes to `main`, on `v*` tags and on pull requests. These jobs
+must pass:
+
+- **checks:** fmt, clippy and module boundaries.
+- **unit:** unit tests and the OpenAPI check.
+- **integration:** integration tests against testcontainers.
+- **supply-chain:** `cargo deny` and `cargo audit`.
+- **image:** builds both images and smoke-tests them. On `main` and tags it also pushes them to
+  GHCR.
+- **scan:** Trivy, once per image. The job fails on any CRITICAL finding.
+
+Trivy's HIGH and CRITICAL findings are always saved as a SARIF artifact named `trivy-<image>`,
+kept for 14 days, so you can read them without code scanning.
+
+**Repository variable**
+
+| Variable | Default | Effect |
+|---|---|---|
+| `CODE_SCANNING_ENABLED` | unset | When set to `true`, the `code-scanning` job uploads the SARIF reports to GitHub code scanning. Code scanning needs a public repository or GitHub Code Security. In a private repository without Code Security, leave the variable unset: the upload would fail. |
+
+To set it, go to Settings → Secrets and variables → Actions → Variables, or run
+`gh variable set CODE_SCANNING_ENABLED --body true`. Only the `code-scanning` job has
+`security-events: write`.
+
 See [docs/runbook.md](docs/runbook.md) for operations (migrations, key rotation).

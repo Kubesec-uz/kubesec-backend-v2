@@ -3,11 +3,13 @@
 #
 #   checks ── unit ── integration ─┐
 #   supply-chain ──────────────────┴─ image (core-api, worker) ── scan (core-api, worker)
+#                                                                     └─ code-scanning (opt-in)
 #
 # Security: every third-party action is pinned to a full commit SHA (version in the comment;
 # Dependabot keeps both up to date). The only credential is GITHUB_TOKEN, read-only by default.
 # Only the image job may write packages, and it pushes only on main and v* tags, never on pull
-# requests (fork pull requests get a read-only token anyway).
+# requests (fork pull requests get a read-only token anyway). Only the opt-in code-scanning job may
+# write security events. The Trivy gate (fail on CRITICAL) runs in the scan job without it.
 
 name: CI
 
@@ -240,9 +242,6 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
-      # Upload the SARIF report to code scanning (actions: read is needed in private repos).
-      security-events: write
-      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -255,6 +254,7 @@ jobs:
         with:
           name: image-${{ matrix.bin }}
       - name: Trivy report (HIGH, CRITICAL)
+        id: report
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: image
@@ -264,13 +264,7 @@ jobs:
           severity: HIGH,CRITICAL
           limit-severities-for-sarif: true
           exit-code: "0"
-      # Fork pull requests have a read-only token: they cannot upload to code scanning.
-      - name: Upload to code scanning
-        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: trivy-${{ matrix.bin }}.sarif
-          category: trivy-${{ matrix.bin }}
+      # The security gate: right after the report, independent of code scanning.
       - name: Fail on CRITICAL
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -280,3 +274,47 @@ jobs:
           severity: CRITICAL
           exit-code: "1"
           skip-setup-trivy: true
+      # Kept also when the gate fails, so the findings can be read without code scanning.
+      - name: Save the SARIF report
+        if: ${{ !cancelled() && steps.report.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: trivy-${{ matrix.bin }}
+          path: trivy-${{ matrix.bin }}.sarif
+          if-no-files-found: error
+          retention-days: 14
+
+  # GitHub code scanning needs a public repository or GitHub Code Security. Off unless the
+  # repository variable CODE_SCANNING_ENABLED is "true" (see README, CI). A separate job so that
+  # only the upload holds security-events: write. Fork pull requests get a read-only token and
+  # cannot upload.
+  code-scanning:
+    name: Code scanning upload (${{ matrix.bin }})
+    needs: scan
+    if: >-
+      ${{ !cancelled() && needs.scan.result != 'skipped' && vars.CODE_SCANNING_ENABLED == 'true' &&
+      (github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository) }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      security-events: write
+      # Needed by upload-sarif in private repositories.
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        bin: [core-api, worker]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: trivy-${{ matrix.bin }}
+      - name: Upload to code scanning
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          sarif_file: trivy-${{ matrix.bin }}.sarif
+          category: trivy-${{ matrix.bin }}
