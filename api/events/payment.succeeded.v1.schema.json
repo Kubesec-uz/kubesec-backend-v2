@@ -53,25 +53,25 @@
     "Period": {
       "description": "Billing period of a price or order.",
       "enum": [
-        "Monthly",
-        "Yearly"
+        "monthly",
+        "yearly"
       ],
       "type": "string"
     },
     "Plan": {
       "description": "Subscription plan tier. Course access: `free` courses are open to everyone, `pro` courses\nneed `pro` or `team`, `team` courses need `team`.",
       "enum": [
-        "Free",
-        "Pro",
-        "Team"
+        "free",
+        "pro",
+        "team"
       ],
       "type": "string"
     },
     "Provider": {
       "description": "Payment provider.",
       "enum": [
-        "Payme",
-        "Click"
+        "payme",
+        "click"
       ],
       "type": "string"
     }

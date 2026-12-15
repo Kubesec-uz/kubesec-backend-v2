@@ -53,8 +53,8 @@
     "Provider": {
       "description": "Payment provider.",
       "enum": [
-        "Payme",
-        "Click"
+        "payme",
+        "click"
       ],
       "type": "string"
     }

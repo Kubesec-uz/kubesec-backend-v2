@@ -6629,9 +6629,9 @@
         "type": "string",
         "description": "Account status as the admin sees it.",
         "enum": [
-          "Active",
-          "Blocked",
-          "Invited"
+          "active",
+          "blocked",
+          "invited"
         ]
       },
       "Achievement": {
@@ -8004,18 +8004,18 @@
         "type": "string",
         "description": "Editorial status of an article.",
         "enum": [
-          "Draft",
-          "Scheduled",
-          "Published"
+          "draft",
+          "scheduled",
+          "published"
         ]
       },
       "ArticleTag": {
         "type": "string",
         "description": "Blog topic (shown as `#kubernetes` etc. by the frontend).",
         "enum": [
-          "Kubernetes",
-          "Security",
-          "Devops"
+          "kubernetes",
+          "security",
+          "devops"
         ]
       },
       "Attempt": {
@@ -8417,9 +8417,9 @@
         "type": "string",
         "description": "Editorial status of courses, paths and docs pages.",
         "enum": [
-          "Draft",
-          "Review",
-          "Published"
+          "draft",
+          "review",
+          "published"
         ]
       },
       "CourseCard": {
@@ -8853,23 +8853,23 @@
         "type": "string",
         "description": "Course badge on catalog cards (the frontend maps the key to its label).",
         "enum": [
-          "Practical",
-          "New",
-          "CertPrep",
-          "CareerTrack",
-          "LearningPath"
+          "practical",
+          "new",
+          "cert-prep",
+          "career-track",
+          "learning-path"
         ]
       },
       "Cover": {
         "type": "string",
         "description": "Cover gradient design token.",
         "enum": [
-          "Navy",
-          "Blue",
-          "Cyan",
-          "Green",
-          "Amber",
-          "Rust"
+          "navy",
+          "blue",
+          "cyan",
+          "green",
+          "amber",
+          "rust"
         ]
       },
       "CreateUser": {
@@ -9256,9 +9256,9 @@
         "type": "string",
         "description": "Kind of a community event.",
         "enum": [
-          "Meetup",
-          "Ctf",
-          "Workshop"
+          "meetup",
+          "ctf",
+          "workshop"
         ]
       },
       "ExamDraft": {
@@ -9451,8 +9451,8 @@
         "type": "string",
         "description": "Editorial status of an exam.",
         "enum": [
-          "Draft",
-          "Published"
+          "draft",
+          "published"
         ]
       },
       "Export": {
@@ -9559,10 +9559,10 @@
         "type": "string",
         "description": "State of an export.",
         "enum": [
-          "Queued",
-          "Running",
-          "Done",
-          "Failed"
+          "queued",
+          "running",
+          "done",
+          "failed"
         ]
       },
       "FieldError": {
@@ -9975,10 +9975,10 @@
         "type": "string",
         "description": "Lesson kind.",
         "enum": [
-          "Video",
-          "Text",
-          "Lab",
-          "Quiz"
+          "video",
+          "text",
+          "lab",
+          "quiz"
         ]
       },
       "LessonOutline": {
@@ -10141,9 +10141,9 @@
         "type": "string",
         "description": "Interface language.",
         "enum": [
-          "Uz",
-          "Ru",
-          "En"
+          "uz",
+          "ru",
+          "en"
         ]
       },
       "MarkRead": {
@@ -10662,12 +10662,12 @@
         "type": "string",
         "description": "What a notification is about. The frontend maps it to a tone (colour).",
         "enum": [
-          "Welcome",
-          "CertificateIssued",
-          "ExamPassed",
-          "PaymentSucceeded",
-          "PaymentRefunded",
-          "ForumReply"
+          "welcome",
+          "certificate_issued",
+          "exam_passed",
+          "payment_succeeded",
+          "payment_refunded",
+          "forum_reply"
         ]
       },
       "NotificationPage": {
@@ -10703,10 +10703,10 @@
         "type": "string",
         "description": "Order status. `pending → paid | cancelled`, `paid → refunded`.",
         "enum": [
-          "Pending",
-          "Paid",
-          "Cancelled",
-          "Refunded"
+          "pending",
+          "paid",
+          "cancelled",
+          "refunded"
         ]
       },
       "Overview": {
@@ -11336,9 +11336,9 @@
         "type": "string",
         "description": "Kind of a learning path card on the home page.",
         "enum": [
-          "Career",
-          "Path",
-          "Cert"
+          "career",
+          "path",
+          "cert"
         ]
       },
       "PaymentExport": {
@@ -11501,17 +11501,17 @@
         "type": "string",
         "description": "Billing period of a price or order.",
         "enum": [
-          "Monthly",
-          "Yearly"
+          "monthly",
+          "yearly"
         ]
       },
       "Plan": {
         "type": "string",
         "description": "Subscription plan tier. Course access: `free` courses are open to everyone, `pro` courses\nneed `pro` or `team`, `team` courses need `team`.",
         "enum": [
-          "Free",
-          "Pro",
-          "Team"
+          "free",
+          "pro",
+          "team"
         ]
       },
       "PlanCard": {
@@ -11571,9 +11571,9 @@
         "type": "string",
         "description": "A group of notifications the user can switch per channel (the settings page's switches).",
         "enum": [
-          "Courses",
-          "Reminders",
-          "Community"
+          "courses",
+          "reminders",
+          "community"
         ]
       },
       "Preference": {
@@ -11678,16 +11678,16 @@
         "type": "string",
         "description": "Progress of one lesson.",
         "enum": [
-          "Started",
-          "Completed"
+          "started",
+          "completed"
         ]
       },
       "Provider": {
         "type": "string",
         "description": "Payment provider.",
         "enum": [
-          "Payme",
-          "Click"
+          "payme",
+          "click"
         ]
       },
       "QuestionDraft": {
@@ -11941,9 +11941,9 @@
         "type": "string",
         "description": "Kind of a recent event on the overview.",
         "enum": [
-          "Payment",
-          "Lab",
-          "Content"
+          "payment",
+          "lab",
+          "content"
         ]
       },
       "Recommendation": {
@@ -11983,18 +11983,18 @@
         "type": "string",
         "description": "Kind of a recommendation.",
         "enum": [
-          "Course",
-          "Lab",
-          "Path"
+          "course",
+          "lab",
+          "path"
         ]
       },
       "RefundStatus": {
         "type": "string",
         "description": "State of a refund that an administrator started: `requested → done | failed`.",
         "enum": [
-          "Requested",
-          "Done",
-          "Failed"
+          "requested",
+          "done",
+          "failed"
         ]
       },
       "ReviewItem": {
@@ -12025,11 +12025,11 @@
         "type": "string",
         "description": "Realm roles an admin can give. `student` is not here: every account has it.",
         "enum": [
-          "Teacher",
-          "ContentEditor",
-          "LabOperator",
-          "Support",
-          "KubesecAdmin"
+          "teacher",
+          "content-editor",
+          "lab-operator",
+          "support",
+          "kubesec-admin"
         ]
       },
       "SetRoles": {
@@ -12126,9 +12126,9 @@
         "type": "string",
         "description": "Subscription status.",
         "enum": [
-          "None",
-          "Active",
-          "Expired"
+          "none",
+          "active",
+          "expired"
         ]
       },
       "ThreadCard": {
@@ -12242,10 +12242,10 @@
         "type": "string",
         "description": "Provider transaction state (spec §7): `created → performed | cancelled`,\n`performed → refunded`.",
         "enum": [
-          "Created",
-          "Performed",
-          "Cancelled",
-          "Refunded"
+          "created",
+          "performed",
+          "cancelled",
+          "refunded"
         ]
       },
       "UpdateLesson": {

@@ -53,9 +53,9 @@
     "Plan": {
       "description": "Subscription plan tier. Course access: `free` courses are open to everyone, `pro` courses\nneed `pro` or `team`, `team` courses need `team`.",
       "enum": [
-        "Free",
-        "Pro",
-        "Team"
+        "free",
+        "pro",
+        "team"
       ],
       "type": "string"
     }

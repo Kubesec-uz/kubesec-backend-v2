@@ -11,10 +11,12 @@
 /// ```
 #[macro_export]
 macro_rules! string_enum {
+    // `$value` is a `tt`, not a `literal`: derive macros get a `literal` wrapped in an invisible
+    // group, and utoipa then documents the Rust variant name instead of the serialized value.
     (
         $(#[$meta:meta])*
         $vis:vis enum $name:ident {
-            $( $(#[$vmeta:meta])* $variant:ident = $value:literal ),+ $(,)?
+            $( $(#[$vmeta:meta])* $variant:ident = $value:tt ),+ $(,)?
         }
     ) => {
         $(#[$meta])*
@@ -102,6 +104,13 @@ impl Plan {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_schema_documents_the_serialized_values() {
+        let schema = serde_json::to_value(<Plan as utoipa::PartialSchema>::schema()).unwrap();
+        assert_eq!(schema["enum"], serde_json::json!(["free", "pro", "team"]));
+        assert_eq!(schema["enum"], serde_json::to_value(Plan::ALL).unwrap());
+    }
 
     #[test]
     fn plan_inclusion() {

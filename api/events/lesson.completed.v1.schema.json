@@ -53,10 +53,10 @@
     "LessonKind": {
       "description": "Lesson kind.",
       "enum": [
-        "Video",
-        "Text",
-        "Lab",
-        "Quiz"
+        "video",
+        "text",
+        "lab",
+        "quiz"
       ],
       "type": "string"
     }

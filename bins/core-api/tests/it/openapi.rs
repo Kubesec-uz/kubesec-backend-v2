@@ -27,3 +27,34 @@ fn document_is_openapi_3_1_with_bearer_auth() {
     );
     assert!(doc["components"]["schemas"]["Problem"].is_object());
 }
+
+/// Generated clients use these values, so they must be the serialized ones, not Rust names.
+#[test]
+fn enum_values_are_machine_keys() {
+    fn check(value: &serde_json::Value, path: &str) {
+        match value {
+            serde_json::Value::Object(map) => {
+                if let Some(serde_json::Value::Array(values)) = map.get("enum") {
+                    for v in values.iter().filter_map(|v| v.as_str()) {
+                        assert!(
+                            !v.starts_with(|c: char| c.is_ascii_uppercase()),
+                            "{path}: enum value {v:?} looks like a Rust variant name"
+                        );
+                    }
+                }
+                for (key, child) in map {
+                    check(child, &format!("{path}/{key}"));
+                }
+            }
+            serde_json::Value::Array(items) => {
+                for child in items {
+                    check(child, path);
+                }
+            }
+            _ => {}
+        }
+    }
+    let doc: serde_json::Value =
+        serde_json::from_str(&core_api::openapi::document_json().unwrap()).unwrap();
+    check(&doc, "");
+}
