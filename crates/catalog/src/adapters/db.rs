@@ -58,6 +58,8 @@ pub(crate) struct CardRow {
     pub cover: Cover,
     pub blurb: String,
     pub plan: Plan,
+    pub author: Option<String>,
+    pub video_seconds: i64,
     pub rank: i32,
 }
 
@@ -133,6 +135,9 @@ impl PgCatalog {
         let rows = sqlx::query!(
             r#"
             SELECT c.id, c.slug, c.code, c.title, c.level, c.tag, c.cover, c.blurb, c.price_plan,
+                   c.authors -> 0 ->> 'name' AS author,
+                   (SELECT coalesce(sum(l.duration_seconds), 0) FROM catalog.lessons l
+                    WHERE l.course_id = c.id) AS "video_seconds!",
                    coalesce(c.featured_rank, $9) AS "rank!"
             FROM catalog.courses c
             WHERE c.status = 'published'
@@ -177,6 +182,8 @@ impl PgCatalog {
                     cover: decode(&r.cover)?,
                     blurb: r.blurb,
                     plan: decode(&r.price_plan)?,
+                    author: r.author,
+                    video_seconds: r.video_seconds,
                     rank: r.rank,
                 })
             })
@@ -441,9 +448,11 @@ fn summary_from(
     level: i16,
     plan: &str,
     status: &str,
+    author: Option<String>,
     lessons: i64,
 ) -> anyhow::Result<CourseSummary> {
     Ok(CourseSummary {
+        author,
         lessons,
         id,
         slug,
@@ -469,6 +478,7 @@ impl CatalogQueries for PgCatalog {
         let rows = sqlx::query!(
             r#"
             SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,
+                   c.authors -> 0 ->> 'name' AS author,
                    (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!"
             FROM catalog.courses c WHERE c.id = ANY($1)
             "#,
@@ -483,6 +493,7 @@ impl CatalogQueries for PgCatalog {
                     r.level,
                     &r.price_plan,
                     &r.status,
+                    r.author,
                     r.lessons,
                 )
             })
@@ -493,6 +504,7 @@ impl CatalogQueries for PgCatalog {
         let rows = sqlx::query!(
             r#"
             SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,
+                   c.authors -> 0 ->> 'name' AS author,
                    (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!"
             FROM catalog.courses c WHERE c.status = 'published'
             ORDER BY coalesce(c.featured_rank, $1), c.id
@@ -510,6 +522,7 @@ impl CatalogQueries for PgCatalog {
                     r.level,
                     &r.price_plan,
                     &r.status,
+                    r.author,
                     r.lessons,
                 )
             })

@@ -8434,9 +8434,17 @@
           "tag",
           "cover",
           "description",
-          "plan"
+          "plan",
+          "videoSeconds"
         ],
         "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First author; `null` when none is set."
+          },
           "code": {
             "type": "string",
             "description": "Course code (`POD-210`)."
@@ -8476,6 +8484,11 @@
           "title": {
             "type": "string",
             "description": "Title."
+          },
+          "videoSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Length of all videos together."
           }
         }
       },
@@ -8933,6 +8946,13 @@
           "progress"
         ],
         "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "First author; `null` when none is set."
+          },
           "level": {
             "type": "integer",
             "format": "int32",
@@ -11165,9 +11185,17 @@
                 "tag",
                 "cover",
                 "description",
-                "plan"
+                "plan",
+                "videoSeconds"
               ],
               "properties": {
+                "author": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "First author; `null` when none is set."
+                },
                 "code": {
                   "type": "string",
                   "description": "Course code (`POD-210`)."
@@ -11207,6 +11235,11 @@
                 "title": {
                   "type": "string",
                   "description": "Title."
+                },
+                "videoSeconds": {
+                  "type": "integer",
+                  "format": "int64",
+                  "description": "Length of all videos together."
                 }
               }
             },

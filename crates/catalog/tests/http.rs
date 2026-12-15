@@ -47,6 +47,10 @@ async fn course_list_shows_published_featured_first_and_pages() {
     .await;
 
     let all = client.get("/api/v1/courses", None).await;
+    for card in all.json["items"].as_array().unwrap() {
+        assert_eq!(card["author"], "[MUALLIF]");
+        assert!(card["videoSeconds"].as_i64().unwrap() > 0);
+    }
     assert_eq!(all.status, StatusCode::OK);
     assert_eq!(
         slugs(&all.json),

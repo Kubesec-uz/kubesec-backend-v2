@@ -181,6 +181,8 @@ pub struct DashboardCourse {
     /// Level 1–3.
     #[schema(minimum = 1, maximum = 3)]
     pub level: u8,
+    /// First author; `null` when none is set.
+    pub author: Option<String>,
     /// Completion 0–100.
     pub progress: u8,
 }
@@ -260,6 +262,7 @@ async fn my_learning(
             plan: s.plan,
             title: s.title.clone(),
             level: s.level,
+            author: s.author.clone(),
             progress: percent(
                 completed.get(id).map_or(0, Vec::len),
                 usize::try_from(s.lessons).unwrap_or(0),

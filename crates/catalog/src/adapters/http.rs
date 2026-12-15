@@ -68,6 +68,10 @@ pub struct CourseCard {
     pub description: String,
     /// Plan needed to open the course.
     pub plan: Plan,
+    /// First author; `null` when none is set.
+    pub author: Option<String>,
+    /// Length of all videos together.
+    pub video_seconds: i64,
 }
 
 impl From<CardRow> for CourseCard {
@@ -82,6 +86,8 @@ impl From<CardRow> for CourseCard {
             cover: r.cover,
             description: r.blurb,
             plan: r.plan,
+            author: r.author,
+            video_seconds: r.video_seconds,
         }
     }
 }

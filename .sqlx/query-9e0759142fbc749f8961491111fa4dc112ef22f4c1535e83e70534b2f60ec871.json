@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS \"lessons!\"\n            FROM catalog.courses c WHERE c.id = ANY($1)\n            ",
+  "query": "\n            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,\n                   c.authors -> 0 ->> 'name' AS author,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS \"lessons!\"\n            FROM catalog.courses c WHERE c.id = ANY($1)\n            ",
   "describe": {
     "columns": [
       {
@@ -82,6 +82,12 @@
       },
       {
         "ordinal": 7,
+        "name": "author",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 8,
         "name": "lessons!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -100,8 +106,9 @@
       false,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "07e826f0236964c13a277481191b303a5a63f72046083488517f0a98d7498640"
+  "hash": "9e0759142fbc749f8961491111fa4dc112ef22f4c1535e83e70534b2f60ec871"
 }

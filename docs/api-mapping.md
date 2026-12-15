@@ -22,7 +22,7 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 
 | Mock (file → type/const) | Endpoint | Response schema | Module | Notes |
 |---|---|---|---|---|
-| `courses.ts` → `CatalogCourse[]` | `GET /courses?level=&tag=&plan=&q=&cursor=&limit=` | `Page<CourseCard>`: `{ id, slug, code, title, level: 1\|2\|3, tag: CourseTagKey, cover: CoverKey, description, plan: "free"\|"pro"\|"team" }` | catalog | Q1, Q2, Q3 |
+| `courses.ts` → `CatalogCourse[]` | `GET /courses?level=&tag=&plan=&q=&cursor=&limit=` | `Page<CourseCard>`: `{ id, slug, code, title, level: 1\|2\|3, tag: CourseTagKey, cover: CoverKey, description, plan: "free"\|"pro"\|"team", author: string\|null, videoSeconds }` | catalog | Q1, Q2, Q3; the card's author is the first one |
 | `courses.ts` → `catalogFilters` | query params of `GET /courses` (`plan`, `track`, `cert`) | — | catalog | Q3: courses have no track/cert data yet |
 | `courses.ts` → `homeCards.top` | `GET /courses?featured=true&limit=5` | `Page<CourseCard>` | catalog | |
 | `courses.ts` → `homeCards.career/paths/cert` (`HomeCard`) | `GET /paths?kind=career\|path\|cert` | `PathCard[]`: `{ id, slug, kind, title, level, description, courseSlug: string\|null }` | catalog (`paths`) | Q4 |
@@ -33,7 +33,7 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | (added) quiz lessons | `GET /lessons/{id}/quiz`, `POST /lessons/{id}/quiz/attempts` `{ answers: { questionId, optionId }[] }` | `Quiz { lessonId, passMark, questions[], attempts, passed, bestScore\|null }`, `QuizResult { attemptId, score, correct, total, passMark, passed, review: { questionId, correct }[] }` | assessment | Graded on the server; a pass completes the lesson (D-48) |
 | `learn.ts` → enrolment (implicit, "Kursni boshlash") | `POST /enrollments` `{ courseSlug }` | `Enrollment` `201` (or `200` if it already exists) | learning | Needs entitlement for pro courses (billing `app` trait) |
 | `learn.ts` → `nextLesson` | `GET /me/learning` → `next` | `{ courseSlug, lessonSlug, title, moduleTitle } \| null` | learning | |
-| `learn.ts` → `DashboardCourse` × `active/done/saved` | `GET /me/learning` | `{ active: DashboardCourse[], done: [], saved: [], next, stats }`, `DashboardCourse = { slug, plan, title, level, progress }` | learning | `saved` = bookmarks |
+| `learn.ts` → `DashboardCourse` × `active/done/saved` | `GET /me/learning` | `{ active: DashboardCourse[], done: [], saved: [], next, stats }`, `DashboardCourse = { slug, plan, title, level, author\|null, progress }` | learning | `saved` = bookmarks |
 | `learn.ts` → bookmark ("saved") | `PUT /me/bookmarks/{courseSlug}`, `DELETE /me/bookmarks/{courseSlug}` | `204` | learning | |
 | `learn.ts` → `dashboardStats` | `GET /me/learning` → `stats` | `{ videoSeconds, labSeconds, certificates, courses }` | learning (+ certificates count via trait) | Q9 (lab time) |
 | `learn.ts` → `dashboardRecommendations` | `GET /me/recommendations` | `{ kind: "course"\|"lab"\|"path", title, level, slug\|null }[]` | learning | Simple rule for now (not enrolled, same level+1) |

@@ -675,6 +675,7 @@ async fn dashboard_bookmarks_and_next_lesson() {
     );
 
     let d = ctx.get("/api/v1/me/learning").await.json;
+    assert_eq!(d["active"][0]["author"], "[MUALLIF]");
     assert_eq!(d["active"].as_array().unwrap().len(), 1);
     assert_eq!(d["active"][0]["slug"], "a");
     assert_eq!(d["active"][0]["progress"], 25);
@@ -682,7 +683,7 @@ async fn dashboard_bookmarks_and_next_lesson() {
     assert_eq!(d["done"][0]["progress"], 100);
     assert_eq!(
         d["saved"],
-        json!([{"slug": "saved", "plan": "pro", "title": "[KURS] saved", "level": 2, "progress": 0}])
+        json!([{"slug": "saved", "plan": "pro", "title": "[KURS] saved", "level": 2, "author": "[MUALLIF]", "progress": 0}])
     );
     assert_eq!(
         d["next"],

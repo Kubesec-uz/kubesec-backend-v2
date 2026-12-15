@@ -105,6 +105,8 @@ pub struct CourseSummary {
     pub plan: Plan,
     /// Editorial status.
     pub status: ContentStatus,
+    /// First author.
+    pub author: Option<String>,
     /// Number of lessons.
     pub lessons: i64,
 }
