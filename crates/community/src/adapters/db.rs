@@ -339,26 +339,36 @@ impl CommunityQueries for PgCommunity {
 
 #[async_trait::async_trait]
 impl CommunityModeration for PgCommunity {
-    async fn hide_thread(&self, id: Uuid, by: Uuid) -> anyhow::Result<bool> {
+    async fn hide_thread(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        by: Uuid,
+    ) -> anyhow::Result<bool> {
         let result = sqlx::query!(
             "UPDATE community.threads SET hidden_at = now(), hidden_by = $2
              WHERE id = $1 AND hidden_at IS NULL",
             id,
             by
         )
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(result.rows_affected() == 1)
     }
 
-    async fn hide_comment(&self, id: Uuid, by: Uuid) -> anyhow::Result<bool> {
+    async fn hide_comment(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        by: Uuid,
+    ) -> anyhow::Result<bool> {
         let result = sqlx::query!(
             "UPDATE community.comments SET hidden_at = now(), hidden_by = $2
              WHERE id = $1 AND hidden_at IS NULL",
             id,
             by
         )
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(result.rows_affected() == 1)
     }

@@ -1,0 +1,144 @@
+//! Shared fixtures: the admin router over every module, accounts, orders, the audit log.
+
+use std::sync::Arc;
+
+use admin::{AdminPorts, AdminSettings, AdminState, PgAdmin};
+use axum::http::Method;
+use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
+use serde_json::Value;
+use sqlx::PgPool;
+use uuid::Uuid;
+
+pub const ADMIN_ROLE: &str = "kubesec-admin";
+
+pub struct Ctx {
+    pub db: TestDb,
+    pub issuer: TestIssuer,
+    pub client: TestClient,
+    pub admin: Uuid,
+}
+
+/// The admin router over every module on `pool`, with the issuer it trusts.
+pub fn app(pool: &PgPool) -> (TestIssuer, TestClient) {
+    let accounts = accounts::PgAccounts::new(pool.clone());
+    let catalog = catalog::PgCatalog::new(pool.clone());
+    let learning = learning::PgLearning::new(pool.clone());
+    let ports = AdminPorts {
+        accounts: Arc::new(accounts.clone()),
+        profiles: Arc::new(accounts),
+        billing: Arc::new(billing::PgBilling::new(pool.clone())),
+        catalog: Arc::new(catalog.clone()),
+        courses: Arc::new(catalog),
+        learning: Arc::new(learning.clone()),
+        verification: Arc::new(learning),
+        assessment: Arc::new(assessment::PgAssessment::new(pool.clone())),
+        certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
+        community: Arc::new(community::PgCommunity::new(pool.clone())),
+    };
+    let settings = AdminSettings::from_flags(None, true, false, true, false);
+    let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings);
+    let issuer = TestIssuer::default();
+    let (router, _) = admin::router().with_state(state).split_for_parts();
+    let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
+    (issuer, client)
+}
+
+pub async fn setup() -> Ctx {
+    let db = test_db(&[
+        &accounts::MIGRATOR,
+        &catalog::MIGRATOR,
+        &learning::MIGRATOR,
+        &assessment::MIGRATOR,
+        &billing::MIGRATOR,
+        &certificates::MIGRATOR,
+        &community::MIGRATOR,
+        &admin::MIGRATOR,
+    ])
+    .await;
+    let (issuer, client) = app(&db.pool);
+    let admin = Uuid::now_v7();
+    Ctx {
+        db,
+        issuer,
+        client,
+        admin,
+    }
+}
+
+impl Ctx {
+    pub fn token(&self) -> String {
+        self.issuer.token(self.admin, &[ADMIN_ROLE])
+    }
+
+    pub async fn get(&self, uri: &str) -> TestResponse {
+        self.client.get(uri, Some(&self.token())).await
+    }
+
+    pub async fn post(&self, uri: &str, body: Option<Value>) -> TestResponse {
+        self.client
+            .json(Method::POST, uri, Some(&self.token()), body)
+            .await
+    }
+}
+
+pub async fn profile(pool: &PgPool, name: &str, email: &str) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO accounts.profiles (id, display_name, email) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(name)
+        .bind(email)
+        .execute(pool)
+        .await
+        .unwrap();
+    id
+}
+
+/// A paid order plus the subscription it creates.
+pub async fn paid_order(pool: &PgPool, user: Uuid, plan: &str, amount: i64) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing.orders (id, user_id, plan, period, provider, amount_tiyin, status, \
+         idempotency_key, paid_at) VALUES ($1, $2, $3, 'monthly', 'payme', $4, 'paid', $5, now())",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(plan)
+    .bind(amount)
+    .bind(id.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO billing.subscriptions (user_id, plan, period, current_period_end, last_order_id) \
+         VALUES ($1, $2, 'monthly', now() + interval '30 days', $3)",
+    )
+    .bind(user)
+    .bind(plan)
+    .bind(id)
+    .execute(pool)
+    .await
+    .unwrap();
+    id
+}
+
+pub async fn cancelled_order(pool: &PgPool, user: Uuid) {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO billing.orders (id, user_id, plan, period, provider, amount_tiyin, status, \
+         idempotency_key, cancelled_at) \
+         VALUES ($1, $2, 'pro', 'yearly', 'click', 500, 'cancelled', $3, now())",
+    )
+    .bind(id)
+    .bind(user)
+    .bind(id.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+pub async fn audit_actions(pool: &PgPool) -> Vec<(String, String)> {
+    sqlx::query_as::<_, (String, String)>("SELECT action, target FROM admin.audit_log ORDER BY id")
+        .fetch_all(pool)
+        .await
+        .unwrap()
+}

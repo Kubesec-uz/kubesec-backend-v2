@@ -81,5 +81,11 @@ pub trait AccountsAdmin: Send + Sync + 'static {
     /// including the current one; months without sign-ups have 0.
     async fn signups_by_month(&self, months: i32) -> anyhow::Result<Vec<(String, i64)>>;
     /// Blocks (`Some(reason)`) or unblocks (`None`) an account. `false` when there is no profile.
-    async fn set_blocked(&self, id: Uuid, reason: Option<&str>) -> anyhow::Result<bool>;
+    /// Runs in the caller's transaction (the admin module commits it with its audit entry).
+    async fn set_blocked(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        reason: Option<&str>,
+    ) -> anyhow::Result<bool>;
 }

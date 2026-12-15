@@ -1,7 +1,5 @@
 //! The audit log.
 
-use std::future::Future;
-
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
@@ -79,41 +77,6 @@ impl PgAdmin {
             tx: self.pool.begin().await?,
             actor,
         })
-    }
-
-    /// Runs `change` and records it. The audit row is written first in a transaction that is
-    /// committed only when `change` reports a change; if it fails or changes nothing, there is
-    /// no row. (The change itself lives in another module's schema, so the two cannot share one
-    /// transaction; a failure between the change and the commit loses only the audit row.)
-    pub async fn audited<F, Fut>(
-        &self,
-        actor: Uuid,
-        action: &str,
-        target: String,
-        details: serde_json::Value,
-        change: F,
-    ) -> anyhow::Result<bool>
-    where
-        F: FnOnce() -> Fut + Send,
-        Fut: Future<Output = anyhow::Result<bool>> + Send,
-    {
-        let mut tx = self.pool.begin().await?;
-        sqlx::query!(
-            "INSERT INTO admin.audit_log (id, actor_id, action, target, details)
-             VALUES ($1, $2, $3, $4, $5)",
-            Uuid::now_v7(),
-            actor,
-            action,
-            target,
-            details
-        )
-        .execute(&mut *tx)
-        .await?;
-        let changed = change().await?;
-        if changed {
-            tx.commit().await?;
-        }
-        Ok(changed)
     }
 
     /// Entries, newest first, older than `before`.

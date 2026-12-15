@@ -41,5 +41,11 @@ pub trait PdfStore: Send + Sync + 'static {
 pub trait CertificatesAdmin: Send + Sync + 'static {
     /// Revokes a certificate: verification then shows it as not valid and the holder's list
     /// drops it. `false` when there is no such certificate or it is already revoked.
-    async fn revoke(&self, id: Uuid, reason: &str) -> anyhow::Result<bool>;
+    /// Runs in the caller's transaction (the admin module commits it with its audit entry).
+    async fn revoke(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        reason: &str,
+    ) -> anyhow::Result<bool>;
 }

@@ -404,9 +404,8 @@ course outline in every status with `students` = enrolments, exams with the answ
 here), articles (`views: null`), payments with the real order statuses `pending|paid|cancelled|refunded`
 (the design's "failed" is `cancelled`) and totals, read-only settings from configuration (`auditLog`
 always on; admin 2FA lives in Keycloak and is not reported), the audit log, certificate revocation
-(reason required), and hiding threads and comments. Every mutation writes `admin.audit_log` in a
-transaction committed only when the change happened; because the change is in another schema, a
-crash between the change and the commit loses the audit row (logged risk). Not built, answering 501:
+(reason required), and hiding threads and comments. Every mutation writes `admin.audit_log` (how: D-49,
+which closed the gap this entry used to describe). Not built, answering 501:
 course, exam and article create/edit, and `/admin/labs` (lab orchestrator). No admin host restriction
 in the app: restrict the admin host at the ingress. — Secure reads first; editing needs its own design
 (drafts, review, slugs). — Each 501 handler is a stub in `crates/admin/src/adapters/http.rs`.
@@ -459,3 +458,15 @@ so the learner sees it at once and no extra event is needed. At most 10 submissi
 and hour (429), because the per-question result would otherwise make guessing fast; the number is my
 choice (`QUIZ_ATTEMPTS_PER_HOUR`). — One grading path, atomic with the completion. — Move the call into
 a consumer of a `quiz.passed` event if assessment becomes its own service.
+
+### D-49
+DECISION (approved step B) — A change and its audit row are one database transaction. The admin module
+opens it (`PgAdmin::change` → `AuditTx`) and passes its connection to the module that owns the data;
+every mutating method of an admin trait takes `&mut PgConnection` and never uses its own pool.
+`AuditTx::commit` is the only way to commit and it needs the audit entry, so a handler cannot commit a
+change without one, and dropping the transaction rolls both back. The schemas stay separate: each
+module still runs only its own SQL; only the transaction is shared, which works because all modules use
+one database. Tests (`crates/admin/tests/it/atomicity.rs`): a failing audit insert rolls back every
+mutation; a connection lost, and a process killed with SIGKILL, between the change and the audit row
+leave neither. All three fail when the change runs on its own connection. — No audit row can be lost. —
+If a module gets its own database, write the audit entry through that module's outbox instead.

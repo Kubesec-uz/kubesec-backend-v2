@@ -1,0 +1,6 @@
+//! Integration tests of the admin module, in one binary.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod api;
+mod atomicity;
+mod common;

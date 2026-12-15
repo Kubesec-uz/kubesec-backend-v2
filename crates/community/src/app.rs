@@ -37,7 +37,19 @@ pub trait CommunityQueries: Send + Sync + 'static {
 #[async_trait::async_trait]
 pub trait CommunityModeration: Send + Sync + 'static {
     /// Hides a thread. `false` if there is no such thread or it is already hidden.
-    async fn hide_thread(&self, id: Uuid, by: Uuid) -> anyhow::Result<bool>;
+    /// Runs in the caller's transaction (the admin module commits it with its audit entry).
+    async fn hide_thread(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        by: Uuid,
+    ) -> anyhow::Result<bool>;
     /// Hides a comment. `false` if there is no such comment or it is already hidden.
-    async fn hide_comment(&self, id: Uuid, by: Uuid) -> anyhow::Result<bool>;
+    /// Runs in the caller's transaction (the admin module commits it with its audit entry).
+    async fn hide_comment(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        by: Uuid,
+    ) -> anyhow::Result<bool>;
 }

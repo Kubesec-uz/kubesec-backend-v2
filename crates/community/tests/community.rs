@@ -416,8 +416,19 @@ async fn hidden_content_disappears() {
         .await;
     let comment = Uuid::parse_str(comment.json["id"].as_str().unwrap()).unwrap();
 
-    assert!(ctx.store.hide_comment(comment, admin).await.unwrap());
-    assert!(!ctx.store.hide_comment(comment, admin).await.unwrap());
+    let mut conn = ctx.db.pool.acquire().await.unwrap();
+    assert!(
+        ctx.store
+            .hide_comment(&mut conn, comment, admin)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !ctx.store
+            .hide_comment(&mut conn, comment, admin)
+            .await
+            .unwrap()
+    );
     let list = ctx
         .client
         .get(&format!("/api/v1/comments?target={target}"), None)
@@ -429,8 +440,18 @@ async fn hidden_content_disappears() {
         .await;
     assert_eq!(detail.json["replies"], 0);
 
-    assert!(ctx.store.hide_thread(thread, admin).await.unwrap());
-    assert!(!ctx.store.hide_thread(Uuid::now_v7(), admin).await.unwrap());
+    assert!(
+        ctx.store
+            .hide_thread(&mut conn, thread, admin)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !ctx.store
+            .hide_thread(&mut conn, Uuid::now_v7(), admin)
+            .await
+            .unwrap()
+    );
     let gone = ctx
         .client
         .get(&format!("/api/v1/threads/{thread}"), None)

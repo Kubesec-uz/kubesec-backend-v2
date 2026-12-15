@@ -431,22 +431,23 @@ async fn block_user(
             "administrators cannot block themselves".to_owned(),
         ));
     }
-    let accounts = Arc::clone(&state.ports.accounts);
+    let mut change = state.db.change(admin.id).await?;
     let changed = state
-        .db
-        .audited(
-            admin.id,
+        .ports
+        .accounts
+        .set_blocked(change.conn(), id, Some(&reason))
+        .await?;
+    if !changed {
+        return Err(ApiError::not_found("user"));
+    }
+    change
+        .commit(
             "user.block",
             format!("user:{id}"),
             json!({ "reason": reason }),
-            || async move { accounts.set_blocked(id, Some(&reason)).await },
         )
         .await?;
-    if changed {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("user"))
-    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Unblocks an account.
@@ -466,22 +467,19 @@ async fn unblock_user(
     AdminUser(admin): AdminUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let accounts = Arc::clone(&state.ports.accounts);
+    let mut change = state.db.change(admin.id).await?;
     let changed = state
-        .db
-        .audited(
-            admin.id,
-            "user.unblock",
-            format!("user:{id}"),
-            json!({}),
-            || async move { accounts.set_blocked(id, None).await },
-        )
+        .ports
+        .accounts
+        .set_blocked(change.conn(), id, None)
         .await?;
-    if changed {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("user"))
+    if !changed {
+        return Err(ApiError::not_found("user"));
     }
+    change
+        .commit("user.unblock", format!("user:{id}"), json!({}))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1233,22 +1231,23 @@ async fn revoke_certificate(
     ApiJson(body): ApiJson<Reason>,
 ) -> ApiResult<StatusCode> {
     let reason = clean_reason(&body.reason)?;
-    let certificates = Arc::clone(&state.ports.certificates);
+    let mut change = state.db.change(admin.id).await?;
     let changed = state
-        .db
-        .audited(
-            admin.id,
+        .ports
+        .certificates
+        .revoke(change.conn(), id, &reason)
+        .await?;
+    if !changed {
+        return Err(ApiError::not_found("certificate"));
+    }
+    change
+        .commit(
             "certificate.revoke",
             format!("certificate:{id}"),
             json!({ "reason": reason }),
-            || async move { certificates.revoke(id, &reason).await },
         )
         .await?;
-    if changed {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("certificate"))
-    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Hides a forum thread.
@@ -1268,22 +1267,19 @@ async fn hide_thread(
     AdminUser(admin): AdminUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let community = Arc::clone(&state.ports.community);
+    let mut change = state.db.change(admin.id).await?;
     let changed = state
-        .db
-        .audited(
-            admin.id,
-            "thread.hide",
-            format!("thread:{id}"),
-            json!({}),
-            || async move { community.hide_thread(id, admin.id).await },
-        )
+        .ports
+        .community
+        .hide_thread(change.conn(), id, admin.id)
         .await?;
-    if changed {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("thread"))
+    if !changed {
+        return Err(ApiError::not_found("thread"));
     }
+    change
+        .commit("thread.hide", format!("thread:{id}"), json!({}))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Hides a comment.
@@ -1303,20 +1299,17 @@ async fn hide_comment(
     AdminUser(admin): AdminUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let community = Arc::clone(&state.ports.community);
+    let mut change = state.db.change(admin.id).await?;
     let changed = state
-        .db
-        .audited(
-            admin.id,
-            "comment.hide",
-            format!("comment:{id}"),
-            json!({}),
-            || async move { community.hide_comment(id, admin.id).await },
-        )
+        .ports
+        .community
+        .hide_comment(change.conn(), id, admin.id)
         .await?;
-    if changed {
-        Ok(StatusCode::NO_CONTENT)
-    } else {
-        Err(ApiError::not_found("comment"))
+    if !changed {
+        return Err(ApiError::not_found("comment"));
     }
+    change
+        .commit("comment.hide", format!("comment:{id}"), json!({}))
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }

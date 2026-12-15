@@ -83,7 +83,12 @@ impl AccountsAdmin for PgAccounts {
         Ok(rows.into_iter().map(|r| (r.month, r.count)).collect())
     }
 
-    async fn set_blocked(&self, id: Uuid, reason: Option<&str>) -> anyhow::Result<bool> {
+    async fn set_blocked(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        reason: Option<&str>,
+    ) -> anyhow::Result<bool> {
         let result = sqlx::query!(
             r#"
             UPDATE accounts.profiles
@@ -95,7 +100,7 @@ impl AccountsAdmin for PgAccounts {
             id,
             reason
         )
-        .execute(&self.pool)
+        .execute(conn)
         .await?;
         Ok(result.rows_affected() == 1)
     }

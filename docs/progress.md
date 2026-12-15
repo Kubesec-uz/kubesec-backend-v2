@@ -92,3 +92,4 @@ None.
 |---|---|---|
 | 1. CI disk headroom | done | `.github/actions/free-runner-disk` before every workspace build |
 | 2. Verified completions (D-22 → D-47, D-48) | done | Reported labs and quizzes do not count, quizzes graded on the server, audited single-lesson override. 182 tests pass, 5 ignored |
+| 3. Atomic audit log (D-44 → D-49) | done | Change and audit row in one transaction for every admin mutation; crash tests with a lost connection and a SIGKILLed process |
