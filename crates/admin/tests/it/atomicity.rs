@@ -349,7 +349,7 @@ async fn exam_mutations(pool: &PgPool) -> Vec<Mutation> {
     ]
 }
 
-async fn article_mutations(pool: &PgPool) -> [Mutation; 2] {
+async fn article_mutations(pool: &PgPool) -> [Mutation; 3] {
     let id = Uuid::now_v7();
     sqlx::query(
         "INSERT INTO catalog.articles (id, slug, tag, title, author_name) \
@@ -360,6 +360,12 @@ async fn article_mutations(pool: &PgPool) -> [Mutation; 2] {
     .await
     .unwrap();
     [
+        Mutation {
+            method: Method::POST,
+            uri: "/api/v1/admin/exports".to_owned(),
+            body: Some(json!({"kind": "users"})),
+            changed: "SELECT count(*) FROM admin.exports".to_owned(),
+        },
         Mutation {
             method: Method::POST,
             uri: "/api/v1/admin/articles".to_owned(),

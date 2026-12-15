@@ -1676,6 +1676,265 @@
         ]
       }
     },
+    "/api/v1/admin/exports": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The administrator's own latest exports, newest first.",
+        "operationId": "list_exports",
+        "responses": {
+          "200": {
+            "description": "Up to 20 exports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Export"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Asks for a CSV export. The worker makes it; poll `GET /admin/exports/{id}` until it is `done`.",
+        "operationId": "create_export",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExportSpec"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid filter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exports/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One of the administrator's own exports.",
+        "operationId": "export_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Export id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The export",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Export"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown, expired or somebody else's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/exports/{id}/file": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The CSV file (UTF-8 with a byte order mark, comma separated, RFC 4180 quoting).",
+        "operationId": "export_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Export id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown, expired or somebody else's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not ready",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/labs": {
       "get": {
         "tags": [
@@ -9196,6 +9455,116 @@
           "Published"
         ]
       },
+      "Export": {
+        "type": "object",
+        "description": "A CSV export.",
+        "required": [
+          "id",
+          "spec",
+          "status",
+          "createdAt",
+          "expiresAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "Request time (RFC 3339)."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "When the export is deleted (RFC 3339)."
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End of the work (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "rows": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of rows without the header, once done."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ExportSpec",
+            "description": "What is in it."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ExportStatus",
+            "description": "State."
+          }
+        }
+      },
+      "ExportSpec": {
+        "oneOf": [
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PaymentExport",
+                "description": "Payments."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "payments"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Payments."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/UserExport",
+                "description": "Accounts."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "users"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Accounts."
+          }
+        ],
+        "description": "What to export; `kind` says which."
+      },
+      "ExportStatus": {
+        "type": "string",
+        "description": "State of an export.",
+        "enum": [
+          "Queued",
+          "Running",
+          "Done",
+          "Failed"
+        ]
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid field.",
@@ -10972,6 +11341,24 @@
           "Cert"
         ]
       },
+      "PaymentExport": {
+        "type": "object",
+        "description": "Which payments to export.",
+        "properties": {
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OrderStatus",
+                "description": "Only this status."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
       "PaymentRefund": {
         "type": "object",
         "description": "A refund started in the admin app.",
@@ -11966,6 +12353,42 @@
               "null"
             ],
             "description": "Whether other users may see the profile."
+          }
+        },
+        "additionalProperties": false
+      },
+      "UserExport": {
+        "type": "object",
+        "description": "Which accounts to export; the filters of the user list.",
+        "properties": {
+          "plan": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Plan",
+                "description": "Only this current plan."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "q": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text in name or e-mail (1–100 characters)."
+          },
+          "status": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccountStatus",
+                "description": "Only this status."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false

@@ -7,5 +7,6 @@ mod atomicity;
 mod common;
 mod courses;
 mod exams;
+mod exports;
 mod payments;
 mod users;

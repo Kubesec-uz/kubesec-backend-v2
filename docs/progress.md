@@ -97,4 +97,5 @@ None.
 | 4b. Admin: courses (D-51) | done | Draft, texts, modules, lessons of all four kinds, order, publish check; every edit is in the atomicity test |
 | 4c. Admin: exams and questions (D-52) | done | Draft, settings, questions, order, publish check; a published exam only takes corrections |
 | 4d. Admin: payment page and refund (D-53) | done, sandbox only | No provider call exists for real refunds: neither provider's merchant refund API could be verified |
+| 4e. Admin: CSV export (D-55) | done | Accounts and payments, made by the worker, own exports only, deleted after 24 h |
 | 4f. Admin: articles (D-54) | done | Not named in the brief, but the design has the screen: create, edit, publish, schedule, unpublish |

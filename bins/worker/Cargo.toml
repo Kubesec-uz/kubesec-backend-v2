@@ -13,6 +13,7 @@ workspace = true
 [dependencies]
 platform.workspace = true
 accounts.workspace = true
+admin.workspace = true
 assessment.workspace = true
 billing.workspace = true
 catalog.workspace = true

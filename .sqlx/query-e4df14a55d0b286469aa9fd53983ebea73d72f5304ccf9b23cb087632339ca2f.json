@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE admin.exports\n             SET status = CASE WHEN $3 THEN 'failed' ELSE 'queued' END,\n                 finished_at = CASE WHEN $3 THEN now() END\n             WHERE id = $1 AND status = 'running' AND attempts = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e4df14a55d0b286469aa9fd53983ebea73d72f5304ccf9b23cb087632339ca2f"
+}

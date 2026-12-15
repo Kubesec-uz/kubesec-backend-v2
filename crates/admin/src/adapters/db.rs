@@ -23,6 +23,28 @@ pub struct AuditRow {
     pub outcome: String,
 }
 
+/// An export without its content.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ExportRow {
+    pub(crate) id: Uuid,
+    pub(crate) spec: serde_json::Value,
+    pub(crate) status: String,
+    pub(crate) rows: Option<i32>,
+    pub(crate) created_at: OffsetDateTime,
+    pub(crate) finished_at: Option<OffsetDateTime>,
+}
+
+/// An export the worker took. `attempt` tells its claim apart from a later one.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ExportJob {
+    pub(crate) id: Uuid,
+    pub(crate) spec: serde_json::Value,
+    attempt: i32,
+}
+
+/// Attempts before an export is given up.
+const EXPORT_ATTEMPTS: i32 = 3;
+
 /// How an action outside the database ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Outcome {
@@ -205,5 +227,149 @@ impl PgAdmin {
         .fetch_all(&self.pool)
         .await?;
         Ok(rows)
+    }
+
+    /// Queues an export.
+    pub(crate) async fn add_export(
+        conn: &mut PgConnection,
+        admin: Uuid,
+        spec: &serde_json::Value,
+    ) -> anyhow::Result<ExportRow> {
+        Ok(sqlx::query_as!(
+            ExportRow,
+            "INSERT INTO admin.exports (id, spec, requested_by) VALUES ($1, $2, $3)
+             RETURNING id, spec, status, rows, created_at, finished_at",
+            Uuid::now_v7(),
+            spec,
+            admin
+        )
+        .fetch_one(conn)
+        .await?)
+    }
+
+    /// The latest exports of one administrator.
+    pub(crate) async fn exports_of(
+        &self,
+        admin: Uuid,
+        limit: i64,
+    ) -> anyhow::Result<Vec<ExportRow>> {
+        Ok(sqlx::query_as!(
+            ExportRow,
+            "SELECT id, spec, status, rows, created_at, finished_at FROM admin.exports
+             WHERE requested_by = $1 ORDER BY id DESC LIMIT $2",
+            admin,
+            limit
+        )
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// One export of the administrator.
+    pub(crate) async fn export_of(
+        &self,
+        admin: Uuid,
+        id: Uuid,
+    ) -> anyhow::Result<Option<ExportRow>> {
+        Ok(sqlx::query_as!(
+            ExportRow,
+            "SELECT id, spec, status, rows, created_at, finished_at FROM admin.exports
+             WHERE requested_by = $1 AND id = $2",
+            admin,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// The file of an export; `None` until it is done.
+    pub(crate) async fn export_content(
+        &self,
+        admin: Uuid,
+        id: Uuid,
+    ) -> anyhow::Result<Option<String>> {
+        Ok(sqlx::query_scalar!(
+            "SELECT content FROM admin.exports WHERE requested_by = $1 AND id = $2",
+            admin,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?
+        .flatten())
+    }
+
+    /// Takes the oldest export that waits, or that a worker left behind ten minutes ago. One that
+    /// was left behind on its last attempt is given up.
+    pub(crate) async fn claim_export(&self) -> anyhow::Result<Option<ExportJob>> {
+        sqlx::query!(
+            "UPDATE admin.exports SET status = 'failed', finished_at = now()
+             WHERE status = 'running' AND attempts >= $1
+               AND started_at < now() - interval '10 minutes'",
+            EXPORT_ATTEMPTS
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(sqlx::query_as!(
+            ExportJob,
+            r#"
+            UPDATE admin.exports
+            SET status = 'running', started_at = now(), attempts = attempts + 1
+            WHERE id = (
+                SELECT id FROM admin.exports
+                WHERE status = 'queued'
+                   OR (status = 'running' AND started_at < now() - interval '10 minutes')
+                ORDER BY id LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            RETURNING id, spec, attempts AS attempt
+            "#
+        )
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Stores the file, unless another worker has taken the export over.
+    pub(crate) async fn finish_export(
+        &self,
+        job: &ExportJob,
+        rows: i32,
+        content: &str,
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            "UPDATE admin.exports
+             SET status = 'done', finished_at = now(), rows = $3, content = $4
+             WHERE id = $1 AND status = 'running' AND attempts = $2",
+            job.id,
+            job.attempt,
+            rows,
+            content
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Puts the export back, or gives it up after the last attempt.
+    pub(crate) async fn fail_export(&self, job: &ExportJob) -> anyhow::Result<()> {
+        let last = job.attempt >= EXPORT_ATTEMPTS;
+        sqlx::query!(
+            "UPDATE admin.exports
+             SET status = CASE WHEN $3 THEN 'failed' ELSE 'queued' END,
+                 finished_at = CASE WHEN $3 THEN now() END
+             WHERE id = $1 AND status = 'running' AND attempts = $2",
+            job.id,
+            job.attempt,
+            last
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Deletes exports requested before `limit`.
+    pub(crate) async fn delete_exports_before(&self, limit: OffsetDateTime) -> anyhow::Result<u64> {
+        let done = sqlx::query!("DELETE FROM admin.exports WHERE created_at < $1", limit)
+            .execute(&self.pool)
+            .await?;
+        Ok(done.rows_affected())
     }
 }

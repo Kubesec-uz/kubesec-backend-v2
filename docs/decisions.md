@@ -545,3 +545,14 @@ status: readers see a scheduled article when its time has come, and the admin li
 `published`. The first publication date survives an unpublish, and the slug is fixed once readers could
 see the article. The reading time is computed (200 words per minute, my choice). — Reuses the visibility
 rule of the public article list. — Change `publication` in the catalog module.
+
+### D-55
+DECISION (overnight) — CSV exports. `POST /admin/exports` queues one (payments or accounts, with the
+filters of the list) in the same transaction as its audit entry; the worker makes it within seconds and
+stores the file in PostgreSQL. No object storage, because MinIO is optional in this setup and a file is
+small (about 200 bytes a row; it is built in memory, so millions of rows would need another design). Only
+the administrator who asked can see and download it, and it is deleted 24 hours after the request,
+because it holds names and e-mails. Cells that start like a formula get a leading apostrophe: users
+choose their own names. A worker that dies leaves the export `running`; another one takes it over after
+ten minutes, three attempts in all. — "CSV export as a background job" without more detail. — Change
+`crates/admin/src/adapters/exports.rs`.

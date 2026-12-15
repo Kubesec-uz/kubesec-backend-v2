@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE admin.exports SET status = 'failed', finished_at = now()\n             WHERE status = 'running' AND attempts >= $1\n               AND started_at < now() - interval '10 minutes'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "734b3c76dda6aea6976c701a3d69094f1d2ae7c743356ae92f99b8e3129254f8"
+}

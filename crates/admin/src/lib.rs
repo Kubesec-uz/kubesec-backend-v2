@@ -1,7 +1,7 @@
 //! Admin module (spec §4.1, §9): the admin app's API. It reads and changes the other modules only
 //! through their admin traits (`accounts::app::AccountsAdmin`, `billing::app::BillingAdmin`, …),
 //! requires the `kubesec-admin` realm role on every route, and writes every mutation to
-//! `admin.audit_log`. Course, exam and article editing answer 501 for now.
+//! `admin.audit_log`. CSV exports are made by the worker through [`Exporter`].
 #![forbid(unsafe_code)]
 
 pub mod settings;
@@ -9,6 +9,7 @@ pub mod settings;
 mod adapters;
 
 pub use adapters::db::{AuditRow, PgAdmin};
+pub use adapters::exports::Exporter;
 pub use adapters::http::{AdminPorts, AdminState, router};
 pub use settings::{AdminSettings, Toggle};
 

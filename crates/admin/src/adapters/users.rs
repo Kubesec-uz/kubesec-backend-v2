@@ -9,6 +9,7 @@ use accounts::identity::{Identity, IdentityError, LinkPurpose, NewIdentity, Role
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
+use billing::app::BillingAdmin;
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
@@ -60,6 +61,37 @@ pub struct UserQuery {
     pub limit: Option<u32>,
 }
 
+/// The search text of the user list: trimmed, `None` when empty.
+pub(super) fn clean_search(q: Option<&str>) -> ApiResult<Option<String>> {
+    match q.map(str::trim) {
+        None | Some("") => Ok(None),
+        Some(q) if q.chars().count() > 100 => {
+            Err(ApiError::field("q", "length", "q must be 1–100 characters"))
+        }
+        Some(q) => Ok(Some(q.to_owned())),
+    }
+}
+
+/// The accounts filter for a search text, a current plan and a status.
+pub(super) async fn user_filter(
+    billing: &dyn BillingAdmin,
+    q: Option<String>,
+    plan: Option<Plan>,
+    status: Option<AccountStatus>,
+) -> anyhow::Result<UserFilter> {
+    let mut filter = UserFilter {
+        q,
+        status,
+        ..UserFilter::default()
+    };
+    match plan {
+        None => {}
+        Some(Plan::Free) => filter.except = billing.subscribers(None).await?,
+        Some(plan) => filter.only = Some(billing.subscribers(Some(plan)).await?),
+    }
+    Ok(filter)
+}
+
 /// Accounts, newest first.
 #[utoipa::path(
     get, path = "/api/v1/admin/users", tag = "admin",
@@ -92,23 +124,13 @@ pub(super) async fn list_users(
             _ => return Err(bad_cursor()),
         },
     };
-    let q = match query.q.as_deref().map(str::trim) {
-        None | Some("") => None,
-        Some(q) if q.chars().count() > 100 => {
-            return Err(ApiError::field("q", "length", "q must be 1–100 characters"));
-        }
-        Some(q) => Some(q.to_owned()),
-    };
-    let mut filter = UserFilter {
-        q,
-        status: query.status,
-        ..UserFilter::default()
-    };
-    match query.plan {
-        None => {}
-        Some(Plan::Free) => filter.except = state.ports.billing.subscribers(None).await?,
-        Some(plan) => filter.only = Some(state.ports.billing.subscribers(Some(plan)).await?),
-    }
+    let filter = user_filter(
+        state.ports.billing.as_ref(),
+        clean_search(query.q.as_deref())?,
+        query.plan,
+        query.status,
+    )
+    .await?;
     let rows = state
         .ports
         .accounts

@@ -125,6 +125,30 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             Box::pin(async move { board.rebuild(&pool).await })
         }),
     }];
+    let accounts = Arc::new(accounts::PgAccounts::new(deps.pool.clone()));
+    let exporter = admin::Exporter::new(
+        admin::PgAdmin::new(deps.pool.clone()),
+        Arc::clone(&accounts) as Arc<dyn accounts::app::AccountsAdmin>,
+        accounts,
+        Arc::new(billing::PgBilling::new(deps.pool.clone())),
+    );
+    let purger = exporter.clone();
+    jobs.push(Job {
+        name: "admin-export",
+        every: Duration::from_secs(5),
+        run: Arc::new(move || {
+            let exporter = exporter.clone();
+            Box::pin(async move { exporter.run_due().await.map(|_| ()) })
+        }),
+    });
+    jobs.push(Job {
+        name: "admin-export-purge",
+        every: Duration::from_secs(600),
+        run: Arc::new(move || {
+            let purger = purger.clone();
+            Box::pin(async move { purger.purge().await.map(|_| ()) })
+        }),
+    });
     if let Some(consumer) = pdf_consumer(deps) {
         jobs.push(Job {
             name: "certificate-pdf-backfill",

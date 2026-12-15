@@ -30,7 +30,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{articles, courses, exams, payments, progress, users};
+use super::{articles, courses, exams, exports, payments, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -173,6 +173,9 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(payments::payment_stats))
         .routes(routes!(payments::payment_detail))
         .routes(routes!(payments::refund_payment))
+        .routes(routes!(exports::list_exports, exports::create_export))
+        .routes(routes!(exports::export_detail))
+        .routes(routes!(exports::export_file))
         .routes(routes!(labs))
         .routes(routes!(settings))
         .routes(routes!(audit))

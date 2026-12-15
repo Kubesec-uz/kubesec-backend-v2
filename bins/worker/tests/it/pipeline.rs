@@ -40,6 +40,7 @@ async fn database() -> TestDb {
         &billing::MIGRATOR,
         &community::MIGRATOR,
         &notifications::MIGRATOR,
+        &admin::MIGRATOR,
     ])
     .await
 }
@@ -239,4 +240,35 @@ async fn a_new_account_gets_a_welcome_notification_and_email() {
     assert!(sent[0].body.contains("http://localhost:3000/notifications"));
     let purge = jobs.iter().find(|j| j.name == "email-purge").unwrap();
     (purge.run)().await.unwrap();
+}
+
+#[tokio::test]
+async fn the_export_jobs_make_and_purge_csv_files() {
+    let db = database().await;
+    profile(&db.pool, Uuid::now_v7()).await;
+    sqlx::query(
+        "INSERT INTO admin.exports (id, spec, requested_by) VALUES ($1, '{\"kind\": \"users\"}', $1)",
+    )
+    .bind(Uuid::now_v7())
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
+        mailer: None,
+    };
+    let jobs = worker::jobs(&deps).unwrap();
+    for name in ["admin-export", "admin-export-purge"] {
+        let job = jobs.iter().find(|j| j.name == name).unwrap();
+        (job.run)().await.unwrap();
+    }
+    let made: (String, i32) = sqlx::query_as("SELECT status, rows FROM admin.exports")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(made, ("done".to_owned(), 1));
 }

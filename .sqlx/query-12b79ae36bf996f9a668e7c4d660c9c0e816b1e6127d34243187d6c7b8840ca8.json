@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE admin.exports\n             SET status = 'done', finished_at = now(), rows = $3, content = $4\n             WHERE id = $1 AND status = 'running' AND attempts = $2",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "12b79ae36bf996f9a668e7c4d660c9c0e816b1e6127d34243187d6c7b8840ca8"
+}
