@@ -517,3 +517,22 @@ keep their ids when their number stays the same, so answers that learners alread
 finished attempts are not graded again. Setting an exam back to draft hides it, also from learners in
 a running attempt. — An author must be able to fix a wrong key at once. — Change `may_restructure` in
 the assessment module to allow more.
+
+### D-53
+DECISION (overnight) — Refunds from the admin app work only in sandbox mode
+(`KUBESEC_BILLING_SANDBOX=true`). The call to the provider is behind the port
+`billing::app::RefundGateway`; its only implementation, `SandboxRefunds`, confirms every refund and
+contacts nobody, because I found no documented call with which a merchant starts a refund in Payme's
+Merchant API or Click's SHOP API, and protocol fields must not be invented. The server refuses to
+start when the sandbox mode is on and Payme checkout points to the production host; Click has no known
+test host, so for Click the operator has to take care. Outside the sandbox the endpoint answers 409 and
+`refundable` is false: refund in the provider's cabinet, and the webhook (Payme CancelTransaction)
+updates the order here.
+*Safety:* a `billing.refunds` row is committed before the provider is called, and its id is the
+idempotency key of the call. A refused refund ends as `failed` and changes nothing. If the answer is
+lost, or the process or database fails after it, the row stays `requested` and the audit row `pending`;
+repeating the request sends the same id and finishes the refund. The confirmed refund, the order, the
+subscription, the `payment.refunded` event and the audit row are one transaction, through the same code
+as a refund reported by a webhook. Only full refunds. — The brief asks for "refund only in sandbox
+mode". — Implement `RefundGateway` for Payme or Click when their documentation for it is available, and
+choose it in `core-api`'s `admin_state`.

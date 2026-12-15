@@ -139,6 +139,9 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         accounts: Arc::new(accounts.clone()),
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
+        refunds: deps.billing.sandbox.then(|| {
+            Arc::new(billing::app::SandboxRefunds) as Arc<dyn billing::app::RefundGateway>
+        }),
         catalog: Arc::new(catalog.clone()),
         courses: Arc::new(catalog.clone()),
         course_editor: Arc::new(catalog),

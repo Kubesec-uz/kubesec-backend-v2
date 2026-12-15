@@ -8,6 +8,7 @@ use accounts::identity::{
 };
 use admin::{AdminPorts, AdminSettings, AdminState, PgAdmin};
 use axum::http::Method;
+use billing::app::{RefundError, RefundGateway, RefundRequest};
 use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -115,16 +116,39 @@ impl IdentityAdmin for FakeIdentity {
     }
 }
 
+/// A refund gateway that remembers the calls and answers with `next` once (default: success).
+#[derive(Debug, Default)]
+pub struct FakeRefunds {
+    pub calls: Mutex<Vec<RefundRequest>>,
+    pub next: Mutex<Option<RefundError>>,
+}
+
+#[async_trait::async_trait]
+impl RefundGateway for FakeRefunds {
+    async fn refund(&self, request: &RefundRequest) -> Result<(), RefundError> {
+        self.calls.lock().unwrap().push(request.clone());
+        match self.next.lock().unwrap().take() {
+            Some(error) => Err(error),
+            None => Ok(()),
+        }
+    }
+}
+
 pub struct Ctx {
     pub db: TestDb,
     pub issuer: TestIssuer,
     pub client: TestClient,
     pub admin: Uuid,
     pub identity: Arc<FakeIdentity>,
+    pub refunds: Arc<FakeRefunds>,
 }
 
 /// The admin router over every module on `pool`, with the issuer it trusts.
-pub fn app(pool: &PgPool, identity: Option<Arc<dyn IdentityAdmin>>) -> (TestIssuer, TestClient) {
+pub fn app(
+    pool: &PgPool,
+    identity: Option<Arc<dyn IdentityAdmin>>,
+    refunds: Option<Arc<dyn RefundGateway>>,
+) -> (TestIssuer, TestClient) {
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
     let learning = learning::PgLearning::new(pool.clone());
@@ -133,6 +157,7 @@ pub fn app(pool: &PgPool, identity: Option<Arc<dyn IdentityAdmin>>) -> (TestIssu
         accounts: Arc::new(accounts.clone()),
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
+        refunds,
         catalog: Arc::new(catalog.clone()),
         courses: Arc::new(catalog.clone()),
         course_editor: Arc::new(catalog),
@@ -164,7 +189,8 @@ pub async fn setup() -> Ctx {
     ])
     .await;
     let identity = Arc::new(FakeIdentity::default());
-    let (issuer, client) = app(&db.pool, Some(identity.clone()));
+    let refunds = Arc::new(FakeRefunds::default());
+    let (issuer, client) = app(&db.pool, Some(identity.clone()), Some(refunds.clone()));
     let admin = Uuid::now_v7();
     Ctx {
         db,
@@ -172,6 +198,7 @@ pub async fn setup() -> Ctx {
         client,
         admin,
         identity,
+        refunds,
     }
 }
 
@@ -221,6 +248,18 @@ pub async fn paid_order(pool: &PgPool, user: Uuid, plan: &str, amount: i64) -> U
     .bind(plan)
     .bind(amount)
     .bind(id.to_string())
+    .execute(pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO billing.payment_transactions (id, provider, provider_txn_id, order_id, \
+         amount_tiyin, state, create_time, perform_time) \
+         VALUES ($1, 'payme', $2, $3, $4, 'performed', now(), now())",
+    )
+    .bind(Uuid::now_v7())
+    .bind(format!("payme-{id}"))
+    .bind(id)
+    .bind(amount)
     .execute(pool)
     .await
     .unwrap();

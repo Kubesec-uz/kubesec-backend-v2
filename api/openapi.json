@@ -2247,6 +2247,182 @@
         ]
       }
     },
+    "/api/v1/admin/payments/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One payment with its provider transactions and refunds.",
+        "operationId": "payment_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Order id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPaymentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/payments/{id}/refund": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Refunds a paid order in full and takes back its paid time. Only in sandbox mode; real payments\nare refunded in the provider's cabinet, and the provider's webhook then reports it here.\nRepeating an interrupted refund finishes it without paying twice.",
+        "operationId": "refund_payment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Order id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Refunded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminPaymentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not in sandbox mode, not paid, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider did not answer; the refund may have happened",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/settings": {
       "get": {
         "tags": [
@@ -6774,6 +6950,68 @@
           }
         }
       },
+      "AdminPaymentDetail": {
+        "type": "object",
+        "description": "One payment.",
+        "required": [
+          "payment",
+          "refundable",
+          "transactions",
+          "refunds"
+        ],
+        "properties": {
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was cancelled (RFC 3339)."
+          },
+          "paidAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was paid (RFC 3339)."
+          },
+          "payment": {
+            "$ref": "#/components/schemas/AdminPayment",
+            "description": "The order, as in the list."
+          },
+          "refundable": {
+            "type": "boolean",
+            "description": "Whether the refund button works: the order is paid and the server runs in sandbox mode."
+          },
+          "refundedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was refunded (RFC 3339)."
+          },
+          "refunds": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentRefund"
+            },
+            "description": "Refunds started in the admin app, newest first."
+          },
+          "transactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentTransaction"
+            },
+            "description": "Provider transactions, newest first."
+          },
+          "userEmail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Buyer's e-mail; `null` without a profile."
+          }
+        }
+      },
       "AdminQuestionItem": {
         "type": "object",
         "description": "A question with its answer key.",
@@ -10449,6 +10687,55 @@
           "Cert"
         ]
       },
+      "PaymentRefund": {
+        "type": "object",
+        "description": "A refund started in the admin app.",
+        "required": [
+          "id",
+          "status",
+          "reason",
+          "requestedBy",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "Start (RFC 3339)."
+          },
+          "failure": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the provider refused it."
+          },
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why."
+          },
+          "requestedBy": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Administrator."
+          },
+          "status": {
+            "$ref": "#/components/schemas/RefundStatus",
+            "description": "Status; `requested` means that the outcome is not known yet."
+          }
+        }
+      },
       "PaymentStats": {
         "type": "object",
         "description": "Payment totals.",
@@ -10484,6 +10771,57 @@
             "type": "integer",
             "format": "int64",
             "description": "Paid and not refunded, last 30 days."
+          }
+        }
+      },
+      "PaymentTransaction": {
+        "type": "object",
+        "description": "A transaction at the payment provider.",
+        "required": [
+          "id",
+          "providerTxnId",
+          "state",
+          "createdAt"
+        ],
+        "properties": {
+          "cancelReason": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Payme's cancel reason code."
+          },
+          "cancelledAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was cancelled or refunded (RFC 3339)."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "Start (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "performedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the money was taken (RFC 3339)."
+          },
+          "providerTxnId": {
+            "type": "string",
+            "description": "The provider's id (Payme `id`, Click `click_trans_id`)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/TxnState",
+            "description": "State."
           }
         }
       },
@@ -10978,6 +11316,15 @@
           "Path"
         ]
       },
+      "RefundStatus": {
+        "type": "string",
+        "description": "State of a refund that an administrator started: `requested → done | failed`.",
+        "enum": [
+          "Requested",
+          "Done",
+          "Failed"
+        ]
+      },
       "ReviewItem": {
         "type": "object",
         "description": "One question in the result.",
@@ -11218,6 +11565,16 @@
             "description": "Key, e.g. `payme`."
           }
         }
+      },
+      "TxnState": {
+        "type": "string",
+        "description": "Provider transaction state (spec §7): `created → performed | cancelled`,\n`performed → refunded`.",
+        "enum": [
+          "Created",
+          "Performed",
+          "Cancelled",
+          "Refunded"
+        ]
       },
       "UpdateLesson": {
         "type": "object",

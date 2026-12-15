@@ -20,9 +20,8 @@ use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::http::{
-    AdminPayment, AdminState, PROBLEM, Reason, bad_cursor, clean_reason, identity_error,
-};
+use super::http::{AdminState, PROBLEM, Reason, bad_cursor, clean_reason, identity_error};
+use super::payments::AdminPayment;
 
 /// An account in the admin list.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]

@@ -288,7 +288,7 @@ async fn without_the_identity_provider_the_rest_of_the_page_works() {
     assert_eq!(ctx.get(&missing).await.status, StatusCode::NOT_FOUND);
 
     // Not configured at all: refused before an audit entry is written.
-    let (issuer, client) = app(pool, None);
+    let (issuer, client) = app(pool, None, None);
     let token = issuer.token(ctx.admin, &[ADMIN_ROLE]);
     let entries = audit_outcomes(pool).await.len();
     let res = client

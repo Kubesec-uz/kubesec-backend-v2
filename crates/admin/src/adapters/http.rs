@@ -10,8 +10,8 @@ use assessment::app::{AssessmentAdmin, AssessmentEditor};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
-use billing::app::{BillingAdmin, OrderSummary};
-use billing::domain::{OrderStatus, Period, Provider};
+use billing::app::{BillingAdmin, RefundGateway};
+use billing::domain::OrderStatus;
 use catalog::app::{CatalogAdmin, CatalogQueries, CourseEditor};
 use catalog::domain::{ArticleStatus, ArticleTag};
 use certificates::app::CertificatesAdmin;
@@ -25,13 +25,13 @@ use platform::time_fmt::rfc3339;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use utoipa::{IntoParams, ToSchema};
+use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{courses, exams, progress, users};
+use super::{courses, exams, payments, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -46,6 +46,8 @@ pub struct AdminPorts {
     pub identity: Option<Arc<dyn IdentityAdmin>>,
     /// Payments and subscriptions.
     pub billing: Arc<dyn BillingAdmin>,
+    /// Refunds at the provider; `None` outside the sandbox mode (refunding is then refused).
+    pub refunds: Option<Arc<dyn RefundGateway>>,
     /// Catalog administration reads.
     pub catalog: Arc<dyn CatalogAdmin>,
     /// Catalog reads (outlines, codes).
@@ -166,8 +168,10 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(exams::order_questions))
         .routes(routes!(list_articles, create_article))
         .routes(routes!(update_article))
-        .routes(routes!(list_payments))
-        .routes(routes!(payment_stats))
+        .routes(routes!(payments::list_payments))
+        .routes(routes!(payments::payment_stats))
+        .routes(routes!(payments::payment_detail))
+        .routes(routes!(payments::refund_payment))
         .routes(routes!(labs))
         .routes(routes!(settings))
         .routes(routes!(audit))
@@ -417,139 +421,6 @@ async fn create_article(_admin: AdminUser) -> ApiResult<StatusCode> {
 )]
 async fn update_article(_admin: AdminUser, ApiPath(_id): ApiPath<Uuid>) -> ApiResult<StatusCode> {
     Err(not_built("article editing"))
-}
-
-// ---------------------------------------------------------------------------------------------
-// Payments
-
-/// An order in the admin list.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct AdminPayment {
-    /// Order id.
-    pub id: Uuid,
-    /// Buyer.
-    pub user_id: Uuid,
-    /// Buyer's display name; `null` without a profile.
-    pub user_name: Option<String>,
-    /// Plan.
-    pub plan: Plan,
-    /// Period.
-    pub period: Period,
-    /// Provider.
-    pub provider: Provider,
-    /// Amount in tiyin.
-    pub amount_tiyin: i64,
-    /// `pending`, `paid`, `cancelled` (failed or abandoned) or `refunded`.
-    pub status: OrderStatus,
-    /// Order time (RFC 3339).
-    pub created_at: String,
-}
-
-impl AdminPayment {
-    pub(super) fn new(o: OrderSummary, user_name: Option<String>) -> Self {
-        Self {
-            user_name,
-            id: o.id,
-            user_id: o.user_id,
-            plan: o.plan,
-            period: o.period,
-            provider: o.provider,
-            amount_tiyin: o.amount_tiyin,
-            status: o.status,
-            created_at: rfc3339(o.created_at),
-        }
-    }
-}
-
-/// Payment list filters.
-#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
-#[into_params(parameter_in = Query)]
-pub struct PaymentQuery {
-    /// Status.
-    #[param(value_type = Option<OrderStatus>)]
-    pub status: Option<OrderStatus>,
-    /// Cursor from the previous page.
-    pub cursor: Option<String>,
-    /// Page size, 1–100 (default 20).
-    #[param(minimum = 1, maximum = 100)]
-    pub limit: Option<u32>,
-}
-
-/// Orders, newest first.
-#[utoipa::path(
-    get, path = "/api/v1/admin/payments", tag = "admin",
-    security(("bearer" = [])),
-    params(PaymentQuery),
-    responses(
-        (status = 200, description = "A page of orders", body = Page<AdminPayment>),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "Invalid filter or cursor", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn list_payments(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-    ApiQuery(query): ApiQuery<PaymentQuery>,
-) -> ApiResult<Json<Page<AdminPayment>>> {
-    let page = PageQuery {
-        cursor: query.cursor,
-        limit: query.limit,
-    };
-    let limit = page.limit()?;
-    let rows = state
-        .ports
-        .billing
-        .orders(query.status, page.after_id()?, page.fetch_limit()?)
-        .await?;
-    let rows = Page::from_rows(rows, limit, |o| vec![o.id.to_string()]);
-    let buyers: Vec<Uuid> = rows.items.iter().map(|o| o.user_id).collect();
-    let names = state.names(&buyers).await?;
-    Ok(Json(rows.map(|o| {
-        let name = names.get(&o.user_id).cloned();
-        AdminPayment::new(o, name)
-    })))
-}
-
-/// Payment totals.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct PaymentStats {
-    /// Paid and not refunded, all time.
-    pub revenue_tiyin: i64,
-    /// Paid and not refunded, last 30 days.
-    pub revenue_tiyin_30d: i64,
-    /// Users whose paid period has not ended.
-    pub active_subscriptions: i64,
-    /// Cancelled orders.
-    pub cancelled: i64,
-    /// Refunded orders.
-    pub refunded: i64,
-}
-
-/// Payment totals.
-#[utoipa::path(
-    get, path = "/api/v1/admin/payments/stats", tag = "admin",
-    security(("bearer" = [])),
-    responses(
-        (status = 200, description = "Totals", body = PaymentStats),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn payment_stats(
-    State(state): State<AdminState>,
-    _admin: AdminUser,
-) -> ApiResult<Json<PaymentStats>> {
-    let s = state.ports.billing.stats().await?;
-    Ok(Json(PaymentStats {
-        revenue_tiyin: s.revenue_tiyin,
-        revenue_tiyin_30d: s.revenue_30d_tiyin,
-        active_subscriptions: s.active_subscriptions,
-        cancelled: s.cancelled,
-        refunded: s.refunded,
-    }))
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -55,6 +55,18 @@ platform::string_enum! {
     }
 }
 
+platform::string_enum! {
+    /// State of a refund that an administrator started: `requested → done | failed`.
+    pub enum RefundStatus {
+        /// Sent to the provider, or about to be; the outcome is not known yet.
+        Requested = "requested",
+        /// The provider confirmed it.
+        Done = "done",
+        /// The provider refused it.
+        Failed = "failed",
+    }
+}
+
 impl TxnState {
     /// Payme `state` number (Merchant API "State" type).
     pub fn payme_code(self) -> i32 {

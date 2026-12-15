@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT paid_at, cancelled_at, refunded_at FROM billing.orders WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "paid_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.orders",
+            "name": "paid_at"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cancelled_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.orders",
+            "name": "cancelled_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "refunded_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "billing.orders",
+            "name": "refunded_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "45a2d21860b533e39cdb28aa50236746e6ddfc554bf23821f20cd5600aad7b2f"
+}

@@ -412,7 +412,7 @@ async fn child_process_for_the_kill_test() {
         return;
     };
     let pool = PgPool::connect(&url).await.unwrap();
-    let (issuer, client) = app(&pool, None);
+    let (issuer, client) = app(&pool, None, None);
     let token = issuer.token(Uuid::now_v7(), &[ADMIN_ROLE]);
     client
         .json(

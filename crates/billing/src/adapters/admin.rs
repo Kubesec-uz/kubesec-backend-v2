@@ -1,10 +1,12 @@
 //! Billing administration queries.
 
 use platform::vocab::{Plan, decode};
+use sqlx::PgConnection;
 use uuid::Uuid;
 
 use super::db::PgBilling;
-use crate::app::{BillingAdmin, BillingStats, OrderSummary};
+use super::refund::apply_refund;
+use crate::app::{BillingAdmin, BillingStats, OrderDetail, OrderSummary, RefundRequest};
 use crate::domain::OrderStatus;
 
 struct SummaryRow {
@@ -124,5 +126,44 @@ impl BillingAdmin for PgBilling {
         .fetch_all(&self.pool)
         .await?;
         Ok(ids)
+    }
+
+    async fn order_detail(&self, id: Uuid) -> anyhow::Result<Option<OrderDetail>> {
+        let row = sqlx::query_as!(
+            SummaryRow,
+            r#"
+            SELECT id, user_id, plan, period, provider, amount_tiyin, status, created_at
+            FROM billing.orders WHERE id = $1
+            "#,
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        match row {
+            Some(row) => Ok(Some(self.detail(row.into_summary()?).await?)),
+            None => Ok(None),
+        }
+    }
+
+    async fn begin_refund(
+        &self,
+        order: Uuid,
+        admin: Uuid,
+        reason: &str,
+    ) -> anyhow::Result<Option<RefundRequest>> {
+        self.register_refund(order, admin, reason).await
+    }
+
+    async fn fail_refund(&self, refund: Uuid, failure: &str) -> anyhow::Result<()> {
+        self.mark_refund_failed(refund, failure).await
+    }
+
+    async fn finish_refund(
+        &self,
+        conn: &mut PgConnection,
+        refund: Uuid,
+        admin: Uuid,
+    ) -> anyhow::Result<()> {
+        apply_refund(conn, refund, admin).await
     }
 }

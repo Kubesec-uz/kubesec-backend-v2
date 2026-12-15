@@ -1,8 +1,10 @@
 //! Provider settings. A provider whose settings are absent is disabled: its webhook answers 503
 //! and checkout refuses it.
 
-use platform::config::{ConfigError, required, secret, var};
+use platform::config::{ConfigError, parse_or, required, secret, var};
 use secrecy::SecretString;
+
+const PAYME_PRODUCTION: &str = "https://checkout.paycom.uz";
 
 /// Payme Merchant API settings.
 #[derive(Debug, Clone)]
@@ -31,7 +33,7 @@ impl PaymeConfig {
             login: required("KUBESEC_PAYME_LOGIN")?,
             key: secret("KUBESEC_PAYME_KEY")?,
             checkout_url: var("KUBESEC_PAYME_CHECKOUT_URL")?
-                .unwrap_or_else(|| "https://checkout.paycom.uz".to_owned())
+                .unwrap_or_else(|| PAYME_PRODUCTION.to_owned())
                 .trim_end_matches('/')
                 .to_owned(),
         }))
@@ -78,15 +80,55 @@ pub struct BillingConfig {
     pub click: Option<ClickConfig>,
     /// Where providers send the buyer back: `{public_web_url}/checkout/{order_id}`.
     pub public_web_url: String,
+    /// Test payments only (`KUBESEC_BILLING_SANDBOX=true`): administrators can refund, and no
+    /// provider is contacted for it. Refused together with Payme's production checkout.
+    pub sandbox: bool,
+}
+
+/// Refuses the sandbox mode when real money can be paid: a refund would then only be on paper.
+fn check_sandbox(sandbox: bool, payme: Option<&PaymeConfig>) -> Result<(), ConfigError> {
+    let production = payme.is_some_and(|p| p.checkout_url == PAYME_PRODUCTION);
+    if sandbox && production {
+        return Err(ConfigError::Invalid {
+            name: "KUBESEC_BILLING_SANDBOX".to_owned(),
+            reason: format!("must be false while Payme checkout is {PAYME_PRODUCTION}"),
+        });
+    }
+    Ok(())
 }
 
 impl BillingConfig {
     /// Reads both providers. `public_web_url` comes from the shared config.
     pub fn from_env(public_web_url: &str) -> Result<Self, ConfigError> {
+        let payme = PaymeConfig::from_env()?;
+        let sandbox = parse_or("KUBESEC_BILLING_SANDBOX", false)?;
+        check_sandbox(sandbox, payme.as_ref())?;
         Ok(Self {
-            payme: PaymeConfig::from_env()?,
+            payme,
+            sandbox,
             click: ClickConfig::from_env()?,
             public_web_url: public_web_url.trim_end_matches('/').to_owned(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sandbox_refunds_are_refused_with_real_payments() {
+        let payme = |checkout_url: &str| PaymeConfig {
+            merchant_id: "m".to_owned(),
+            login: "l".to_owned(),
+            key: "k".to_owned().into(),
+            checkout_url: checkout_url.to_owned(),
+        };
+        let test = payme("https://test.paycom.uz");
+        let production = payme(PAYME_PRODUCTION);
+        assert!(check_sandbox(true, Some(&test)).is_ok());
+        assert!(check_sandbox(true, None).is_ok());
+        assert!(check_sandbox(false, Some(&production)).is_ok());
+        assert!(check_sandbox(true, Some(&production)).is_err());
     }
 }

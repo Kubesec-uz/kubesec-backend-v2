@@ -45,6 +45,7 @@ pub fn config() -> BillingConfig {
             ),
         }),
         public_web_url: WEB.to_owned(),
+        sandbox: false,
     }
 }
 

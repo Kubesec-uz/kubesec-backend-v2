@@ -3,6 +3,7 @@
 use platform::outbox::DomainEvent;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -137,4 +138,124 @@ pub trait BillingAdmin: Send + Sync + 'static {
     async fn paid_plans(&self, users: &[Uuid]) -> anyhow::Result<Vec<(Uuid, Plan)>>;
     /// Users with a current paid plan, of `plan` if given.
     async fn subscribers(&self, plan: Option<Plan>) -> anyhow::Result<Vec<Uuid>>;
+    /// One order with its provider transactions and refunds.
+    async fn order_detail(&self, id: Uuid) -> anyhow::Result<Option<OrderDetail>>;
+    /// Registers a refund of a paid order before the provider is called. An unfinished refund of
+    /// the order is returned again, with its id. `None`: the order is not paid.
+    async fn begin_refund(
+        &self,
+        order: Uuid,
+        admin: Uuid,
+        reason: &str,
+    ) -> anyhow::Result<Option<RefundRequest>>;
+    /// The provider refused the refund.
+    async fn fail_refund(&self, refund: Uuid, failure: &str) -> anyhow::Result<()>;
+    /// The provider confirmed the refund: the order is refunded, the buyer's paid time is
+    /// computed again and `payment.refunded` is emitted. Runs on the caller's transaction.
+    async fn finish_refund(
+        &self,
+        conn: &mut PgConnection,
+        refund: Uuid,
+        admin: Uuid,
+    ) -> anyhow::Result<()>;
+}
+
+/// A provider transaction of an order.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TransactionSummary {
+    /// Id.
+    pub id: Uuid,
+    /// The provider's id.
+    pub provider_txn_id: String,
+    /// State.
+    pub state: crate::domain::TxnState,
+    /// Creation.
+    pub created_at: OffsetDateTime,
+    /// When the money was taken.
+    pub performed_at: Option<OffsetDateTime>,
+    /// When it was cancelled or refunded.
+    pub cancelled_at: Option<OffsetDateTime>,
+    /// Payme's cancel reason code.
+    pub cancel_reason: Option<i32>,
+}
+
+/// A refund started by an administrator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefundSummary {
+    /// Id.
+    pub id: Uuid,
+    /// Status.
+    pub status: crate::domain::RefundStatus,
+    /// Why.
+    pub reason: String,
+    /// Administrator.
+    pub requested_by: Uuid,
+    /// Start.
+    pub created_at: OffsetDateTime,
+    /// End.
+    pub finished_at: Option<OffsetDateTime>,
+    /// Why the provider refused it.
+    pub failure: Option<String>,
+}
+
+/// An order with everything that happened to it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OrderDetail {
+    /// The order.
+    pub order: OrderSummary,
+    /// When it was paid.
+    pub paid_at: Option<OffsetDateTime>,
+    /// When it was cancelled.
+    pub cancelled_at: Option<OffsetDateTime>,
+    /// When it was refunded.
+    pub refunded_at: Option<OffsetDateTime>,
+    /// Provider transactions, newest first.
+    pub transactions: Vec<TransactionSummary>,
+    /// Refunds, newest first.
+    pub refunds: Vec<RefundSummary>,
+}
+
+/// What a provider needs to refund a payment in full.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefundRequest {
+    /// Refund id; the provider must treat repeated calls with one id as one refund.
+    pub id: Uuid,
+    /// Provider.
+    pub provider: Provider,
+    /// The provider's id of the performed transaction.
+    pub provider_txn_id: String,
+    /// Amount.
+    pub amount_tiyin: i64,
+}
+
+/// Why a refund call did not succeed.
+#[derive(Debug, thiserror::Error)]
+pub enum RefundError {
+    /// The provider refused; no money moved.
+    #[error("the provider refused the refund: {0}")]
+    Refused(String),
+    /// No or an unclear answer: the refund may have happened.
+    #[error("the outcome of the refund is unknown")]
+    Unknown(#[source] anyhow::Error),
+}
+
+/// Port: asks a provider to give the money back.
+#[async_trait::async_trait]
+pub trait RefundGateway: Send + Sync + 'static {
+    /// Refunds a payment in full. Repeated calls with one refund id have one effect.
+    async fn refund(&self, request: &RefundRequest) -> Result<(), RefundError>;
+}
+
+/// The refund gateway of the sandbox: it confirms every refund and contacts nobody. Neither
+/// provider documents a refund call for merchants that could be checked (docs/decisions.md D-53).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct SandboxRefunds;
+
+#[async_trait::async_trait]
+impl RefundGateway for SandboxRefunds {
+    async fn refund(&self, request: &RefundRequest) -> Result<(), RefundError> {
+        tracing::warn!(refund = %request.id, provider = %request.provider,
+            "sandbox refund: no provider was contacted");
+        Ok(())
+    }
 }

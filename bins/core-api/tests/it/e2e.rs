@@ -250,6 +250,7 @@ async fn paying_with_payme_unlocks_pro_courses() {
         payme: Some(payme),
         click: None,
         public_web_url: "http://localhost:3000".to_owned(),
+        sandbox: false,
     })
     .await;
     billing::testing::set_price(&app.db.pool, "pro", "monthly", 100_000).await;

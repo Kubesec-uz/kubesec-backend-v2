@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE billing.refunds SET status = 'done', finished_at = now()\n         WHERE id = $1 AND status = 'requested'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f2a5d83f44d67d6f845c8c5c1be029a28bd0d85b55e1cc0c656b9305bcd9f5ee"
+}
