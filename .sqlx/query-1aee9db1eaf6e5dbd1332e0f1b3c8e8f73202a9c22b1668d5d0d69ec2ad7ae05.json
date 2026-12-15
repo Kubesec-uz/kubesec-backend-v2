@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, pass_mark FROM assessment.quizzes WHERE lesson_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "assessment.quizzes",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "pass_mark",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "assessment.quizzes",
+            "name": "pass_mark"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "1aee9db1eaf6e5dbd1332e0f1b3c8e8f73202a9c22b1668d5d0d69ec2ad7ae05"
+}

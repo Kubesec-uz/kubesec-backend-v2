@@ -17,9 +17,10 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use catalog::app::{CatalogQueries, CourseOutline};
-use learning::app::{Entitlements, LearningQueries};
+use learning::app::{Entitlements, LearningQueries, LessonVerification};
 
-use super::db::{Answer, AttemptRow, ExamRow, PgAssessment, Start};
+use super::db::{Answer, AttemptRow, ExamRow, PgAssessment, QuestionRow, Start};
+use super::quiz;
 use crate::app::PointsLookup;
 
 /// State of the assessment routes.
@@ -28,6 +29,7 @@ pub struct AssessmentState {
     pub(crate) db: PgAssessment,
     pub(crate) catalog: Arc<dyn CatalogQueries>,
     pub(crate) learning: Arc<dyn LearningQueries>,
+    pub(crate) verification: Arc<dyn LessonVerification>,
     pub(crate) entitlements: Arc<dyn Entitlements>,
     pub(crate) points: Arc<dyn PointsLookup>,
 }
@@ -44,6 +46,7 @@ impl AssessmentState {
         db: PgAssessment,
         catalog: Arc<dyn CatalogQueries>,
         learning: Arc<dyn LearningQueries>,
+        verification: Arc<dyn LessonVerification>,
         entitlements: Arc<dyn Entitlements>,
         points: Arc<dyn PointsLookup>,
     ) -> Self {
@@ -51,6 +54,7 @@ impl AssessmentState {
             db,
             catalog,
             learning,
+            verification,
             entitlements,
             points,
         }
@@ -68,6 +72,20 @@ impl AssessmentState {
             .filter(CourseOutline::is_published)
             .ok_or_else(|| ApiError::not_found("exam"))?;
         Ok((exam, course))
+    }
+
+    /// The caller is enrolled in the course and on a plan that includes it.
+    pub(crate) async fn check_access(&self, user: Uuid, course: &CourseOutline) -> ApiResult<()> {
+        if !self.learning.is_enrolled(user, course.id).await? {
+            return Err(ApiError::not_found("enrollment"));
+        }
+        if !self.entitlements.plan(user).await?.includes(course.plan) {
+            return Err(ApiError::PaymentRequired(format!(
+                "this course needs the {} plan",
+                course.plan
+            )));
+        }
+        Ok(())
     }
 
     /// The caller's own attempt with its exam.
@@ -95,9 +113,11 @@ pub fn router() -> OpenApiRouter<AssessmentState> {
         .routes(routes!(answer))
         .routes(routes!(submit))
         .routes(routes!(result))
+        .routes(routes!(quiz::quiz))
+        .routes(routes!(quiz::submit_quiz))
 }
 
-const PROBLEM: &str = "application/problem+json";
+pub(super) const PROBLEM: &str = "application/problem+json";
 
 /// A course's exam for the caller.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
@@ -219,13 +239,9 @@ pub struct Attempt {
     pub submitted_at: Option<String>,
 }
 
-async fn attempt_body(state: &AssessmentState, row: &AttemptRow) -> ApiResult<Attempt> {
-    let questions = state
-        .db
-        .questions(row.exam_id)
-        .await?
-        .into_iter()
-        .map(|q| AttemptQuestion {
+impl From<QuestionRow> for AttemptQuestion {
+    fn from(q: QuestionRow) -> Self {
+        Self {
             id: q.id,
             position: q.position,
             text: q.text,
@@ -235,7 +251,17 @@ async fn attempt_body(state: &AssessmentState, row: &AttemptRow) -> ApiResult<At
                 .map(|(id, text)| AttemptOption { id, text })
                 .collect(),
             hint: q.hint,
-        })
+        }
+    }
+}
+
+async fn attempt_body(state: &AssessmentState, row: &AttemptRow) -> ApiResult<Attempt> {
+    let questions = state
+        .db
+        .questions(row.exam_id)
+        .await?
+        .into_iter()
+        .map(AttemptQuestion::from)
         .collect();
     let answers = state
         .db
@@ -279,20 +305,7 @@ async fn start_attempt(
     ApiPath(exam_id): ApiPath<Uuid>,
 ) -> ApiResult<Response> {
     let (exam, course) = state.visible_exam(state.db.exam(exam_id).await?).await?;
-    if !state.learning.is_enrolled(user.id, course.id).await? {
-        return Err(ApiError::not_found("enrollment"));
-    }
-    if !state
-        .entitlements
-        .plan(user.id)
-        .await?
-        .includes(course.plan)
-    {
-        return Err(ApiError::PaymentRequired(format!(
-            "this course needs the {} plan",
-            course.plan
-        )));
-    }
+    state.check_access(user.id, &course).await?;
     let (row, status) = match state.db.start(user.id, &exam).await? {
         Start::Created(row) => (row, StatusCode::CREATED),
         Start::Resumed(row) => (row, StatusCode::OK),

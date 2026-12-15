@@ -1,6 +1,9 @@
 //! Exam rules that need no I/O: grading, attempt limits, deadlines.
 
+use std::collections::HashMap;
+
 use time::OffsetDateTime;
+use uuid::Uuid;
 
 platform::string_enum! {
     /// Editorial status of an exam.
@@ -42,6 +45,56 @@ pub fn grade(correct: i32, total: i32, pass_mark: i32) -> Grade {
     }
 }
 
+/// Quiz submissions of one learner per quiz and hour; more are refused (429), which slows down
+/// guessing the key from the per-question result.
+pub const QUIZ_ATTEMPTS_PER_HOUR: i64 = 10;
+
+/// A question with its options and which of them is right.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyedQuestion {
+    /// Question id.
+    pub id: Uuid,
+    /// `(option id, is correct)`.
+    pub options: Vec<(Uuid, bool)>,
+}
+
+/// Why a set of answers is refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum InvalidAnswers {
+    /// A question is answered twice.
+    Duplicate(Uuid),
+    /// The question does not belong to the quiz.
+    UnknownQuestion(Uuid),
+    /// The option does not belong to the question.
+    UnknownOption(Uuid),
+}
+
+/// Checks answers (`(question, option)`) against the key. Returns, per question in order, whether
+/// it was answered correctly; an unanswered question is wrong. Answers that do not fit the quiz
+/// are refused as a whole.
+pub fn check_answers(
+    questions: &[KeyedQuestion],
+    answers: &[(Uuid, Uuid)],
+) -> Result<Vec<(Uuid, bool)>, InvalidAnswers> {
+    let key: HashMap<Uuid, &KeyedQuestion> = questions.iter().map(|q| (q.id, q)).collect();
+    let mut right: HashMap<Uuid, bool> = HashMap::new();
+    for &(question, option) in answers {
+        let Some(keyed) = key.get(&question) else {
+            return Err(InvalidAnswers::UnknownQuestion(question));
+        };
+        let Some(&(_, is_correct)) = keyed.options.iter().find(|(id, _)| *id == option) else {
+            return Err(InvalidAnswers::UnknownOption(option));
+        };
+        if right.insert(question, is_correct).is_some() {
+            return Err(InvalidAnswers::Duplicate(question));
+        }
+    }
+    Ok(questions
+        .iter()
+        .map(|q| (q.id, right.get(&q.id).copied().unwrap_or(false)))
+        .collect())
+}
+
 /// Whether another attempt may start: `None` allowed means unlimited.
 pub fn may_start(attempts_used: i64, attempts_allowed: Option<i32>) -> bool {
     attempts_allowed.is_none_or(|allowed| attempts_used < i64::from(allowed))
@@ -79,6 +132,48 @@ mod tests {
         assert!(!grade(0, 0, 1).passed, "no questions, no pass");
         assert_eq!(grade(12, 10, 50).correct, 10, "clamped");
         assert!(grade(10, 10, 100).passed);
+    }
+
+    fn quiz() -> Vec<KeyedQuestion> {
+        (0..3)
+            .map(|_| KeyedQuestion {
+                id: Uuid::now_v7(),
+                options: vec![(Uuid::now_v7(), false), (Uuid::now_v7(), true)],
+            })
+            .collect()
+    }
+
+    #[test]
+    fn answers_are_checked_against_the_key() {
+        let q = quiz();
+        let (right, wrong) = (|i: usize| q[i].options[1].0, |i: usize| q[i].options[0].0);
+        assert_eq!(
+            check_answers(&q, &[(q[2].id, right(2)), (q[0].id, wrong(0))]),
+            Ok(vec![(q[0].id, false), (q[1].id, false), (q[2].id, true)]),
+            "unanswered is wrong; the order is the quiz's"
+        );
+        assert_eq!(check_answers(&[], &[]), Ok(vec![]));
+    }
+
+    #[test]
+    fn answers_that_do_not_fit_are_refused() {
+        let q = quiz();
+        let first = (q[0].id, q[0].options[1].0);
+        assert_eq!(
+            check_answers(&q, &[first, first]),
+            Err(InvalidAnswers::Duplicate(q[0].id))
+        );
+        let stranger = Uuid::now_v7();
+        assert_eq!(
+            check_answers(&q, &[(stranger, first.1)]),
+            Err(InvalidAnswers::UnknownQuestion(stranger))
+        );
+        let other = q[1].options[1].0;
+        assert_eq!(
+            check_answers(&q, &[(q[0].id, other)]),
+            Err(InvalidAnswers::UnknownOption(other)),
+            "a right option of another question"
+        );
     }
 
     #[test]

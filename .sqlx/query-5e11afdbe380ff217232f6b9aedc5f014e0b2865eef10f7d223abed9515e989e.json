@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        INSERT INTO learning.lesson_progress AS lp\n          (user_id, lesson_id, course_id, lesson_kind, status, seconds_watched,\n           position_seconds, completed_at, verified_at, verified_by)\n        VALUES ($1, $2, $3, $4, $5, $6, $7,\n                CASE WHEN $5 = 'completed' THEN now() END,\n                CASE WHEN $8::text IS NOT NULL THEN now() END, $8)\n        ON CONFLICT (user_id, lesson_id) DO UPDATE SET\n          status = EXCLUDED.status,\n          seconds_watched = EXCLUDED.seconds_watched,\n          position_seconds = EXCLUDED.position_seconds,\n          completed_at = coalesce(lp.completed_at, EXCLUDED.completed_at),\n          verified_at = coalesce(lp.verified_at, EXCLUDED.verified_at),\n          verified_by = coalesce(lp.verified_by, EXCLUDED.verified_by),\n          updated_at = now()\n        RETURNING completed_at\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "completed_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "learning.lesson_progress",
+            "name": "completed_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Uuid",
+        "Text",
+        "Text",
+        "Int4",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "5e11afdbe380ff217232f6b9aedc5f014e0b2865eef10f7d223abed9515e989e"
+}

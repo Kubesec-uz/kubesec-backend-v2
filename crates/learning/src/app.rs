@@ -1,14 +1,18 @@
 //! What other modules may use (queries, events) and what this module needs from others (ports).
 
-use platform::outbox::DomainEvent;
+use platform::outbox::{Actor, DomainEvent};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
+use catalog::app::CourseOutline;
 use catalog::domain::LessonKind;
 
-/// `lesson.completed`: a learner finished a lesson (emitted once per user and lesson).
+use crate::domain::Verifier;
+
+/// `lesson.completed`: a learner finished a lesson and the completion is verified (emitted once
+/// per user and lesson). An unverified report of a lab or quiz emits nothing.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct LessonCompleted {
@@ -20,7 +24,7 @@ pub struct LessonCompleted {
     pub course_id: Uuid,
     /// Kind of the lesson.
     pub lesson_kind: LessonKind,
-    /// True when this lesson finished the whole course.
+    /// True when this lesson finished the whole course (every lesson verified).
     pub course_completed: bool,
 }
 
@@ -52,7 +56,7 @@ pub struct LearnerTotals {
     pub courses_enrolled: i64,
     /// Courses finished.
     pub courses_completed: i64,
-    /// Lab lessons finished.
+    /// Lab lessons finished and verified.
     pub labs_completed: i64,
 }
 
@@ -61,10 +65,39 @@ pub struct LearnerTotals {
 pub trait LearningQueries: Send + Sync + 'static {
     /// Whether the user is enrolled in the course.
     async fn is_enrolled(&self, user: Uuid, course: Uuid) -> anyhow::Result<bool>;
-    /// Whether the user finished every lesson of the course.
+    /// Whether the user finished every lesson of the course (verified completions only).
     async fn course_completed(&self, user: Uuid, course: Uuid) -> anyhow::Result<bool>;
     /// Totals for the profile page.
     async fn totals(&self, user: Uuid) -> anyhow::Result<LearnerTotals>;
     /// Number of enrolled learners per course (courses without learners are absent).
     async fn enrollment_counts(&self, courses: &[Uuid]) -> anyhow::Result<Vec<(Uuid, i64)>>;
+}
+
+/// Outcome of [`LessonVerification::verify`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Verification {
+    /// The completion counts from now on.
+    Verified,
+    /// It counted already; nothing changed.
+    AlreadyVerified,
+    /// The learner is not enrolled in the course.
+    NotEnrolled,
+    /// The course has no such lesson.
+    LessonNotFound,
+}
+
+/// Confirms completions on behalf of the server: a passed quiz, the lab checker, an admin.
+#[async_trait::async_trait]
+pub trait LessonVerification: Send + Sync + 'static {
+    /// Marks the lesson completed and verified inside the caller's transaction, with every
+    /// consequence of a completion (event, course completion). Idempotent.
+    async fn verify(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        actor: Actor,
+        user: Uuid,
+        course: &CourseOutline,
+        lesson: Uuid,
+        by: Verifier,
+    ) -> anyhow::Result<Verification>;
 }

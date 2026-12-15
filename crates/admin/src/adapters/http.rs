@@ -16,7 +16,7 @@ use catalog::app::{CatalogAdmin, CatalogQueries};
 use catalog::domain::{ArticleStatus, ArticleTag, ContentStatus, LessonKind};
 use certificates::app::CertificatesAdmin;
 use community::app::CommunityModeration;
-use learning::app::LearningQueries;
+use learning::app::{LearningQueries, LessonVerification};
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
@@ -31,6 +31,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::PgAdmin;
+use super::progress;
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -48,6 +49,8 @@ pub struct AdminPorts {
     pub courses: Arc<dyn CatalogQueries>,
     /// Enrolment counts.
     pub learning: Arc<dyn LearningQueries>,
+    /// Lesson completions confirmed by an admin.
+    pub verification: Arc<dyn LessonVerification>,
     /// Exams with answer keys.
     pub assessment: Arc<dyn AssessmentAdmin>,
     /// Certificate revocation.
@@ -111,6 +114,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(list_users))
         .routes(routes!(block_user))
         .routes(routes!(unblock_user))
+        .routes(routes!(progress::complete_lesson))
         .routes(routes!(list_courses, create_course))
         .routes(routes!(course_detail, update_course))
         .routes(routes!(list_exams))
@@ -128,7 +132,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(hide_comment))
 }
 
-const PROBLEM: &str = "application/problem+json";
+pub(super) const PROBLEM: &str = "application/problem+json";
 const OVERVIEW_MONTHS: i32 = 12;
 const RECENT_EVENTS: i64 = 10;
 const REASON_MAX: usize = 500;
@@ -381,7 +385,7 @@ async fn list_users(
     })))
 }
 
-/// Why an account is blocked or a certificate revoked.
+/// Why an account is blocked, a certificate revoked or a lesson completed by hand.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Reason {
@@ -389,7 +393,7 @@ pub struct Reason {
     pub reason: String,
 }
 
-fn clean_reason(reason: &str) -> Result<String, ApiError> {
+pub(super) fn clean_reason(reason: &str) -> Result<String, ApiError> {
     let reason = reason.trim();
     if reason.is_empty() || reason.chars().count() > REASON_MAX {
         return Err(ApiError::field(

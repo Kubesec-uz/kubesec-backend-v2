@@ -73,6 +73,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         assessment::PgAssessment::new(deps.pool.clone()),
         Arc::new(catalog_db.clone()),
         Arc::new(learning_db.clone()),
+        Arc::new(learning_db.clone()),
         entitlements,
         Arc::new(gamification_db.clone()),
     );
@@ -122,13 +123,15 @@ fn admin_state(deps: &Deps) -> admin::AdminState {
     let pool = &deps.pool;
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
+    let learning = learning::PgLearning::new(pool.clone());
     let ports = admin::AdminPorts {
         accounts: Arc::new(accounts.clone()),
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
         catalog: Arc::new(catalog.clone()),
         courses: Arc::new(catalog),
-        learning: Arc::new(learning::PgLearning::new(pool.clone())),
+        learning: Arc::new(learning.clone()),
+        verification: Arc::new(learning),
         assessment: Arc::new(assessment::PgAssessment::new(pool.clone())),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),

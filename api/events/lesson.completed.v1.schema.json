@@ -70,10 +70,10 @@
       "$ref": "#/$defs/Actor"
     },
     "data": {
-      "description": "`lesson.completed`: a learner finished a lesson (emitted once per user and lesson).",
+      "description": "`lesson.completed`: a learner finished a lesson and the completion is verified (emitted once\nper user and lesson). An unverified report of a lab or quiz emits nothing.",
       "properties": {
         "courseCompleted": {
-          "description": "True when this lesson finished the whole course.",
+          "description": "True when this lesson finished the whole course (every lesson verified).",
           "type": "boolean"
         },
         "courseId": {

@@ -170,11 +170,9 @@ must not be public. — Move lab content to catalog if labs become public previe
 
 ### D-22
 DECISION (overnight) — Progress rules: `completed` is final; `secondsWatched` only grows; values are
-clamped to 0–86 400 and out-of-range input is 422. In Phase 1 every lesson kind, including labs and
-quizzes, is completed by the client's `PUT /lessons/{id}/progress`, because lab-checker does not exist
-yet and quizzes have no server-side grading. — Without it no course could be completed. — When
-lab-checker emits `lab.passed`, reject client completion of `lab` lessons and complete them from the
-event.
+clamped to 0–86 400 and out-of-range input is 422. — A player reports often and out of order. —
+Change the rules in `learning::domain::apply_report`. *(Until D-47 the client could also complete labs
+and quizzes; now its report of those does not count.)*
 
 ### D-23
 DECISION (overnight) — No separate `course.completed` event: `lesson.completed` carries
@@ -431,3 +429,33 @@ late: the script scanned `tests/` too and had been failing since step 3, because
 change: no cross-schema SQL in any `src/` or migration, and a planted violation in `src/` is still
 caught. — The rule protects runtime module boundaries. — Re-add `tests` to the scanned folders to
 make fixtures go through module APIs.
+
+### D-47
+DECISION (approved design A) — Only **verified** completions count. `PUT /lessons/{id}/progress`
+verifies video and text lessons at once, because nothing better can prove them. A reported lab or quiz
+is stored as `completed` with `verified: false` and has no effect: no `lesson.completed` event (so no
+points, achievement or certificate), no course progress, no course completion; the learn page shows it
+as `pending`. `learning.lesson_progress.verified_by` says who confirmed a completion: `client`, `quiz`,
+`lab` (for the future lab checker) or `override`. Everything that confirms a completion goes through
+`learning::app::LessonVerification::verify`, which runs in the caller's transaction and is idempotent.
+The migration keeps old video and text completions, makes old lab and quiz completions unverified and
+reopens the courses they had finished; points and certificates already granted are not taken back.
+An admin can complete one lesson of one learner: `POST /admin/users/{id}/lessons/{lessonId}/complete`
+with a required reason (1–500 characters). The change and its audit row (`lesson.override`) are in one
+transaction; the override has the normal effects (event, points, certificate) but does not appear in
+the learner's activity calendar. — A forged request must not earn anything. — When the lab checker
+exists, call `verify(…, Verifier::Lab)` from its event; to trust clients again, change
+`learning::domain::report_is_proof`.
+
+### D-48
+DECISION (overnight) — Lesson quizzes are graded on the server and live in the assessment module:
+`assessment.quizzes` (one per lesson, pass mark) shares the question and option tables and the grading
+function with exams. `GET /lessons/{id}/quiz` never contains the key. `POST /lessons/{id}/quiz/attempts`
+accepts `{ answers: [{ questionId, optionId }] }` only; any other field, a question answered twice, or
+a question or option that is not part of the quiz is 422 and stores nothing. Unanswered is wrong, a quiz
+without questions is never passed, and a quiz lesson without a quiz is 404. The result says which
+answers were right, not what the right option is. Passing verifies the lesson in the same transaction,
+so the learner sees it at once and no extra event is needed. At most 10 submissions per learner, quiz
+and hour (429), because the per-question result would otherwise make guessing fast; the number is my
+choice (`QUIZ_ATTEMPTS_PER_HOUR`). — One grading path, atomic with the completion. — Move the call into
+a consumer of a `quiz.passed` event if assessment becomes its own service.

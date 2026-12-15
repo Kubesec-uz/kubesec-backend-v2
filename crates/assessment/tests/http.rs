@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use assessment::app::{AssessmentQueries, ExamRequirement, PointsLookup};
-use assessment::testing::{CreatedExam, insert_exam};
+use assessment::testing::{CreatedExam, insert_exam, insert_quiz};
 use assessment::{AssessmentState, PgAssessment};
 use axum::http::{Method, StatusCode};
 use catalog::PgCatalog;
@@ -77,6 +77,25 @@ impl Ctx {
             .unwrap()
     }
 
+    async fn submit_quiz(&self, lesson: Uuid, body: Value) -> TestResponse {
+        self.client
+            .json(
+                Method::POST,
+                &format!("/api/v1/lessons/{lesson}/quiz/attempts"),
+                Some(&self.token),
+                Some(body),
+            )
+            .await
+    }
+
+    /// `lesson.completed` events of the learning module.
+    async fn completions(&self) -> Vec<Value> {
+        sqlx::query_scalar("SELECT payload->'data' FROM learning.outbox ORDER BY created_at, id")
+            .fetch_all(&self.db.pool)
+            .await
+            .unwrap()
+    }
+
     async fn start(&self, exam: &CreatedExam) -> TestResponse {
         self.post(&format!("/api/v1/exams/{}/attempts", exam.id))
             .await
@@ -94,6 +113,7 @@ async fn setup() -> Ctx {
     let state = AssessmentState::new(
         PgAssessment::new(db.pool.clone()),
         Arc::new(PgCatalog::new(db.pool.clone())),
+        Arc::new(PgLearning::new(db.pool.clone())),
         Arc::new(PgLearning::new(db.pool.clone())),
         Arc::new(ProOnly),
         Arc::new(FiftyPoints),
@@ -482,4 +502,224 @@ async fn paid_course_exam_needs_the_plan() {
     ctx.enroll(course.id).await;
     let res = ctx.start(&exam).await;
     assert_eq!(res.status, StatusCode::PAYMENT_REQUIRED);
+}
+
+fn answers(pairs: &[(Uuid, Uuid)]) -> Value {
+    let list: Vec<Value> = pairs
+        .iter()
+        .map(|(q, o)| json!({"questionId": q, "optionId": o}))
+        .collect();
+    json!({ "answers": list })
+}
+
+/// A course whose only open lesson is its quiz lesson (index 3).
+async fn course_with_quiz(ctx: &Ctx, questions: usize, pass_mark: i32) -> (Uuid, CreatedExam) {
+    let course = insert_course(&ctx.db.pool, &NewCourse::sample("quiz")).await;
+    ctx.enroll(course.id).await;
+    let lesson = course.lesson_ids[3];
+    let quiz = insert_quiz(&ctx.db.pool, lesson, questions, pass_mark).await;
+    (lesson, quiz)
+}
+
+#[tokio::test]
+async fn a_quiz_is_graded_by_the_server_and_completes_the_lesson_once() {
+    let ctx = setup().await;
+    let (lesson, quiz) = course_with_quiz(&ctx, 3, 60).await;
+
+    let shown = ctx
+        .client
+        .get(&format!("/api/v1/lessons/{lesson}/quiz"), Some(&ctx.token))
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.json);
+    assert_eq!(shown.json["passMark"], 60);
+    assert_eq!(shown.json["questions"].as_array().unwrap().len(), 3);
+    assert_eq!(shown.json["attempts"], 0);
+    assert_eq!(shown.json["bestScore"], Value::Null);
+    assert!(
+        !String::from_utf8_lossy(&shown.body).contains("orrect"),
+        "the key is not sent"
+    );
+
+    // One of three (the second question is unanswered): 33 %, failed, no completion.
+    let failed = ctx
+        .submit_quiz(lesson, answers(&[quiz.right(2), quiz.wrong(0)]))
+        .await;
+    assert_eq!(failed.status, StatusCode::OK, "{}", failed.json);
+    assert_eq!(failed.json["score"], 33);
+    assert_eq!(failed.json["passed"], false);
+    assert_eq!(
+        failed.json["review"],
+        json!([
+            {"questionId": quiz.questions[0].0, "correct": false},
+            {"questionId": quiz.questions[1].0, "correct": false},
+            {"questionId": quiz.questions[2].0, "correct": true},
+        ])
+    );
+    assert!(ctx.completions().await.is_empty());
+
+    // Two of three: 66 % passes 60 %.
+    let passed = ctx
+        .submit_quiz(
+            lesson,
+            answers(&[quiz.right(0), quiz.right(1), quiz.wrong(2)]),
+        )
+        .await;
+    assert_eq!(passed.json["score"], 66);
+    assert_eq!(
+        (&passed.json["correct"], &passed.json["total"]),
+        (&json!(2), &json!(3))
+    );
+    assert_eq!(passed.json["passed"], true);
+    let completions = ctx.completions().await;
+    assert_eq!(completions.len(), 1);
+    assert_eq!(completions[0]["lessonId"], lesson.to_string());
+    assert_eq!(completions[0]["lessonKind"], "quiz");
+
+    // Passing again changes nothing; failing later does not take the pass away.
+    ctx.submit_quiz(
+        lesson,
+        answers(&[quiz.right(0), quiz.right(1), quiz.right(2)]),
+    )
+    .await;
+    ctx.submit_quiz(lesson, answers(&[])).await;
+    assert_eq!(ctx.completions().await.len(), 1);
+    let shown = ctx
+        .client
+        .get(&format!("/api/v1/lessons/{lesson}/quiz"), Some(&ctx.token))
+        .await;
+    assert_eq!(shown.json["attempts"], 4);
+    assert_eq!(shown.json["passed"], true);
+    assert_eq!(shown.json["bestScore"], 100);
+    let verified_by: String =
+        sqlx::query_scalar("SELECT verified_by FROM learning.lesson_progress WHERE lesson_id = $1")
+            .bind(lesson)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(verified_by, "quiz");
+}
+
+#[tokio::test]
+async fn forged_and_malformed_quiz_submissions_are_refused() {
+    let ctx = setup().await;
+    let (lesson, quiz) = course_with_quiz(&ctx, 2, 50).await;
+    let other = insert_course(&ctx.db.pool, &NewCourse::sample("other")).await;
+    let foreign = insert_quiz(&ctx.db.pool, other.lesson_ids[3], 1, 50).await;
+    let (q0, right0) = quiz.right(0);
+
+    let mut forged = vec![
+        json!({"answers": [], "score": 100}),
+        json!({"answers": [], "passed": true}),
+        json!({"answers": [], "correct": 2}),
+        json!({"answers": [{"questionId": q0, "optionId": right0, "correct": true}]}),
+        json!({"score": 100}),
+        json!({"answers": [{"questionId": q0}]}),
+        json!({"answers": {}}),
+        // The same question twice, a question of another quiz, options of another question or quiz.
+        answers(&[quiz.right(0), quiz.right(0)]),
+        answers(&[quiz.right(0), quiz.wrong(0)]),
+        answers(&[foreign.right(0)]),
+        answers(&[(q0, quiz.right(1).1)]),
+        answers(&[(q0, foreign.right(0).1)]),
+        answers(&[(Uuid::now_v7(), right0)]),
+    ];
+    // Right answers do not hide a bad one.
+    forged.push(answers(&[quiz.right(0), quiz.right(1), foreign.right(0)]));
+    for body in forged {
+        let res = ctx.submit_quiz(lesson, body.clone()).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
+    let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM assessment.quiz_attempts")
+        .fetch_one(&ctx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(stored, 0, "refused submissions are not attempts");
+    assert!(ctx.completions().await.is_empty());
+}
+
+#[tokio::test]
+async fn quiz_access_and_empty_quizzes() {
+    let ctx = setup().await;
+    let course = insert_course(&ctx.db.pool, &NewCourse::sample("c")).await;
+    let [video, _, _, quiz_lesson] = course.lesson_ids[..] else {
+        panic!()
+    };
+    let uri = format!("/api/v1/lessons/{quiz_lesson}/quiz");
+    let c = &ctx;
+    let get = |uri: String| async move { c.client.get(&uri, Some(&c.token)).await.status };
+    assert_eq!(
+        get(uri.clone()).await,
+        StatusCode::NOT_FOUND,
+        "not enrolled"
+    );
+    ctx.enroll(course.id).await;
+    assert_eq!(get(uri.clone()).await, StatusCode::NOT_FOUND, "no quiz yet");
+    insert_quiz(&ctx.db.pool, quiz_lesson, 0, 1).await;
+    assert_eq!(get(uri.clone()).await, StatusCode::OK);
+    assert_eq!(
+        get(format!("/api/v1/lessons/{video}/quiz")).await,
+        StatusCode::NOT_FOUND,
+        "not a quiz lesson"
+    );
+    assert_eq!(
+        ctx.client.get(&uri, None).await.status,
+        StatusCode::UNAUTHORIZED
+    );
+    // A quiz without questions is never passed.
+    let empty = ctx.submit_quiz(quiz_lesson, answers(&[])).await;
+    assert_eq!(
+        (&empty.json["passed"], &empty.json["total"]),
+        (&json!(false), &json!(0))
+    );
+    // An unpublished course is closed.
+    sqlx::query("UPDATE catalog.courses SET status = 'draft' WHERE id = $1")
+        .bind(course.id)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        ctx.submit_quiz(quiz_lesson, answers(&[])).await.status,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[tokio::test]
+async fn quiz_submissions_are_limited_per_hour_and_passes_count_once_under_load() {
+    let ctx = setup().await;
+    let (lesson, quiz) = course_with_quiz(&ctx, 1, 100).await;
+    let mut tasks = Vec::new();
+    for _ in 0..12 {
+        let (client, token) = (ctx.client.clone(), ctx.token.clone());
+        let body = answers(&[quiz.right(0)]);
+        tasks.push(tokio::spawn(async move {
+            client
+                .json(
+                    Method::POST,
+                    &format!("/api/v1/lessons/{lesson}/quiz/attempts"),
+                    Some(&token),
+                    Some(body),
+                )
+                .await
+                .status
+        }));
+    }
+    let mut statuses = Vec::new();
+    for task in tasks {
+        statuses.push(task.await.unwrap());
+    }
+    let count = |s: StatusCode| statuses.iter().filter(|x| **x == s).count();
+    assert_eq!(count(StatusCode::OK), 10);
+    assert_eq!(count(StatusCode::TOO_MANY_REQUESTS), 2);
+    assert_eq!(ctx.completions().await.len(), 1);
+    // Old submissions do not count against the limit.
+    sqlx::query(
+        "UPDATE assessment.quiz_attempts SET submitted_at = submitted_at - interval '61 minutes'",
+    )
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        ctx.submit_quiz(lesson, answers(&[])).await.status,
+        StatusCode::OK
+    );
 }

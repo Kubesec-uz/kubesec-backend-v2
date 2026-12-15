@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT course_id, lesson_id FROM learning.lesson_progress\n            WHERE user_id = $1 AND status = 'completed'\n            ",
+  "query": "\n            SELECT course_id, lesson_id FROM learning.lesson_progress\n            WHERE user_id = $1 AND verified_at IS NOT NULL\n            ",
   "describe": {
     "columns": [
       {
@@ -36,5 +36,5 @@
       false
     ]
   },
-  "hash": "980cf6febc3f1afdca922c276d281d752c471308bc85bf6f10a838162dd93ef3"
+  "hash": "a093a5356b682b0311419e3033d73f29ba35cb1a59de99b8a1b9f909a60784fd"
 }

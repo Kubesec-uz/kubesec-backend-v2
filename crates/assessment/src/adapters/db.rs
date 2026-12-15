@@ -158,16 +158,17 @@ impl PgAssessment {
         .await?)
     }
 
-    pub(crate) async fn questions(&self, exam: Uuid) -> anyhow::Result<Vec<QuestionRow>> {
+    /// Questions of an exam or a quiz, in order.
+    pub(crate) async fn questions(&self, owner: Uuid) -> anyhow::Result<Vec<QuestionRow>> {
         let rows = sqlx::query!(
             r#"
             SELECT q.id, q.position, q.text, q.hint, o.id AS "option_id?", o.text AS "option_text?"
             FROM assessment.questions q
             LEFT JOIN assessment.options o ON o.question_id = q.id
-            WHERE q.exam_id = $1
+            WHERE q.exam_id = $1 OR q.quiz_id = $1
             ORDER BY q.position, q.id, o.position, o.id
             "#,
-            exam
+            owner
         )
         .fetch_all(&self.pool)
         .await?;

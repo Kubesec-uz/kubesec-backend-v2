@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT\n              (SELECT count(*) FROM learning.enrollments WHERE user_id = $1) AS \"enrolled!\",\n              (SELECT count(*) FROM learning.enrollments\n                WHERE user_id = $1 AND completed_at IS NOT NULL) AS \"completed!\",\n              (SELECT count(*) FROM learning.lesson_progress\n                WHERE user_id = $1 AND lesson_kind = 'lab' AND status = 'completed') AS \"labs!\"\n            ",
+  "query": "\n            SELECT\n              (SELECT count(*) FROM learning.enrollments WHERE user_id = $1) AS \"enrolled!\",\n              (SELECT count(*) FROM learning.enrollments\n                WHERE user_id = $1 AND completed_at IS NOT NULL) AS \"completed!\",\n              (SELECT count(*) FROM learning.lesson_progress\n                WHERE user_id = $1 AND lesson_kind = 'lab' AND verified_at IS NOT NULL) AS \"labs!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -33,5 +33,5 @@
       null
     ]
   },
-  "hash": "8e630c46da52385e818cd22f4cbc19d8f9ecfb58814b3f7919c74ebb6705ba2a"
+  "hash": "17544dfabdb1ed132cefc98b8dfc1ebefbbcad3923170080305c75c2701be326"
 }

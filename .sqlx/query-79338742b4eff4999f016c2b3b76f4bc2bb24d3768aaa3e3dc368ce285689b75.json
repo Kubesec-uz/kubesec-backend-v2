@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO learning.activity (user_id, day, count)\n            VALUES ($1, (now() AT TIME ZONE 'UTC')::date, $2)\n            ON CONFLICT (user_id, day) DO UPDATE SET count = learning.activity.count + $2\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "79338742b4eff4999f016c2b3b76f4bc2bb24d3768aaa3e3dc368ce285689b75"
+}

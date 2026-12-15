@@ -2,7 +2,7 @@
 
 use std::future::Future;
 
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
@@ -29,10 +29,56 @@ pub struct PgAdmin {
     pool: PgPool,
 }
 
+/// The transaction of one admin change. It can only be committed together with the audit entry
+/// that describes the change; dropping it rolls everything back. The change itself is made by the
+/// module that owns the data, through its admin trait, on [`AuditTx::conn`].
+#[derive(Debug)]
+pub(crate) struct AuditTx {
+    tx: Transaction<'static, Postgres>,
+    actor: Uuid,
+}
+
+impl AuditTx {
+    /// Connection of the transaction, for the module that makes the change.
+    pub(crate) fn conn(&mut self) -> &mut PgConnection {
+        &mut self.tx
+    }
+
+    /// Writes the audit entry and commits it with the change.
+    pub(crate) async fn commit(
+        mut self,
+        action: &str,
+        target: String,
+        details: serde_json::Value,
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            "INSERT INTO admin.audit_log (id, actor_id, action, target, details)
+             VALUES ($1, $2, $3, $4, $5)",
+            Uuid::now_v7(),
+            self.actor,
+            action,
+            target,
+            details
+        )
+        .execute(&mut *self.tx)
+        .await?;
+        self.tx.commit().await?;
+        Ok(())
+    }
+}
+
 impl PgAdmin {
     /// Storage over a pool.
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Opens the transaction of a change made by `actor`.
+    pub(crate) async fn change(&self, actor: Uuid) -> anyhow::Result<AuditTx> {
+        Ok(AuditTx {
+            tx: self.pool.begin().await?,
+            actor,
+        })
     }
 
     /// Runs `change` and records it. The audit row is written first in a transaction that is

@@ -6,10 +6,15 @@ use std::sync::{Arc, Mutex};
 
 use axum::http::{Method, StatusCode};
 use catalog::PgCatalog;
-use catalog::domain::ContentStatus;
+use catalog::app::CatalogQueries;
+use catalog::domain::{ContentStatus, LessonKind};
 use catalog::testing::{CreatedCourse, NewCourse, insert_course};
-use learning::app::{CertificateCounter, Entitlements, LearningQueries};
+use learning::app::{
+    CertificateCounter, Entitlements, LearningQueries, LessonVerification, Verification,
+};
+use learning::domain::Verifier;
 use learning::{LearningState, PgLearning};
+use platform::outbox::Actor;
 use platform::testing::{TestClient, TestDb, TestIssuer, test_db};
 use platform::vocab::Plan;
 use serde_json::{Value, json};
@@ -87,6 +92,29 @@ impl Ctx {
             body,
         )
         .await
+    }
+
+    /// Confirms a completion the way the quiz, the lab checker or an admin does.
+    async fn verify(&self, course: &CreatedCourse, lesson: Uuid, by: Verifier) -> Verification {
+        let outline = PgCatalog::new(self.db.pool.clone())
+            .course_by_id(course.id)
+            .await
+            .unwrap()
+            .unwrap();
+        let mut tx = self.db.pool.begin().await.unwrap();
+        let outcome = PgLearning::new(self.db.pool.clone())
+            .verify(
+                &mut tx,
+                Actor::User { id: self.user },
+                self.user,
+                &outline,
+                lesson,
+                by,
+            )
+            .await
+            .unwrap();
+        tx.commit().await.unwrap();
+        outcome
     }
 
     async fn complete(&self, lesson: Uuid) {
@@ -202,12 +230,13 @@ async fn progress_state_machine_events_and_course_completion() {
     assert_eq!(res.status, StatusCode::OK);
     assert_eq!(
         res.json,
-        json!({"lessonId": video, "status": "started", "secondsWatched": 40, "positionSeconds": 40, "completedAt": null})
+        json!({"lessonId": video, "status": "started", "secondsWatched": 40, "positionSeconds": 40, "completedAt": null, "verified": false})
     );
     let res = ctx
         .progress(video, json!({"status": "completed", "secondsWatched": 30}))
         .await;
     assert_eq!(res.json["status"], "completed");
+    assert_eq!(res.json["verified"], true, "a video needs no other proof");
     assert_eq!(
         res.json["secondsWatched"], 40,
         "watched time never decreases"
@@ -226,10 +255,20 @@ async fn progress_state_machine_events_and_course_completion() {
     assert_eq!(ctx.events().await.len(), 1);
 
     ctx.complete(text).await;
-    ctx.complete(lab).await;
+    assert_eq!(
+        ctx.verify(&c, lab, Verifier::Lab).await,
+        Verification::Verified
+    );
     let store = PgLearning::new(ctx.db.pool.clone());
     assert!(!store.course_completed(ctx.user, c.id).await.unwrap());
-    ctx.complete(quiz).await;
+    assert_eq!(
+        ctx.verify(&c, quiz, Verifier::Quiz).await,
+        Verification::Verified
+    );
+    assert_eq!(
+        ctx.verify(&c, quiz, Verifier::Quiz).await,
+        Verification::AlreadyVerified
+    );
     assert!(store.course_completed(ctx.user, c.id).await.unwrap());
 
     let events = ctx.events().await;
@@ -269,10 +308,169 @@ async fn progress_state_machine_events_and_course_completion() {
     );
 }
 
+/// A forged report of a lab or quiz is stored but has no effect: no event (so no points, no
+/// achievement, no certificate), no progress, no course completion.
+#[tokio::test]
+async fn reported_labs_and_quizzes_do_not_count() {
+    let ctx = setup().await;
+    let c = course(&ctx, NewCourse::sample("c1")).await;
+    let [video, text, lab, quiz] = c.lesson_ids[..] else {
+        panic!()
+    };
+    ctx.enroll("c1").await;
+    // The client cannot claim verification or a result: unknown fields are refused.
+    for forged in [
+        json!({"status": "completed", "verified": true}),
+        json!({"status": "completed", "score": 100}),
+        json!({"status": "completed", "passed": true}),
+        json!({"status": "completed", "verifiedBy": "quiz"}),
+        json!({"status": "verified"}),
+    ] {
+        let res = ctx.progress(quiz, forged.clone()).await;
+        assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{forged}");
+    }
+    assert_eq!(
+        ctx.get("/api/v1/me/learning/courses/c1").await.json["modules"][1]["items"][1]["pending"],
+        false,
+        "refused reports store nothing"
+    );
+
+    for lesson in [lab, quiz, lab, quiz] {
+        let res = ctx
+            .progress(
+                lesson,
+                json!({"status": "completed", "secondsWatched": 600}),
+            )
+            .await;
+        assert_eq!(res.status, StatusCode::OK);
+        assert_eq!(res.json["status"], "completed");
+        assert_eq!(res.json["verified"], false);
+    }
+    assert!(ctx.events().await.is_empty());
+    let page = ctx.get("/api/v1/me/learning/courses/c1").await.json;
+    assert_eq!(page["progress"], 0);
+    for item in page["modules"][1]["items"].as_array().unwrap() {
+        assert_eq!(
+            (&item["done"], &item["pending"]),
+            (&json!(false), &json!(true))
+        );
+    }
+
+    // Finishing everything else does not finish the course either.
+    ctx.complete(video).await;
+    ctx.complete(text).await;
+    let store = PgLearning::new(ctx.db.pool.clone());
+    assert!(!store.course_completed(ctx.user, c.id).await.unwrap());
+    assert_eq!(store.totals(ctx.user).await.unwrap().labs_completed, 0);
+    let dashboard = ctx.get("/api/v1/me/learning").await.json;
+    assert_eq!(dashboard["active"][0]["progress"], 50);
+    assert_eq!(dashboard["done"], json!([]));
+    assert_eq!(dashboard["next"]["lessonSlug"], "lab-01");
+    let events = ctx.events().await;
+    assert_eq!(events.len(), 2);
+    assert!(events.iter().all(|e| e["data"]["courseCompleted"] == false));
+
+    // Verification of a reported lesson counts it, once, and a later report cannot undo it.
+    assert_eq!(
+        ctx.verify(&c, quiz, Verifier::Quiz).await,
+        Verification::Verified
+    );
+    let res = ctx.progress(quiz, json!({"status": "started"})).await;
+    assert_eq!(
+        (&res.json["status"], &res.json["verified"]),
+        (&json!("completed"), &json!(true))
+    );
+    assert_eq!(ctx.events().await.len(), 3);
+}
+
+#[tokio::test]
+async fn verification_needs_enrolment_and_leaves_the_learners_activity_alone() {
+    let ctx = setup().await;
+    let c = course(&ctx, NewCourse::sample("c1")).await;
+    let lab = c.lesson_ids[2];
+    assert_eq!(
+        ctx.verify(&c, lab, Verifier::Override).await,
+        Verification::NotEnrolled
+    );
+    ctx.enroll("c1").await;
+    assert_eq!(
+        ctx.verify(&c, Uuid::now_v7(), Verifier::Override).await,
+        Verification::LessonNotFound
+    );
+    assert!(ctx.events().await.is_empty());
+    assert_eq!(
+        ctx.verify(&c, lab, Verifier::Override).await,
+        Verification::Verified
+    );
+    let days = ctx.get("/api/v1/me/activity").await.json;
+    assert_eq!(days.as_array().unwrap().last().unwrap()["count"], 0);
+    assert_eq!(ctx.events().await.len(), 1);
+}
+
+/// Rows written before completions were verified: videos and texts are kept, labs and quizzes
+/// become unverified and their courses are open again.
+#[tokio::test]
+async fn migration_backfills_only_provable_completions() {
+    let (db, migrator) = (test_db(&[&catalog::MIGRATOR]).await, &learning::MIGRATOR);
+    let pool = &db.pool;
+    let mut conn = pool.acquire().await.unwrap();
+    migrator.run_to(1, &mut *conn).await.unwrap();
+    let user = Uuid::now_v7();
+    let (clean, mixed) = (Uuid::now_v7(), Uuid::now_v7());
+    for (course, kinds) in [(clean, ["video", "text"]), (mixed, ["video", "lab"])] {
+        sqlx::query(
+            "INSERT INTO learning.enrollments (user_id, course_id, completed_at) \
+             VALUES ($1, $2, now())",
+        )
+        .bind(user)
+        .bind(course)
+        .execute(pool)
+        .await
+        .unwrap();
+        for kind in kinds {
+            sqlx::query(
+                "INSERT INTO learning.lesson_progress \
+                 (user_id, lesson_id, course_id, lesson_kind, status, completed_at) \
+                 VALUES ($1, $2, $3, $4, 'completed', now())",
+            )
+            .bind(user)
+            .bind(Uuid::now_v7())
+            .bind(course)
+            .bind(kind)
+            .execute(pool)
+            .await
+            .unwrap();
+        }
+    }
+    migrator.run(&mut *conn).await.unwrap();
+    let store = PgLearning::new(pool.clone());
+    assert!(store.course_completed(user, clean).await.unwrap());
+    assert!(!store.course_completed(user, mixed).await.unwrap());
+    let verified: Vec<(String, bool)> = sqlx::query_as(
+        "SELECT lesson_kind, bool_and(verified_at IS NOT NULL) FROM learning.lesson_progress \
+         GROUP BY lesson_kind ORDER BY lesson_kind",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        verified,
+        [
+            ("lab".to_owned(), false),
+            ("text".to_owned(), true),
+            ("video".to_owned(), true)
+        ]
+    );
+}
+
 #[tokio::test]
 async fn concurrent_last_lessons_complete_the_course_exactly_once() {
     let ctx = setup().await;
-    let c = course(&ctx, NewCourse::sample("c1")).await;
+    let mut sample = NewCourse::sample("c1");
+    for lesson in &mut sample.modules[1] {
+        lesson.kind = LessonKind::Text;
+    }
+    let c = course(&ctx, sample).await;
     ctx.enroll("c1").await;
     let mut tasks = Vec::new();
     for lesson in c.lesson_ids.clone() {
@@ -433,6 +631,9 @@ async fn dashboard_bookmarks_and_next_lesson() {
     ctx.enroll("b").await;
     for lesson in &b.lesson_ids {
         ctx.complete(*lesson).await;
+    }
+    for lesson in &b.lesson_ids[2..] {
+        ctx.verify(&b, *lesson, Verifier::Override).await;
     }
     ctx.progress(
         a.lesson_ids[0],

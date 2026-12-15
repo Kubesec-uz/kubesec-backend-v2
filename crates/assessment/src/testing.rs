@@ -4,10 +4,10 @@
 use sqlx::PgPool;
 use uuid::Uuid;
 
-/// Ids of an inserted exam: questions in order, each with its options (correct one first).
+/// Ids of an inserted exam or quiz: questions in order, each with its options (correct one first).
 #[derive(Debug, Clone)]
 pub struct CreatedExam {
-    /// Exam id.
+    /// Exam or quiz id.
     pub id: Uuid,
     /// `(question id, [correct option, wrong option, wrong option])` in order.
     pub questions: Vec<(Uuid, Vec<Uuid>)>,
@@ -47,19 +47,50 @@ pub async fn insert_exam(
     .execute(pool)
     .await
     .expect("insert exam");
+    let questions = insert_questions(pool, "exam_id", id, questions).await;
+    CreatedExam { id, questions }
+}
+
+/// Inserts the quiz of a quiz lesson with `questions` questions of three options each.
+pub async fn insert_quiz(
+    pool: &PgPool,
+    lesson: Uuid,
+    questions: usize,
+    pass_mark: i32,
+) -> CreatedExam {
+    let id = Uuid::now_v7();
+    sqlx::query("INSERT INTO assessment.quizzes (id, lesson_id, pass_mark) VALUES ($1, $2, $3)")
+        .bind(id)
+        .bind(lesson)
+        .bind(pass_mark)
+        .execute(pool)
+        .await
+        .expect("insert quiz");
+    let questions = insert_questions(pool, "quiz_id", id, questions).await;
+    CreatedExam { id, questions }
+}
+
+/// Questions of the owner named by `column` (`exam_id` or `quiz_id`).
+async fn insert_questions(
+    pool: &PgPool,
+    column: &str,
+    owner: Uuid,
+    questions: usize,
+) -> Vec<(Uuid, Vec<Uuid>)> {
+    let insert = format!(
+        "INSERT INTO assessment.questions (id, {column}, position, text, hint) \
+         VALUES ($1, $2, $3, '[SAVOL]', '[MASLAHAT]')"
+    );
     let mut out = Vec::new();
     for q in 0..questions {
         let qid = Uuid::now_v7();
-        sqlx::query(
-            "INSERT INTO assessment.questions (id, exam_id, position, text, hint) \
-             VALUES ($1, $2, $3, '[SAVOL]', '[MASLAHAT]')",
-        )
-        .bind(qid)
-        .bind(id)
-        .bind(i32::try_from(q).unwrap())
-        .execute(pool)
-        .await
-        .expect("insert question");
+        sqlx::query(sqlx::AssertSqlSafe(insert.clone()))
+            .bind(qid)
+            .bind(owner)
+            .bind(i32::try_from(q).unwrap())
+            .execute(pool)
+            .await
+            .expect("insert question");
         let mut options = Vec::new();
         for o in 0..3 {
             let oid = Uuid::now_v7();
@@ -78,5 +109,5 @@ pub async fn insert_exam(
         }
         out.push((qid, options));
     }
-    CreatedExam { id, questions: out }
+    out
 }

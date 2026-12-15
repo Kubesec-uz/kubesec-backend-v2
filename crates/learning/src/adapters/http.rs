@@ -24,10 +24,10 @@ use uuid::Uuid;
 use catalog::app::{CatalogQueries, CourseOutline, LabContent, LessonOutline};
 use catalog::domain::{DocBlock, LessonKind};
 
-use super::db::{EnrollmentRow, PgLearning, status_of};
+use super::db::{EnrollmentRow, PgLearning, lesson_state};
 use crate::app::{CertificateCounter, Entitlements};
 use crate::domain::{
-    MAX_SECONDS, ProgressReport, ProgressStatus, activity_level, check_range, percent,
+    MAX_SECONDS, Progress, ProgressReport, ProgressStatus, activity_level, check_range, percent,
 };
 
 /// State of the learning routes.
@@ -243,7 +243,7 @@ async fn my_learning(
 ) -> ApiResult<Json<MyLearning>> {
     let enrollments = state.db.enrollments(user.id).await?;
     let bookmarks = state.db.bookmarks(user.id).await?;
-    let completed = state.db.completed_lessons(user.id).await?;
+    let completed = state.db.finished_lessons(user.id).await?;
     let mut ids: Vec<Uuid> = enrollments.iter().map(|e| e.course_id).collect();
     ids.extend(bookmarks.iter().copied());
     let summaries: HashMap<Uuid, _> = state
@@ -329,13 +329,17 @@ pub struct LearnItem {
     pub duration_seconds: Option<i32>,
     /// Number of questions.
     pub question_count: Option<i32>,
-    /// Whether the caller finished it.
+    /// Whether the caller finished it and the completion is verified.
     pub done: bool,
+    /// The caller reported it finished, but the server has not verified that (a lab or quiz). It
+    /// does not count towards progress.
+    pub pending: bool,
     /// Short name for "next: …" links; `null` means use the title.
     pub short: Option<String>,
 }
 
-fn item(lesson: &LessonOutline, done: bool) -> LearnItem {
+fn item(lesson: &LessonOutline, progress: &HashMap<Uuid, Progress>) -> LearnItem {
+    let (done, pending) = lesson_state(progress, lesson.id);
     LearnItem {
         id: lesson.id,
         slug: lesson.slug.clone(),
@@ -344,6 +348,7 @@ fn item(lesson: &LessonOutline, done: bool) -> LearnItem {
         duration_seconds: lesson.duration_seconds,
         question_count: lesson.question_count,
         done,
+        pending,
         short: lesson.short.clone(),
     }
 }
@@ -399,13 +404,12 @@ async fn learn_course(
 ) -> ApiResult<Json<LearnCourse>> {
     let course = state.open_course(user.id, &slug).await?;
     let progress = state.db.course_progress(user.id, course.id).await?;
-    let is_done = |id: Uuid| status_of(&progress, id) == Some(ProgressStatus::Completed);
     let mut total_done = 0;
     let modules = course
         .modules
         .iter()
         .map(|m| {
-            let items: Vec<LearnItem> = m.lessons.iter().map(|l| item(l, is_done(l.id))).collect();
+            let items: Vec<LearnItem> = m.lessons.iter().map(|l| item(l, &progress)).collect();
             let done = items.iter().filter(|i| i.done).count();
             total_done += done;
             LearnModule {
@@ -482,20 +486,19 @@ async fn lesson_view(
         .iter()
         .position(|(_, l)| l.slug == lesson_slug)
         .ok_or_else(|| ApiError::not_found("lesson"))?;
-    let done = |l: &LessonOutline| status_of(&progress, l.id) == Some(ProgressStatus::Completed);
     let (module, lesson) = flat[index];
     let previous = index
         .checked_sub(1)
         .and_then(|i| flat.get(i))
-        .map(|(_, l)| item(l, done(l)));
-    let next = flat.get(index + 1).map(|(_, l)| item(l, done(l)));
+        .map(|(_, l)| item(l, &progress));
+    let next = flat.get(index + 1).map(|(_, l)| item(l, &progress));
     let blocks = if lesson.kind == LessonKind::Text {
         state.catalog.lesson_body(lesson.id).await?.blocks
     } else {
         Vec::new()
     };
     Ok(Json(LessonView {
-        lesson: item(lesson, done(lesson)),
+        lesson: item(lesson, &progress),
         module: ModuleRef {
             id: module.id,
             title: module.title.clone(),
@@ -534,10 +537,14 @@ pub struct LessonProgress {
     pub position_seconds: i32,
     /// When the lesson was completed.
     pub completed_at: Option<String>,
+    /// The completion counts (points, course progress, certificate). Reports complete video and
+    /// text lessons only; a quiz is verified by passing it, a lab by the lab checker.
+    pub verified: bool,
 }
 
-/// Records progress. The first `completed` emits `lesson.completed`; finishing the last lesson
-/// completes the course.
+/// Records progress. The first verified completion emits `lesson.completed`; verifying the last
+/// lesson completes the course. A reported lab or quiz is stored with `verified: false` and has
+/// no effect until the server confirms it.
 #[utoipa::path(
     put, path = "/api/v1/lessons/{id}/progress", tag = "learning",
     security(("bearer" = [])),
@@ -606,6 +613,7 @@ async fn put_progress(
         seconds_watched: recorded.progress.seconds_watched,
         position_seconds: recorded.progress.position_seconds,
         completed_at: recorded.completed_at.map(rfc3339),
+        verified: recorded.progress.verified,
     }))
 }
 

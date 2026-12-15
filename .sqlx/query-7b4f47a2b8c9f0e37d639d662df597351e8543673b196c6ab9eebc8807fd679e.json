@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT completed_at FROM learning.enrollments\n            WHERE user_id = $1 AND course_id = $2 FOR UPDATE\n            ",
+  "query": "\n        SELECT completed_at FROM learning.enrollments\n        WHERE user_id = $1 AND course_id = $2 FOR UPDATE\n        ",
   "describe": {
     "columns": [
       {
@@ -25,5 +25,5 @@
       true
     ]
   },
-  "hash": "585ebdbddae4277da82b40183057a05543a3f5105e6cfb78ec21ffa3c9cd3c0d"
+  "hash": "7b4f47a2b8c9f0e37d639d662df597351e8543673b196c6ab9eebc8807fd679e"
 }

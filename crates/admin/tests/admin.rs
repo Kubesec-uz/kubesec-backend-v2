@@ -35,13 +35,15 @@ async fn setup() -> Ctx {
     let pool = db.pool.clone();
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
+    let learning = learning::PgLearning::new(pool.clone());
     let ports = AdminPorts {
         accounts: Arc::new(accounts.clone()),
         profiles: Arc::new(accounts),
         billing: Arc::new(billing::PgBilling::new(pool.clone())),
         catalog: Arc::new(catalog.clone()),
         courses: Arc::new(catalog),
-        learning: Arc::new(learning::PgLearning::new(pool.clone())),
+        learning: Arc::new(learning.clone()),
+        verification: Arc::new(learning),
         assessment: Arc::new(assessment::PgAssessment::new(pool.clone())),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
@@ -168,6 +170,7 @@ async fn every_route_needs_the_admin_role() {
     for uri in [
         format!("/api/v1/admin/users/{target}/block"),
         format!("/api/v1/admin/users/{target}/unblock"),
+        format!("/api/v1/admin/users/{target}/lessons/{target}/complete"),
         format!("/api/v1/admin/certificates/{target}/revoke"),
         format!("/api/v1/admin/threads/{target}/hide"),
         format!("/api/v1/admin/comments/{target}/hide"),
@@ -578,5 +581,88 @@ async fn settings_report_configuration() {
     assert_eq!(
         settings.json["security"][0],
         json!({"key": "auditLog", "enabled": true})
+    );
+}
+
+#[tokio::test]
+async fn a_lesson_override_needs_a_reason_and_is_audited() {
+    let ctx = setup().await;
+    let pool = &ctx.db.pool;
+    let course = insert_course(pool, &NewCourse::sample("kurs")).await;
+    let lab = course.lesson_ids[2];
+    let user = profile(pool, "Talaba", "student@example.test").await;
+    let uri = format!("/api/v1/admin/users/{user}/lessons/{lab}/complete");
+    let reason = || Some(json!({"reason": "  lab checked by hand  "}));
+
+    for bad in [
+        json!({}),
+        json!({"reason": " "}),
+        json!({"reason": "x".repeat(501)}),
+        json!({"reason": "ok", "verified": true}),
+    ] {
+        assert_eq!(
+            ctx.post(&uri, Some(bad.clone())).await.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        ctx.post(&uri, reason()).await.status,
+        StatusCode::NOT_FOUND,
+        "not enrolled"
+    );
+    sqlx::query("INSERT INTO learning.enrollments (user_id, course_id) VALUES ($1, $2)")
+        .bind(user)
+        .bind(course.id)
+        .execute(pool)
+        .await
+        .unwrap();
+    let unknown = format!(
+        "/api/v1/admin/users/{user}/lessons/{}/complete",
+        Uuid::now_v7()
+    );
+    assert_eq!(
+        ctx.post(&unknown, reason()).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert!(audit_actions(pool).await.is_empty(), "nothing changed yet");
+
+    assert_eq!(
+        ctx.post(&uri, reason()).await.status,
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        ctx.post(&uri, reason()).await.status,
+        StatusCode::CONFLICT,
+        "it counts already"
+    );
+    let (verified_by, lessons): (String, i64) = sqlx::query_as(
+        "SELECT min(verified_by), count(*) FROM learning.lesson_progress WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (verified_by.as_str(), lessons),
+        ("override", 1),
+        "one lesson"
+    );
+    let event: Value = sqlx::query_scalar("SELECT payload FROM learning.outbox")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    assert_eq!(event["type"], "lesson.completed");
+    assert_eq!(event["actor"]["id"], ctx.admin.to_string());
+    assert_eq!(event["data"]["userId"], user.to_string());
+
+    let log = ctx.get("/api/v1/admin/audit").await;
+    let entries = log.json["items"].as_array().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["action"], "lesson.override");
+    assert_eq!(entries[0]["target"], format!("user:{user}"));
+    assert_eq!(
+        entries[0]["details"],
+        json!({"lessonId": lab, "courseId": course.id, "reason": "lab checked by hand"})
     );
 }

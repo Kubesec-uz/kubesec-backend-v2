@@ -1405,6 +1405,107 @@
         ]
       }
     },
+    "/api/v1/admin/users/{id}/lessons/{lesson_id}/complete": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Marks one lesson of one learner completed and verified, with the same effects as finishing it\n(points, course completion, certificate). For labs the checker cannot judge yet and for\nsupport cases. The reason goes to the audit log.",
+        "operationId": "complete_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "lesson_id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reason"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Completed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the user is not enrolled in its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson already counts as finished",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Missing reason",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users/{id}/unblock": {
       "post": {
         "tags": [
@@ -2751,7 +2852,7 @@
         "tags": [
           "learning"
         ],
-        "summary": "Records progress. The first `completed` emits `lesson.completed`; finishing the last lesson\ncompletes the course.",
+        "summary": "Records progress. The first verified completion emits `lesson.completed`; verifying the last\nlesson completes the course. A reported lab or quiz is stored with `verified: false` and has\nno effect until the server confirms it.",
         "operationId": "put_progress",
         "parameters": [
           {
@@ -2818,6 +2919,172 @@
           },
           "422": {
             "description": "Invalid body",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lessons/{id}/quiz": {
+      "get": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "The quiz of a quiz lesson.",
+        "operationId": "quiz",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Quiz",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Quiz"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such quiz lesson, it has no quiz yet, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/lessons/{id}/quiz/attempts": {
+      "post": {
+        "tags": [
+          "assessment"
+        ],
+        "summary": "Grades the caller's answers. A pass completes and verifies the lesson (`lesson.completed`, once).\nRepeating a quiz is allowed, up to 10 submissions an hour.",
+        "operationId": "submit_quiz",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuizSubmission"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Graded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/QuizResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such quiz lesson, it has no quiz yet, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown fields, or answers that do not fit the quiz",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 10 submissions in an hour",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6308,12 +6575,13 @@
           "slug",
           "kind",
           "title",
-          "done"
+          "done",
+          "pending"
         ],
         "properties": {
           "done": {
             "type": "boolean",
-            "description": "Whether the caller finished it."
+            "description": "Whether the caller finished it and the completion is verified."
           },
           "durationSeconds": {
             "type": [
@@ -6331,6 +6599,10 @@
           "kind": {
             "$ref": "#/components/schemas/LessonKind",
             "description": "Kind."
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "The caller reported it finished, but the server has not verified that (a lab or quiz). It\ndoes not count towards progress."
           },
           "questionCount": {
             "type": [
@@ -6465,7 +6737,8 @@
           "lessonId",
           "status",
           "secondsWatched",
-          "positionSeconds"
+          "positionSeconds",
+          "verified"
         ],
         "properties": {
           "completedAt": {
@@ -6493,6 +6766,10 @@
           "status": {
             "$ref": "#/components/schemas/ProgressStatus",
             "description": "Status."
+          },
+          "verified": {
+            "type": "boolean",
+            "description": "The completion counts (points, course progress, certificate). Reports complete video and\ntext lessons only; a quiz is verified by passing it, a lab by the lab checker."
           }
         }
       },
@@ -7916,9 +8193,164 @@
           "Click"
         ]
       },
+      "Quiz": {
+        "type": "object",
+        "description": "A lesson's quiz for the caller (without the answers).",
+        "required": [
+          "lessonId",
+          "passMark",
+          "questions",
+          "attempts",
+          "passed"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Submissions of the caller so far."
+          },
+          "bestScore": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The caller's best score in percent."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether the caller passed."
+          },
+          "questions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttemptQuestion"
+            },
+            "description": "Questions in order."
+          }
+        }
+      },
+      "QuizAnswer": {
+        "type": "object",
+        "description": "The answer to one quiz question.",
+        "required": [
+          "questionId",
+          "optionId"
+        ],
+        "properties": {
+          "optionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Chosen option."
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Question."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuizResult": {
+        "type": "object",
+        "description": "A graded quiz submission.",
+        "required": [
+          "attemptId",
+          "score",
+          "correct",
+          "total",
+          "passMark",
+          "passed",
+          "review"
+        ],
+        "properties": {
+          "attemptId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Submission id."
+          },
+          "correct": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Correct answers."
+          },
+          "passMark": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Pass mark in percent."
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Passed. The first pass completes the lesson."
+          },
+          "review": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuizReviewItem"
+            },
+            "description": "Per question, in order."
+          },
+          "score": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Score in percent."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of questions."
+          }
+        }
+      },
+      "QuizReviewItem": {
+        "type": "object",
+        "description": "Whether one question was answered correctly (the correct option is not revealed).",
+        "required": [
+          "questionId",
+          "correct"
+        ],
+        "properties": {
+          "correct": {
+            "type": "boolean",
+            "description": "Answered correctly."
+          },
+          "questionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Question id."
+          }
+        }
+      },
+      "QuizSubmission": {
+        "type": "object",
+        "description": "Body of `POST /lessons/{id}/quiz/attempts`: answers only. The server computes the score; any\nother field is refused.",
+        "required": [
+          "answers"
+        ],
+        "properties": {
+          "answers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/QuizAnswer"
+            },
+            "description": "One entry per answered question. Unanswered questions count as wrong."
+          }
+        },
+        "additionalProperties": false
+      },
       "Reason": {
         "type": "object",
-        "description": "Why an account is blocked or a certificate revoked.",
+        "description": "Why an account is blocked, a certificate revoked or a lesson completed by hand.",
         "required": [
           "reason"
         ],

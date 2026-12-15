@@ -106,6 +106,36 @@ async fn learner_journey_across_modules() {
             .await;
         assert_eq!(res.status, StatusCode::OK);
     }
+    // The reported lab and quiz do not count until the server confirms them.
+    let dashboard = app.client.get("/api/v1/me/learning", Some(&token)).await;
+    assert_eq!(dashboard.json["done"], json!([]));
+    assert_eq!(dashboard.json["active"][0]["progress"], 50);
+    let [_, _, lab, quiz_lesson] = course.lesson_ids[..] else {
+        panic!()
+    };
+    let quiz = assessment::testing::insert_quiz(&app.db.pool, quiz_lesson, 1, 100).await;
+    let (question, option) = quiz.right(0);
+    let graded = app
+        .client
+        .json(
+            Method::POST,
+            &format!("/api/v1/lessons/{quiz_lesson}/quiz/attempts"),
+            Some(&token),
+            Some(json!({"answers": [{"questionId": question, "optionId": option}]})),
+        )
+        .await;
+    assert_eq!(graded.json["passed"], true, "{}", graded.json);
+    let admin = app.issuer.token(Uuid::now_v7(), &["kubesec-admin"]);
+    let overridden = app
+        .client
+        .json(
+            Method::POST,
+            &format!("/api/v1/admin/users/{user}/lessons/{lab}/complete"),
+            Some(&admin),
+            Some(json!({"reason": "lab checked by hand"})),
+        )
+        .await;
+    assert_eq!(overridden.status, StatusCode::NO_CONTENT);
     let dashboard = app.client.get("/api/v1/me/learning", Some(&token)).await;
     assert_eq!(dashboard.json["done"][0]["slug"], "journey");
 

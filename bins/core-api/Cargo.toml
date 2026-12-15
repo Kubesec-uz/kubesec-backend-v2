@@ -38,6 +38,7 @@ redis.workspace = true
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
 billing = { workspace = true, features = ["test-support"] }
+assessment = { workspace = true, features = ["test-support"] }
 base64.workspace = true
 secrecy.workspace = true
 time.workspace = true

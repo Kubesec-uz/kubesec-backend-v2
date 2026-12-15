@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        UPDATE learning.enrollments SET\n          last_activity_at = CASE WHEN $4 THEN now() ELSE last_activity_at END,\n          completed_at = CASE WHEN $3 THEN now() ELSE completed_at END\n        WHERE user_id = $1 AND course_id = $2\n        ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Bool",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "574aa92d3a926c64b2652d5bc93d2badb34847da1aab227e6fbdaa7220f715b4"
+}

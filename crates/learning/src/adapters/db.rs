@@ -4,15 +4,19 @@ use std::collections::HashMap;
 
 use platform::outbox::{Actor, enqueue};
 use platform::vocab::decode;
-use sqlx::PgPool;
+use sqlx::{PgConnection, PgPool};
 use time::{Date, OffsetDateTime};
 use uuid::Uuid;
 
 use catalog::app::{CourseOutline, LessonOutline};
 
 use crate::SCHEMA;
-use crate::app::{LearnerTotals, LearningQueries, LessonCompleted};
-use crate::domain::{Progress, ProgressReport, ProgressStatus, apply};
+use crate::app::{
+    LearnerTotals, LearningQueries, LessonCompleted, LessonVerification, Verification,
+};
+use crate::domain::{
+    Progress, ProgressReport, ProgressStatus, Verifier, apply_report, apply_verification,
+};
 
 /// Learning storage.
 #[derive(Debug, Clone)]
@@ -33,6 +37,15 @@ pub(crate) struct EnrollmentRow {
 pub(crate) struct Recorded {
     pub progress: Progress,
     pub completed_at: Option<OffsetDateTime>,
+}
+
+/// What changes a lesson's progress.
+#[derive(Debug, Clone, Copy)]
+enum Change {
+    /// The learner's client reports.
+    Report(ProgressReport),
+    /// The server confirms the completion.
+    Verify(Verifier),
 }
 
 impl PgLearning {
@@ -112,7 +125,8 @@ impl PgLearning {
     ) -> anyhow::Result<HashMap<Uuid, Progress>> {
         let rows = sqlx::query!(
             r#"
-            SELECT lesson_id, status, seconds_watched, position_seconds
+            SELECT lesson_id, status, seconds_watched, position_seconds,
+                   verified_at IS NOT NULL AS "verified!"
             FROM learning.lesson_progress WHERE user_id = $1 AND course_id = $2
             "#,
             user,
@@ -128,21 +142,22 @@ impl PgLearning {
                         status: decode(&r.status)?,
                         seconds_watched: r.seconds_watched,
                         position_seconds: r.position_seconds,
+                        verified: r.verified,
                     },
                 ))
             })
             .collect()
     }
 
-    /// Completed lesson ids per course for the user.
-    pub(crate) async fn completed_lessons(
+    /// Finished (verified) lesson ids per course for the user.
+    pub(crate) async fn finished_lessons(
         &self,
         user: Uuid,
     ) -> anyhow::Result<HashMap<Uuid, Vec<Uuid>>> {
         let rows = sqlx::query!(
             r#"
             SELECT course_id, lesson_id FROM learning.lesson_progress
-            WHERE user_id = $1 AND status = 'completed'
+            WHERE user_id = $1 AND verified_at IS NOT NULL
             "#,
             user
         )
@@ -168,9 +183,7 @@ impl PgLearning {
         .await?)
     }
 
-    /// Applies a progress report in one transaction: updates the lesson, daily activity and the
-    /// enrolment, and on first completion writes `lesson.completed` to the outbox. When this
-    /// completes every lesson of the course, the enrolment is marked completed.
+    /// Applies a progress report in one transaction.
     pub(crate) async fn record_progress(
         &self,
         user: Uuid,
@@ -179,124 +192,13 @@ impl PgLearning {
         report: ProgressReport,
     ) -> anyhow::Result<Recorded> {
         let mut tx = self.pool.begin().await?;
-        // Serializes reports of one learner in one course (the completion count below).
-        let enrollment = sqlx::query!(
-            r#"
-            SELECT completed_at FROM learning.enrollments
-            WHERE user_id = $1 AND course_id = $2 FOR UPDATE
-            "#,
-            user,
-            course.id
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(|| anyhow::anyhow!("progress without enrolment"))?;
-        let current = sqlx::query!(
-            r#"
-            SELECT status, seconds_watched, position_seconds
-            FROM learning.lesson_progress WHERE user_id = $1 AND lesson_id = $2
-            "#,
-            user,
-            lesson.id
-        )
-        .fetch_optional(&mut *tx)
-        .await?
-        .map(|r| -> anyhow::Result<Progress> {
-            Ok(Progress {
-                status: decode(&r.status)?,
-                seconds_watched: r.seconds_watched,
-                position_seconds: r.position_seconds,
-            })
-        })
-        .transpose()?;
-        let applied = apply(current, report);
-        let p = applied.progress;
-        let row = sqlx::query!(
-            r#"
-            INSERT INTO learning.lesson_progress AS lp
-              (user_id, lesson_id, course_id, lesson_kind, status, seconds_watched,
-               position_seconds, completed_at)
-            VALUES ($1, $2, $3, $4, $5, $6, $7,
-                    CASE WHEN $5 = 'completed' THEN now() END)
-            ON CONFLICT (user_id, lesson_id) DO UPDATE SET
-              status = EXCLUDED.status,
-              seconds_watched = EXCLUDED.seconds_watched,
-              position_seconds = EXCLUDED.position_seconds,
-              completed_at = coalesce(lp.completed_at, EXCLUDED.completed_at),
-              updated_at = now()
-            RETURNING completed_at
-            "#,
-            user,
-            lesson.id,
-            course.id,
-            lesson.kind.as_str(),
-            p.status.as_str(),
-            p.seconds_watched,
-            p.position_seconds,
-        )
-        .fetch_one(&mut *tx)
-        .await?;
-        if applied.newly_started || applied.newly_completed {
-            let actions = i32::from(applied.newly_started) + i32::from(applied.newly_completed);
-            sqlx::query!(
-                r#"
-                INSERT INTO learning.activity (user_id, day, count)
-                VALUES ($1, (now() AT TIME ZONE 'UTC')::date, $2)
-                ON CONFLICT (user_id, day) DO UPDATE SET count = learning.activity.count + $2
-                "#,
-                user,
-                actions
-            )
-            .execute(&mut *tx)
-            .await?;
-        }
-        let mut course_completed = false;
-        if applied.newly_completed {
-            let lesson_ids: Vec<Uuid> = course.lessons().map(|(_, l)| l.id).collect();
-            let done = sqlx::query_scalar!(
-                r#"
-                SELECT count(*) AS "done!" FROM learning.lesson_progress
-                WHERE user_id = $1 AND status = 'completed' AND lesson_id = ANY($2)
-                "#,
-                user,
-                &lesson_ids
-            )
-            .fetch_one(&mut *tx)
-            .await?;
-            course_completed = enrollment.completed_at.is_none()
-                && usize::try_from(done).unwrap_or(0) >= lesson_ids.len();
-            enqueue(
-                &mut tx,
-                SCHEMA,
-                Actor::User { id: user },
-                &LessonCompleted {
-                    user_id: user,
-                    lesson_id: lesson.id,
-                    course_id: course.id,
-                    lesson_kind: lesson.kind,
-                    course_completed,
-                },
-            )
-            .await?;
-        }
-        sqlx::query!(
-            r#"
-            UPDATE learning.enrollments SET
-              last_activity_at = now(),
-              completed_at = CASE WHEN $3 THEN now() ELSE completed_at END
-            WHERE user_id = $1 AND course_id = $2
-            "#,
-            user,
-            course.id,
-            course_completed
-        )
-        .execute(&mut *tx)
-        .await?;
+        let actor = Actor::User { id: user };
+        let (recorded, _) =
+            change_progress(&mut tx, actor, user, course, lesson, Change::Report(report))
+                .await?
+                .ok_or_else(|| anyhow::anyhow!("progress without enrolment"))?;
         tx.commit().await?;
-        Ok(Recorded {
-            progress: p,
-            completed_at: row.completed_at,
-        })
+        Ok(recorded)
     }
 
     pub(crate) async fn add_bookmark(&self, user: Uuid, course: Uuid) -> anyhow::Result<()> {
@@ -371,7 +273,7 @@ impl LearningQueries for PgLearning {
               (SELECT count(*) FROM learning.enrollments
                 WHERE user_id = $1 AND completed_at IS NOT NULL) AS "completed!",
               (SELECT count(*) FROM learning.lesson_progress
-                WHERE user_id = $1 AND lesson_kind = 'lab' AND status = 'completed') AS "labs!"
+                WHERE user_id = $1 AND lesson_kind = 'lab' AND verified_at IS NOT NULL) AS "labs!"
             "#,
             user
         )
@@ -398,7 +300,179 @@ impl LearningQueries for PgLearning {
     }
 }
 
-/// Status of a progress row, for responses.
-pub(crate) fn status_of(map: &HashMap<Uuid, Progress>, lesson: Uuid) -> Option<ProgressStatus> {
-    map.get(&lesson).map(|p| p.status)
+/// Updates one lesson, the learner's daily activity and the enrolment. When the completion starts
+/// to count (verified for the first time) it writes `lesson.completed` to the outbox, and when
+/// every lesson of the course counts, the enrolment is completed. Returns the stored progress and
+/// whether the completion was newly verified; `None` when the user is not enrolled.
+async fn change_progress(
+    conn: &mut PgConnection,
+    actor: Actor,
+    user: Uuid,
+    course: &CourseOutline,
+    lesson: &LessonOutline,
+    change: Change,
+) -> anyhow::Result<Option<(Recorded, bool)>> {
+    // Serializes changes of one learner in one course (the completion count below).
+    let Some(enrollment) = sqlx::query!(
+        r#"
+        SELECT completed_at FROM learning.enrollments
+        WHERE user_id = $1 AND course_id = $2 FOR UPDATE
+        "#,
+        user,
+        course.id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    else {
+        return Ok(None);
+    };
+    let current = sqlx::query!(
+        r#"
+        SELECT status, seconds_watched, position_seconds, verified_at IS NOT NULL AS "verified!"
+        FROM learning.lesson_progress WHERE user_id = $1 AND lesson_id = $2
+        "#,
+        user,
+        lesson.id
+    )
+    .fetch_optional(&mut *conn)
+    .await?
+    .map(|r| -> anyhow::Result<Progress> {
+        Ok(Progress {
+            status: decode(&r.status)?,
+            seconds_watched: r.seconds_watched,
+            position_seconds: r.position_seconds,
+            verified: r.verified,
+        })
+    })
+    .transpose()?;
+    let (applied, verifier) = match change {
+        Change::Report(report) => (apply_report(lesson.kind, current, report), Verifier::Client),
+        Change::Verify(by) => (apply_verification(current), by),
+    };
+    let p = applied.progress;
+    let row = sqlx::query!(
+        r#"
+        INSERT INTO learning.lesson_progress AS lp
+          (user_id, lesson_id, course_id, lesson_kind, status, seconds_watched,
+           position_seconds, completed_at, verified_at, verified_by)
+        VALUES ($1, $2, $3, $4, $5, $6, $7,
+                CASE WHEN $5 = 'completed' THEN now() END,
+                CASE WHEN $8::text IS NOT NULL THEN now() END, $8)
+        ON CONFLICT (user_id, lesson_id) DO UPDATE SET
+          status = EXCLUDED.status,
+          seconds_watched = EXCLUDED.seconds_watched,
+          position_seconds = EXCLUDED.position_seconds,
+          completed_at = coalesce(lp.completed_at, EXCLUDED.completed_at),
+          verified_at = coalesce(lp.verified_at, EXCLUDED.verified_at),
+          verified_by = coalesce(lp.verified_by, EXCLUDED.verified_by),
+          updated_at = now()
+        RETURNING completed_at
+        "#,
+        user,
+        lesson.id,
+        course.id,
+        lesson.kind.as_str(),
+        p.status.as_str(),
+        p.seconds_watched,
+        p.position_seconds,
+        p.verified.then_some(verifier.as_str()),
+    )
+    .fetch_one(&mut *conn)
+    .await?;
+    // An admin's override is not something the learner did today.
+    let by_learner = verifier != Verifier::Override;
+    let actions = i32::from(applied.newly_started) + i32::from(applied.newly_verified);
+    if by_learner && actions > 0 {
+        sqlx::query!(
+            r#"
+            INSERT INTO learning.activity (user_id, day, count)
+            VALUES ($1, (now() AT TIME ZONE 'UTC')::date, $2)
+            ON CONFLICT (user_id, day) DO UPDATE SET count = learning.activity.count + $2
+            "#,
+            user,
+            actions
+        )
+        .execute(&mut *conn)
+        .await?;
+    }
+    let mut course_completed = false;
+    if applied.newly_verified {
+        let lesson_ids: Vec<Uuid> = course.lessons().map(|(_, l)| l.id).collect();
+        let done = sqlx::query_scalar!(
+            r#"
+            SELECT count(*) AS "done!" FROM learning.lesson_progress
+            WHERE user_id = $1 AND verified_at IS NOT NULL AND lesson_id = ANY($2)
+            "#,
+            user,
+            &lesson_ids
+        )
+        .fetch_one(&mut *conn)
+        .await?;
+        course_completed = enrollment.completed_at.is_none()
+            && usize::try_from(done).unwrap_or(0) >= lesson_ids.len();
+        enqueue(
+            &mut *conn,
+            SCHEMA,
+            actor,
+            &LessonCompleted {
+                user_id: user,
+                lesson_id: lesson.id,
+                course_id: course.id,
+                lesson_kind: lesson.kind,
+                course_completed,
+            },
+        )
+        .await?;
+    }
+    sqlx::query!(
+        r#"
+        UPDATE learning.enrollments SET
+          last_activity_at = CASE WHEN $4 THEN now() ELSE last_activity_at END,
+          completed_at = CASE WHEN $3 THEN now() ELSE completed_at END
+        WHERE user_id = $1 AND course_id = $2
+        "#,
+        user,
+        course.id,
+        course_completed,
+        by_learner
+    )
+    .execute(&mut *conn)
+    .await?;
+    let recorded = Recorded {
+        progress: p,
+        completed_at: row.completed_at,
+    };
+    Ok(Some((recorded, applied.newly_verified)))
+}
+
+#[async_trait::async_trait]
+impl LessonVerification for PgLearning {
+    async fn verify(
+        &self,
+        conn: &mut PgConnection,
+        actor: Actor,
+        user: Uuid,
+        course: &CourseOutline,
+        lesson: Uuid,
+        by: Verifier,
+    ) -> anyhow::Result<Verification> {
+        let Some((_, outline)) = course.lessons().find(|(_, l)| l.id == lesson) else {
+            return Ok(Verification::LessonNotFound);
+        };
+        let changed =
+            change_progress(conn, actor, user, course, outline, Change::Verify(by)).await?;
+        Ok(match changed {
+            None => Verification::NotEnrolled,
+            Some((_, true)) => Verification::Verified,
+            Some((_, false)) => Verification::AlreadyVerified,
+        })
+    }
+}
+
+/// How a lesson shows up in responses: finished, or reported and waiting for verification.
+pub(crate) fn lesson_state(map: &HashMap<Uuid, Progress>, lesson: Uuid) -> (bool, bool) {
+    map.get(&lesson).map_or((false, false), |p| {
+        let reported = p.status == ProgressStatus::Completed;
+        (p.verified, reported && !p.verified)
+    })
 }
