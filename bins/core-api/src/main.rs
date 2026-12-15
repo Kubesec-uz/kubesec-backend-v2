@@ -68,6 +68,7 @@ async fn serve() -> anyhow::Result<()> {
         config: config.clone(),
         keycloak: accounts::identity::KeycloakConfig::from_env()?,
         billing: billing::config::BillingConfig::from_env(&config.public_web_url)?,
+        live: live::provider::LiveProviders::from_env()?,
         support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
         smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
     };

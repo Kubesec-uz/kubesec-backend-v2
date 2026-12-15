@@ -46,6 +46,7 @@ async fn app_with(billing: billing::config::BillingConfig) -> App {
         config,
         keycloak: None,
         billing,
+        live: live::fake::FakeLiveProvider::all(),
         support_email: None,
         smtp_configured: false,
     };

@@ -9,6 +9,9 @@ use accounts::identity::{
 use admin::{AdminPorts, AdminSettings, AdminState, PgAdmin};
 use axum::http::Method;
 use billing::app::{RefundError, RefundGateway, RefundRequest};
+use live::domain::LiveProviderKind;
+use live::fake::FakeLiveProvider;
+use live::provider::LiveProviders;
 use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -141,6 +144,8 @@ pub struct Ctx {
     pub admin: Uuid,
     pub identity: Arc<FakeIdentity>,
     pub refunds: Arc<FakeRefunds>,
+    /// The BigBlueButton of the server; it has no YouTube.
+    pub bbb: Arc<FakeLiveProvider>,
 }
 
 /// The admin router over every module on `pool`, with the issuer it trusts.
@@ -148,6 +153,15 @@ pub fn app(
     pool: &PgPool,
     identity: Option<Arc<dyn IdentityAdmin>>,
     refunds: Option<Arc<dyn RefundGateway>>,
+) -> (TestIssuer, TestClient) {
+    app_with_live(pool, identity, refunds, FakeLiveProvider::all())
+}
+
+fn app_with_live(
+    pool: &PgPool,
+    identity: Option<Arc<dyn IdentityAdmin>>,
+    refunds: Option<Arc<dyn RefundGateway>>,
+    providers: LiveProviders,
 ) -> (TestIssuer, TestClient) {
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
@@ -168,6 +182,7 @@ pub fn app(
         assessment_editor: Arc::new(assessment::PgAssessment::new(pool.clone())),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
+        live: Arc::new(live::PgLive::new(pool.clone(), providers)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
     let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings);
@@ -186,12 +201,20 @@ pub async fn setup() -> Ctx {
         &billing::MIGRATOR,
         &certificates::MIGRATOR,
         &community::MIGRATOR,
+        &live::MIGRATOR,
         &admin::MIGRATOR,
     ])
     .await;
     let identity = Arc::new(FakeIdentity::default());
     let refunds = Arc::new(FakeRefunds::default());
-    let (issuer, client) = app(&db.pool, Some(identity.clone()), Some(refunds.clone()));
+    let bbb = Arc::new(FakeLiveProvider::new(LiveProviderKind::Bbb));
+    let providers = LiveProviders::default().with(LiveProviderKind::Bbb, bbb.clone());
+    let (issuer, client) = app_with_live(
+        &db.pool,
+        Some(identity.clone()),
+        Some(refunds.clone()),
+        providers,
+    );
     let admin = Uuid::now_v7();
     Ctx {
         db,
@@ -200,6 +223,7 @@ pub async fn setup() -> Ctx {
         admin,
         identity,
         refunds,
+        bbb,
     }
 }
 

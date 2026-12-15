@@ -1,0 +1,356 @@
+//! Live lessons of every teacher. The live module owns them; their video is at a provider.
+
+use ::live::LiveProviderOption;
+use ::live::app::{Lecture, LectureDraft, LecturePatch, Period};
+use ::live::domain::{LectureState, LiveProviderKind, Transition};
+use axum::Json;
+use axum::extract::State;
+use axum::http::StatusCode;
+use platform::auth::{AdminUser, AuthUser};
+use platform::error::{ApiError, ApiResult, Problem};
+use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::time_fmt::rfc3339;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use time::OffsetDateTime;
+use utoipa::{IntoParams, ToSchema};
+use uuid::Uuid;
+
+use super::db::Outcome;
+use super::http::{AdminState, PROBLEM};
+
+/// A live lesson in the admin app.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminLiveLesson {
+    /// Id.
+    pub id: Uuid,
+    /// Title.
+    pub title: String,
+    /// The teacher.
+    pub teacher_id: Uuid,
+    /// The teacher's display name; `null` if the profile is gone.
+    pub teacher_name: Option<String>,
+    /// Planned start (RFC 3339).
+    pub starts_at: String,
+    /// Planned length in minutes.
+    pub duration_min: i32,
+    /// State.
+    pub state: LectureState,
+    /// Where it is broadcast.
+    pub provider: LiveProviderKind,
+    /// The provider's id of the session, once it exists.
+    pub provider_session_id: Option<String>,
+    /// When it went on air (RFC 3339).
+    pub started_at: Option<String>,
+    /// When it ended (RFC 3339).
+    pub ended_at: Option<String>,
+}
+
+/// A new live lesson for a teacher.
+#[derive(Debug, Clone, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdminLiveLessonDraft {
+    /// The teacher who will broadcast; an existing account.
+    pub teacher_id: Uuid,
+    /// Title (1–200 characters).
+    pub title: String,
+    /// Planned start (RFC 3339, in the future).
+    #[serde(with = "time::serde::rfc3339")]
+    #[schema(value_type = String, format = DateTime)]
+    pub starts_at: OffsetDateTime,
+    /// Planned length in minutes (5–600).
+    #[schema(minimum = 5, maximum = 600)]
+    pub duration_min: i32,
+    /// Where it is broadcast; one of the available providers.
+    pub provider: LiveProviderKind,
+}
+
+/// Which part of the schedule.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct AdminLiveQuery {
+    /// First start time (RFC 3339; default: 30 days ago).
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    #[param(value_type = Option<String>, format = DateTime)]
+    pub from: Option<OffsetDateTime>,
+    /// Start times before this one (RFC 3339; default: 90 days ahead; at most 366 days after
+    /// `from`).
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    #[param(value_type = Option<String>, format = DateTime)]
+    pub to: Option<OffsetDateTime>,
+}
+
+async fn shown(state: &AdminState, lectures: Vec<Lecture>) -> ApiResult<Vec<AdminLiveLesson>> {
+    let teachers: Vec<Uuid> = lectures.iter().map(|l| l.teacher_id).collect();
+    let names = state.names(&teachers).await?;
+    Ok(lectures
+        .into_iter()
+        .map(|l| AdminLiveLesson {
+            id: l.id,
+            title: l.title,
+            teacher_name: names.get(&l.teacher_id).cloned(),
+            teacher_id: l.teacher_id,
+            starts_at: rfc3339(l.starts_at),
+            duration_min: l.duration_min,
+            state: l.state,
+            provider: l.provider,
+            provider_session_id: l.provider_session_id,
+            started_at: l.started_at.map(rfc3339),
+            ended_at: l.ended_at.map(rfc3339),
+        })
+        .collect())
+}
+
+async fn lecture(state: &AdminState, id: Uuid) -> ApiResult<Lecture> {
+    let lecture = state.ports.live.lecture(id).await?;
+    lecture.ok_or_else(|| ApiError::not_found("live lesson"))
+}
+
+async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminLiveLesson> {
+    let lecture = lecture(state, id).await?;
+    let shown = shown(state, vec![lecture]).await?;
+    shown
+        .into_iter()
+        .next()
+        .ok_or_else(|| ApiError::not_found("live lesson"))
+}
+
+/// Live lessons of every teacher and in every state, earliest first.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live", tag = "admin", operation_id = "admin_list_live_lessons",
+    security(("bearer" = [])),
+    params(AdminLiveQuery),
+    responses(
+        (status = 200, description = "Live lessons", body = Vec<AdminLiveLesson>),
+        (status = 400, description = "Malformed time", body = Problem, content_type = PROBLEM),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid period", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn list_live(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+    ApiQuery(query): ApiQuery<AdminLiveQuery>,
+) -> ApiResult<Json<Vec<AdminLiveLesson>>> {
+    let period = Period::new(query.from, query.to, 30, 90)?;
+    let lectures = state.ports.live.lectures(period).await?;
+    shown(&state, lectures).await.map(Json)
+}
+
+/// The live providers, and whether this server can use them.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live/providers", tag = "admin",
+    operation_id = "admin_list_live_providers",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Providers", body = Vec<LiveProviderOption>),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn live_providers(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+) -> Json<Vec<LiveProviderOption>> {
+    Json(::live::provider_options(&*state.ports.live))
+}
+
+/// One live lesson.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live/{id}", tag = "admin", operation_id = "admin_get_live_lesson",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "The lesson", body = AdminLiveLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn live_detail(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<AdminLiveLesson>> {
+    detail(&state, id).await.map(Json)
+}
+
+/// Plans a live lesson for a teacher.
+#[utoipa::path(
+    post, path = "/api/v1/admin/live", tag = "admin", operation_id = "admin_create_live_lesson",
+    security(("bearer" = [])),
+    request_body = AdminLiveLessonDraft,
+    responses(
+        (status = 201, description = "Planned", body = AdminLiveLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid field, an unknown teacher, or a provider that this server does not have", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn create_live(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiJson(body): ApiJson<AdminLiveLessonDraft>,
+) -> ApiResult<(StatusCode, Json<AdminLiveLesson>)> {
+    let teacher = body.teacher_id;
+    if state.names(&[teacher]).await?.is_empty() {
+        return Err(ApiError::field(
+            "teacherId",
+            "unknown",
+            "there is no account with this id",
+        ));
+    }
+    let draft = LectureDraft {
+        title: body.title,
+        starts_at: body.starts_at,
+        duration_min: body.duration_min,
+        provider: body.provider,
+    };
+    let mut change = state.db.change(admin.id).await?;
+    let live = &state.ports.live;
+    let id = live.create_lecture(change.conn(), teacher, &draft).await?;
+    change
+        .commit(
+            "live.create",
+            format!("live:{id}"),
+            json!({ "teacherId": teacher, "provider": draft.provider }),
+        )
+        .await?;
+    Ok((StatusCode::CREATED, Json(detail(&state, id).await?)))
+}
+
+/// Changes a live lesson that has not started, its provider included.
+#[utoipa::path(
+    patch, path = "/api/v1/admin/live/{id}", tag = "admin",
+    operation_id = "admin_update_live_lesson",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    request_body = LecturePatch,
+    responses(
+        (status = 200, description = "Changed", body = AdminLiveLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The lesson has started or is cancelled, or its provider is fixed", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid field, or a provider that this server does not have", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn update_live(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<LecturePatch>,
+) -> ApiResult<Json<AdminLiveLesson>> {
+    let mut change = state.db.change(admin.id).await?;
+    let live = &state.ports.live;
+    live.update_lecture(change.conn(), id, &body).await?;
+    change
+        .commit(
+            "live.update",
+            format!("live:{id}"),
+            json!({ "fields": body.changed(), "provider": body.provider }),
+        )
+        .await?;
+    detail(&state, id).await.map(Json)
+}
+
+/// Takes the step at the provider and then in the schedule. The audit entry is written before the
+/// provider is asked, and settled together with the schedule.
+async fn step(
+    state: &AdminState,
+    admin: &AuthUser,
+    id: Uuid,
+    step: Transition,
+) -> ApiResult<Json<AdminLiveLesson>> {
+    let lecture = lecture(state, id).await?;
+    lecture.check(step)?;
+    let intent = state
+        .db
+        .intent(
+            admin.id,
+            &format!("live.{}", step.as_str()),
+            format!("live:{id}"),
+            json!({ "provider": lecture.provider }),
+        )
+        .await?;
+    let live = &state.ports.live;
+    if let Err(error) = live.at_provider(id, step).await {
+        intent.settle(Outcome::Failed).await?;
+        return Err(error);
+    }
+    let mut follow_up = intent.follow_up().await?;
+    live.record(follow_up.conn(), id, step).await?;
+    follow_up.commit(None).await?;
+    detail(state, id).await.map(Json)
+}
+
+/// Goes on air. Creates the session at the provider first.
+#[utoipa::path(
+    post, path = "/api/v1/admin/live/{id}/start", tag = "admin",
+    operation_id = "admin_start_live_lesson",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "On air", body = AdminLiveLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The lesson is not scheduled, or the provider refused", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "The provider is not available; try again", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn start_live(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<AdminLiveLesson>> {
+    step(&state, &admin, id, Transition::Start).await
+}
+
+/// Ends the lesson for everybody.
+#[utoipa::path(
+    post, path = "/api/v1/admin/live/{id}/end", tag = "admin",
+    operation_id = "admin_end_live_lesson",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "Ended", body = AdminLiveLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The lesson is not on air, or the provider refused", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "The provider is not available; try again", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn end_live(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<AdminLiveLesson>> {
+    step(&state, &admin, id, Transition::End).await
+}
+
+/// Calls off a lesson that has not started.
+#[utoipa::path(
+    post, path = "/api/v1/admin/live/{id}/cancel", tag = "admin",
+    operation_id = "admin_cancel_live_lesson",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "Cancelled", body = AdminLiveLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The lesson is not scheduled, or the provider refused", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "The provider is not available; try again", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn cancel_live(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<AdminLiveLesson>> {
+    step(&state, &admin, id, Transition::Cancel).await
+}

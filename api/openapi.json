@@ -2214,6 +2214,638 @@
         ]
       }
     },
+    "/api/v1/admin/live": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Live lessons of every teacher and in every state, earliest first.",
+        "operationId": "admin_list_live_lessons",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First start time (RFC 3339; default: 30 days ago).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Start times before this one (RFC 3339; default: 90 days ahead; at most 366 days after\n`from`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live lessons",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminLiveLesson"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid period",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Plans a live lesson for a teacher.",
+        "operationId": "admin_create_live_lesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminLiveLessonDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Planned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, an unknown teacher, or a provider that this server does not have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/providers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The live providers, and whether this server can use them.",
+        "operationId": "admin_list_live_providers",
+        "responses": {
+          "200": {
+            "description": "Providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LiveProviderOption"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One live lesson.",
+        "operationId": "admin_get_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a live lesson that has not started, its provider included.",
+        "operationId": "admin_update_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LecturePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson has started or is cancelled, or its provider is fixed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or a provider that this server does not have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}/cancel": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Calls off a lesson that has not started.",
+        "operationId": "admin_cancel_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not scheduled, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}/end": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Ends the lesson for everybody.",
+        "operationId": "admin_end_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not on air, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}/start": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Goes on air. Creates the session at the provider first.",
+        "operationId": "admin_start_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "On air",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not scheduled, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/{id}": {
       "delete": {
         "tags": [
@@ -5280,6 +5912,774 @@
         ]
       }
     },
+    "/api/v1/live": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The schedule, earliest first. Cancelled lessons are shown to their teacher only.",
+        "operationId": "list_live_lessons",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "description": "First start time (RFC 3339; default: yesterday).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "description": "Start times before this one (RFC 3339; default: 31 days ahead; at most 366 days after\n`from`).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live lessons",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LiveLesson"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed time",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid period",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Plans a live lesson of the calling teacher.",
+        "operationId": "create_live_lesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LectureDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Planned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or a provider that this server does not have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/providers": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The providers to choose from (teachers).",
+        "operationId": "list_live_providers",
+        "responses": {
+          "200": {
+            "description": "Providers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LiveProviderOption"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "One live lesson.",
+        "operationId": "get_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Changes an own lesson that has not started.",
+        "operationId": "update_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LecturePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher, or another teacher's lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson has started or is cancelled, or its provider is fixed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field, or a provider that this server does not have",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/cancel": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Calls off an own lesson that has not started.",
+        "operationId": "cancel_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher, or another teacher's lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not scheduled, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/end": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Ends an own lesson for everybody.",
+        "operationId": "end_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher, or another teacher's lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not on air, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/join": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "How the caller gets into a lesson that is on air. Its teacher gets in as the host.",
+        "operationId": "join_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The address for this caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveJoin"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not on air",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/recording": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The recording of a lesson that has ended.",
+        "operationId": "get_live_recording",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The recording, if there is one",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveRecording"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson has not ended",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/start": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Goes on air with an own lesson. Creates its session at the provider first.",
+        "operationId": "start_live_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "On air",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher, or another teacher's lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not scheduled, or the provider refused",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "tags": [
@@ -7297,6 +8697,119 @@
             "description": "Title."
           }
         }
+      },
+      "AdminLiveLesson": {
+        "type": "object",
+        "description": "A live lesson in the admin app.",
+        "required": [
+          "id",
+          "title",
+          "teacherId",
+          "startsAt",
+          "durationMin",
+          "state",
+          "provider"
+        ],
+        "properties": {
+          "durationMin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Planned length in minutes."
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it ended (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LiveProviderKind",
+            "description": "Where it is broadcast."
+          },
+          "providerSessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's id of the session, once it exists."
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it went on air (RFC 3339)."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Planned start (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LectureState",
+            "description": "State."
+          },
+          "teacherId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The teacher."
+          },
+          "teacherName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The teacher's display name; `null` if the profile is gone."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "AdminLiveLessonDraft": {
+        "type": "object",
+        "description": "A new live lesson for a teacher.",
+        "required": [
+          "teacherId",
+          "title",
+          "startsAt",
+          "durationMin",
+          "provider"
+        ],
+        "properties": {
+          "durationMin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Planned length in minutes (5–600).",
+            "maximum": 600,
+            "minimum": 5
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LiveProviderKind",
+            "description": "Where it is broadcast; one of the available providers."
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Planned start (RFC 3339, in the future)."
+          },
+          "teacherId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The teacher who will broadcast; an existing account."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "AdminModule": {
         "type": "object",
@@ -9654,6 +11167,14 @@
         ],
         "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
       },
+      "JoinKind": {
+        "type": "string",
+        "description": "How the browser uses the address.",
+        "enum": [
+          "embed",
+          "redirect"
+        ]
+      },
       "LabContent": {
         "type": "object",
         "description": "Content of a lab lesson.",
@@ -9997,6 +11518,92 @@
           }
         }
       },
+      "LectureDraft": {
+        "type": "object",
+        "description": "A new live lesson.",
+        "required": [
+          "title",
+          "startsAt",
+          "durationMin",
+          "provider"
+        ],
+        "properties": {
+          "durationMin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Planned length in minutes (5–600).",
+            "maximum": 600,
+            "minimum": 5
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LiveProviderKind",
+            "description": "Where it is broadcast; one of the available providers."
+          },
+          "startsAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Planned start (RFC 3339, in the future)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LecturePatch": {
+        "type": "object",
+        "description": "Changes to a live lesson that has not started. Absent fields stay as they are.",
+        "properties": {
+          "durationMin": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Planned length in minutes (5–600).",
+            "maximum": 600,
+            "minimum": 5
+          },
+          "provider": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveProviderKind",
+                "description": "Where it is broadcast; fixed once the session exists at the provider."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "startsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Planned start (RFC 3339, in the future)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LectureState": {
+        "type": "string",
+        "description": "State of a live lesson.",
+        "enum": [
+          "scheduled",
+          "live",
+          "ended",
+          "cancelled"
+        ]
+      },
       "LessonKind": {
         "type": "string",
         "description": "Lesson kind.",
@@ -10160,6 +11767,129 @@
                 "type": "null"
               }
             ]
+          }
+        }
+      },
+      "LiveJoin": {
+        "type": "object",
+        "description": "How to get into a live lesson.",
+        "required": [
+          "kind",
+          "url"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/JoinKind",
+            "description": "Show the address in a frame, or open it as a page."
+          },
+          "url": {
+            "type": "string",
+            "description": "The address. It may be personal: do not store or share it."
+          }
+        }
+      },
+      "LiveLesson": {
+        "type": "object",
+        "description": "A live lesson.",
+        "required": [
+          "id",
+          "title",
+          "mine",
+          "startsAt",
+          "durationMin",
+          "state",
+          "provider"
+        ],
+        "properties": {
+          "durationMin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Planned length in minutes."
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it ended (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "Whether the caller is its teacher."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LiveProviderKind",
+            "description": "Where it is broadcast."
+          },
+          "startedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it went on air (RFC 3339)."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Planned start (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LectureState",
+            "description": "State."
+          },
+          "teacherName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The teacher's display name; `null` if the profile is gone."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "LiveProviderKind": {
+        "type": "string",
+        "description": "Where a live lesson is broadcast.",
+        "enum": [
+          "youtube",
+          "bbb"
+        ]
+      },
+      "LiveProviderOption": {
+        "type": "object",
+        "description": "A provider that a teacher can choose.",
+        "required": [
+          "provider",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether this server can use it."
+          },
+          "provider": {
+            "$ref": "#/components/schemas/LiveProviderKind",
+            "description": "The provider."
+          }
+        }
+      },
+      "LiveRecording": {
+        "type": "object",
+        "description": "The recording of a live lesson.",
+        "properties": {
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its address; `null` while the provider has none."
           }
         }
       },

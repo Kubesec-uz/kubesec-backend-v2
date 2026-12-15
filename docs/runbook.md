@@ -38,6 +38,8 @@ Optional integrations stay off while their variables are empty:
 - **Payme / Click** — webhooks answer 503 and checkout refuses that provider.
 - **SMTP** (`KUBESEC_SMTP_URL`) — no e-mails; in-app notifications still work.
 - **S3** — certificates are not rendered.
+- **Live lessons** — no provider exists yet, so no lesson can be planned. `KUBESEC_LIVE_FAKE=true` puts
+  a fake one without video in the place of YouTube and BigBlueButton (development only).
 
 ## 2. Test
 
@@ -100,8 +102,9 @@ the API. It applies the pending migrations of every module in a fixed order:
 6. certificates
 7. billing
 8. community
-9. notifications
-10. admin
+9. live
+10. notifications
+11. admin
 
 The rules:
 

@@ -1,6 +1,6 @@
 [package]
 name = "live"
-description = "Phase 1b: application traits only (no implementation yet)."
+description = "Live module: the schedule of live lessons and the interface to the video providers."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,20 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
-uuid.workspace = true
-time.workspace = true
-futures.workspace = true
+accounts.workspace = true
 anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
+thiserror.workspace = true
+time.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+tokio.workspace = true

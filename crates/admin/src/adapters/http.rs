@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use ::live::app::LiveAdmin;
 use accounts::app::{AccountsAdmin, AccountsQueries};
 use accounts::identity::{IdentityAdmin, IdentityError};
 use assessment::app::{AssessmentAdmin, AssessmentEditor};
@@ -30,7 +31,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{articles, courses, exams, exports, payments, progress, users};
+use super::{articles, courses, exams, exports, live, payments, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -67,6 +68,8 @@ pub struct AdminPorts {
     pub certificates: Arc<dyn CertificatesAdmin>,
     /// Community moderation.
     pub community: Arc<dyn CommunityModeration>,
+    /// Live lessons.
+    pub live: Arc<dyn LiveAdmin>,
 }
 
 impl std::fmt::Debug for AdminPorts {
@@ -169,6 +172,12 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(exams::order_questions))
         .routes(routes!(articles::list_articles, articles::create_article))
         .routes(routes!(articles::article_detail, articles::update_article))
+        .routes(routes!(live::list_live, live::create_live))
+        .routes(routes!(live::live_providers))
+        .routes(routes!(live::live_detail, live::update_live))
+        .routes(routes!(live::start_live))
+        .routes(routes!(live::end_live))
+        .routes(routes!(live::cancel_live))
         .routes(routes!(payments::list_payments))
         .routes(routes!(payments::payment_stats))
         .routes(routes!(payments::payment_detail))

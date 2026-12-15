@@ -26,6 +26,8 @@ pub struct Deps {
     pub keycloak: Option<accounts::identity::KeycloakConfig>,
     /// Payment provider settings.
     pub billing: billing::config::BillingConfig,
+    /// Where live lessons are broadcast.
+    pub live: live::provider::LiveProviders,
     /// Support address shown on the admin settings page (`KUBESEC_SUPPORT_EMAIL`).
     pub support_email: Option<String>,
     /// Whether the worker has SMTP settings (shown on the admin settings page).
@@ -50,6 +52,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         billing::router().split_for_parts().1,
         notifications::router().split_for_parts().1,
         community::router().split_for_parts().1,
+        live::router().split_for_parts().1,
         admin::router().split_for_parts().1,
     ]
 }
@@ -117,6 +120,10 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
             )),
         )
+        .merge(live::router().with_state(live::LiveState::new(
+            live::PgLive::new(deps.pool.clone(), deps.live.clone()),
+            Arc::new(accounts_db),
+        )))
         .merge(admin::router().with_state(admin_state(deps)?)))
 }
 
@@ -152,6 +159,7 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         assessment_editor: Arc::new(assessment),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
+        live: Arc::new(live::PgLive::new(pool.clone(), deps.live.clone())),
     };
     let settings = admin::AdminSettings::from_flags(
         deps.support_email.clone(),
@@ -213,6 +221,7 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("certificates", &certificates::MIGRATOR),
         ("billing", &billing::MIGRATOR),
         ("community", &community::MIGRATOR),
+        ("live", &live::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
         ("admin", &admin::MIGRATOR),
     ]

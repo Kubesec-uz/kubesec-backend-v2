@@ -562,3 +562,26 @@ DECISION (overnight) — `core-api healthcheck` and `worker healthcheck` ask the
 `/readyz` and report the result as exit code. — Compose needs a healthcheck for
 `condition: service_healthy`, and the distroless image has no shell, `wget` or `curl`. A second binary or a
 bigger base image would only serve this. — Remove the commands and probe from outside, as Kubernetes does.
+
+### D-57
+DECISION (overnight) — Live lessons, the foundation. The brief replaces the spec's providers (Cloudflare
+Stream, MediaMTX; §4.7) with YouTube and BigBlueButton, chosen per lesson: `live.lectures.provider` is
+`youtube` or `bbb`. `LiveProvider` (create, start, end, join, status, recording) replaces
+`VideoProvider`, which was shaped after Cloudflare's stream keys and webhooks. `join` covers both
+kinds: an embedded player or a page to open, with the teacher as host. No provider is implemented, so a
+server without `KUBESEC_LIVE_FAKE=true` refuses to plan lessons (`422`, code `unavailable`).
+*Order of things:* planning only writes to our database. The session is created at the provider when the
+lesson starts, its id is stored at once, and a repeated start asks for the status first, so a lost
+answer does not start it twice. Starts by an administrator follow D-50: a `pending` audit entry before
+the call, settled with the change.
+*Rights:* teachers plan and run their own lessons, administrators everybody's. Every signed-in user sees
+the schedule and may join.
+*Not here:* stream keys (they need encrypted storage), webhooks, reminders and the `live.*` events, chat,
+questions, recordings in our storage, the link to classes. — "Foundation only (no external calls
+tonight)". — Implement `LiveProvider` for a provider and add it in `LiveProviders::from_env`.
+
+### D-58
+DECISION (overnight) — The stack of the whole product is in its own repository, `kubesec-deploy`. It takes
+the realm and the seed from this repository and adds three development users in a second import file.
+`compose.yaml` here stays: it is the infrastructure for working on the backend with `cargo`. — The brief
+asks for the new repository; a copy of the realm would drift. — Delete one of the two compose files.

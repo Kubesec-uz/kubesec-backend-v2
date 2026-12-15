@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["live"]
+table-name = "live._sqlx_migrations"

@@ -8,5 +8,6 @@ mod common;
 mod courses;
 mod exams;
 mod exports;
+mod live_lessons;
 mod payments;
 mod users;

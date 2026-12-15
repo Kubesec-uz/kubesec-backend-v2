@@ -4,6 +4,7 @@ pub(crate) mod db;
 pub(crate) mod exams;
 pub(crate) mod exports;
 pub(crate) mod http;
+pub(crate) mod live;
 pub(crate) mod payments;
 pub(crate) mod progress;
 pub(crate) mod users;

@@ -105,7 +105,12 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `POST /webhooks/payme` | billing | Payme Merchant API (JSON-RPC); Basic auth. Served at `/api/v1/webhooks/payme` |
 | `POST /webhooks/click/prepare`, `POST /webhooks/click/complete` | billing | Click SHOP API; MD5 `sign_string`. Served under `/api/v1/webhooks/click/` |
 | `GET /me/subscription` | billing | |
-| `/classes/*`, `/live/*` | classroom, live | Phase 1b: crates with `app` traits only |
+| `GET /live?from=&to=`, `GET /live/{id}` | live | Signed-in users. `LiveLesson { id, title, teacherName\|null, mine, startsAt, durationMin, state: "scheduled"\|"live"\|"ended"\|"cancelled", provider: "youtube"\|"bbb", startedAt\|null, endedAt\|null }` (D-57) |
+| `GET /live/{id}/join`, `GET /live/{id}/recording` | live | `{ kind: "embed"\|"redirect", url }` while on air; `{ url\|null }` after the end. Replaces `/live/{id}/playback` of the spec |
+| `GET /live/providers`, `POST /live`, `PATCH /live/{id}`, `POST /live/{id}/start`, `/end`, `/cancel` | live | Realm role `teacher`, own lessons only. `{ title, startsAt, durationMin, provider }`; `provider` per lesson |
+| `GET /admin/live?from=&to=`, `POST /admin/live`, `GET/PATCH /admin/live/{id}`, `POST /admin/live/{id}/start`, `/end`, `/cancel`, `GET /admin/live/providers` | admin → live | The same for every teacher's lessons, with `teacherId`; audited |
+| `/live/{id}/questions`, `/live/{id}/studio`, `/webhooks/video/{provider}` | live | Not built: chat, questions and the providers come with their own spec |
+| `/classes/*` | classroom | Phase 1b: crate with `app` traits only |
 
 ## Mismatches and questions
 
@@ -189,5 +194,5 @@ all now reflected above:
 - Added beyond the mocks: `GET /me/orders`, `GET /me/stats`, `GET/PATCH /me/settings`,
   `GET /me/learning/courses/{slug}`, the admin moderation and revocation routes, `GET /admin/labs`.
 - Not built in Phase 1 (answer 501): admin labs. Out of
-  scope and absent: `/playgrounds`, CTF, classroom and live routes.
+  scope and absent: `/playgrounds`, CTF and classroom routes. The live routes came later (D-57).
 - Events without an HTTP surface: `thread.replied` (community → notifications).

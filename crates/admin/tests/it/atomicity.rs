@@ -184,6 +184,7 @@ async fn mutations(ctx: &Ctx) -> Vec<Mutation> {
     .chain(course_mutations(pool).await)
     .chain(exam_mutations(pool).await)
     .chain(article_mutations(pool).await)
+    .chain(live_mutations(pool, user).await)
     .collect()
 }
 
@@ -377,6 +378,36 @@ async fn article_mutations(pool: &PgPool) -> [Mutation; 3] {
             uri: format!("/api/v1/admin/articles/{id}"),
             body: Some(json!({"status": "published", "blocks": [{"type": "p", "text": "[MATN]"}]})),
             changed: "SELECT count(*) FROM catalog.articles WHERE status = 'published'".to_owned(),
+        },
+    ]
+}
+
+async fn live_mutations(pool: &PgPool, teacher: Uuid) -> [Mutation; 2] {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO live.lectures (id, title, teacher_id, starts_at, duration_min, provider) \
+         VALUES ($1, '[JONLI DARS]', $2, now() + interval '1 day', 60, 'bbb')",
+    )
+    .bind(id)
+    .bind(teacher)
+    .execute(pool)
+    .await
+    .unwrap();
+    [
+        Mutation {
+            method: Method::POST,
+            uri: "/api/v1/admin/live".to_owned(),
+            body: Some(
+                json!({"teacherId": teacher, "title": "Yangi", "provider": "bbb",
+                              "startsAt": "2100-01-01T00:00:00Z", "durationMin": 60}),
+            ),
+            changed: "SELECT count(*) FROM live.lectures WHERE title = 'Yangi'".to_owned(),
+        },
+        Mutation {
+            method: Method::PATCH,
+            uri: format!("/api/v1/admin/live/{id}"),
+            body: Some(json!({"durationMin": 90})),
+            changed: "SELECT count(*) FROM live.lectures WHERE duration_min = 90".to_owned(),
         },
     ]
 }

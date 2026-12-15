@@ -101,3 +101,6 @@ None.
 | 4f. Admin: articles (D-54) | done | Not named in the brief, but the design has the screen: create, edit, publish, schedule, unpublish |
 | API fixes found by the frontend | done | Enum values and operation ids in the OpenAPI document, author and video length on course cards, the leaderboard's own periods |
 | `healthcheck` command (D-56) | done | core-api and worker probe their own `/readyz`, for container healthchecks |
+| 5. Frontend on the real API | done | In kubesec-frontend; screens without an API are listed in its README |
+| 6. One compose for the whole stack (D-58) | done | In kubesec-deploy; tested from empty volumes with Podman, not with a Docker server |
+| 7. Live lessons, foundation (D-57) | done | `provider` per lesson, `LiveProvider` with a fake, teacher and admin routes. YouTube and BigBlueButton need their own spec |
