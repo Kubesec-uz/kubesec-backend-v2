@@ -27,7 +27,7 @@ services:
       retries: 20
 
   redis:
-    image: docker.io/library/redis:8.6.10-alpine
+    image: docker.io/library/redis:8.12.2-alpine
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "yes"]
     ports:
       - "127.0.0.1:${KUBESEC_REDIS_PORT:-6379}:6379"
