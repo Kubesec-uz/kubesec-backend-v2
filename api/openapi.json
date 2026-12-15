@@ -4961,7 +4961,13 @@
             "description": "Period (default `all`).",
             "required": false,
             "schema": {
-              "$ref": "#/components/schemas/Period"
+              "type": "string",
+              "description": "Leaderboard period.",
+              "enum": [
+                "week",
+                "month",
+                "all"
+              ]
             }
           },
           {

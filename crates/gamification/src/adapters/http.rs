@@ -71,7 +71,7 @@ const PROBLEM: &str = "application/problem+json";
 #[into_params(parameter_in = Query)]
 pub struct LeaderboardQuery {
     /// Period (default `all`).
-    #[param(value_type = Option<Period>)]
+    #[param(inline, value_type = Option<Period>)]
     pub period: Option<Period>,
     /// Cursor from the previous page.
     pub cursor: Option<String>,
