@@ -1,0 +1,14 @@
+# Removes toolchains that are preinstalled on GitHub's Ubuntu runners and that no job here uses, so
+# a full workspace build has disk headroom. Plain `rm`, no third-party action. A path that a future
+# runner image no longer has is not an error.
+name: Free runner disk
+description: Remove unused preinstalled toolchains before a workspace build
+runs:
+  using: composite
+  steps:
+    - name: Remove unused toolchains
+      shell: bash
+      run: |
+        df -h / | tail -n 1
+        sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+        df -h / | tail -n 1

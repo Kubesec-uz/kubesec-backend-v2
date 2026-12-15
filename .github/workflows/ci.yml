@@ -52,6 +52,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
       # The toolchain comes from rust-toolchain.toml (rustup is preinstalled on the runner).
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
@@ -83,6 +85,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -112,6 +116,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
       - name: Toolchain
         run: rustup show active-toolchain || rustup toolchain install
       - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
@@ -179,6 +185,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
       - name: Image name
         id: name
         # GHCR needs a lowercase owner.
