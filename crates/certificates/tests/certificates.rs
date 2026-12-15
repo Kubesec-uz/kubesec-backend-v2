@@ -481,9 +481,11 @@ async fn s3_store_uploads_and_signs_download_links() {
         let container =
             GenericImage::new("docker.io/bitnamilegacy/minio", "2025.7.23-debian-12-r5")
                 .with_exposed_port(ContainerPort::Tcp(9000))
-                // The image logs its setup to stderr, creates the bucket, then restarts the
-                // server; the upload below retries until the bucket is there.
-                .with_wait_for(WaitFor::message_on_stderr("Starting MinIO"))
+                // The image logs to stderr: "** Starting MinIO setup **" (a temporary server that
+                // creates the bucket), then "** Starting MinIO **". Wait for the second line, or
+                // the restart can reset a connection of this test; the upload below retries until
+                // the final server listens.
+                .with_wait_for(WaitFor::message_on_stderr("** Starting MinIO **"))
                 .with_env_var("MINIO_ROOT_USER", "kubesec-test")
                 .with_env_var("MINIO_ROOT_PASSWORD", &password)
                 .with_env_var("MINIO_DEFAULT_BUCKETS", "kubesec-test")
