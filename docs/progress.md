@@ -104,3 +104,5 @@ None.
 | 5. Frontend on the real API | done | In kubesec-frontend; screens without an API are listed in its README |
 | 6. One compose for the whole stack (D-58) | done | In kubesec-deploy; tested from empty volumes with Podman, not with a Docker server |
 | 7. Live lessons, foundation (D-57) | done | `provider` per lesson, `LiveProvider` with a fake, teacher and admin routes. YouTube and BigBlueButton need their own spec |
+
+Final state: 250 tests pass, 6 ignored. The record of this run is [REPORT-overnight-2.md](REPORT-overnight-2.md).
