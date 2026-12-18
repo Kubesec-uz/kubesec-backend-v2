@@ -55,11 +55,11 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | done | frontend `d23497d` |
 | 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | done | frontend `7a6f2b2` |
 | 11.5 Page by page (landing hero first) | done: landing, catalog/course/articles/docs, sign-in pages, dashboard, lesson, lab, exam, leaderboard, notifications/settings/certificates, admin, 404/error | frontend `e79e706`, `91c4eb0`, `f30eb9d`, `6bfd4f9`, `14973b1`, `91d9efe`, `aaf357e`, `c69bea5`, `7c3ec91`, `a01d4c7`, `e74bf0b`, `a5ffd39` |
-| 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
+| 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | **in progress**: `/dev/states` done | frontend `d8953b7` |
 | 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** part 11.6: the dev-only `/dev/states` page, then the Playwright videos in
-kubesec-frontend `docs/motion/`. The admin has no sort indicator, bulk bar or wizard to
+**Next action:** part 11.6: the Playwright videos in kubesec-frontend `docs/motion/` (the
+`/dev/states` page is done). The admin has no sort indicator, bulk bar or wizard to
 animate (none in its design or API; see kubesec-frontend `docs/decisions.md`). The lab's
 session states run in a frontend mock (`?labSeconds=N` shortens one), because the API has no
 lab sessions yet. The sign-in pages' motion is built and unit-tested but not yet seen rendered:
