@@ -54,11 +54,11 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.2 Shared components: hover, focus, pressed, disabled, loading; card lift; input glow/shake/check; copy "Nusxalandi" | done | frontend `29ca827` |
 | 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | done | frontend `d23497d` |
 | 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | done | frontend `7a6f2b2` |
-| 11.5 Page by page (landing hero first) | **in progress**: landing, catalog/course/articles/docs, sign-in pages, dashboard, lesson, lab done | frontend `e79e706`, `91c4eb0`, `f30eb9d`, `6bfd4f9`, `14973b1`, `91d9efe`, `aaf357e` |
+| 11.5 Page by page (landing hero first) | **in progress**: landing, catalog/course/articles/docs, sign-in pages, dashboard, lesson, lab, exam done | frontend `e79e706`, `91c4eb0`, `f30eb9d`, `6bfd4f9`, `14973b1`, `91d9efe`, `aaf357e`, `c69bea5` |
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
 | 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** part 11.5 goes on with the exam, leaderboard, profile/settings/notifications,
+**Next action:** part 11.5 goes on with the leaderboard, profile/settings/notifications,
 admin (drag-and-drop reorder with the keyboard, unsaved-changes guard), 404/error. The lab's
 session states run in a frontend mock (`?labSeconds=N` shortens one), because the API has no
 lab sessions yet. The sign-in pages' motion is built and unit-tested but not yet seen rendered:
