@@ -49,11 +49,22 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 
 | Part | Status | Commits |
 | --- | --- | --- |
-| 11.0 Baselines: bundle sizes and Lighthouse before any change | next | — |
+| 11.0 Baselines: bundle sizes and Lighthouse before any change (`docs/motion/baseline.json`) | done | frontend `f1fadd5` |
+| 11.1 Motion foundation: tokens, `motion.css`, primitives (Reveal, Stagger, CountUp, TypeLines, Skeleton, Presence, useFlip) | done | frontend `e8192b4` |
+| 11.2 Shared components: hover, focus, pressed, disabled, loading; card lift; input glow/shake/check; copy "Nusxalandi" | next | — |
+| 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | — | — |
+| 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | — | — |
+| 11.5 Page by page (landing hero first) | — | — |
+| 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
+| 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** build web and admin as CI does, record bundle sizes and Lighthouse (landing,
-dashboard, lesson, admin overview) into kubesec-frontend `docs/motion/baseline.md`, then start
-part 11.1 (motion tokens and primitives).
+**Next action:** part 11.2 in `packages/ui` (Button `loading`, design v2.2 FormStates hover/pressed/
+disabled; `lift` on cards; Field error shake and success check; copy buttons), then replace the
+apps' "disabled + text swap" pending buttons with `loading`.
+
+Measuring: `pnpm --filter @kubesec/e2e perf <out.json>` after a CI-like build (see
+`e2e/perf/measure.ts`); Lighthouse 13.9.0 lives in `~/code/Kubesec/.work/tools/lighthouse`, Chromium
+in `.work/node/browsers/chromium-1259`.
 
 ## How to resume
 
