@@ -54,14 +54,14 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.2 Shared components: hover, focus, pressed, disabled, loading; card lift; input glow/shake/check; copy "Nusxalandi" | done | frontend `29ca827` |
 | 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | done | frontend `d23497d` |
 | 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | done | frontend `7a6f2b2` |
-| 11.5 Page by page (landing hero first) | **in progress**: hero done | frontend `e79e706` (hero) |
+| 11.5 Page by page (landing hero first) | **in progress**: landing, catalog/course/articles/docs, sign-in pages done | frontend `e79e706`, `91c4eb0`, `f30eb9d`, `6bfd4f9` |
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
 | 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** part 11.5 goes on after the landing hero (done, `e79e706`): the rest of the landing
-(stats count up, sections reveal), catalog/course/articles/docs, the sign-in theme, dashboard, lesson,
-lab, exam, leaderboard, profile/settings/notifications, admin (drag-and-drop reorder with the
-keyboard, unsaved-changes guard), 404/error.
+**Next action:** part 11.5 goes on with the dashboard, lesson, lab, exam, leaderboard,
+profile/settings/notifications, admin (drag-and-drop reorder with the keyboard, unsaved-changes
+guard), 404/error. The sign-in pages' motion is built and unit-tested but not yet seen rendered:
+look at it with the real identity server in 11.6 (the register → dashboard video).
 
 Bundle note for 11.7: "all JS" on disk grew more than the code did, because Turbopack copies small
 shared modules into each route's chunk (its `requestCost` trade-off). Code added, each module counted
