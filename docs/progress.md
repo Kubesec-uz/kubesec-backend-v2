@@ -115,7 +115,9 @@ The resume file is [../PROGRESS.md](../PROGRESS.md). Work is on the branch `wip/
 | --- | --- | --- |
 | Realm: theme, `uz`, registration without forced verification, staff one-time code (D-59, D-60, D-62, D-63) | done | Seen in a scratch server 26.8.2 with the theme JAR |
 | Confirmed e-mail for labs, verification mail, resend (D-60, D-61) | done | `email-unverified`, `POST /api/v1/me/email-verification`, worker consumer `accounts.verify-email` |
-
 | Profile at the first authenticated request of any module; confirmation through `send-verify-email` (D-68, D-69) | done | Concurrent first requests: one profile, one event, one message |
+| Whole stack with the theme and the separate admin host (kubesec-deploy) | done | `make check` 19 of 19; see kubesec-deploy `docs/verification.md` |
+| Browser tests on the real stack (kubesec-frontend `e2e/stack`) | done | 5 of 5: registration lands signed in with no identity-server text; unconfirmed users cannot start a lab; staff one-time code; no console on the public host; no password grant |
 
-State after these parts: 260 tests pass, 6 ignored.
+State after these parts: 260 tests pass, 6 ignored. Step 10 is merged into `main` in all three
+repositories (2026-12-18).
