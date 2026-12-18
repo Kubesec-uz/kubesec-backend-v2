@@ -603,8 +603,8 @@ The check is in `GET /api/v1/courses/{slug}/labs/{lab_slug}` (403, code `email-u
 lab endpoint today; a later endpoint that starts a lab session must call the same port
 (`learning::app::ConfirmedEmail`). A token whose `email_verified` claim says "yes" is believed. A
 token that says "no" may be older than the confirmation (tokens live 5 minutes), so the identity
-server is asked then; confirmed users cost no extra request. `GET /api/v1/me` is read on most pages and reports only the
-claim (`emailVerified`); screens must not block on it.
+server is asked then; confirmed users cost no extra request. `GET /api/v1/me` reports only the claim (`emailVerified`);
+screens must not block on it.
 — The brief, point 3 and 4; without the second look a user who has just confirmed would wait up to
 5 minutes. — Turn `verifyEmail` on again and remove the port.
 
@@ -667,3 +667,11 @@ in `.env` (`make totp`), so that "staff login asks for a code" can be tried and 
 points 3, 5 and 6; two forms in a row (ours, then the server's) were the visible seam. —
 `returnPath` in `apps/web/lib/sign-in.ts` of kubesec-frontend; `keycloak/dev-users.json` of
 kubesec-deploy.
+
+### D-67
+DECISION (overnight) — The web app calls `GET /api/v1/me` once right after every sign-in
+(`onSignIn` of `@kubesec/auth`; errors are logged and do not stop the sign-in). — The profile, and
+with it `user.registered` and the verification e-mail, is created at the first request to an
+accounts endpoint, and the dashboard calls none: a new learner got no e-mail until they opened
+Profile or Settings. Creating profiles in a middleware for every module would cross the module
+boundaries. — Remove `onSignIn` in `apps/web/auth.ts` of kubesec-frontend.
