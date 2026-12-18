@@ -53,15 +53,19 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.1 Motion foundation: tokens, `motion.css`, primitives (Reveal, Stagger, CountUp, TypeLines, Skeleton, Presence, useFlip) | done | frontend `e8192b4` |
 | 11.2 Shared components: hover, focus, pressed, disabled, loading; card lift; input glow/shake/check; copy "Nusxalandi" | done | frontend `29ca827` |
 | 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | done | frontend `d23497d` |
-| 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | next | — |
-| 11.5 Page by page (landing hero first) | — | — |
+| 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | done | frontend `7a6f2b2` |
+| 11.5 Page by page (landing hero first) | next | — |
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
 | 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** part 11.4: a thin route progress bar and a short content fade on client
-navigations (web and admin), `loading.tsx` skeletons shaped like the final pages, optimistic
-enrol / mark read (and like, where a screen has one) with a rollback toast, empty and error states
-with an action.
+**Next action:** part 11.5, page by page, the landing hero first: exactly as the reference
+(`~/code/Kubesec/design/index.html`, its timing table is the spec; floating cards hidden at
+≤ 1280 px), then the rest of the landing, catalog/course/articles/docs, the sign-in theme, dashboard,
+lesson, lab, exam, leaderboard, profile/settings/notifications, admin (drag-and-drop reorder with the
+keyboard, unsaved-changes guard), 404/error.
+
+Skeletons are page-level `<Suspense>` boundaries, not `loading.tsx` (that would turn the real 404s
+of child routes into 200); see kubesec-frontend `docs/decisions.md` → "Navigation and data".
 
 Checking "nothing changed at rest": `pnpm --filter @kubesec/e2e visual -- --design <pkg> --out <dir>`
 with the old build, then again after the change with `--design` pointing at a folder whose
