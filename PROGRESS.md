@@ -56,12 +56,12 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | done | frontend `7a6f2b2` |
 | 11.5 Page by page (landing hero first) | done: landing, catalog/course/articles/docs, sign-in pages, dashboard, lesson, lab, exam, leaderboard, notifications/settings/certificates, admin, 404/error | frontend `e79e706`, `91c4eb0`, `f30eb9d`, `6bfd4f9`, `14973b1`, `91d9efe`, `aaf357e`, `c69bea5`, `7c3ec91`, `a01d4c7`, `e74bf0b`, `a5ffd39` |
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | done: `/dev/states`; eight videos (VP9, 6.7 MB) and `docs/motion/README.md` | frontend `d8953b7`, `e66ea2b` |
-| 11.7 Checks, bundle and Lighthouse after | — | — |
+| 11.7 Checks, bundle and Lighthouse after | **in progress**: reduced-motion sweep (62 routes) and focus-return tours added, two findings fixed; all suites green; measuring | frontend `288dc29` |
 
-**Next action:** part 11.7: format, lint, typecheck, unit and all browser suites (web, admin,
-a11y) on fresh builds of both apps; new tests that reduced motion shows final states and that
-focus returns after every overlay closes; bundle and Lighthouse after
-(`perf ../docs/motion/after.json`, compared with `baseline.json`). The admin has no sort
+**Next action:** part 11.7: bundle and Lighthouse after (`docs/motion/after.json`, compared
+with `baseline.json`: +40 KB gzip for both apps at most, no score more than 3 points lower);
+then the report and the cleanup (stack containers stopped, `~/code/Kubesec/.work/base-src`,
+`$S/d8100/.env`), and merging `wip/step-11` into main. The admin has no sort
 indicator, bulk bar or wizard to animate (none in its design or API; see kubesec-frontend
 `docs/decisions.md`). The lab's session states run in a frontend mock (`?labSeconds=N` shortens
 one), because the API has no lab sessions yet. The sign-in theme was seen rendered with the real
