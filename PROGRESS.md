@@ -52,17 +52,16 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.0 Baselines: bundle sizes and Lighthouse before any change (`docs/motion/baseline.json`) | done | frontend `f1fadd5` |
 | 11.1 Motion foundation: tokens, `motion.css`, primitives (Reveal, Stagger, CountUp, TypeLines, Skeleton, Presence, useFlip) | done | frontend `e8192b4` |
 | 11.2 Shared components: hover, focus, pressed, disabled, loading; card lift; input glow/shake/check; copy "Nusxalandi" | done | frontend `29ca827` |
-| 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | next | — |
-| 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | — | — |
+| 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | done | frontend `d23497d` |
+| 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | next | — |
 | 11.5 Page by page (landing hero first) | — | — |
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
 | 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** part 11.3: enter/exit animations for dialog, drawer, dropdown menu, popover and
-tooltip (`motion-*` utilities in `packages/ui/src/motion.css`), bottom sheet on mobile (v2.2
-MobileOverlays), a toast system on Radix Toast per the Toasts board (top right, bottom on mobile,
-max 3, success/info close after 5 s, errors stay, pause on hover, progress line), focus return
-and Esc tests.
+**Next action:** part 11.4: a thin route progress bar and a short content fade on client
+navigations (web and admin), `loading.tsx` skeletons shaped like the final pages, optimistic
+enrol / mark read (and like, where a screen has one) with a rollback toast, empty and error states
+with an action.
 
 Checking "nothing changed at rest": `pnpm --filter @kubesec/e2e visual -- --design <pkg> --out <dir>`
 with the old build, then again after the change with `--design` pointing at a folder whose
