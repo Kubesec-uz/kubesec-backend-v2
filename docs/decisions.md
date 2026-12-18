@@ -601,10 +601,12 @@ DECISION (overnight) — Registration signs the user in at once: `verifyEmail` i
 "Verify email" is not a default required action. A confirmed e-mail is needed only to open a lab.
 The check is in `GET /api/v1/courses/{slug}/labs/{lab_slug}` (403, code `email-unverified`), the only
 lab endpoint today; a later endpoint that starts a lab session must call the same port
-(`learning::app::ConfirmedEmail`). The answer comes from the `email_verified` claim of the access
-token, so after confirming, the user has it at the next token refresh (5 minutes at most), with no
-extra request to the identity server for each lab. — The brief, point 3 and 4; the claim is the
-simpler reading of "API check on `email_verified`". — Turn `verifyEmail` on again and remove the port.
+(`learning::app::ConfirmedEmail`). A token whose `email_verified` claim says "yes" is believed. A
+token that says "no" may be older than the confirmation (tokens live 5 minutes), so the identity
+server is asked then; confirmed users cost no extra request. `GET /api/v1/me` is read on most pages and reports only the
+claim (`emailVerified`); screens must not block on it.
+— The brief, point 3 and 4; without the second look a user who has just confirmed would wait up to
+5 minutes. — Turn `verifyEmail` on again and remove the port.
 
 ### D-61
 DECISION (overnight) — The verification e-mail is sent by the worker on `user.registered`
@@ -633,3 +635,35 @@ After a password change all other sessions of the user are closed (hidden `logou
 the screen does not ask. — The design board has one name field and no such checkbox; closing other
 sessions is the more secure reading. — Make `lastName` required again in the user-profile component;
 remove the hidden field in `UpdatePassword.tsx`.
+
+### D-64
+DECISION (overnight) — In kubesec-deploy the public hostname `auth.<domain>` passes only
+`/realms/kubesec/*` and `/resources/*` to the identity server. `/admin`, the `master` realm, metrics
+and the account pages (`/realms/kubesec/account`) are not reachable there; such addresses redirect to
+the web app. The administration console has its own hostname on its own port
+(`auth-admin.<domain>:8001`, `KC_HOSTNAME_ADMIN`), bound to 127.0.0.1; in production that hostname
+is served only inside the internal network. core-api and worker keep calling the Admin API over the
+container network. — The brief: "the admin console must NOT be reachable through the public
+hostname (separate admin hostname, internal only)"; a second port is the simplest way to keep the
+two apart on one machine. — Remove the path rules of the `auth.` site in `proxy/Caddyfile` and
+`KC_HOSTNAME_ADMIN` in `compose.yaml`.
+
+### D-65
+DECISION (overnight) — The theme reaches the identity server as a JAR in a named volume: the
+one-time service `auth-theme` (an image built from kubesec-frontend, target `auth-theme`) copies it
+to the volume mounted at `/opt/keycloak/providers`. — "Build the theme JAR in CI and mount it in
+kubesec-deploy"; a bind mount of a build output would need Java, Maven and Node on the machine. —
+Mount a JAR file from disk instead and remove the service.
+
+### D-66
+DECISION (overnight) — The web app has no sign-in form of its own any more: `/login` and
+`/register` go straight to the themed pages (Authorization Code with PKCE; the password grant stays
+off on every client). After signing in the user returns to the page that asked for it, else to the
+page of the site they came from, else to the dashboard; the landing page and the auth screens do not
+count, so a new learner who registers from the landing page opens the dashboard. Settings open the
+password and one-time-code pages with `kc_action`; "Faol sessiyalar" is left out until the API has
+a session list for learners. The development staff logins get a one-time code from a shared secret
+in `.env` (`make totp`), so that "staff login asks for a code" can be tried and tested. — The brief,
+points 3, 5 and 6; two forms in a row (ours, then the server's) were the visible seam. —
+`returnPath` in `apps/web/lib/sign-in.ts` of kubesec-frontend; `keycloak/dev-users.json` of
+kubesec-deploy.

@@ -36,20 +36,22 @@ Branch `wip/step-10` in all three repositories.
 
 | Part | Status | Commits |
 | --- | --- | --- |
-| 10.1 Theme `apps/auth-theme` (pages, Uzbek texts, e-mails) | done, seen in a scratch server 26.8.2 | frontend `b64c94a` |
-| 10.1 JAR in CI, mounted in deploy | **partial**: Dockerfile stage and compose edits written, not built, not committed; no CI job | — |
-| 10.2 Hostnames: public `auth.`, admin console on a separate internal hostname | **partial**: Caddyfile and compose edited in deploy, untested, not committed | — |
+| 10.1 Theme `apps/auth-theme` (pages, Uzbek texts, e-mails) | done, seen in a scratch server 26.8.2; wording unit tests | frontend `b64c94a`, `8b08865` |
+| 10.1 JAR in CI and as a Dockerfile target | done: target builds with Podman, JAR checked, actionlint clean; the CI jobs themselves have not run (nothing is pushed) | frontend `fcad9bb` |
+| 10.1 JAR mounted in deploy; 10.2 hostnames (public `auth.`, console on `auth-admin.…:8001`) | **partial**: compose, Caddyfile, check script, README edited in deploy, **not committed, stack not yet started with them** | — |
 | 10.3 Realm: registration signs in at once, `student` default, staff one-time code | done | backend `e7119fc`, `249b4e9` |
-| 10.3 The app returns the user to the page they came from | not started (frontend) | — |
-| 10.4 Backend: confirmed e-mail for labs, verification mail, resend | done, 257 tests pass | backend (this commit) |
-| 10.4 Lab screen: "confirm your email" with resend button | not started (frontend) | — |
+| 10.3 The app returns the user to the page they came from | done (unit tests and fixture browser tests) | frontend `8b08865` |
+| 10.4 Backend: confirmed e-mail for labs, verification mail, resend | done, 257 tests pass | backend `585b709` |
+| 10.4 Lab screen: "confirm your email" with resend button | done (fixture browser test) | frontend `8b08865` |
 | 10.5 No password grant | holds (all clients have direct access grants off); check again at the end | — |
-| 10.6 Browser tests: registration lands signed in, unverified cannot start a lab, staff needs a code | not started | — |
+| 10.6 Browser tests on the real stack: registration lands signed in, unverified cannot start a lab, staff needs a code | **partial**: `e2e/playwright.stack.config.ts` and `e2e/stack/env.ts` exist, the tests are not written | — |
 
-**Next action:** frontend web app: `/login` and `/register` go straight to the themed pages and
-return to the page the user came from; the lab screen shows the e-mail notice with a resend button;
-regenerate the API client from `api/openapi.json`. Then the CI job for the JAR, then bring up
-`kubesec-deploy` and run the three browser tests.
+**Next action:** in kubesec-deploy build the images one at a time (`DOCKER_BUILDKIT=0 podman compose
+build <service>` for core-api, worker, web, admin; auth-theme is built), `make reset && make up`,
+`make check`, open the console on `auth-admin.kubesec.localhost:8001`, then commit deploy. Then write
+`e2e/stack/*.spec.ts` in kubesec-frontend and run it with
+`pnpm --filter @kubesec/e2e exec playwright test -c playwright.stack.config.ts`. Then merge
+`wip/step-10` into `main` in the three repositories (no push).
 
 ## How to resume
 
