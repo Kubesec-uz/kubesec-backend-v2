@@ -420,23 +420,27 @@ impl IdentityAdmin for KeycloakAdmin {
     }
 
     async fn send_link(&self, id: Uuid, purpose: LinkPurpose) -> Result<(), IdentityError> {
-        let actions = match purpose {
-            LinkPurpose::Invite => json!(["VERIFY_EMAIL", "UPDATE_PASSWORD"]),
-            LinkPurpose::ResetPassword => json!(["UPDATE_PASSWORD"]),
-            LinkPurpose::VerifyEmail => json!(["VERIFY_EMAIL"]),
-        };
         let lifespan = link_lifespan(purpose).to_string();
-        self.send(
-            reqwest::Method::PUT,
-            &format!("/users/{id}/execute-actions-email"),
-            &[
-                ("client_id", self.config.link_client_id.as_str()),
-                ("lifespan", &lifespan),
-            ],
-            Some(&actions),
-        )
-        .await
-        .map(|_| ())
+        let query = [
+            ("client_id", self.config.link_client_id.as_str()),
+            ("lifespan", lifespan.as_str()),
+        ];
+        // The confirmation has an endpoint of its own: its message has its own subject
+        // ("confirm your e-mail") and template. The other links share the "actions" message.
+        let (path, actions) = match purpose {
+            LinkPurpose::VerifyEmail => (format!("/users/{id}/send-verify-email"), None),
+            LinkPurpose::Invite => (
+                format!("/users/{id}/execute-actions-email"),
+                Some(json!(["VERIFY_EMAIL", "UPDATE_PASSWORD"])),
+            ),
+            LinkPurpose::ResetPassword => (
+                format!("/users/{id}/execute-actions-email"),
+                Some(json!(["UPDATE_PASSWORD"])),
+            ),
+        };
+        self.send(reqwest::Method::PUT, &path, &query, actions.as_ref())
+            .await
+            .map(|_| ())
     }
 }
 
@@ -550,6 +554,40 @@ mod tests {
         let (_, uri, body) = &log[log.len() - 2];
         assert!(uri.ends_with("/execute-actions-email?client_id=kubesec-web&lifespan=259200"));
         assert_eq!(body, r#"["VERIFY_EMAIL","UPDATE_PASSWORD"]"#);
+    }
+
+    #[tokio::test]
+    async fn each_link_goes_to_its_endpoint() {
+        let (keycloak, log) = serve(answer).await;
+        let id: Uuid = ID.parse().unwrap();
+        keycloak
+            .send_link(id, LinkPurpose::VerifyEmail)
+            .await
+            .unwrap();
+        keycloak
+            .send_link(id, LinkPurpose::ResetPassword)
+            .await
+            .unwrap();
+        let log = log.lock().unwrap();
+        let [
+            ..,
+            (verify_method, verify, verify_body),
+            (_, reset, reset_body),
+        ] = log.as_slice()
+        else {
+            panic!("too few requests: {log:?}")
+        };
+        // The confirmation: its own message and subject, no body.
+        assert_eq!(verify_method, "PUT");
+        assert!(
+            verify.ends_with(&format!(
+                "/users/{ID}/send-verify-email?client_id=kubesec-web&lifespan=86400"
+            )),
+            "{verify}"
+        );
+        assert!(verify_body.is_empty(), "{verify_body}");
+        assert!(reset.ends_with("/execute-actions-email?client_id=kubesec-web&lifespan=3600"));
+        assert_eq!(reset_body, r#"["UPDATE_PASSWORD"]"#);
     }
 
     #[tokio::test]

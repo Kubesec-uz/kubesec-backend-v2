@@ -185,12 +185,13 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     ))
 }
 
-/// The token verifier plus the checks every authenticated request passes (blocked accounts).
+/// The token verifier plus what every authenticated request passes through: the profile is
+/// created at the first request, blocked accounts are rejected.
 fn authenticator(deps: &Deps) -> Authenticator {
     let accounts = accounts::PgAccounts::new(deps.pool.clone());
     deps.auth
         .clone()
-        .with_gate(Arc::new(accounts::BlockedAccountGate(accounts)))
+        .with_gate(Arc::new(accounts::AccountGate(accounts)))
 }
 
 /// The complete HTTP application.

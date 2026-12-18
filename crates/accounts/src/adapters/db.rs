@@ -222,14 +222,18 @@ impl PgAccounts {
     }
 
     /// True when an administrator blocked the account. Unknown users are not blocked.
-    pub async fn is_blocked(&self, id: Uuid) -> anyhow::Result<bool> {
-        let blocked = sqlx::query_scalar!(
-            r#"SELECT blocked_at IS NOT NULL AS "blocked!" FROM accounts.profiles WHERE id = $1"#,
+    /// What the gate needs to know about the caller's profile; `None` when there is none yet.
+    async fn gate_view(&self, id: Uuid) -> anyhow::Result<Option<GateView>> {
+        Ok(sqlx::query_as!(
+            GateView,
+            r#"
+            SELECT blocked_at IS NOT NULL AS "blocked!", invited_at IS NOT NULL AS "invited!", email
+            FROM accounts.profiles WHERE id = $1
+            "#,
             id
         )
         .fetch_optional(&self.pool)
-        .await?;
-        Ok(blocked.unwrap_or(false))
+        .await?)
     }
 }
 
@@ -280,17 +284,35 @@ impl AccountsQueries for PgAccounts {
     }
 }
 
-/// Rejects requests from blocked accounts (installed on the authenticator).
-#[derive(Debug, Clone)]
-pub struct BlockedAccountGate(pub PgAccounts);
+struct GateView {
+    blocked: bool,
+    invited: bool,
+    email: Option<String>,
+}
 
-impl UserGate for BlockedAccountGate {
+/// Runs for every authenticated request of every module (installed on the authenticator):
+/// creates the caller's profile at their first request, which emits `user.registered` once and
+/// with it the "confirm your e-mail" message; accepts a pending invitation; keeps the stored
+/// e-mail in step with the token; rejects blocked accounts. One primary-key read when there is
+/// nothing to do.
+#[derive(Debug, Clone)]
+pub struct AccountGate(pub PgAccounts);
+
+impl UserGate for AccountGate {
     fn admit<'a>(
         &'a self,
         user: &'a AuthUser,
     ) -> futures::future::BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move {
-            if self.0.is_blocked(user.id).await? {
+            let view = self.0.gate_view(user.id).await?;
+            let stale = match &view {
+                None => true,
+                Some(v) => v.invited || (user.email.is_some() && v.email != user.email),
+            };
+            if stale {
+                self.0.ensure_profile(user).await?;
+            }
+            if view.is_some_and(|v| v.blocked) {
                 Err(ApiError::AccountBlocked)
             } else {
                 Ok(())

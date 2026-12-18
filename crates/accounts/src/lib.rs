@@ -10,7 +10,7 @@ pub mod identity;
 
 mod adapters;
 
-pub use adapters::db::{BlockedAccountGate, PgAccounts};
+pub use adapters::db::{AccountGate, PgAccounts};
 pub use adapters::http::{AccountsState, router};
 pub use adapters::verification::{
     EmailVerification, RESEND_AFTER_SECONDS, VerificationMail, VerifyEmailConsumer,

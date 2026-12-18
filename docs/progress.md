@@ -116,4 +116,6 @@ The resume file is [../PROGRESS.md](../PROGRESS.md). Work is on the branch `wip/
 | Realm: theme, `uz`, registration without forced verification, staff one-time code (D-59, D-60, D-62, D-63) | done | Seen in a scratch server 26.8.2 with the theme JAR |
 | Confirmed e-mail for labs, verification mail, resend (D-60, D-61) | done | `email-unverified`, `POST /api/v1/me/email-verification`, worker consumer `accounts.verify-email` |
 
-State after this part: 257 tests pass, 6 ignored.
+| Profile at the first authenticated request of any module; confirmation through `send-verify-email` (D-68, D-69) | done | Concurrent first requests: one profile, one event, one message |
+
+State after these parts: 260 tests pass, 6 ignored.

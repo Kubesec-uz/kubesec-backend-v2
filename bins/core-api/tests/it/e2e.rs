@@ -159,6 +159,155 @@ async fn learner_journey_across_modules() {
     assert_eq!(paid.status, StatusCode::PAYMENT_REQUIRED);
 }
 
+/// Profiles of `user`, and `user.registered` events about them.
+async fn registrations(pool: &sqlx::PgPool, user: Uuid) -> (i64, i64) {
+    let profiles: i64 = sqlx::query_scalar("SELECT count(*) FROM accounts.profiles WHERE id = $1")
+        .bind(user)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let events: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM accounts.outbox WHERE type = 'user.registered' AND aggregate = $1",
+    )
+    .bind(format!("user:{user}"))
+    .fetch_one(pool)
+    .await
+    .unwrap();
+    (profiles, events)
+}
+
+/// The identity server, as far as the "confirm your e-mail" message goes: nobody has confirmed,
+/// and every link it is asked to send is written down.
+#[derive(Default)]
+struct Mailbox(std::sync::Mutex<Vec<(Uuid, accounts::identity::LinkPurpose)>>);
+
+#[async_trait::async_trait]
+impl accounts::identity::IdentityAdmin for Mailbox {
+    async fn create(
+        &self,
+        _: &accounts::identity::NewIdentity,
+    ) -> Result<Uuid, accounts::identity::IdentityError> {
+        unimplemented!("not used here")
+    }
+
+    async fn find_by_email(
+        &self,
+        _: &str,
+    ) -> Result<Option<Uuid>, accounts::identity::IdentityError> {
+        unimplemented!("not used here")
+    }
+
+    async fn identity(
+        &self,
+        id: Uuid,
+    ) -> Result<accounts::identity::Identity, accounts::identity::IdentityError> {
+        Ok(accounts::identity::Identity {
+            id,
+            email_verified: false,
+            enabled: true,
+            two_factor: false,
+            roles: Vec::new(),
+            sessions: Vec::new(),
+        })
+    }
+
+    async fn set_roles(
+        &self,
+        _: Uuid,
+        _: &[accounts::identity::Role],
+    ) -> Result<(), accounts::identity::IdentityError> {
+        unimplemented!("not used here")
+    }
+
+    async fn end_sessions(&self, _: Uuid) -> Result<(), accounts::identity::IdentityError> {
+        unimplemented!("not used here")
+    }
+
+    async fn send_link(
+        &self,
+        id: Uuid,
+        purpose: accounts::identity::LinkPurpose,
+    ) -> Result<(), accounts::identity::IdentityError> {
+        self.0.lock().unwrap().push((id, purpose));
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn the_first_request_to_any_module_creates_the_profile() {
+    let app = app().await;
+    // A new learner who only opens the dashboard: no accounts endpoint is called.
+    let user = Uuid::now_v7();
+    let token = app.issuer.token(user, &["student"]);
+    assert_eq!(registrations(&app.db.pool, user).await, (0, 0));
+    let dashboard = app.client.get("/api/v1/me/learning", Some(&token)).await;
+    assert_eq!(dashboard.status, StatusCode::OK, "{}", dashboard.json);
+    assert_eq!(registrations(&app.db.pool, user).await, (1, 1));
+    // Later requests change nothing.
+    for uri in ["/api/v1/me/learning", "/api/v1/me", "/api/v1/courses"] {
+        let res = app.client.get(uri, Some(&token)).await;
+        assert_eq!(res.status, StatusCode::OK, "{uri}");
+    }
+    assert_eq!(registrations(&app.db.pool, user).await, (1, 1));
+
+    // A public endpoint that reads the token when there is one counts as well. Endpoints that
+    // never read it (the course list) authenticate nobody, so they create nothing.
+    let reader = Uuid::now_v7();
+    let token = app.issuer.token(reader, &["student"]);
+    let catalog = app.client.get("/api/v1/courses", Some(&token)).await;
+    assert_eq!(catalog.status, StatusCode::OK);
+    assert_eq!(registrations(&app.db.pool, reader).await, (0, 0));
+    let board = app.client.get("/api/v1/leaderboard", Some(&token)).await;
+    assert_eq!(board.status, StatusCode::OK, "{}", board.json);
+    assert_eq!(registrations(&app.db.pool, reader).await, (1, 1));
+}
+
+#[tokio::test]
+async fn concurrent_first_requests_make_one_profile_and_one_mail() {
+    let app = app().await;
+    let user = Uuid::now_v7();
+    let token = app.issuer.token(user, &["student"]);
+    let mut requests = tokio::task::JoinSet::new();
+    for uri in [
+        "/api/v1/me/learning",
+        "/api/v1/me/notifications",
+        "/api/v1/me/activity",
+        "/api/v1/courses",
+        "/api/v1/me/learning",
+        "/api/v1/me/notifications",
+        "/api/v1/me/activity",
+        "/api/v1/courses",
+    ] {
+        let (client, token) = (app.client.clone(), token.clone());
+        requests.spawn(async move { (uri, client.get(uri, Some(&token)).await.status) });
+    }
+    while let Some(answer) = requests.join_next().await {
+        let (uri, status) = answer.unwrap();
+        assert_eq!(status, StatusCode::OK, "{uri}");
+    }
+    assert_eq!(registrations(&app.db.pool, user).await, (1, 1));
+
+    // The worker's consumer turns the one event into one message, also when it polls again.
+    let mailbox = std::sync::Arc::new(Mailbox::default());
+    let accounts = accounts::PgAccounts::new(app.db.pool.clone());
+    let consumer = accounts::VerifyEmailConsumer::new(
+        accounts.clone(),
+        accounts::EmailVerification::new(accounts, Some(mailbox.clone())),
+    );
+    let relay = platform::outbox::Relay::new(
+        app.db.pool.clone(),
+        vec![accounts::SCHEMA],
+        vec![std::sync::Arc::new(consumer)],
+        platform::outbox::RelayConfig::default(),
+    );
+    assert_eq!(relay.poll_once().await.unwrap().published, 1);
+    assert_eq!(relay.poll_once().await.unwrap().published, 0);
+    assert_eq!(
+        *mailbox.0.lock().unwrap(),
+        [(user, accounts::identity::LinkPurpose::VerifyEmail)]
+    );
+}
+
 #[tokio::test]
 async fn blocked_account_is_rejected_by_every_module() {
     let app = app().await;

@@ -6,9 +6,7 @@ use std::sync::Arc;
 use accounts::app::{AccountsAdmin as _, AccountsQueries};
 use accounts::domain::AccountStatus;
 use accounts::identity::{Identity, IdentityAdmin, IdentityError, LinkPurpose, NewIdentity, Role};
-use accounts::{
-    AccountsState, BlockedAccountGate, EmailVerification, PgAccounts, VerifyEmailConsumer,
-};
+use accounts::{AccountGate, AccountsState, EmailVerification, PgAccounts, VerifyEmailConsumer};
 use axum::http::{Method, StatusCode};
 use platform::outbox::{Actor, EventEnvelope, EventHandler as _};
 use platform::testing::{TestClient, TestDb, TestIssuer, test_db};
@@ -101,7 +99,7 @@ async fn setup() -> Ctx {
     let store = PgAccounts::new(db.pool.clone());
     let auth = issuer
         .authenticator()
-        .with_gate(Arc::new(BlockedAccountGate(store.clone())));
+        .with_gate(Arc::new(AccountGate(store.clone())));
     let identity = Arc::new(FakeIdentity::default());
     let verification = EmailVerification::new(
         store.clone(),
@@ -383,7 +381,6 @@ async fn blocked_accounts_get_403_and_queries_report_it() {
     assert_eq!(profile.status, accounts::domain::AccountStatus::Blocked);
     assert_eq!(profile.display_name, "[ISM]");
     assert!(store.profile(Uuid::now_v7()).await.unwrap().is_none());
-    assert!(!store.is_blocked(Uuid::now_v7()).await.unwrap());
     assert_eq!(
         store.profiles(&[user, Uuid::now_v7()]).await.unwrap().len(),
         1

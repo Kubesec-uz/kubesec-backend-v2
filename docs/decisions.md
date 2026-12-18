@@ -207,7 +207,7 @@ silently do nothing; in PATCH bodies an absent field is kept and `null` or `""` 
 
 ### D-28
 DECISION (overnight) — Blocked accounts: `platform::auth::UserGate` runs after token verification for
-every authenticated extractor; `accounts::BlockedAccountGate` checks `accounts.profiles.blocked_at`
+every authenticated extractor; `accounts::BlockedAccountGate` (since D-68 `accounts::AccountGate`) checks `accounts.profiles.blocked_at`
 (one primary-key lookup per authenticated request) and answers 403 `account-blocked`. This does not end
 Keycloak sessions. — Must hold across all modules without each one checking. — Also disable the user
 in Keycloak when the admin API gets a service account (Phase 2); cache the flag in Redis if the lookup
@@ -610,8 +610,8 @@ screens must not block on it.
 
 ### D-61
 DECISION (overnight) — The verification e-mail is sent by the worker on `user.registered`
-(`accounts.verify-email` consumer, idempotent through the inbox), with the identity server's
-execute-actions-email and the action `VERIFY_EMAIL` (link valid 24 hours). `POST
+(`accounts.verify-email` consumer, idempotent through the inbox), through the identity server
+(link valid 24 hours; since D-69 its `send-verify-email` endpoint). `POST
 /api/v1/me/email-verification` sends it again: 204 sent, 409 already confirmed, 429 when the last
 one is younger than 60 seconds (`accounts.profiles.verification_sent_at`), 503 when the service
 client has no secret. The worker now reads `KUBESEC_KEYCLOAK_URL` and
@@ -669,9 +669,34 @@ points 3, 5 and 6; two forms in a row (ours, then the server's) were the visible
 kubesec-deploy.
 
 ### D-67
+(Since D-68 the backend no longer depends on this call; it stays as a harmless extra.)
 DECISION (overnight) — The web app calls `GET /api/v1/me` once right after every sign-in
 (`onSignIn` of `@kubesec/auth`; errors are logged and do not stop the sign-in). — The profile, and
 with it `user.registered` and the verification e-mail, is created at the first request to an
 accounts endpoint, and the dashboard calls none: a new learner got no e-mail until they opened
 Profile or Settings. Creating profiles in a middleware for every module would cross the module
 boundaries. — Remove `onSignIn` in `apps/web/auth.ts` of kubesec-frontend.
+
+### D-68
+DECISION (overnight) — The profile is created in the authentication step, for every module:
+`accounts::AccountGate` (the `UserGate` of the authenticator, which replaces `BlockedAccountGate`)
+reads the caller's profile on every authenticated request and, when there is none yet, a pending
+invitation or a changed e-mail, calls the same upsert the accounts endpoints use. The upsert emits
+`user.registered` only in the transaction that inserted the row, so concurrent first requests give
+one profile, one event and one message (tested with eight parallel first requests). Still one
+primary-key read per authenticated request when there is nothing to do, as before. Endpoints that
+never read the token (the course list) authenticate nobody and create nothing; endpoints with
+optional sign-in (the leaderboard) do when a token is sent. — The backend must not depend on what
+a client calls first (follow-up to D-67). — Go back to `BlockedAccountGate` and let the accounts
+endpoints create profiles.
+
+### D-69
+DECISION (overnight) — The "confirm your e-mail" message (after registration and on resend) uses
+the identity server's `PUT /admin/realms/{realm}/users/{id}/send-verify-email` with `client_id`
+and `lifespan`; invitations and support resets keep `execute-actions-email`. Tried against
+26.8.2: the message gets the confirmation subject ("Emailingizni tasdiqlang — KubeSec.uz") and the
+`email-verification` template, the 24-hour lifespan is honoured (link token lifetime 86400 s), no
+required action is added to the account, and the link marks the e-mail confirmed after one
+"Davom etish". `execute-actions-email` gives every message one subject ("KubeSec.uz hisobingiz"),
+which said nothing about its purpose. — Follow-up of step 10. — `send_link` in
+`crates/accounts/src/identity.rs`.
