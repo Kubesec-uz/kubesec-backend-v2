@@ -54,15 +54,19 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.2 Shared components: hover, focus, pressed, disabled, loading; card lift; input glow/shake/check; copy "Nusxalandi" | done | frontend `29ca827` |
 | 11.3 Overlays (dialogs, drawers, menus, tooltips, toasts) | done | frontend `d23497d` |
 | 11.4 Navigation and data (route bar, content fade, skeletons, optimistic updates, empty/error states) | done | frontend `7a6f2b2` |
-| 11.5 Page by page (landing hero first) | next | — |
+| 11.5 Page by page (landing hero first) | **in progress**: hero done | frontend `e79e706` (hero) |
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | — | — |
 | 11.7 Checks, bundle and Lighthouse after | — | — |
 
-**Next action:** part 11.5, page by page, the landing hero first: exactly as the reference
-(`~/code/Kubesec/design/index.html`, its timing table is the spec; floating cards hidden at
-≤ 1280 px), then the rest of the landing, catalog/course/articles/docs, the sign-in theme, dashboard,
-lesson, lab, exam, leaderboard, profile/settings/notifications, admin (drag-and-drop reorder with the
+**Next action:** part 11.5 goes on after the landing hero (done, `e79e706`): the rest of the landing
+(stats count up, sections reveal), catalog/course/articles/docs, the sign-in theme, dashboard, lesson,
+lab, exam, leaderboard, profile/settings/notifications, admin (drag-and-drop reorder with the
 keyboard, unsaved-changes guard), 404/error.
+
+Bundle note for 11.7: "all JS" on disk grew more than the code did, because Turbopack copies small
+shared modules into each route's chunk (its `requestCost` trade-off). Code added, each module counted
+once, was +24 KB gzip for both apps after 11.4. A build of the pre-motion commit for that comparison
+is in `~/code/Kubesec/.work/base-src` (delete it at the end).
 
 Skeletons are page-level `<Suspense>` boundaries, not `loading.tsx` (that would turn the real 404s
 of child routes into 200); see kubesec-frontend `docs/decisions.md` → "Navigation and data".
