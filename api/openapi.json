@@ -5215,6 +5215,7 @@
           "learning"
         ],
         "summary": "Lab content of an enrolled course (the terminal comes from the lab orchestrator).",
+        "description": "Starting a lab needs a confirmed e-mail address: until then the answer is 403 with the code\n`email-unverified`, and `POST /api/v1/me/email-verification` sends the message again.",
         "operationId": "lab",
         "parameters": [
           {
@@ -5259,6 +5260,16 @@
           },
           "402": {
             "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's e-mail is not confirmed (`email-unverified`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7009,6 +7020,66 @@
           },
           "401": {
             "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/email-verification": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Sends the \"confirm your e-mail\" message again.",
+        "description": "Registration signs a person in at once; labs need a confirmed address. The message carries a\nlink; opening it confirms the address. At most one message per minute.",
+        "operationId": "send_email_verification",
+        "responses": {
+          "204": {
+            "description": "The message was sent"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The e-mail is confirmed already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The last message is less than a minute old",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider is unavailable or not configured",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11926,6 +11997,7 @@
         "required": [
           "id",
           "displayName",
+          "emailVerified",
           "skills",
           "joinedAt",
           "roles"
@@ -11948,6 +12020,10 @@
               "null"
             ],
             "description": "E-mail (from Keycloak)."
+          },
+          "emailVerified": {
+            "type": "boolean",
+            "description": "Whether the e-mail was confirmed when the access token was issued. After a confirmation it\nturns `true` with the next token (at most a few minutes); labs check the current state."
           },
           "githubUsername": {
             "type": [

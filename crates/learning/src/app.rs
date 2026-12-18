@@ -42,6 +42,14 @@ pub trait Entitlements: Send + Sync + 'static {
     async fn plan(&self, user: Uuid) -> anyhow::Result<Plan>;
 }
 
+/// Port: whether the caller has confirmed their e-mail address (implemented by accounts with the
+/// identity provider; wired in `core-api`). Labs need it.
+#[async_trait::async_trait]
+pub trait ConfirmedEmail: Send + Sync + 'static {
+    /// `true` when the address is confirmed now.
+    async fn confirmed(&self, user: &platform::auth::AuthUser) -> platform::error::ApiResult<bool>;
+}
+
 /// Port: how many certificates the user holds (implemented by certificates).
 #[async_trait::async_trait]
 pub trait CertificateCounter: Send + Sync + 'static {

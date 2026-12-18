@@ -42,6 +42,16 @@ impl Entitlements for FakePlans {
     }
 }
 
+/// Believes the token, as the real check does when no identity provider is configured.
+struct TokenSays;
+
+#[async_trait::async_trait]
+impl learning::app::ConfirmedEmail for TokenSays {
+    async fn confirmed(&self, user: &platform::auth::AuthUser) -> platform::error::ApiResult<bool> {
+        Ok(user.email_verified)
+    }
+}
+
 struct TwoCertificates;
 
 #[async_trait::async_trait]
@@ -141,6 +151,7 @@ async fn setup() -> Ctx {
         Arc::new(PgCatalog::new(db.pool.clone())),
         Arc::new(plans.clone()),
         Arc::new(TwoCertificates),
+        Arc::new(TokenSays),
     );
     let (router, _) = learning::router().with_state(state).split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
@@ -818,5 +829,44 @@ async fn lab_content_needs_enrolment() {
             .await
             .status,
         StatusCode::UNAUTHORIZED
+    );
+}
+
+#[tokio::test]
+async fn lab_needs_a_confirmed_email() {
+    let mut ctx = setup().await;
+    course(&ctx, NewCourse::sample("c1")).await;
+    ctx.enroll("c1").await;
+
+    // The same person with a token that says the address is not confirmed.
+    let mut claims = ctx.issuer.claims(ctx.user, &["student"]);
+    claims["email_verified"] = json!(false);
+    let confirmed = std::mem::replace(&mut ctx.token, ctx.issuer.sign(&claims));
+
+    let refused = ctx.get("/api/v1/courses/c1/labs/lab-01").await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.json);
+    assert_eq!(refused.json["code"], "email-unverified");
+    assert_eq!(
+        refused.json["type"],
+        "https://kubesec.uz/problems/email-unverified"
+    );
+    // Everything else stays open: lessons and the dashboard do not need the confirmation.
+    assert_eq!(ctx.get("/api/v1/me/learning").await.status, StatusCode::OK);
+    assert_eq!(
+        ctx.get("/api/v1/me/learning/courses/c1").await.status,
+        StatusCode::OK
+    );
+    // A token without the claim counts as not confirmed.
+    claims.as_object_mut().unwrap().remove("email_verified");
+    ctx.token = ctx.issuer.sign(&claims);
+    assert_eq!(
+        ctx.get("/api/v1/courses/c1/labs/lab-01").await.status,
+        StatusCode::FORBIDDEN
+    );
+
+    ctx.token = confirmed;
+    assert_eq!(
+        ctx.get("/api/v1/courses/c1/labs/lab-01").await.status,
+        StatusCode::OK
     );
 }

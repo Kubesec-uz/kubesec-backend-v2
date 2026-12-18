@@ -62,6 +62,9 @@ pub struct Claims {
     /// Email, when the `email` scope is granted.
     #[serde(default)]
     pub email: Option<String>,
+    /// Whether the address was confirmed when the token was issued (`email` scope).
+    #[serde(default)]
+    pub email_verified: bool,
     /// Display name, when the `profile` scope is granted.
     #[serde(default)]
     pub name: Option<String>,
@@ -80,6 +83,9 @@ pub struct AuthUser {
     pub id: Uuid,
     /// Email claim, if present.
     pub email: Option<String>,
+    /// The token says the e-mail is confirmed. `false` can be out of date for the lifetime of the
+    /// token: ask the identity provider before refusing something for it.
+    pub email_verified: bool,
     /// Name claim (or username), if present.
     pub name: Option<String>,
     /// Realm roles (`realm_access.roles`).
@@ -98,6 +104,7 @@ impl AuthUser {
         Ok(Self {
             id,
             email: claims.email,
+            email_verified: claims.email_verified,
             name: claims.name.or(claims.preferred_username),
             roles: claims.realm_access.roles.into_iter().collect(),
         })

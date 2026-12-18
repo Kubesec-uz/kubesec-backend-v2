@@ -301,6 +301,7 @@ impl TestIssuer {
             "typ": "Bearer",
             "email": format!("{}@example.test", user.simple()),
             "name": "[ISM]",
+            "email_verified": true,
             "realm_access": { "roles": roles },
         })
     }

@@ -14,21 +14,24 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{PgAccounts, ProfileChanges, ProfileRow};
+use super::verification::{EmailVerification, RESEND_AFTER_SECONDS, VerificationMail};
 use crate::domain::{
     CITY_MAX, DISPLAY_NAME_MAX, HEADLINE_MAX, Locale, check_line, is_github_username,
     normalize_skills,
 };
+use crate::identity::IdentityError;
 
 /// State of the accounts routes.
 #[derive(Debug, Clone)]
 pub struct AccountsState {
     pub(crate) db: PgAccounts,
+    pub(crate) verification: EmailVerification,
 }
 
 impl AccountsState {
-    /// State over the given storage.
-    pub fn new(db: PgAccounts) -> Self {
-        Self { db }
+    /// State over the given storage and e-mail confirmation.
+    pub fn new(db: PgAccounts, verification: EmailVerification) -> Self {
+        Self { db, verification }
     }
 }
 
@@ -37,6 +40,7 @@ pub fn router() -> OpenApiRouter<AccountsState> {
     OpenApiRouter::new()
         .routes(routes!(get_me, patch_me))
         .routes(routes!(get_settings, patch_settings))
+        .routes(routes!(send_email_verification))
 }
 
 /// The signed-in user's profile.
@@ -49,6 +53,9 @@ pub struct Me {
     pub display_name: String,
     /// E-mail (from Keycloak).
     pub email: Option<String>,
+    /// Whether the e-mail was confirmed when the access token was issued. After a confirmation it
+    /// turns `true` with the next token (at most a few minutes); labs check the current state.
+    pub email_verified: bool,
     /// One-line headline.
     pub headline: Option<String>,
     /// City.
@@ -70,6 +77,7 @@ fn me(row: ProfileRow, user: &AuthUser) -> Me {
         id: row.id,
         display_name: row.display_name,
         email: row.email,
+        email_verified: user.email_verified,
         headline: row.headline,
         city: row.city,
         github_username: row.github_username,
@@ -185,6 +193,51 @@ async fn patch_me(
     state.db.ensure_profile(&user).await?;
     let row = state.db.update_profile(user.id, &changes).await?;
     Ok(Json(me(row, &user)))
+}
+
+/// Sends the "confirm your e-mail" message again.
+///
+/// Registration signs a person in at once; labs need a confirmed address. The message carries a
+/// link; opening it confirms the address. At most one message per minute.
+#[utoipa::path(
+    post, path = "/api/v1/me/email-verification", tag = "accounts",
+    security(("bearer" = [])),
+    responses(
+        (status = 204, description = "The message was sent"),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The e-mail is confirmed already", body = Problem, content_type = "application/problem+json"),
+        (status = 429, description = "The last message is less than a minute old", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "The identity provider is unavailable or not configured", body = Problem, content_type = "application/problem+json"),
+    )
+)]
+async fn send_email_verification(
+    State(state): State<AccountsState>,
+    user: AuthUser,
+) -> ApiResult<axum::http::StatusCode> {
+    state.db.ensure_profile(&user).await?;
+    match state.verification.send(user.id).await {
+        Ok(VerificationMail::Sent) => Ok(axum::http::StatusCode::NO_CONTENT),
+        Ok(VerificationMail::AlreadyConfirmed) => Err(ApiError::Conflict(
+            "the e-mail address is confirmed already".to_owned(),
+        )),
+        Ok(VerificationMail::TooSoon) => {
+            tracing::debug!(
+                seconds = RESEND_AFTER_SECONDS,
+                "confirmation e-mail asked too soon"
+            );
+            Err(ApiError::TooManyRequests)
+        }
+        Ok(VerificationMail::Off) => Err(ApiError::Unavailable(
+            "e-mail confirmation is not configured".to_owned(),
+        )),
+        Err(IdentityError::Unavailable(cause)) => {
+            tracing::warn!(error = %format!("{cause:#}"), "identity provider unavailable");
+            Err(ApiError::Unavailable(
+                "the confirmation e-mail cannot be sent right now".to_owned(),
+            ))
+        }
+        Err(other) => Err(ApiError::Internal(other.into())),
+    }
 }
 
 /// Account settings.

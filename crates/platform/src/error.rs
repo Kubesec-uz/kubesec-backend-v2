@@ -61,6 +61,9 @@ pub enum ApiError {
     /// 403: the account is blocked by an administrator.
     #[error("account blocked")]
     AccountBlocked,
+    /// 403: the caller has to confirm the e-mail address first.
+    #[error("e-mail not confirmed")]
+    EmailUnverified,
     /// 404: the resource does not exist (or is not visible to the caller).
     #[error("not found: {0}")]
     NotFound(String),
@@ -114,7 +117,7 @@ impl ApiError {
         match self {
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::AccountBlocked => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::AccountBlocked | Self::EmailUnverified => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Validation(_) | Self::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -132,6 +135,7 @@ impl ApiError {
             Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
             Self::AccountBlocked => "account-blocked",
+            Self::EmailUnverified => "email-unverified",
             Self::NotFound(_) => "not-found",
             Self::Conflict(_) => "conflict",
             Self::Validation(_) => "validation",
@@ -150,6 +154,7 @@ impl ApiError {
             Self::Unauthorized => "Authentication required",
             Self::Forbidden => "Not allowed",
             Self::AccountBlocked => "Account blocked",
+            Self::EmailUnverified => "E-mail not confirmed",
             Self::NotFound(_) => "Not found",
             Self::Conflict(_) => "Conflict",
             Self::Validation(_) => "Validation failed",
@@ -175,6 +180,9 @@ impl ApiError {
             | Self::Unavailable(d) => Some(d.clone()),
             Self::Validation(_) => Some("One or more fields are invalid.".to_owned()),
             Self::AccountBlocked => Some("This account is blocked. Contact support.".to_owned()),
+            Self::EmailUnverified => {
+                Some("Confirm your e-mail address with the link we sent you.".to_owned())
+            }
             Self::Unauthorized | Self::Forbidden | Self::TooManyRequests | Self::Internal(_) => {
                 None
             }

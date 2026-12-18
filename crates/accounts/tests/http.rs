@@ -5,16 +5,94 @@ use std::sync::Arc;
 
 use accounts::app::{AccountsAdmin as _, AccountsQueries};
 use accounts::domain::AccountStatus;
-use accounts::{AccountsState, BlockedAccountGate, PgAccounts};
+use accounts::identity::{Identity, IdentityAdmin, IdentityError, LinkPurpose, NewIdentity, Role};
+use accounts::{
+    AccountsState, BlockedAccountGate, EmailVerification, PgAccounts, VerifyEmailConsumer,
+};
 use axum::http::{Method, StatusCode};
+use platform::outbox::{Actor, EventEnvelope, EventHandler as _};
 use platform::testing::{TestClient, TestDb, TestIssuer, test_db};
 use serde_json::{Value, json};
 use uuid::Uuid;
+
+/// An identity provider in memory: who has confirmed, which links were sent.
+#[derive(Debug, Default)]
+struct FakeIdentity {
+    confirmed: std::sync::Mutex<Vec<Uuid>>,
+    links: std::sync::Mutex<Vec<(Uuid, LinkPurpose)>>,
+    mail_down: std::sync::Mutex<bool>,
+}
+
+#[async_trait::async_trait]
+impl IdentityAdmin for FakeIdentity {
+    async fn create(&self, _: &NewIdentity) -> Result<Uuid, IdentityError> {
+        unimplemented!("not used by these tests")
+    }
+
+    async fn find_by_email(&self, _: &str) -> Result<Option<Uuid>, IdentityError> {
+        unimplemented!("not used by these tests")
+    }
+
+    async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError> {
+        Ok(Identity {
+            id,
+            email_verified: self.confirmed.lock().unwrap().contains(&id),
+            enabled: true,
+            two_factor: false,
+            roles: Vec::new(),
+            sessions: Vec::new(),
+        })
+    }
+
+    async fn set_roles(&self, _: Uuid, _: &[Role]) -> Result<(), IdentityError> {
+        unimplemented!("not used by these tests")
+    }
+
+    async fn end_sessions(&self, _: Uuid) -> Result<(), IdentityError> {
+        unimplemented!("not used by these tests")
+    }
+
+    async fn send_link(&self, id: Uuid, purpose: LinkPurpose) -> Result<(), IdentityError> {
+        if *self.mail_down.lock().unwrap() {
+            return Err(IdentityError::Unavailable(
+                std::io::Error::other("smtp down").into(),
+            ));
+        }
+        self.links.lock().unwrap().push((id, purpose));
+        Ok(())
+    }
+}
 
 struct Ctx {
     db: TestDb,
     issuer: TestIssuer,
     client: TestClient,
+    identity: Arc<FakeIdentity>,
+    verification: EmailVerification,
+}
+
+impl Ctx {
+    /// A token whose `email_verified` claim is `false`, as right after registration.
+    fn unconfirmed_token(&self, user: Uuid) -> String {
+        let mut claims = self.issuer.claims(user, &["student"]);
+        claims["email_verified"] = json!(false);
+        self.issuer.sign(&claims)
+    }
+
+    async fn resend(&self, token: &str) -> platform::testing::TestResponse {
+        self.client
+            .json(
+                Method::POST,
+                "/api/v1/me/email-verification",
+                Some(token),
+                None,
+            )
+            .await
+    }
+
+    fn links(&self) -> Vec<(Uuid, LinkPurpose)> {
+        self.identity.links.lock().unwrap().clone()
+    }
 }
 
 async fn setup() -> Ctx {
@@ -24,11 +102,22 @@ async fn setup() -> Ctx {
     let auth = issuer
         .authenticator()
         .with_gate(Arc::new(BlockedAccountGate(store.clone())));
+    let identity = Arc::new(FakeIdentity::default());
+    let verification = EmailVerification::new(
+        store.clone(),
+        Some(identity.clone() as Arc<dyn IdentityAdmin>),
+    );
     let (router, _) = accounts::router()
-        .with_state(AccountsState::new(store))
+        .with_state(AccountsState::new(store, verification.clone()))
         .split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(auth)));
-    Ctx { db, issuer, client }
+    Ctx {
+        db,
+        issuer,
+        client,
+        identity,
+        verification,
+    }
 }
 
 async fn outbox(db: &TestDb) -> Vec<(String, Value)> {
@@ -299,4 +388,157 @@ async fn blocked_accounts_get_403_and_queries_report_it() {
         store.profiles(&[user, Uuid::now_v7()]).await.unwrap().len(),
         1
     );
+}
+
+#[tokio::test]
+async fn me_tells_whether_the_token_has_a_confirmed_email() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let confirmed = ctx
+        .client
+        .get("/api/v1/me", Some(&ctx.issuer.token(user, &["student"])))
+        .await;
+    assert_eq!(confirmed.json["emailVerified"], true);
+    let fresh = ctx
+        .client
+        .get("/api/v1/me", Some(&ctx.unconfirmed_token(user)))
+        .await;
+    assert_eq!(fresh.status, StatusCode::OK);
+    assert_eq!(fresh.json["emailVerified"], false);
+}
+
+#[tokio::test]
+async fn confirmation_email_is_resent_at_most_once_a_minute() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let token = ctx.unconfirmed_token(user);
+    assert_eq!(
+        ctx.client
+            .json(Method::POST, "/api/v1/me/email-verification", None, None)
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+
+    let first = ctx.resend(&token).await;
+    assert_eq!(first.status, StatusCode::NO_CONTENT, "{}", first.json);
+    assert_eq!(ctx.links(), vec![(user, LinkPurpose::VerifyEmail)]);
+
+    let second = ctx.resend(&token).await;
+    assert_eq!(second.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(second.json["code"], "rate-limited");
+    assert_eq!(
+        ctx.links().len(),
+        1,
+        "nothing is sent while the minute runs"
+    );
+
+    // A minute later the next one goes out.
+    sqlx::query("UPDATE accounts.profiles SET verification_sent_at = now() - interval '61 seconds' WHERE id = $1")
+        .bind(user)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    assert_eq!(ctx.resend(&token).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(ctx.links().len(), 2);
+}
+
+#[tokio::test]
+async fn confirmation_email_is_not_sent_to_a_confirmed_address() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    // The token is older than the confirmation: the identity provider knows better.
+    ctx.identity.confirmed.lock().unwrap().push(user);
+    let res = ctx.resend(&ctx.unconfirmed_token(user)).await;
+    assert_eq!(res.status, StatusCode::CONFLICT);
+    assert!(ctx.links().is_empty());
+}
+
+#[tokio::test]
+async fn a_failed_send_does_not_start_the_minute() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let token = ctx.unconfirmed_token(user);
+    *ctx.identity.mail_down.lock().unwrap() = true;
+    let failed = ctx.resend(&token).await;
+    assert_eq!(failed.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(failed.json["code"], "unavailable");
+
+    *ctx.identity.mail_down.lock().unwrap() = false;
+    assert_eq!(ctx.resend(&token).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(ctx.links().len(), 1);
+}
+
+#[tokio::test]
+async fn without_an_identity_provider_nothing_is_sent() {
+    let db = test_db(&[&accounts::MIGRATOR]).await;
+    let issuer = TestIssuer::default();
+    let store = PgAccounts::new(db.pool.clone());
+    let (router, _) = accounts::router()
+        .with_state(AccountsState::new(
+            store.clone(),
+            EmailVerification::new(store, None),
+        ))
+        .split_for_parts();
+    let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
+    let token = issuer.token(Uuid::now_v7(), &["student"]);
+    let res = client
+        .json(
+            Method::POST,
+            "/api/v1/me/email-verification",
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
+}
+
+fn registered_event(user: Uuid) -> EventEnvelope {
+    EventEnvelope {
+        id: Uuid::now_v7(),
+        kind: "user.registered".to_owned(),
+        version: 1,
+        occurred_at: time::OffsetDateTime::now_utc(),
+        actor: Actor::User { id: user },
+        data: json!({ "userId": user }),
+    }
+}
+
+#[tokio::test]
+async fn registration_sends_the_confirmation_email_once() {
+    let ctx = setup().await;
+    let consumer = VerifyEmailConsumer::new(
+        PgAccounts::new(ctx.db.pool.clone()),
+        ctx.verification.clone(),
+    );
+    assert_eq!(consumer.event_types(), ["user.registered"]);
+
+    // A person who registered: the first API call created the profile and the event.
+    let user = Uuid::now_v7();
+    ctx.client
+        .get("/api/v1/me", Some(&ctx.unconfirmed_token(user)))
+        .await;
+    let event = registered_event(user);
+
+    // The mail server is down: the event fails and is delivered again later.
+    *ctx.identity.mail_down.lock().unwrap() = true;
+    assert!(consumer.handle(&event).await.is_err());
+    *ctx.identity.mail_down.lock().unwrap() = false;
+
+    consumer.handle(&event).await.unwrap();
+    consumer.handle(&event).await.unwrap();
+    assert_eq!(
+        ctx.links(),
+        vec![(user, LinkPurpose::VerifyEmail)],
+        "one message per event"
+    );
+
+    // An invited person confirmed through the invitation link before the first call: no message.
+    let invited = Uuid::now_v7();
+    ctx.identity.confirmed.lock().unwrap().push(invited);
+    ctx.client
+        .get("/api/v1/me", Some(&ctx.issuer.token(invited, &["student"])))
+        .await;
+    consumer.handle(&registered_event(invited)).await.unwrap();
+    assert_eq!(ctx.links().len(), 1);
 }

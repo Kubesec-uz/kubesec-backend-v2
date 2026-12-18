@@ -32,17 +32,24 @@ No commit exists after backend `63e3bea`, frontend `be2b77a`, deploy `9a7dc5d` o
 
 ## Step 10 in parts
 
-| Part | Status |
-| --- | --- |
-| 10.1 Theme `apps/auth-theme` (pages, Uzbek texts, e-mails), JAR in CI, mounted in deploy | pages, texts and e-mails written; JAR builds; **not yet** seen in a server, no CI job, not mounted |
-| 10.2 Hostnames: public `auth.`, admin console on a separate internal hostname | not started |
-| 10.3 Realm: registration signs in at once, no forced verification, `student` default | `verifyEmail` off (wip commit); themes, locale, staff one-time-code flow open |
-| 10.4 Verification e-mail after registration; labs need a confirmed e-mail; resend | not started |
-| 10.5 No password grant | holds today (all clients have direct access grants off); keep checking |
-| 10.6 Tests: registration lands signed in, unverified cannot start a lab, staff needs a code | not started |
+Branch `wip/step-10` in all three repositories.
 
-**Next action:** start a scratch Keycloak 26.8.2 with the JAR and the realm, look at every page,
-then build the staff one-time-code flow and export it into `infra/keycloak/realm-kubesec.json`.
+| Part | Status | Commits |
+| --- | --- | --- |
+| 10.1 Theme `apps/auth-theme` (pages, Uzbek texts, e-mails) | done, seen in a scratch server 26.8.2 | frontend `b64c94a` |
+| 10.1 JAR in CI, mounted in deploy | **partial**: Dockerfile stage and compose edits written, not built, not committed; no CI job | — |
+| 10.2 Hostnames: public `auth.`, admin console on a separate internal hostname | **partial**: Caddyfile and compose edited in deploy, untested, not committed | — |
+| 10.3 Realm: registration signs in at once, `student` default, staff one-time code | done | backend `e7119fc`, `249b4e9` |
+| 10.3 The app returns the user to the page they came from | not started (frontend) | — |
+| 10.4 Backend: confirmed e-mail for labs, verification mail, resend | done, 257 tests pass | backend (this commit) |
+| 10.4 Lab screen: "confirm your email" with resend button | not started (frontend) | — |
+| 10.5 No password grant | holds (all clients have direct access grants off); check again at the end | — |
+| 10.6 Browser tests: registration lands signed in, unverified cannot start a lab, staff needs a code | not started | — |
+
+**Next action:** frontend web app: `/login` and `/register` go straight to the themed pages and
+return to the page the user came from; the lab screen shows the e-mail notice with a resend button;
+regenerate the API client from `api/openapi.json`. Then the CI job for the JAR, then bring up
+`kubesec-deploy` and run the three browser tests.
 
 ## How to resume
 

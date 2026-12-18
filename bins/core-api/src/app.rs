@@ -67,11 +67,13 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
     let entitlements = Arc::new(crate::ports::BillingEntitlements(Arc::new(
         billing_db.clone(),
     )));
+    let verification = accounts::EmailVerification::new(accounts_db.clone(), identity(deps)?);
     let learning_state = learning::LearningState::new(
         learning_db.clone(),
         Arc::new(catalog_db.clone()),
         entitlements.clone(),
         Arc::new(certificates_db.clone()),
+        Arc::new(crate::ports::AccountsConfirmedEmail(verification.clone())),
     );
     let gamification_db = gamification::PgGamification::new(deps.pool.clone());
     let assessment_state = assessment::AssessmentState::new(
@@ -98,7 +100,10 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         deps.config.public_web_url.clone(),
     );
     Ok(OpenApiRouter::new()
-        .merge(accounts::router().with_state(accounts::AccountsState::new(accounts_db.clone())))
+        .merge(accounts::router().with_state(accounts::AccountsState::new(
+            accounts_db.clone(),
+            verification,
+        )))
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
         .merge(learning::router().with_state(learning_state))
         .merge(assessment::router().with_state(assessment_state))
@@ -127,6 +132,17 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         .merge(admin::router().with_state(admin_state(deps)?)))
 }
 
+/// The identity provider's administration API, when it is configured.
+fn identity(deps: &Deps) -> anyhow::Result<Option<Arc<dyn accounts::identity::IdentityAdmin>>> {
+    Ok(match &deps.keycloak {
+        Some(config) => {
+            let keycloak = accounts::identity::KeycloakAdmin::new(config.clone())?;
+            Some(Arc::new(keycloak) as Arc<dyn accounts::identity::IdentityAdmin>)
+        }
+        None => None,
+    })
+}
+
 /// The admin module over the other modules' admin traits.
 fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     let pool = &deps.pool;
@@ -134,13 +150,7 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     let catalog = catalog::PgCatalog::new(pool.clone());
     let learning = learning::PgLearning::new(pool.clone());
     let assessment = assessment::PgAssessment::new(pool.clone());
-    let identity = match &deps.keycloak {
-        Some(config) => {
-            let keycloak = accounts::identity::KeycloakAdmin::new(config.clone())?;
-            Some(Arc::new(keycloak) as Arc<dyn accounts::identity::IdentityAdmin>)
-        }
-        None => None,
-    };
+    let identity = identity(deps)?;
     let ports = admin::AdminPorts {
         identity,
         accounts: Arc::new(accounts.clone()),

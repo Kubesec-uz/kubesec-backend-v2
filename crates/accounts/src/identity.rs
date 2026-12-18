@@ -34,6 +34,8 @@ pub enum LinkPurpose {
     Invite,
     /// Choose a new password.
     ResetPassword,
+    /// Confirm the address of an account that registered itself.
+    VerifyEmail,
 }
 
 /// An account to create.
@@ -149,11 +151,13 @@ impl KeycloakConfig {
     }
 }
 
-/// How long an e-mailed link works: three days for an invitation, one hour for a reset.
+/// How long an e-mailed link works: three days for an invitation, one hour for a reset, one day to
+/// confirm an address.
 fn link_lifespan(purpose: LinkPurpose) -> u64 {
     match purpose {
         LinkPurpose::Invite => 3 * 24 * 3600,
         LinkPurpose::ResetPassword => 3600,
+        LinkPurpose::VerifyEmail => 24 * 3600,
     }
 }
 
@@ -419,6 +423,7 @@ impl IdentityAdmin for KeycloakAdmin {
         let actions = match purpose {
             LinkPurpose::Invite => json!(["VERIFY_EMAIL", "UPDATE_PASSWORD"]),
             LinkPurpose::ResetPassword => json!(["UPDATE_PASSWORD"]),
+            LinkPurpose::VerifyEmail => json!(["VERIFY_EMAIL"]),
         };
         let lifespan = link_lifespan(purpose).to_string();
         self.send(

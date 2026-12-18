@@ -57,6 +57,10 @@ async fn serve(health_addr: SocketAddr) -> anyhow::Result<()> {
             Some(s3) => Some(Arc::new(certificates::S3PdfStore::new(s3)?)),
             None => None,
         },
+        identity: match accounts::identity::KeycloakConfig::from_env()? {
+            Some(config) => Some(Arc::new(accounts::identity::KeycloakAdmin::new(config)?)),
+            None => None,
+        },
         mailer: match notifications::config::EmailConfig::from_env()? {
             Some(email) => Some(Arc::new(notifications::SmtpMailer::new(&email)?)),
             None => None,

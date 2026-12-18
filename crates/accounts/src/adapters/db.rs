@@ -45,10 +45,56 @@ pub(crate) struct ProfileChanges {
     pub skills: Option<Vec<String>>,
 }
 
+/// When the previous "confirm your e-mail" message went out (`None`: never).
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct PreviousMail {
+    pub at: Option<OffsetDateTime>,
+}
+
 impl PgAccounts {
     /// Storage over the shared pool.
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
+    }
+
+    /// Notes that a "confirm your e-mail" message goes out now, unless the last one is younger
+    /// than the resend interval (then `None`). One statement, so two requests cannot both pass.
+    pub(crate) async fn start_verification_mail(
+        &self,
+        user: Uuid,
+    ) -> anyhow::Result<Option<PreviousMail>> {
+        let row = sqlx::query!(
+            r#"
+            UPDATE accounts.profiles AS p
+            SET verification_sent_at = now()
+            FROM (SELECT id, verification_sent_at FROM accounts.profiles WHERE id = $1 FOR UPDATE) AS old
+            WHERE p.id = old.id
+              AND (old.verification_sent_at IS NULL
+                   OR old.verification_sent_at < now() - make_interval(secs => $2::int))
+            RETURNING old.verification_sent_at AS previous
+            "#,
+            user,
+            super::verification::RESEND_AFTER_SECONDS,
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        Ok(row.map(|r| PreviousMail { at: r.previous }))
+    }
+
+    /// Puts the time of the last message back after a send that failed.
+    pub(crate) async fn reset_verification_mail(
+        &self,
+        user: Uuid,
+        previous: Option<OffsetDateTime>,
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            "UPDATE accounts.profiles SET verification_sent_at = $2 WHERE id = $1",
+            user,
+            previous,
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
     }
 
     async fn find(&self, id: Uuid) -> anyhow::Result<Option<ProfileRow>> {

@@ -55,6 +55,7 @@ async fn learning_and_assessment_events_grant_points() {
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         pdf_store: None,
         mailer: None,
+        identity: None,
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -137,6 +138,7 @@ async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         pdf_store: Some(store.clone()),
         mailer: None,
+        identity: None,
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -208,6 +210,7 @@ async fn a_new_account_gets_a_welcome_notification_and_email() {
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         pdf_store: None,
         mailer: Some(mailer.clone()),
+        identity: None,
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -260,6 +263,7 @@ async fn the_export_jobs_make_and_purge_csv_files() {
         redis_prefix: format!("t{}", Uuid::now_v7().simple()),
         pdf_store: None,
         mailer: None,
+        identity: None,
     };
     let jobs = worker::jobs(&deps).unwrap();
     for name in ["admin-export", "admin-export-purge"] {

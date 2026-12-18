@@ -106,3 +106,14 @@ None.
 | 7. Live lessons, foundation (D-57) | done | `provider` per lesson, `LiveProvider` with a fake, teacher and admin routes. YouTube and BigBlueButton need their own spec |
 
 Final state: 250 tests pass, 6 ignored. The record of this run is [REPORT-overnight-2.md](REPORT-overnight-2.md).
+
+## Step 10: the identity server is hidden from users
+
+The resume file is [../PROGRESS.md](../PROGRESS.md). Work is on the branch `wip/step-10`.
+
+| Part | Status | Notes |
+| --- | --- | --- |
+| Realm: theme, `uz`, registration without forced verification, staff one-time code (D-59, D-60, D-62, D-63) | done | Seen in a scratch server 26.8.2 with the theme JAR |
+| Confirmed e-mail for labs, verification mail, resend (D-60, D-61) | done | `email-unverified`, `POST /api/v1/me/email-verification`, worker consumer `accounts.verify-email` |
+
+State after this part: 257 tests pass, 6 ignored.

@@ -25,7 +25,7 @@ use catalog::app::{CatalogQueries, CourseOutline, LabContent, LessonOutline};
 use catalog::domain::{DocBlock, LessonKind};
 
 use super::db::{EnrollmentRow, PgLearning, lesson_state};
-use crate::app::{CertificateCounter, Entitlements};
+use crate::app::{CertificateCounter, ConfirmedEmail, Entitlements};
 use crate::domain::{
     MAX_SECONDS, Progress, ProgressReport, ProgressStatus, activity_level, check_range, percent,
 };
@@ -37,6 +37,7 @@ pub struct LearningState {
     pub(crate) catalog: Arc<dyn CatalogQueries>,
     pub(crate) entitlements: Arc<dyn Entitlements>,
     pub(crate) certificates: Arc<dyn CertificateCounter>,
+    pub(crate) email: Arc<dyn ConfirmedEmail>,
 }
 
 impl std::fmt::Debug for LearningState {
@@ -52,12 +53,14 @@ impl LearningState {
         catalog: Arc<dyn CatalogQueries>,
         entitlements: Arc<dyn Entitlements>,
         certificates: Arc<dyn CertificateCounter>,
+        email: Arc<dyn ConfirmedEmail>,
     ) -> Self {
         Self {
             db,
             catalog,
             entitlements,
             certificates,
+            email,
         }
     }
 
@@ -811,6 +814,9 @@ async fn activity(
 }
 
 /// Lab content of an enrolled course (the terminal comes from the lab orchestrator).
+///
+/// Starting a lab needs a confirmed e-mail address: until then the answer is 403 with the code
+/// `email-unverified`, and `POST /api/v1/me/email-verification` sends the message again.
 #[utoipa::path(
     get, path = "/api/v1/courses/{slug}/labs/{lab_slug}", tag = "learning",
     security(("bearer" = [])),
@@ -822,6 +828,7 @@ async fn activity(
         (status = 200, description = "Lab", body = LabContent),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "The caller's e-mail is not confirmed (`email-unverified`)", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such course or lab, or not enrolled", body = Problem, content_type = PROBLEM),
     )
 )]
@@ -831,6 +838,9 @@ async fn lab(
     ApiPath((slug, lab_slug)): ApiPath<(String, String)>,
 ) -> ApiResult<Json<LabContent>> {
     state.open_course(user.id, &slug).await?;
+    if !state.email.confirmed(&user).await? {
+        return Err(ApiError::EmailUnverified);
+    }
     let lab = state
         .catalog
         .lab(&slug, &lab_slug)

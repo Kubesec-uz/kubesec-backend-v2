@@ -24,6 +24,9 @@ pub struct Deps {
     pub pdf_store: Option<Arc<dyn certificates::app::PdfStore>>,
     /// Mail transport; `None` leaves e-mail queued (notifications are still created).
     pub mailer: Option<Arc<dyn notifications::app::Mailer>>,
+    /// The identity provider's administration API; `None`: no "confirm your e-mail" message after
+    /// registration.
+    pub identity: Option<Arc<dyn accounts::identity::IdentityAdmin>>,
 }
 
 impl std::fmt::Debug for Deps {
@@ -90,6 +93,14 @@ pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
         Some(consumer) => handlers.push(Arc::new(consumer)),
         None => tracing::warn!("object storage is not configured: certificate PDFs are off"),
     }
+    if deps.identity.is_none() {
+        tracing::warn!("the identity provider is not configured: no e-mail confirmation messages");
+    }
+    let accounts = accounts::PgAccounts::new(pool.clone());
+    handlers.push(Arc::new(accounts::VerifyEmailConsumer::new(
+        accounts.clone(),
+        accounts::EmailVerification::new(accounts, deps.identity.clone()),
+    )));
     Ok(handlers)
 }
 

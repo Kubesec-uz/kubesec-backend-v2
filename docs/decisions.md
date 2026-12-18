@@ -585,3 +585,51 @@ DECISION (overnight) — The stack of the whole product is in its own repository
 the realm and the seed from this repository and adds three development users in a second import file.
 `compose.yaml` here stays: it is the infrastructure for working on the backend with `cargo`. — The brief
 asks for the new repository; a copy of the realm would drift. — Delete one of the two compose files.
+
+### D-59
+DECISION (overnight) — The login pages and e-mails are a custom theme (`apps/auth-theme` in
+kubesec-frontend, built with Keycloakify into one JAR). The realm names it (`loginTheme`, `emailTheme`
+= `kubesec`), has one locale, `uz`, and the account console is not used: the application opens the
+password, one-time-code and e-mail actions itself (`kc_action`). Without the JAR the server logs
+"Failed to find LOGIN theme kubesec, using built-in themes" and shows the stock pages (measured with
+26.8.2); this is what `compose.yaml` of this repository does, kubesec-deploy mounts the JAR. — The brief:
+no identity-server branding anywhere. — Remove the two theme attributes and the locale settings from
+the realm file.
+
+### D-60
+DECISION (overnight) — Registration signs the user in at once: `verifyEmail` is off in the realm and
+"Verify email" is not a default required action. A confirmed e-mail is needed only to open a lab.
+The check is in `GET /api/v1/courses/{slug}/labs/{lab_slug}` (403, code `email-unverified`), the only
+lab endpoint today; a later endpoint that starts a lab session must call the same port
+(`learning::app::ConfirmedEmail`). The answer comes from the `email_verified` claim of the access
+token, so after confirming, the user has it at the next token refresh (5 minutes at most), with no
+extra request to the identity server for each lab. — The brief, point 3 and 4; the claim is the
+simpler reading of "API check on `email_verified`". — Turn `verifyEmail` on again and remove the port.
+
+### D-61
+DECISION (overnight) — The verification e-mail is sent by the worker on `user.registered`
+(`accounts.verify-email` consumer, idempotent through the inbox), with the identity server's
+execute-actions-email and the action `VERIFY_EMAIL` (link valid 24 hours). `POST
+/api/v1/me/email-verification` sends it again: 204 sent, 409 already confirmed, 429 when the last
+one is younger than 60 seconds (`accounts.profiles.verification_sent_at`), 503 when the service
+client has no secret. The worker now reads `KUBESEC_KEYCLOAK_URL` and
+`KUBESEC_KEYCLOAK_CLIENT_SECRET` like core-api; without the secret it sends nothing and logs it. —
+With `verifyEmail` off the identity server sends no e-mail itself; the brief asks for one after
+registration and for a resend "through core-api". — Remove the consumer and the route.
+
+### D-62
+DECISION (overnight) — Staff must give a one-time code, learners may. A realm role `staff` is part of
+`teacher`, `content-editor`, `lab-operator`, `support` and `kubesec-admin`; the browser flow
+"kubesec browser" requires the code for users with `staff` (and makes them set it up at the first
+login) and asks other users only when they have set one up. Before, the admin client had its own
+flow; the public login page is one now, so the rule had to follow the user, not the client. —
+"staff login still asks for TOTP", with one login page for everybody. — Set `browserFlow` back to
+`browser` and remove the six `kubesec …` flows and the role.
+
+### D-63
+DECISION (overnight) — The registration form has one field "Ism familiya" (the design); the theme
+splits it into first and last name, and the last name is optional in the realm's user profile.
+After a password change all other sessions of the user are closed (hidden `logout-sessions=on`),
+the screen does not ask. — The design board has one name field and no such checkbox; closing other
+sessions is the more secure reading. — Make `lastName` required again in the user-profile component;
+remove the hidden field in `UpdatePassword.tsx`.

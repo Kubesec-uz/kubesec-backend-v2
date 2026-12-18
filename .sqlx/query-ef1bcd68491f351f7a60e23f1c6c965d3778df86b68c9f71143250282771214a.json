@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE accounts.profiles AS p\n            SET verification_sent_at = now()\n            FROM (SELECT id, verification_sent_at FROM accounts.profiles WHERE id = $1 FOR UPDATE) AS old\n            WHERE p.id = old.id\n              AND (old.verification_sent_at IS NULL\n                   OR old.verification_sent_at < now() - make_interval(secs => $2::int))\n            RETURNING old.verification_sent_at AS previous\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "previous",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "verification_sent_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "ef1bcd68491f351f7a60e23f1c6c965d3778df86b68c9f71143250282771214a"
+}
