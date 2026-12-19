@@ -10,6 +10,7 @@ use catalog::app::CatalogQueries;
 use certificates::app::CertificateIssued;
 use community::app::{CommunityQueries, ThreadReplied};
 use futures::future::BoxFuture;
+use live::app::ReminderDue;
 use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler, backoff, claim};
 use platform::vocab::decode;
 use sqlx::{PgConnection, PgPool};
@@ -292,6 +293,14 @@ impl NotifyConsumer {
                 let thread = self.community.thread_title(e.thread_id).await?;
                 (e.thread_author_id, Message::ForumReply { replier, thread })
             }
+            ReminderDue::TYPE => {
+                let e: ReminderDue = event.decode()?;
+                let message = Message::LiveStarting {
+                    lecture: e.lecture_id,
+                    title: e.title,
+                };
+                (e.user_id, message)
+            }
             _ => return Ok(None),
         };
         Ok(Some(out))
@@ -313,8 +322,9 @@ impl NotifyConsumer {
         }
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO notifications.notifications (id, user_id, kind, title, body, source_event_id)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO notifications.notifications
+                (id, user_id, kind, title, body, source_event_id, link)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT (source_event_id, user_id) DO NOTHING
             RETURNING id
             "#,
@@ -323,7 +333,8 @@ impl NotifyConsumer {
             kind.as_str(),
             text.title,
             text.body,
-            event.id
+            event.id,
+            message.link()
         )
         .fetch_optional(&mut *tx)
         .await?;
@@ -367,6 +378,7 @@ impl EventHandler for NotifyConsumer {
             PaymentSucceeded::TYPE,
             PaymentRefunded::TYPE,
             ThreadReplied::TYPE,
+            ReminderDue::TYPE,
         ]
     }
 

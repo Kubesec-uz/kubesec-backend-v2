@@ -1,19 +1,21 @@
 //! Live lessons for learners, and for teachers their own ones. Administrators use
 //! `/admin/live` (admin module), where every change is audited.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use accounts::app::AccountsQueries;
 use axum::Json;
 use axum::extract::{FromRequestParts, State};
-use axum::http::StatusCode;
 use axum::http::request::Parts;
+use axum::http::{StatusCode, header};
 use classroom::app::ClassroomQueries;
-use platform::auth::AuthUser;
+use classroom::domain::MemberRole;
+use platform::auth::{AuthUser, Authenticator, MaybeUser};
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use platform::time_fmt::rfc3339;
+use secrecy::ExposeSecret;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -21,22 +23,27 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::db::PgLive;
+use super::db::{PgLive, ScheduleFilter};
+use super::hub::{BusEvent, ChatHub};
 use crate::app::{Lecture, LectureDraft, LecturePatch, LiveAdmin, Period};
 use crate::domain::{JoinDenial, LectureState, LiveAccess, LiveProviderKind, Transition};
-use crate::provider::{JoinKind, Participant};
+use crate::provider::{Ingest, JoinKind, Participant};
 
 const PROBLEM: &str = "application/problem+json";
 /// Realm role that may plan live lessons.
 const TEACHER_ROLE: &str = "teacher";
+/// The stream key can be read from this long before the planned start.
+const KEY_LEAD_MINUTES: i64 = 30;
+/// Name of a signed-out participant ("guest").
+const GUEST_NAME: &str = "Mehmon";
 
 /// State of the live routes.
 #[derive(Clone)]
 pub struct LiveState {
-    db: PgLive,
+    pub(crate) db: PgLive,
     accounts: Arc<dyn AccountsQueries>,
-    #[allow(dead_code)]
-    classroom: Arc<dyn ClassroomQueries>,
+    pub(crate) classroom: Arc<dyn ClassroomQueries>,
+    pub(crate) chat: ChatHub,
 }
 
 impl std::fmt::Debug for LiveState {
@@ -46,20 +53,23 @@ impl std::fmt::Debug for LiveState {
 }
 
 impl LiveState {
-    /// State over the schedule, the teachers' names (accounts) and class membership (classroom).
+    /// State over the schedule, the teachers' names (accounts), class membership and names
+    /// (classroom) and the chat hub (built over the same schedule).
     pub fn new(
         db: PgLive,
         accounts: Arc<dyn AccountsQueries>,
         classroom: Arc<dyn ClassroomQueries>,
+        chat: ChatHub,
     ) -> Self {
         Self {
-            db,
+            db: db.with_classroom(classroom.clone()),
             accounts,
             classroom,
+            chat,
         }
     }
 
-    async fn names(&self, mut ids: Vec<Uuid>) -> anyhow::Result<HashMap<Uuid, String>> {
+    pub(crate) async fn names(&self, mut ids: Vec<Uuid>) -> anyhow::Result<HashMap<Uuid, String>> {
         ids.sort_unstable();
         ids.dedup();
         if ids.is_empty() {
@@ -72,7 +82,7 @@ impl LiveState {
             .collect())
     }
 
-    async fn lecture(&self, id: Uuid) -> ApiResult<Lecture> {
+    pub(crate) async fn lecture(&self, id: Uuid) -> ApiResult<Lecture> {
         self.db
             .lecture(id)
             .await?
@@ -82,21 +92,235 @@ impl LiveState {
     /// The lesson, if it belongs to this teacher.
     async fn own(&self, teacher: &Teacher, id: Uuid) -> ApiResult<Lecture> {
         let lecture = self.lecture(id).await?;
-        if lecture.teacher_id != teacher.0.id {
+        if lecture.teacher_id != teacher.user.id {
             return Err(ApiError::Forbidden);
         }
         Ok(lecture)
     }
 
-    async fn shown(&self, id: Uuid, viewer: Uuid) -> ApiResult<Json<LiveLesson>> {
+    /// 422 unless the teacher teaches the class (administrators: any class that exists).
+    async fn check_class(&self, class: Uuid, user: Uuid, admin: bool) -> ApiResult<()> {
+        let allowed = if admin {
+            !self.db.names_of_classes(&[class]).await?.is_empty()
+        } else {
+            self.classroom.role(class, user).await? == Some(MemberRole::Teacher)
+        };
+        if allowed {
+            return Ok(());
+        }
+        Err(ApiError::field(
+            "classId",
+            "not_teacher",
+            "only a class that the teacher teaches can be chosen",
+        ))
+    }
+
+    /// Whether the caller is the lesson's teacher, an administrator or a member of its class.
+    pub(crate) async fn insider(&self, lecture: &Lecture, caller: &Caller) -> ApiResult<bool> {
+        let Some(user) = &caller.user else {
+            return Ok(false);
+        };
+        if caller.admin || lecture.teacher_id == user.id {
+            return Ok(true);
+        }
+        match (lecture.access, lecture.class_id) {
+            (LiveAccess::Class, Some(class)) => {
+                Ok(self.classroom.role(class, user.id).await?.is_some())
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// 401 (sign in first) or 403 (members of the class only) unless the caller may watch.
+    pub(crate) async fn check_watch(&self, lecture: &Lecture, caller: &Caller) -> ApiResult<()> {
+        let insider = self.insider(lecture, caller).await?;
+        match lecture.access.denial(caller.user.is_some(), insider) {
+            None => Ok(()),
+            Some(JoinDenial::SignIn) => Err(ApiError::Unauthorized),
+            Some(JoinDenial::ClassOnly) => Err(ApiError::Forbidden),
+        }
+    }
+
+    /// The classes of these lessons that the caller belongs to (one question per call).
+    async fn member_classes(
+        &self,
+        lectures: &[Lecture],
+        caller: &Caller,
+    ) -> ApiResult<HashSet<Uuid>> {
+        let Some(user) = caller.user.as_ref().filter(|_| !caller.admin) else {
+            return Ok(HashSet::new());
+        };
+        let mut classes: Vec<Uuid> = lectures
+            .iter()
+            .filter(|l| l.access == LiveAccess::Class && l.teacher_id != user.id)
+            .filter_map(|l| l.class_id)
+            .collect();
+        classes.sort_unstable();
+        classes.dedup();
+        Ok(match classes.as_slice() {
+            [] => HashSet::new(),
+            [class] => match self.classroom.role(*class, user.id).await? {
+                Some(_) => HashSet::from([*class]),
+                None => HashSet::new(),
+            },
+            _ => self
+                .classroom
+                .classes_of(user.id)
+                .await?
+                .into_iter()
+                .map(|c| c.id)
+                .collect(),
+        })
+    }
+
+    /// Lessons as the caller sees them.
+    async fn present(&self, lectures: Vec<Lecture>, caller: &Caller) -> ApiResult<Vec<LiveLesson>> {
+        let members = self.member_classes(&lectures, caller).await?;
+        let names = self
+            .names(lectures.iter().map(|l| l.teacher_id).collect())
+            .await?;
+        let classes: Vec<Uuid> = lectures.iter().filter_map(|l| l.class_id).collect();
+        let class_names = self.db.names_of_classes(&classes).await?;
+        let ids: Vec<Uuid> = lectures.iter().map(|l| l.id).collect();
+        let reminders = match &caller.user {
+            Some(user) => self.db.reminders(user.id, &ids).await?,
+            None => HashSet::new(),
+        };
+        let mut shown = Vec::with_capacity(lectures.len());
+        for lecture in lectures {
+            let viewers = if lecture.state == LectureState::Live {
+                match self.chat.viewers(lecture.id).await {
+                    Ok(count) => Some(count),
+                    Err(error) => {
+                        tracing::warn!(error = %format!("{error:#}"), "viewer count unavailable");
+                        None
+                    }
+                }
+            } else {
+                None
+            };
+            let user = caller.user.as_ref().map(|u| u.id);
+            let teacher = user == Some(lecture.teacher_id);
+            let insider =
+                caller.admin || teacher || lecture.class_id.is_some_and(|c| members.contains(&c));
+            let denial = lecture.access.denial(user.is_some(), insider);
+            shown.push(LiveLesson {
+                id: lecture.id,
+                title: lecture.title,
+                teacher_name: names.get(&lecture.teacher_id).cloned(),
+                mine: teacher,
+                starts_at: rfc3339(lecture.starts_at),
+                duration_min: lecture.duration_min,
+                state: lecture.state,
+                provider: lecture.provider,
+                started_at: lecture.started_at.map(rfc3339),
+                ended_at: lecture.ended_at.map(rfc3339),
+                description: lecture.description,
+                class_id: lecture.class_id,
+                class_name: lecture.class_id.and_then(|c| class_names.get(&c).cloned()),
+                course_id: lecture.course_id,
+                access: lecture.access,
+                record: lecture.record,
+                chat: lecture.chat,
+                moderate_questions: lecture.moderate_questions,
+                viewers,
+                recording_url: lecture.recording_url.filter(|_| denial.is_none()),
+                viewer: LiveViewer {
+                    can_watch: denial.is_none(),
+                    denial,
+                    reminder: reminders.contains(&lecture.id),
+                    can_moderate: caller.admin || teacher,
+                },
+            });
+        }
+        Ok(shown)
+    }
+
+    async fn shown(&self, id: Uuid, caller: &Caller) -> ApiResult<Json<LiveLesson>> {
         let lecture = self.lecture(id).await?;
-        let names = self.names(vec![lecture.teacher_id]).await?;
-        Ok(Json(LiveLesson::new(lecture, viewer, &names)))
+        let shown = self.present(vec![lecture], caller).await?;
+        shown
+            .into_iter()
+            .next()
+            .map(Json)
+            .ok_or_else(|| ApiError::not_found("live lesson"))
+    }
+
+    /// The lesson, if the caller may moderate it (its teacher, administrators).
+    pub(crate) async fn moderated(&self, id: Uuid, caller: &Signed) -> ApiResult<Lecture> {
+        let lecture = self.lecture(id).await?;
+        if !caller.admin && lecture.teacher_id != caller.user.id {
+            return Err(ApiError::Forbidden);
+        }
+        Ok(lecture)
+    }
+}
+
+fn is_admin(parts: &Parts, user: &AuthUser) -> bool {
+    parts
+        .extensions
+        .get::<Authenticator>()
+        .map(Authenticator::admin_role)
+        .is_some_and(|role| !role.is_empty() && user.has_role(role))
+}
+
+/// The caller, signed in or not, and whether they are an administrator.
+#[derive(Debug, Clone)]
+pub(crate) struct Caller {
+    pub user: Option<AuthUser>,
+    pub admin: bool,
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Caller {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let MaybeUser(user) = MaybeUser::from_request_parts(parts, state).await?;
+        let admin = user.as_ref().is_some_and(|u| is_admin(parts, u));
+        Ok(Self { user, admin })
+    }
+}
+
+/// A signed-in caller, and whether they are an administrator.
+#[derive(Debug, Clone)]
+pub(crate) struct Signed {
+    pub user: AuthUser,
+    pub admin: bool,
+}
+
+impl Signed {
+    pub(crate) fn caller(&self) -> Caller {
+        Caller {
+            user: Some(self.user.clone()),
+            admin: self.admin,
+        }
+    }
+}
+
+impl<S: Send + Sync> FromRequestParts<S> for Signed {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state).await?;
+        let admin = is_admin(parts, &user);
+        Ok(Self { user, admin })
     }
 }
 
 /// A caller with the realm role `teacher`.
-struct Teacher(AuthUser);
+struct Teacher {
+    user: AuthUser,
+    admin: bool,
+}
+
+impl Teacher {
+    fn caller(&self) -> Caller {
+        Caller {
+            user: Some(self.user.clone()),
+            admin: self.admin,
+        }
+    }
+}
 
 impl<S: Send + Sync> FromRequestParts<S> for Teacher {
     type Rejection = ApiError;
@@ -106,7 +330,8 @@ impl<S: Send + Sync> FromRequestParts<S> for Teacher {
         if !user.has_role(TEACHER_ROLE) {
             return Err(ApiError::Forbidden);
         }
-        Ok(Self(user))
+        let admin = is_admin(parts, &user);
+        Ok(Self { user, admin })
     }
 }
 
@@ -192,43 +417,9 @@ pub struct LiveViewer {
     pub can_moderate: bool,
 }
 
-impl LiveLesson {
-    fn new(lecture: Lecture, viewer: Uuid, names: &HashMap<Uuid, String>) -> Self {
-        Self {
-            id: lecture.id,
-            title: lecture.title,
-            teacher_name: names.get(&lecture.teacher_id).cloned(),
-            mine: lecture.teacher_id == viewer,
-            starts_at: rfc3339(lecture.starts_at),
-            duration_min: lecture.duration_min,
-            state: lecture.state,
-            provider: lecture.provider,
-            started_at: lecture.started_at.map(rfc3339),
-            ended_at: lecture.ended_at.map(rfc3339),
-            description: None,
-            class_id: None,
-            class_name: None,
-            course_id: None,
-            access: LiveAccess::SignedIn,
-            record: true,
-            chat: true,
-            moderate_questions: true,
-            viewers: None,
-            recording_url: None,
-            viewer: LiveViewer {
-                can_watch: true,
-                denial: None,
-                reminder: false,
-                can_moderate: lecture.teacher_id == viewer,
-            },
-        }
-    }
-}
-
 /// Which part of the schedule.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-#[allow(dead_code)] // Step 12 contract: read once the handlers are built.
 pub struct ScheduleQuery {
     /// First start time (RFC 3339; default: yesterday).
     #[serde(default, with = "time::serde::rfc3339::option")]
@@ -268,21 +459,28 @@ pub struct ScheduleQuery {
 )]
 async fn schedule(
     State(state): State<LiveState>,
-    user: AuthUser,
+    caller: Signed,
     ApiQuery(query): ApiQuery<ScheduleQuery>,
 ) -> ApiResult<Json<Vec<LiveLesson>>> {
     let period = Period::new(query.from, query.to, 1, 31)?;
-    let mut lectures = state.db.lectures(period).await?;
-    lectures.retain(|l| l.state != LectureState::Cancelled || l.teacher_id == user.id);
-    let names = state
-        .names(lectures.iter().map(|l| l.teacher_id).collect())
-        .await?;
-    Ok(Json(
-        lectures
-            .into_iter()
-            .map(|l| LiveLesson::new(l, user.id, &names))
-            .collect(),
-    ))
+    let me = caller.user.id;
+    let filter = ScheduleFilter {
+        class_id: query.class_id,
+        course_id: query.course_id,
+        state: query.state,
+        teacher: query.mine.unwrap_or(false).then_some(me),
+    };
+    let mut lectures = state.db.schedule(period, filter).await?;
+    lectures.retain(|l| l.state != LectureState::Cancelled || l.teacher_id == me);
+    let caller = caller.caller();
+    let members = state.member_classes(&lectures, &caller).await?;
+    lectures.retain(|l| {
+        l.access != LiveAccess::Class
+            || caller.admin
+            || l.teacher_id == me
+            || l.class_id.is_some_and(|c| members.contains(&c))
+    });
+    state.present(lectures, &caller).await.map(Json)
 }
 
 /// One live lesson. Anyone may read it (signed out too): `viewer` says whether the caller may
@@ -299,10 +497,10 @@ async fn schedule(
 )]
 async fn lesson(
     State(state): State<LiveState>,
-    user: AuthUser,
+    caller: Caller,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LiveLesson>> {
-    state.shown(id, user.id).await
+    state.shown(id, &caller).await
 }
 
 /// How to get into a live lesson.
@@ -334,21 +532,36 @@ pub struct LiveJoin {
 )]
 async fn join(
     State(state): State<LiveState>,
-    user: AuthUser,
+    caller: Caller,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LiveJoin>> {
     let lecture = state.lecture(id).await?;
+    state.check_watch(&lecture, &caller).await?;
     let (LectureState::Live, Some(session)) = (lecture.state, &lecture.provider_session_id) else {
         return Err(ApiError::Conflict("the lesson is not on air".to_owned()));
     };
-    let name = state.names(vec![user.id]).await?.remove(&user.id);
-    let participant = Participant {
-        user: user.id,
-        name: name.or(user.name).unwrap_or_default(),
-        host: lecture.teacher_id == user.id,
+    let participant = match &caller.user {
+        Some(user) => Participant {
+            user: user.id,
+            name: state
+                .names(vec![user.id])
+                .await?
+                .remove(&user.id)
+                .or(user.name.clone())
+                .unwrap_or_default(),
+            host: lecture.teacher_id == user.id,
+        },
+        None => Participant {
+            user: Uuid::now_v7(),
+            name: GUEST_NAME.to_owned(),
+            host: false,
+        },
     };
     let provider = state.db.provider(lecture.provider)?;
     let join = provider.join(session, &participant).await?;
+    if let Some(user) = &caller.user {
+        state.db.attend(id, user.id).await?;
+    }
     Ok(Json(LiveJoin {
         kind: join.kind,
         url: join.url,
@@ -380,18 +593,23 @@ pub struct LiveRecording {
 )]
 async fn recording(
     State(state): State<LiveState>,
-    _user: AuthUser,
+    caller: Signed,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LiveRecording>> {
     let lecture = state.lecture(id).await?;
-    let (LectureState::Ended, Some(session)) = (lecture.state, &lecture.provider_session_id) else {
-        return Err(ApiError::Conflict("the lesson has not ended".to_owned()));
+    state.check_watch(&lecture, &caller.caller()).await?;
+    let url = match (lecture.state, &lecture.provider_session_id) {
+        (LectureState::RecordingReady, _) => lecture.recording_url,
+        (LectureState::Ended, Some(session)) if lecture.record => {
+            state
+                .db
+                .provider(lecture.provider)?
+                .recording(session)
+                .await?
+        }
+        (LectureState::Ended, _) => None,
+        _ => return Err(ApiError::Conflict("the lesson has not ended".to_owned())),
     };
-    let url = state
-        .db
-        .provider(lecture.provider)?
-        .recording(session)
-        .await?;
     Ok(Json(LiveRecording { url }))
 }
 
@@ -448,13 +666,24 @@ async fn providers(
 )]
 async fn plan(
     State(state): State<LiveState>,
-    Teacher(teacher): Teacher,
+    teacher: Teacher,
     ApiJson(body): ApiJson<LectureDraft>,
 ) -> ApiResult<(StatusCode, Json<LiveLesson>)> {
+    if let Some(class) = body.class_id {
+        state
+            .check_class(class, teacher.user.id, teacher.admin)
+            .await?;
+    }
     let mut tx = state.db.begin().await?;
-    let id = state.db.create_lecture(&mut tx, teacher.id, &body).await?;
+    let id = state
+        .db
+        .create_lecture(&mut tx, teacher.user.id, &body)
+        .await?;
     tx.commit().await?;
-    Ok((StatusCode::CREATED, state.shown(id, teacher.id).await?))
+    Ok((
+        StatusCode::CREATED,
+        state.shown(id, &teacher.caller()).await?,
+    ))
 }
 
 /// Changes an own lesson that has not started.
@@ -479,10 +708,15 @@ async fn change(
     ApiJson(body): ApiJson<LecturePatch>,
 ) -> ApiResult<Json<LiveLesson>> {
     state.own(&teacher, id).await?;
+    if let Some(Some(class)) = body.class_id {
+        state
+            .check_class(class, teacher.user.id, teacher.admin)
+            .await?;
+    }
     let mut tx = state.db.begin().await?;
     state.db.update_lecture(&mut tx, id, &body).await?;
     tx.commit().await?;
-    state.shown(id, teacher.0.id).await
+    state.shown(id, &teacher.caller()).await
 }
 
 async fn step(
@@ -496,7 +730,16 @@ async fn step(
     let mut tx = state.db.begin().await?;
     state.db.record(&mut tx, id, step).await?;
     tx.commit().await?;
-    state.shown(id, teacher.0.id).await
+    let target = step.target();
+    state.chat.local_state(id, target);
+    state
+        .chat
+        .announce(BusEvent::State {
+            lecture: id,
+            state: target,
+        })
+        .await;
+    state.shown(id, &teacher.caller()).await
 }
 
 /// Goes on air with an own lesson. Creates its session at the provider first.
@@ -568,10 +811,6 @@ async fn cancel(
 // ---------------------------------------------------------------------------------------------
 // Step 12 contract: reminders, the teacher's studio, attendance.
 
-fn not_built<T>() -> ApiResult<T> {
-    Err(ApiError::NotImplemented("live lessons, step 12".to_owned()))
-}
-
 /// Sets a reminder: the caller is notified when the lesson goes on air.
 #[utoipa::path(
     put, path = "/api/v1/live/{id}/reminder", tag = "live", operation_id = "set_live_reminder",
@@ -585,8 +824,20 @@ fn not_built<T>() -> ApiResult<T> {
         (status = 409, description = "The lesson is not scheduled any more", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn set_reminder(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn set_reminder(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    let lecture = state.lecture(id).await?;
+    state.check_watch(&lecture, &caller.caller()).await?;
+    if lecture.state != LectureState::Scheduled {
+        return Err(ApiError::Conflict(
+            "the lesson is not scheduled any more".to_owned(),
+        ));
+    }
+    state.db.set_reminder(id, caller.user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Removes the caller's reminder.
@@ -600,8 +851,14 @@ async fn set_reminder(_user: AuthUser) -> ApiResult<StatusCode> {
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn drop_reminder(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn drop_reminder(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    state.lecture(id).await?;
+    state.db.drop_reminder(id, caller.user.id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Where the stream goes, without the key.
@@ -660,8 +917,115 @@ pub struct LiveStudio {
         (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn studio(_user: AuthUser) -> ApiResult<Json<LiveStudio>> {
-    not_built()
+async fn studio(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<LiveStudio>> {
+    let lecture = state.moderated(id, &caller).await?;
+    let ingest = match (lecture.state, &lecture.provider_session_id) {
+        (LectureState::Scheduled | LectureState::Live, _) => {
+            let session = state.db.session(&lecture).await?;
+            let provider = state.db.provider(lecture.provider)?;
+            provider.ingest(&session).await?
+        }
+        _ => None,
+    };
+    let key_from = key_available_from(&lecture);
+    let ingest = ingest.map(|ingest| StudioIngest {
+        server_url: ingest.server_url,
+        backup_server_url: ingest.backup_server_url,
+        key_available_from: rfc3339(key_from),
+        key_available: lecture.teacher_id == caller.user.id && key_window(&lecture).is_ok(),
+    });
+    let viewers = if lecture.state == LectureState::Live {
+        state.chat.viewers(id).await?
+    } else {
+        0
+    };
+    let duration_sec = match lecture.started_at {
+        Some(started) => (lecture.ended_at.unwrap_or_else(OffsetDateTime::now_utc) - started)
+            .whole_seconds()
+            .max(0),
+        None => 0,
+    };
+    let (questions, pending) = state.db.question_counts(id).await?;
+    let stats = LiveStats {
+        viewers,
+        peak_viewers: lecture.peak_viewers,
+        duration_sec,
+        questions: i32::try_from(questions).unwrap_or(i32::MAX),
+        pending_questions: i32::try_from(pending).unwrap_or(i32::MAX),
+    };
+    let lesson = state.shown(id, &caller.caller()).await?.0;
+    Ok(Json(LiveStudio {
+        lesson,
+        ingest,
+        stats,
+    }))
+}
+
+fn key_available_from(lecture: &Lecture) -> OffsetDateTime {
+    lecture.starts_at - time::Duration::minutes(KEY_LEAD_MINUTES)
+}
+
+/// 409 outside the stream key's window: from 30 minutes before the start until the lesson ends.
+fn key_window(lecture: &Lecture) -> ApiResult<()> {
+    match lecture.state {
+        LectureState::Scheduled if OffsetDateTime::now_utc() < key_available_from(lecture) => {
+            Err(ApiError::Conflict(
+                "the stream key is available 30 minutes before the start".to_owned(),
+            ))
+        }
+        LectureState::Scheduled | LectureState::Live => Ok(()),
+        _ => Err(ApiError::Conflict(
+            "the lesson has ended or was cancelled".to_owned(),
+        )),
+    }
+}
+
+/// The lesson's ingest for its teacher, in the key's window; `rotate` replaces the key first.
+async fn reveal(
+    state: &LiveState,
+    caller: &Signed,
+    id: Uuid,
+    rotate: bool,
+) -> ApiResult<([(header::HeaderName, &'static str); 1], Json<StreamKey>)> {
+    let lecture = state.lecture(id).await?;
+    if lecture.teacher_id != caller.user.id {
+        return Err(ApiError::Forbidden);
+    }
+    key_window(&lecture)?;
+    if rotate && lecture.state != LectureState::Scheduled {
+        return Err(ApiError::Conflict(
+            "the stream key cannot be replaced on air".to_owned(),
+        ));
+    }
+    let session = state.db.session(&lecture).await?;
+    let provider = state.db.provider(lecture.provider)?;
+    let ingest = if rotate {
+        provider.rotate_ingest(&session).await?
+    } else {
+        provider.ingest(&session).await?
+    };
+    let Some(Ingest {
+        server_url,
+        backup_server_url,
+        stream_key,
+    }) = ingest
+    else {
+        return Err(ApiError::Conflict(
+            "this provider takes no stream".to_owned(),
+        ));
+    };
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(StreamKey {
+            server_url,
+            backup_server_url,
+            stream_key: stream_key.expose_secret().to_owned(),
+        }),
+    ))
 }
 
 /// A stream key. Never cache, log or store it in the browser.
@@ -699,8 +1063,12 @@ impl std::fmt::Debug for StreamKey {
         (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn stream_key(_user: AuthUser) -> ApiResult<Json<StreamKey>> {
-    not_built()
+async fn stream_key(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<([(header::HeaderName, &'static str); 1], Json<StreamKey>)> {
+    reveal(&state, &caller, id, false).await
 }
 
 /// Replaces the stream key (same rules as revealing it); the old key stops working.
@@ -717,14 +1085,17 @@ async fn stream_key(_user: AuthUser) -> ApiResult<Json<StreamKey>> {
         (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn rotate_stream_key(_user: AuthUser) -> ApiResult<Json<StreamKey>> {
-    not_built()
+async fn rotate_stream_key(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<([(header::HeaderName, &'static str); 1], Json<StreamKey>)> {
+    reveal(&state, &caller, id, true).await
 }
 
 /// Which class.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
-#[allow(dead_code)] // Step 12 contract: read once the handlers are built.
 pub struct AttendanceQuery {
     /// Class id.
     #[serde(rename = "classId")]
@@ -753,6 +1124,39 @@ pub struct LiveAttendance {
         (status = 403, description = "Not a teacher of the class", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn attendance(_user: AuthUser) -> ApiResult<Json<LiveAttendance>> {
-    not_built()
+async fn attendance(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiQuery(query): ApiQuery<AttendanceQuery>,
+) -> ApiResult<Json<LiveAttendance>> {
+    let class = query.class_id;
+    if !caller.admin
+        && state.classroom.role(class, caller.user.id).await? != Some(MemberRole::Teacher)
+    {
+        return Err(ApiError::Forbidden);
+    }
+    let held = state.db.class_attendance(class).await?;
+    let students: HashSet<Uuid> = state.classroom.students(class).await?.into_iter().collect();
+    let lessons = i32::try_from(held.lessons.len()).unwrap_or(i32::MAX);
+    let average_percent = (!held.lessons.is_empty()).then(|| {
+        if students.is_empty() {
+            return 0;
+        }
+        let shares: f64 = held
+            .lessons
+            .iter()
+            .map(|lesson| {
+                let came = held
+                    .joined
+                    .get(lesson)
+                    .map_or(0, |users| users.intersection(&students).count());
+                came as f64 / students.len() as f64
+            })
+            .sum();
+        (shares * 100.0 / held.lessons.len() as f64).round() as i32
+    });
+    Ok(Json(LiveAttendance {
+        lessons,
+        average_percent,
+    }))
 }

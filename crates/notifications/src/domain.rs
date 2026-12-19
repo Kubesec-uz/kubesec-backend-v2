@@ -192,6 +192,13 @@ pub enum Message {
         /// Thread title, if known.
         thread: Option<String>,
     },
+    /// A live lesson the user set a reminder for went on air.
+    LiveStarting {
+        /// The lesson.
+        lecture: uuid::Uuid,
+        /// Its title.
+        title: String,
+    },
 }
 
 impl Message {
@@ -204,6 +211,15 @@ impl Message {
             Message::PaymentSucceeded { .. } => NotificationKind::PaymentSucceeded,
             Message::PaymentRefunded { .. } => NotificationKind::PaymentRefunded,
             Message::ForumReply { .. } => NotificationKind::ForumReply,
+            Message::LiveStarting { .. } => NotificationKind::LiveStarting,
+        }
+    }
+
+    /// The web path the notification leads to, if any.
+    pub fn link(&self) -> Option<String> {
+        match self {
+            Message::LiveStarting { lecture, .. } => Some(format!("/live/{lecture}")),
+            _ => None,
         }
     }
 
@@ -270,6 +286,13 @@ impl Message {
                     },
                 }
             }
+            Message::LiveStarting { title, .. } => Text {
+                title: "Jonli dars boshlandi".to_owned(),
+                body: format!(
+                    "«{}» jonli darsi efirda. Qoʻshiling!",
+                    one_line(title, TITLE_MAX)
+                ),
+            },
         }
     }
 }
@@ -387,6 +410,22 @@ mod tests {
             thread: None,
         };
         assert_eq!(bare.text().body, "Savolingizga javob berildi");
+    }
+
+    #[test]
+    fn live_starting_links_to_the_lesson() {
+        let lecture = uuid::Uuid::nil();
+        let message = Message::LiveStarting {
+            lecture,
+            title: "Kubernetes\ntarmoq".to_owned(),
+        };
+        assert_eq!(message.kind(), NotificationKind::LiveStarting);
+        assert_eq!(
+            message.text().body,
+            "«Kubernetes tarmoq» jonli darsi efirda. Qoʻshiling!"
+        );
+        assert_eq!(message.link(), Some(format!("/live/{lecture}")));
+        assert_eq!(Message::Welcome.link(), None);
     }
 
     #[test]

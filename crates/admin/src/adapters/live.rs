@@ -123,6 +123,8 @@ pub struct AdminLiveQuery {
 async fn shown(state: &AdminState, lectures: Vec<Lecture>) -> ApiResult<Vec<AdminLiveLesson>> {
     let teachers: Vec<Uuid> = lectures.iter().map(|l| l.teacher_id).collect();
     let names = state.names(&teachers).await?;
+    let classes: Vec<Uuid> = lectures.iter().filter_map(|l| l.class_id).collect();
+    let class_names = state.ports.live.class_names(&classes).await?;
     Ok(lectures
         .into_iter()
         .map(|l| AdminLiveLesson {
@@ -137,13 +139,25 @@ async fn shown(state: &AdminState, lectures: Vec<Lecture>) -> ApiResult<Vec<Admi
             provider_session_id: l.provider_session_id,
             started_at: l.started_at.map(rfc3339),
             ended_at: l.ended_at.map(rfc3339),
-            class_id: None,
-            class_name: None,
-            access: LiveAccess::SignedIn,
-            peak_viewers: None,
-            recording_url: None,
+            class_name: l.class_id.and_then(|c| class_names.get(&c).cloned()),
+            class_id: l.class_id,
+            access: l.access,
+            peak_viewers: l.started_at.map(|_| l.peak_viewers),
+            recording_url: l.recording_url,
         })
         .collect())
+}
+
+/// 422 unless the class exists (administrators may choose any class).
+async fn known_class(state: &AdminState, class: Uuid) -> ApiResult<()> {
+    if state.ports.live.class_names(&[class]).await?.is_empty() {
+        return Err(ApiError::field(
+            "classId",
+            "unknown",
+            "there is no class with this id",
+        ));
+    }
+    Ok(())
 }
 
 async fn lecture(state: &AdminState, id: Uuid) -> ApiResult<Lecture> {
@@ -246,6 +260,9 @@ pub(super) async fn create_live(
             "there is no account with this id",
         ));
     }
+    if let Some(class) = body.class_id {
+        known_class(&state, class).await?;
+    }
     let draft = LectureDraft {
         title: body.title,
         starts_at: body.starts_at,
@@ -294,6 +311,9 @@ pub(super) async fn update_live(
     ApiPath(id): ApiPath<Uuid>,
     ApiJson(body): ApiJson<LecturePatch>,
 ) -> ApiResult<Json<AdminLiveLesson>> {
+    if let Some(Some(class)) = body.class_id {
+        known_class(&state, class).await?;
+    }
     let mut change = state.db.change(admin.id).await?;
     let live = &state.ports.live;
     live.update_lecture(change.conn(), id, &body).await?;
@@ -431,6 +451,15 @@ pub struct AdminLiveStats {
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
     )
 )]
-pub(super) async fn live_stats(_admin: AdminUser) -> ApiResult<Json<AdminLiveStats>> {
-    Err(ApiError::NotImplemented("live statistics".to_owned()))
+pub(super) async fn live_stats(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<AdminLiveStats>> {
+    let totals = state.ports.live.totals(OffsetDateTime::now_utc()).await?;
+    Ok(Json(AdminLiveStats {
+        month_lessons: i32::try_from(totals.month_lessons).unwrap_or(i32::MAX),
+        watch_minutes: totals.watch_minutes,
+        recordings: i32::try_from(totals.recordings).unwrap_or(i32::MAX),
+        recording_minutes: totals.recording_minutes,
+    }))
 }

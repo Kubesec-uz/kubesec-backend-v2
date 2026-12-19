@@ -44,6 +44,7 @@ pub fn producer_schemas() -> Vec<Schema> {
         certificates::SCHEMA,
         billing::SCHEMA,
         community::SCHEMA,
+        live::SCHEMA,
     ]
 }
 
@@ -167,6 +168,18 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             run: Arc::new(move || {
                 let consumer = consumer.clone();
                 Box::pin(async move { consumer.render_missing(50).await.map(|_| ()) })
+            }),
+        });
+    }
+    let providers = live::provider::LiveProviders::from_env()?;
+    if providers.available().next().is_some() {
+        let lessons = live::PgLive::new(deps.pool.clone(), providers);
+        jobs.push(Job {
+            name: "live-recordings",
+            every: Duration::from_secs(60),
+            run: Arc::new(move || {
+                let lessons = lessons.clone();
+                Box::pin(async move { lessons.poll_recordings(20).await.map(|_| ()) })
             }),
         });
     }

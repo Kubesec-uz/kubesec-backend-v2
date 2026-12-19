@@ -1,24 +1,33 @@
 //! Chat of a live lesson: history, the socket ticket, the socket, and moderation (step 12
 //! contract). The messages on the socket are in [`crate::chat`].
 
-// Step 12 contract: the handlers are stubs that do not read their inputs yet.
-#![allow(dead_code)]
-
 use axum::Json;
-use axum::http::StatusCode;
-use platform::auth::{AuthUser, MaybeUser};
+use axum::extract::State;
+use axum::extract::ws::WebSocketUpgrade;
+use axum::extract::ws::rejection::WebSocketUpgradeRejection;
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::response::Response;
 use platform::error::{ApiError, ApiResult, Problem};
-use platform::pagination::PageQuery;
+use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::pagination::{Page, PageQuery};
+use platform::time_fmt::rfc3339;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::http::LiveState;
+use super::http::{Caller, LiveState, Signed};
+use super::hub::{BusEvent, Ticket, TicketUser};
+use super::socket::mute_shown_until;
 use crate::chat::{
     ChatClientMessage, ChatMessage, ChatQuestion, ChatServerMessage, QuestionStatus,
 };
+use crate::domain::LectureState;
+
+/// Largest chat frame from the browser (a 500-character message fits many times).
+const MAX_FRAME: usize = 16 * 1024;
 
 const PROBLEM: &str = "application/problem+json";
 
@@ -33,10 +42,6 @@ pub fn router() -> OpenApiRouter<LiveState> {
         .routes(routes!(pin, unpin))
         .routes(routes!(mute, unmute))
         .routes(routes!(question_status))
-}
-
-fn not_built<T>() -> ApiResult<T> {
-    Err(ApiError::NotImplemented("live chat".to_owned()))
 }
 
 /// One page of chat history.
@@ -61,8 +66,24 @@ pub struct ChatPage {
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn history(_user: MaybeUser) -> ApiResult<Json<ChatPage>> {
-    not_built()
+async fn history(
+    State(state): State<LiveState>,
+    caller: Caller,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(page): ApiQuery<PageQuery>,
+) -> ApiResult<Json<ChatPage>> {
+    let lecture = state.lecture(id).await?;
+    state.check_watch(&lecture, &caller).await?;
+    let limit = page.limit()?;
+    let rows = state
+        .db
+        .message_page(id, page.after_id()?, page.fetch_limit()?)
+        .await?;
+    let page = Page::from_rows(rows, limit, |m| vec![m.id.to_string()]);
+    Ok(Json(ChatPage {
+        items: page.items,
+        next_cursor: page.next_cursor,
+    }))
 }
 
 /// The questions the caller may see: approved and answered ones, plus the caller's own; teachers
@@ -78,8 +99,16 @@ async fn history(_user: MaybeUser) -> ApiResult<Json<ChatPage>> {
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn questions(_user: MaybeUser) -> ApiResult<Json<Vec<ChatQuestion>>> {
-    not_built()
+async fn questions(
+    State(state): State<LiveState>,
+    caller: Caller,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<Vec<ChatQuestion>>> {
+    let lecture = state.lecture(id).await?;
+    state.check_watch(&lecture, &caller).await?;
+    let user = caller.user.as_ref().map(|u| u.id);
+    let moderator = caller.admin || user == Some(lecture.teacher_id);
+    Ok(Json(state.db.questions_for(id, user, moderator).await?))
 }
 
 /// A ticket for the chat socket.
@@ -106,8 +135,41 @@ pub struct ChatTicket {
         (status = 409, description = "The chat is off, or the lesson was cancelled", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn ticket(_user: MaybeUser) -> ApiResult<Json<ChatTicket>> {
-    not_built()
+async fn ticket(
+    State(state): State<LiveState>,
+    caller: Caller,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<ChatTicket>> {
+    let lecture = state.lecture(id).await?;
+    if lecture.state == LectureState::Cancelled {
+        return Err(ApiError::Conflict("the lesson was cancelled".to_owned()));
+    }
+    if !lecture.chat {
+        return Err(ApiError::Conflict("the lesson has no chat".to_owned()));
+    }
+    state.check_watch(&lecture, &caller).await?;
+    let user = match &caller.user {
+        Some(user) => Some(TicketUser {
+            id: user.id,
+            name: state
+                .names(vec![user.id])
+                .await?
+                .remove(&user.id)
+                .or(user.name.clone())
+                .unwrap_or_default(),
+        }),
+        None => None,
+    };
+    let ticket = Ticket {
+        lecture: id,
+        user,
+        admin: caller.admin,
+    };
+    let (token, expires) = state.chat.issue(&ticket).await?;
+    Ok(Json(ChatTicket {
+        url: state.chat.socket_url(id, &token),
+        expires_at: rfc3339(expires),
+    }))
 }
 
 /// The socket's query.
@@ -131,8 +193,21 @@ pub struct SocketQuery {
         (status = 403, description = "Origin not allowed", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn socket() -> ApiResult<StatusCode> {
-    not_built()
+async fn socket(
+    State(state): State<LiveState>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<SocketQuery>,
+    headers: HeaderMap,
+    upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
+) -> ApiResult<Response> {
+    let upgrade = upgrade.map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
+    if !state.chat.origin_allowed(origin) {
+        return Err(ApiError::Forbidden);
+    }
+    Ok(upgrade
+        .max_message_size(MAX_FRAME)
+        .on_upgrade(move |socket| super::socket::run(socket, state, id, query.ticket)))
 }
 
 /// Deletes a chat message (its teacher, administrators). Everyone gets `deleted`.
@@ -151,8 +226,35 @@ async fn socket() -> ApiResult<StatusCode> {
         (status = 404, description = "No such lesson or message", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn delete_message(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn delete_message(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath((id, message_id)): ApiPath<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    state.moderated(id, &caller).await?;
+    let done = state
+        .db
+        .delete_message(id, message_id, caller.user.id)
+        .await?;
+    if done.deleted {
+        state
+            .chat
+            .announce(BusEvent::Deleted {
+                lecture: id,
+                message_id,
+            })
+            .await;
+    }
+    if done.unpinned {
+        state
+            .chat
+            .announce(BusEvent::Pinned {
+                lecture: id,
+                message: None,
+            })
+            .await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Which message to pin.
@@ -176,8 +278,22 @@ pub struct PinRequest {
         (status = 404, description = "No such lesson or message", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn pin(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn pin(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<PinRequest>,
+) -> ApiResult<StatusCode> {
+    state.moderated(id, &caller).await?;
+    let message = state.db.pin(id, body.message_id, caller.user.id).await?;
+    state
+        .chat
+        .announce(BusEvent::Pinned {
+            lecture: id,
+            message: Some(message),
+        })
+        .await;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Unpins (moderators).
@@ -192,8 +308,22 @@ async fn pin(_user: AuthUser) -> ApiResult<StatusCode> {
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn unpin(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn unpin(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    state.moderated(id, &caller).await?;
+    if state.db.unpin(id, caller.user.id).await? {
+        state
+            .chat
+            .announce(BusEvent::Pinned {
+                lecture: id,
+                message: None,
+            })
+            .await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// How long to mute.
@@ -233,8 +363,43 @@ pub struct ChatMute {
         (status = 409, description = "The teacher or a moderator cannot be muted", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn mute(_user: AuthUser) -> ApiResult<Json<ChatMute>> {
-    not_built()
+async fn mute(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath((id, user_id)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<MuteRequest>,
+) -> ApiResult<Json<ChatMute>> {
+    let lecture = state.moderated(id, &caller).await?;
+    if user_id == lecture.teacher_id || user_id == caller.user.id {
+        return Err(ApiError::Conflict(
+            "the teacher or a moderator cannot be muted".to_owned(),
+        ));
+    }
+    if let Some(minutes) = body.minutes
+        && !(1..=1440).contains(&minutes)
+    {
+        return Err(ApiError::field(
+            "minutes",
+            "range",
+            "minutes must be between 1 and 1440",
+        ));
+    }
+    let until = body
+        .minutes
+        .map(|m| OffsetDateTime::now_utc() + time::Duration::minutes(i64::from(m)));
+    state.db.mute(id, user_id, until, caller.user.id).await?;
+    state
+        .chat
+        .announce(BusEvent::Muted {
+            lecture: id,
+            user: user_id,
+            until: Some(mute_shown_until(&lecture, until)),
+        })
+        .await;
+    Ok(Json(ChatMute {
+        user_id,
+        until: until.map(rfc3339),
+    }))
 }
 
 /// Unmutes a user (moderators).
@@ -252,8 +417,23 @@ async fn mute(_user: AuthUser) -> ApiResult<Json<ChatMute>> {
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn unmute(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn unmute(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath((id, user_id)): ApiPath<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    state.moderated(id, &caller).await?;
+    if state.db.unmute(id, user_id, caller.user.id).await? {
+        state
+            .chat
+            .announce(BusEvent::Muted {
+                lecture: id,
+                user: user_id,
+                until: None,
+            })
+            .await;
+    }
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A question's new status.
@@ -283,6 +463,32 @@ pub struct QuestionStatusChange {
         (status = 422, description = "`pending` is not a target", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn question_status(_user: AuthUser) -> ApiResult<Json<ChatQuestion>> {
-    not_built()
+async fn question_status(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath((id, question_id)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<QuestionStatusChange>,
+) -> ApiResult<Json<ChatQuestion>> {
+    state.moderated(id, &caller).await?;
+    if body.status == QuestionStatus::Pending {
+        return Err(ApiError::field(
+            "status",
+            "invalid",
+            "a question cannot go back to pending",
+        ));
+    }
+    let (previous, question) = state
+        .db
+        .set_question_status(id, question_id, body.status, caller.user.id)
+        .await?;
+    state
+        .chat
+        .announce(BusEvent::Question {
+            lecture: id,
+            question: question.clone(),
+            previous: Some(previous),
+            voter: None,
+        })
+        .await;
+    Ok(Json(question))
 }

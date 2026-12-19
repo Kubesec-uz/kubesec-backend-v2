@@ -1,7 +1,10 @@
 //! Use cases of the live module.
 
+use std::collections::HashMap;
+
 use platform::error::{ApiError, ApiResult};
-use serde::Deserialize;
+use platform::outbox::DomainEvent;
+use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -32,6 +35,59 @@ pub struct Lecture {
     pub started_at: Option<OffsetDateTime>,
     /// When it ended.
     pub ended_at: Option<OffsetDateTime>,
+    /// Description.
+    pub description: Option<String>,
+    /// The class it is for.
+    pub class_id: Option<Uuid>,
+    /// The course it belongs to.
+    pub course_id: Option<Uuid>,
+    /// Who may watch.
+    pub access: LiveAccess,
+    /// Whether it is recorded.
+    pub record: bool,
+    /// Whether the page has a chat.
+    pub chat: bool,
+    /// Whether questions need the teacher's approval.
+    pub moderate_questions: bool,
+    /// The recording (state `recording_ready`).
+    pub recording_url: Option<String>,
+    /// Most chat sockets at once.
+    pub peak_viewers: i32,
+    /// Socket-minutes on our page.
+    pub watch_minutes: i64,
+}
+
+/// `live.reminder_due`: a lesson that the user set a reminder for went on air. One event per
+/// reminder holder (D-77).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct ReminderDue {
+    /// Who set the reminder (to be notified).
+    pub user_id: Uuid,
+    /// The lesson.
+    pub lecture_id: Uuid,
+    /// Its title, for the notification text.
+    pub title: String,
+}
+
+impl DomainEvent for ReminderDue {
+    const TYPE: &'static str = "live.reminder_due";
+    fn aggregate(&self) -> String {
+        format!("lecture:{}", self.lecture_id)
+    }
+}
+
+/// Numbers of the admin live page (see `AdminLiveStats` in the admin module).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct LiveTotals {
+    /// Lessons that start this calendar month (Tashkent time), cancelled ones not counted.
+    pub month_lessons: i64,
+    /// Socket-minutes of those lessons.
+    pub watch_minutes: i64,
+    /// Lessons with a recording.
+    pub recordings: i64,
+    /// Their time on air in minutes.
+    pub recording_minutes: i64,
 }
 
 /// A new live lesson.
@@ -200,11 +256,25 @@ pub trait LiveAdmin: Send + Sync + 'static {
     /// Starts, ends or cancels the lesson at its provider. Nothing changes in the schedule until
     /// [`LiveAdmin::record`]. Both can be repeated after a failure.
     async fn at_provider(&self, id: Uuid, step: Transition) -> ApiResult<()>;
-    /// Records the step in the schedule.
+    /// Records the step in the schedule. Going on air also queues a `live.reminder_due` event for
+    /// every reminder of the lesson, in the same transaction.
     async fn record(&self, conn: &mut PgConnection, id: Uuid, step: Transition) -> ApiResult<()>;
+    /// Names of classes by id (unknown ids are left out); empty when the server has no classroom.
+    async fn class_names(&self, ids: &[Uuid]) -> ApiResult<HashMap<Uuid, String>>;
+    /// The numbers of the admin live page; the month is the calendar month in Tashkent (UTC+5)
+    /// that contains `now`.
+    async fn totals(&self, now: OffsetDateTime) -> ApiResult<LiveTotals>;
 }
 
 impl Lecture {
+    /// Whether the lesson has ended (with or without a recording).
+    pub fn is_over(&self) -> bool {
+        matches!(
+            self.state,
+            LectureState::Ended | LectureState::RecordingReady
+        )
+    }
+
     /// 409 when the lesson is not in the state that the step starts in.
     pub fn check(&self, step: Transition) -> ApiResult<()> {
         if self.state == step.source() {

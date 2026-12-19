@@ -38,6 +38,20 @@ platform::string_enum! {
     }
 }
 
+impl LiveAccess {
+    /// Why a caller may not watch; `None` when they may. `insider`: the lesson's teacher, an
+    /// administrator, or a member of the lesson's class.
+    pub fn denial(self, signed_in: bool, insider: bool) -> Option<JoinDenial> {
+        match self {
+            Self::Public => None,
+            Self::SignedIn | Self::Class if !signed_in => Some(JoinDenial::SignIn),
+            Self::SignedIn => None,
+            Self::Class if insider => None,
+            Self::Class => Some(JoinDenial::ClassOnly),
+        }
+    }
+}
+
 platform::string_enum! {
     /// Why the caller may not watch.
     pub enum JoinDenial {

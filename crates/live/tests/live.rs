@@ -1,6 +1,8 @@
 //! Live lessons: planning, going on air, joining, rights, and failures of the provider.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+mod support;
+
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
@@ -8,106 +10,10 @@ use live::app::LiveAdmin as _;
 use live::domain::{LiveProviderKind, Transition};
 use live::fake::FakeLiveProvider;
 use live::provider::{LiveProviderError, LiveProviders};
-use live::{LiveState, PgLive};
-use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
 use serde_json::{Value, json};
-use time::{Duration, OffsetDateTime};
 use uuid::Uuid;
 
-const LIVE: &str = "/api/v1/live";
-
-struct Ctx {
-    db: TestDb,
-    issuer: TestIssuer,
-    client: TestClient,
-    live: PgLive,
-    youtube: Arc<FakeLiveProvider>,
-    bbb: Arc<FakeLiveProvider>,
-    teacher: Uuid,
-    learner: Uuid,
-}
-
-async fn setup() -> Ctx {
-    let youtube = Arc::new(FakeLiveProvider::new(LiveProviderKind::Youtube));
-    let bbb = Arc::new(FakeLiveProvider::new(LiveProviderKind::Bbb));
-    let providers = LiveProviders::default()
-        .with(LiveProviderKind::Youtube, youtube.clone())
-        .with(LiveProviderKind::Bbb, bbb.clone());
-    setup_with(providers, youtube, bbb).await
-}
-
-async fn setup_with(
-    providers: LiveProviders,
-    youtube: Arc<FakeLiveProvider>,
-    bbb: Arc<FakeLiveProvider>,
-) -> Ctx {
-    let db = test_db(&[&accounts::MIGRATOR, &live::MIGRATOR]).await;
-    let store = PgLive::new(db.pool.clone(), providers);
-    let accounts = Arc::new(accounts::PgAccounts::new(db.pool.clone()));
-    let issuer = TestIssuer::default();
-    let (router, _) = live::router()
-        .with_state(LiveState::new(
-            store.clone(),
-            accounts,
-            Arc::new(classroom::PgClassroom::new(db.pool.clone())),
-        ))
-        .split_for_parts();
-    let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
-    Ctx {
-        teacher: profile(&db, "[OʻQITUVCHI]").await,
-        learner: profile(&db, "[TALABA]").await,
-        db,
-        issuer,
-        client,
-        live: store,
-        youtube,
-        bbb,
-    }
-}
-
-async fn profile(db: &TestDb, name: &str) -> Uuid {
-    let id = Uuid::now_v7();
-    sqlx::query("INSERT INTO accounts.profiles (id, display_name) VALUES ($1, $2)")
-        .bind(id)
-        .bind(name)
-        .execute(&db.pool)
-        .await
-        .unwrap();
-    id
-}
-
-fn in_days(days: i64) -> String {
-    platform::time_fmt::rfc3339(OffsetDateTime::now_utc() + Duration::days(days))
-}
-
-fn draft(provider: &str) -> Value {
-    json!({"title": " [JONLI DARS] ", "startsAt": in_days(2), "durationMin": 90, "provider": provider})
-}
-
-impl Ctx {
-    async fn teacher(&self, method: Method, uri: &str, body: Option<Value>) -> TestResponse {
-        let token = self.issuer.token(self.teacher, &["teacher"]);
-        self.client.json(method, uri, Some(&token), body).await
-    }
-
-    async fn learner(&self, uri: &str) -> TestResponse {
-        let token = self.issuer.token(self.learner, &["student"]);
-        self.client.get(uri, Some(&token)).await
-    }
-
-    /// Plans a lesson and returns its address.
-    async fn planned(&self, provider: &str) -> String {
-        let made = self
-            .teacher(Method::POST, LIVE, Some(draft(provider)))
-            .await;
-        assert_eq!(made.status, StatusCode::CREATED, "{}", made.json);
-        format!("{LIVE}/{}", made.json["id"].as_str().unwrap())
-    }
-
-    async fn post(&self, uri: &str) -> TestResponse {
-        self.teacher(Method::POST, uri, None).await
-    }
-}
+use support::{LIVE, draft, in_days, setup, setup_with};
 
 #[tokio::test]
 async fn a_lesson_goes_on_air_and_ends() {
@@ -313,7 +219,7 @@ async fn a_provider_that_the_server_does_not_have_is_refused() {
     let fake = |kind| Arc::new(FakeLiveProvider::new(kind));
     let (youtube, bbb) = (fake(LiveProviderKind::Youtube), fake(LiveProviderKind::Bbb));
     let only_bbb = LiveProviders::default().with(LiveProviderKind::Bbb, bbb.clone());
-    let ctx = setup_with(only_bbb, youtube, bbb).await;
+    let ctx = setup_with(only_bbb, youtube, bbb, std::time::Duration::from_secs(60)).await;
     let options = ctx
         .teacher(Method::GET, &format!("{LIVE}/providers"), None)
         .await;

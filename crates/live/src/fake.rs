@@ -5,17 +5,24 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use crate::domain::LiveProviderKind;
+use secrecy::SecretString;
+
 use crate::provider::{
-    Join, JoinKind, LiveProvider, LiveProviderError, LiveProviders, Participant, SessionRequest,
-    SessionStatus,
+    Ingest, Join, JoinKind, LiveProvider, LiveProviderError, LiveProviders, Participant,
+    SessionRequest, SessionStatus,
 };
 
+/// Where the fake's streams go: nowhere (`.invalid`).
+const FAKE_INGEST: &str = "rtmps://fake.invalid/live";
+const FAKE_BACKUP_INGEST: &str = "rtmps://backup.fake.invalid/live";
+
 /// See the module documentation. It stands in for one kind of provider, so that its answers have
-/// the same form: an embedded player for YouTube, a page of its own for BigBlueButton.
-#[derive(Debug)]
+/// the same form: an embedded player and a stream for YouTube, a page of its own for
+/// BigBlueButton. Stream keys are random and lead nowhere.
 pub struct FakeLiveProvider {
     kind: LiveProviderKind,
     sessions: Mutex<HashMap<String, SessionStatus>>,
+    keys: Mutex<HashMap<String, String>>,
     calls: Mutex<Vec<&'static str>>,
     next_error: Mutex<Option<LiveProviderError>>,
 }
@@ -26,6 +33,7 @@ impl FakeLiveProvider {
         Self {
             kind,
             sessions: Mutex::default(),
+            keys: Mutex::default(),
             calls: Mutex::default(),
             next_error: Mutex::default(),
         }
@@ -72,6 +80,37 @@ impl FakeLiveProvider {
         self.find(session)?;
         lock(&self.sessions).insert(session.to_owned(), status);
         Ok(())
+    }
+}
+
+impl std::fmt::Debug for FakeLiveProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FakeLiveProvider")
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
+}
+
+impl FakeLiveProvider {
+    /// The ingest of a session; `rotate` makes a new key.
+    fn stream(&self, session: &str, rotate: bool) -> Result<Option<Ingest>, LiveProviderError> {
+        self.find(session)?;
+        if self.kind != LiveProviderKind::Youtube {
+            return Ok(None);
+        }
+        let mut keys = lock(&self.keys);
+        if rotate {
+            keys.remove(session);
+        }
+        let key = keys
+            .entry(session.to_owned())
+            .or_insert_with(|| format!("fake-key-{:032x}", rand::random::<u128>()))
+            .clone();
+        Ok(Some(Ingest {
+            server_url: FAKE_INGEST.to_owned(),
+            backup_server_url: Some(FAKE_BACKUP_INGEST.to_owned()),
+            stream_key: SecretString::from(key),
+        }))
     }
 }
 
@@ -133,5 +172,24 @@ impl LiveProvider for FakeLiveProvider {
         self.call("recording")?;
         let ended = self.find(session)? == SessionStatus::Ended;
         Ok(ended.then(|| format!("https://live.invalid/recording/{session}")))
+    }
+
+    async fn update(
+        &self,
+        session: &str,
+        _request: &SessionRequest,
+    ) -> Result<(), LiveProviderError> {
+        self.call("update")?;
+        self.find(session).map(|_| ())
+    }
+
+    async fn ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
+        self.call("ingest")?;
+        self.stream(session, false)
+    }
+
+    async fn rotate_ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
+        self.call("rotate_ingest")?;
+        self.stream(session, true)
     }
 }
