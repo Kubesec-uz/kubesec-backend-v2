@@ -384,9 +384,11 @@ async fn mute(
             "minutes must be between 1 and 1440",
         ));
     }
-    let until = body
-        .minutes
-        .map(|m| OffsetDateTime::now_utc() + time::Duration::minutes(i64::from(m)));
+    // Whole seconds: the same value in the answer, the database and every socket.
+    let until = body.minutes.map(|m| {
+        let at = OffsetDateTime::now_utc() + time::Duration::minutes(i64::from(m));
+        at.replace_nanosecond(0).unwrap_or(at)
+    });
     state.db.mute(id, user_id, until, caller.user.id).await?;
     state
         .chat
