@@ -118,13 +118,13 @@ pub async fn setup() -> Ctx {
 }
 
 pub fn settings(prefix: &str, ticket_ttl: Duration) -> ChatSettings {
-    ChatSettings::new(
-        "https://api.kubesec.test",
-        vec![WEB_ORIGIN.to_owned()],
-        prefix,
-    )
-    .with_timings(Duration::from_millis(150), ticket_ttl)
+    ChatSettings::new(API_ORIGIN, vec![WEB_ORIGIN.to_owned()], prefix)
+        .with_timings(Duration::from_millis(150), ticket_ttl)
+        .with_public_web_url(WEB_ORIGIN)
 }
+
+/// Origin of the API in join links and socket tickets.
+pub const API_ORIGIN: &str = "https://api.kubesec.test";
 
 pub async fn setup_with(
     providers: LiveProviders,
@@ -235,6 +235,18 @@ impl Ctx {
 
     pub async fn anonymous(&self, method: Method, uri: &str) -> TestResponse {
         self.client.json(method, uri, None, None).await
+    }
+
+    /// Opens the link of a `/join` answer as a browser does (no token) and returns where it is
+    /// sent (303).
+    pub async fn open_room(&self, join: &Value) -> String {
+        let link = join["url"].as_str().expect("a join link");
+        let path = link.strip_prefix(API_ORIGIN).expect("a link to our API");
+        let opened = self.client.get(path, None).await;
+        assert_eq!(opened.status, StatusCode::SEE_OTHER, "{link}");
+        assert_eq!(opened.headers["cache-control"], "no-store");
+        assert_eq!(opened.headers["referrer-policy"], "no-referrer");
+        opened.headers["location"].to_str().unwrap().to_owned()
     }
 
     /// Plans a lesson and returns its address.

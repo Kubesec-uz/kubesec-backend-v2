@@ -163,6 +163,10 @@ impl LiveProvider for FakeLiveProvider {
         })
     }
 
+    fn personal_join(&self) -> bool {
+        self.kind == LiveProviderKind::Bbb
+    }
+
     async fn status(&self, session: &str) -> Result<SessionStatus, LiveProviderError> {
         self.call("status")?;
         self.find(session)

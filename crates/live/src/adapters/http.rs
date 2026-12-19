@@ -9,6 +9,7 @@ use axum::Json;
 use axum::extract::{FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::http::{StatusCode, header};
+use axum::response::IntoResponse;
 use classroom::app::ClassroomQueries;
 use classroom::domain::MemberRole;
 use platform::auth::{AuthUser, Authenticator, MaybeUser};
@@ -24,7 +25,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{PgLive, ScheduleFilter};
-use super::hub::{BusEvent, ChatHub};
+use super::hub::{BusEvent, ChatHub, JoinTicket};
 use crate::app::{Lecture, LectureDraft, LecturePatch, LiveAdmin, Period};
 use crate::domain::{JoinDenial, LectureState, LiveAccess, LiveProviderKind, Transition};
 use crate::provider::{Ingest, JoinKind, Participant};
@@ -120,26 +121,38 @@ impl LiveState {
         ))
     }
 
-    /// Whether the caller is the lesson's teacher, an administrator or a member of its class.
-    pub(crate) async fn insider(&self, lecture: &Lecture, caller: &Caller) -> ApiResult<bool> {
-        let Some(user) = &caller.user else {
+    /// Whether the user (`None`: signed out) is the lesson's teacher, an administrator or a member
+    /// of its class.
+    async fn insider(&self, lecture: &Lecture, user: Option<Uuid>, admin: bool) -> ApiResult<bool> {
+        let Some(user) = user else {
             return Ok(false);
         };
-        if caller.admin || lecture.teacher_id == user.id {
+        if admin || lecture.teacher_id == user {
             return Ok(true);
         }
         match (lecture.access, lecture.class_id) {
             (LiveAccess::Class, Some(class)) => {
-                Ok(self.classroom.role(class, user.id).await?.is_some())
+                Ok(self.classroom.role(class, user).await?.is_some())
             }
             _ => Ok(false),
         }
     }
 
+    /// Why this user (`None`: signed out) may not watch; `None` when they may.
+    async fn denial(
+        &self,
+        lecture: &Lecture,
+        user: Option<Uuid>,
+        admin: bool,
+    ) -> ApiResult<Option<JoinDenial>> {
+        let insider = self.insider(lecture, user, admin).await?;
+        Ok(lecture.access.denial(user.is_some(), insider))
+    }
+
     /// 401 (sign in first) or 403 (members of the class only) unless the caller may watch.
     pub(crate) async fn check_watch(&self, lecture: &Lecture, caller: &Caller) -> ApiResult<()> {
-        let insider = self.insider(lecture, caller).await?;
-        match lecture.access.denial(caller.user.is_some(), insider) {
+        let user = caller.user.as_ref().map(|u| u.id);
+        match self.denial(lecture, user, caller.admin).await? {
             None => Ok(()),
             Some(JoinDenial::SignIn) => Err(ApiError::Unauthorized),
             Some(JoinDenial::ClassOnly) => Err(ApiError::Forbidden),
@@ -360,6 +373,7 @@ pub fn router() -> OpenApiRouter<LiveState> {
         .routes(routes!(end))
         .routes(routes!(cancel))
         .routes(routes!(join))
+        .routes(routes!(room))
         .routes(routes!(recording))
         .routes(routes!(set_reminder, drop_reminder))
         .routes(routes!(studio))
@@ -527,14 +541,18 @@ async fn lesson(
 pub struct LiveJoin {
     /// Show the address in a frame, or open it as a page.
     pub kind: JoinKind,
-    /// The address. It may be personal: do not store or share it.
+    /// The address. For a personal room (BigBlueButton) it is our own single-use link
+    /// (`/live/{id}/room`), valid until `expiresAt`: open it right away, do not store or share it.
     pub url: String,
-    /// When a personal address stops working (RFC 3339); `null` when it does not expire.
+    /// When the link stops working (RFC 3339, 60 s after it was made); `null` for an address that
+    /// does not expire (an embedded player).
     pub expires_at: Option<String>,
 }
 
 /// How the caller gets into a lesson that is on air. Its teacher gets in as the host. The access
-/// rule is checked first: `public` lets signed-out callers in, `class` only members.
+/// rule is checked first: `public` lets signed-out callers in, `class` only members. For a
+/// BigBlueButton room the answer is a single-use link of ours (60 s); the room's own address is
+/// made only when that link is opened (`GET /live/{id}/room`).
 #[utoipa::path(
     get, path = "/api/v1/live/{id}/join", tag = "live", operation_id = "join_live_lesson",
     security((), ("bearer" = [])),
@@ -576,6 +594,22 @@ async fn join(
         },
     };
     let provider = state.db.provider(lecture.provider)?;
+    if provider.personal_join() {
+        // BigBlueButton's join addresses let one person in and have no documented expiry: hand
+        // out a single-use link of ours instead; attendance counts when it is opened.
+        let ticket = JoinTicket {
+            lecture: id,
+            user: caller.user.as_ref().map(|u| u.id),
+            name: participant.name,
+            admin: caller.admin,
+        };
+        let (token, expires) = state.chat.issue_join(&ticket).await?;
+        return Ok(Json(LiveJoin {
+            kind: JoinKind::Redirect,
+            url: state.chat.room_url(id, &token),
+            expires_at: Some(rfc3339(expires)),
+        }));
+    }
     let join = provider.join(session, &participant).await?;
     if let Some(user) = &caller.user {
         state.db.attend(id, user.id).await?;
@@ -585,6 +619,98 @@ async fn join(
         url: join.url,
         expires_at: None,
     }))
+}
+
+/// The query of a join link.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct RoomQuery {
+    /// The ticket in the link from `GET /api/v1/live/{id}/join`.
+    pub ticket: String,
+}
+
+/// Opens a personal room (BigBlueButton) with a link from `GET /live/{id}/join`, once and within
+/// 60 seconds; the browser comes here by itself, without a token. The access rule is checked again
+/// for whoever the link was made for, and only then is the provider's own join address made: 303
+/// to it. Otherwise 303 back to the lesson's page on the web with `join` set to `expired` (unknown,
+/// used or too old), `denied`, `ended` (not on air) or `unavailable` (the provider failed).
+#[utoipa::path(
+    get, path = "/api/v1/live/{id}/room", tag = "live", operation_id = "open_live_room",
+    params(("id" = Uuid, Path, description = "Live lesson id"), RoomQuery),
+    responses(
+        (status = 303, description = "To the room, or back to `<web>/live/{id}?join=<reason>`",
+            headers(("Location" = String, description = "Where the browser goes"))),
+    )
+)]
+async fn room(
+    State(state): State<LiveState>,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(query): ApiQuery<RoomQuery>,
+) -> axum::response::Response {
+    let target = match enter(&state, id, &query.ticket).await {
+        Ok(url) => url,
+        Err(reason) => state.chat.lesson_page(id, reason),
+    };
+    (
+        StatusCode::SEE_OTHER,
+        [
+            (header::LOCATION, target),
+            (header::CACHE_CONTROL, "no-store".to_owned()),
+            (header::REFERRER_POLICY, "no-referrer".to_owned()),
+        ],
+    )
+        .into_response()
+}
+
+/// The room's address for the ticket's holder, or why there is none.
+async fn enter(state: &LiveState, id: Uuid, token: &str) -> Result<String, &'static str> {
+    let ticket = match state.chat.redeem_join(token).await {
+        Ok(Some(ticket)) if ticket.lecture == id => ticket,
+        Ok(_) => return Err("expired"),
+        Err(error) => {
+            tracing::error!(error = %format!("{error:#}"), "join links: Redis failed");
+            return Err("unavailable");
+        }
+    };
+    let lecture = match state.db.lecture(id).await {
+        Ok(Some(lecture)) => lecture,
+        Ok(None) => return Err("ended"),
+        Err(error) => {
+            tracing::error!(error = %format!("{error:#}"), "join links: reading the lesson failed");
+            return Err("unavailable");
+        }
+    };
+    match state.denial(&lecture, ticket.user, ticket.admin).await {
+        Ok(None) => {}
+        Ok(Some(_)) => return Err("denied"),
+        Err(_) => return Err("unavailable"),
+    }
+    let (LectureState::Live, Some(session)) = (lecture.state, &lecture.provider_session_id) else {
+        return Err("ended");
+    };
+    let provider = state
+        .db
+        .provider(lecture.provider)
+        .map_err(|_| "unavailable")?;
+    let participant = Participant {
+        user: ticket.user.unwrap_or_else(Uuid::now_v7),
+        name: ticket.name,
+        host: ticket.user == Some(lecture.teacher_id),
+    };
+    let join = provider
+        .join(session, &participant)
+        .await
+        .map_err(|error| {
+            let error = anyhow::Error::from(error);
+            tracing::error!(error = %format!("{error:#}"), %id, "a join address could not be made");
+            "unavailable"
+        })?;
+    if let Some(user) = ticket.user
+        && let Err(error) = state.db.attend(id, user).await
+    {
+        tracing::warn!(error = %format!("{error:#}"), %id, "attendance was not recorded");
+    }
+    Ok(join.url)
 }
 
 /// The recording of a live lesson.

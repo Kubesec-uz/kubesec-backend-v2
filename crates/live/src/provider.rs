@@ -156,6 +156,14 @@ pub trait LiveProvider: Send + Sync + 'static {
     ) -> Result<(), LiveProviderError> {
         Ok(())
     }
+    /// Whether [`join`] addresses are personal (they let one person in, as host or not): the API
+    /// then hands out a single-use link of its own instead and asks for the address only when
+    /// that link is opened, after checking access again. Default: `false` (one address for all).
+    ///
+    /// [`join`]: LiveProvider::join
+    fn personal_join(&self) -> bool {
+        false
+    }
     /// Where the teacher sends the stream; `None` for a provider without a stream (BigBlueButton
     /// runs in the browser). Default: `None`.
     async fn ingest(&self, _session: &str) -> Result<Option<Ingest>, LiveProviderError> {

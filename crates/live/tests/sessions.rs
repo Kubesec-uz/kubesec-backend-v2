@@ -4,13 +4,24 @@
 
 mod support;
 
+use std::sync::Arc;
+use std::time::Duration as StdDuration;
+
 use axum::http::{Method, StatusCode};
 use classroom::domain::MemberRole;
+use live::domain::LiveProviderKind;
+use live::fake::FakeLiveProvider;
+use live::provider::LiveProviders;
 use platform::testing::TestResponse;
 use serde_json::{Value, json};
+use time::format_description::well_known::Rfc3339;
+use time::{Duration as Span, OffsetDateTime};
 use uuid::Uuid;
 
-use support::{ADMIN_ROLE, Ctx, LIVE, draft, id_of, in_minutes, profile, setup};
+use support::{
+    ADMIN_ROLE, API_ORIGIN, Ctx, LIVE, WEB_ORIGIN, draft, id_of, in_minutes, profile, setup,
+    setup_with,
+};
 
 fn with(mut body: Value, extra: Value) -> Value {
     for (key, value) in extra.as_object().unwrap() {
@@ -348,11 +359,15 @@ async fn attendance_counts_the_students_who_joined_on_air() {
     ctx.get_as(first, &["student"], &format!("{early}/join"))
         .await;
     ctx.post(&format!("{early}/start")).await;
+    // BigBlueButton: a link that is never opened does not count; opened twice, it counts once.
+    ctx.get_as(second, &["student"], &format!("{early}/join"))
+        .await;
     for _ in 0..2 {
         let joined = ctx
             .get_as(first, &["student"], &format!("{early}/join"))
             .await;
         assert_eq!(joined.status, StatusCode::OK);
+        ctx.open_room(&joined.json).await;
     }
     ctx.post(&format!("{early}/end")).await;
     let full = ctx.on_air(lesson).await;
@@ -497,5 +512,107 @@ async fn the_poll_finds_recordings_of_recorded_lessons() {
     assert_eq!(
         ctx.learner(&format!("{unrecorded}/recording")).await.json["url"],
         Value::Null
+    );
+}
+
+/// A lesson on air at BigBlueButton with these extra fields.
+async fn bbb_on_air(ctx: &Ctx, extra: Value) -> String {
+    let uri = ctx.planned_with(with(draft("bbb"), extra)).await;
+    let started = ctx.post(&format!("{uri}/start")).await;
+    assert_eq!(started.status, StatusCode::OK, "{}", started.json);
+    uri
+}
+
+#[tokio::test]
+async fn bbb_join_links_are_single_use_and_checked_again_when_opened() {
+    let ctx = setup().await;
+    let class = ctx.classroom.class("[10-A]");
+    ctx.classroom.add(class, ctx.teacher, MemberRole::Teacher);
+    let member = Uuid::now_v7();
+    ctx.classroom.add(class, member, MemberRole::Student);
+    let uri = bbb_on_air(&ctx, json!({"access": "class", "classId": class})).await;
+    let id = id_of(&uri);
+    let back = |reason: &str| format!("{WEB_ORIGIN}/live/{id}?join={reason}");
+    let link = || async {
+        ctx.get_as(member, &["student"], &format!("{uri}/join"))
+            .await
+    };
+
+    // Opened once: into the room. Again: back to the lesson's page.
+    let join = link().await;
+    assert_eq!(join.status, StatusCode::OK, "{}", join.json);
+    let url = join.json["url"].as_str().unwrap();
+    assert!(
+        url.starts_with(&format!("{API_ORIGIN}/api/v1/live/{id}/room?ticket=")),
+        "{url}"
+    );
+    let expires =
+        OffsetDateTime::parse(join.json["expiresAt"].as_str().unwrap(), &Rfc3339).unwrap();
+    let left = expires - OffsetDateTime::now_utc();
+    assert!(
+        left > Span::seconds(50) && left <= Span::seconds(60),
+        "{left}"
+    );
+    assert!(
+        ctx.open_room(&join.json)
+            .await
+            .ends_with(&format!("/viewer/{member}"))
+    );
+    assert_eq!(ctx.open_room(&join.json).await, back("expired"));
+
+    // A made-up ticket, and a ticket of another lesson.
+    let made_up = json!({"url": format!("{API_ORIGIN}{uri}/room?ticket={}", "ab".repeat(32))});
+    assert_eq!(ctx.open_room(&made_up).await, back("expired"));
+    let other = bbb_on_air(&ctx, json!({})).await;
+    let elsewhere = ctx.learner(&format!("{other}/join")).await.json;
+    let moved = elsewhere["url"].as_str().unwrap().replace(&other, &uri);
+    assert_eq!(ctx.open_room(&json!({"url": moved})).await, back("expired"));
+
+    // Access is checked again: a student who left the class in the meantime stays out.
+    let join = link().await;
+    ctx.classroom.remove(class, member);
+    assert_eq!(ctx.open_room(&join.json).await, back("denied"));
+    ctx.classroom.add(class, member, MemberRole::Student);
+
+    // A lesson that ended in the meantime.
+    let join = link().await;
+    ctx.post(&format!("{uri}/end")).await;
+    assert_eq!(ctx.open_room(&join.json).await, back("ended"));
+    let joins = ctx
+        .bbb
+        .calls()
+        .iter()
+        .filter(|call| **call == "join")
+        .count();
+    assert_eq!(
+        joins, 1,
+        "BigBlueButton is asked only for the link that got in"
+    );
+}
+
+#[tokio::test]
+async fn guests_of_a_public_bbb_lesson_get_a_link_too() {
+    let ctx = setup().await;
+    let uri = bbb_on_air(&ctx, json!({"access": "public"})).await;
+    let guest = ctx.anonymous(Method::GET, &format!("{uri}/join")).await;
+    assert_eq!(guest.status, StatusCode::OK, "{}", guest.json);
+    assert_eq!(guest.json["kind"], "redirect");
+    assert!(ctx.open_room(&guest.json).await.contains("/viewer/"));
+}
+
+#[tokio::test]
+async fn bbb_join_links_expire() {
+    let youtube = Arc::new(FakeLiveProvider::new(LiveProviderKind::Youtube));
+    let bbb = Arc::new(FakeLiveProvider::new(LiveProviderKind::Bbb));
+    let providers = LiveProviders::default()
+        .with(LiveProviderKind::Youtube, youtube.clone())
+        .with(LiveProviderKind::Bbb, bbb.clone());
+    let ctx = setup_with(providers, youtube, bbb, StdDuration::from_millis(300)).await;
+    let uri = bbb_on_air(&ctx, json!({})).await;
+    let join = ctx.learner(&format!("{uri}/join")).await;
+    tokio::time::sleep(StdDuration::from_millis(600)).await;
+    assert_eq!(
+        ctx.open_room(&join.json).await,
+        format!("{WEB_ORIGIN}/live/{}?join=expired", id_of(&uri))
     );
 }

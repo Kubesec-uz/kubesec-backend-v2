@@ -9139,7 +9139,7 @@
         "tags": [
           "live"
         ],
-        "summary": "How the caller gets into a lesson that is on air. Its teacher gets in as the host. The access\nrule is checked first: `public` lets signed-out callers in, `class` only members.",
+        "summary": "How the caller gets into a lesson that is on air. Its teacher gets in as the host. The access\nrule is checked first: `public` lets signed-out callers in, `class` only members. For a\nBigBlueButton room the answer is a single-use link of ours (60 s); the room's own address is\nmade only when that link is opened (`GET /live/{id}/room`).",
         "operationId": "join_live_lesson",
         "parameters": [
           {
@@ -9589,6 +9589,49 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/live/{id}/room": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Opens a personal room (BigBlueButton) with a link from `GET /live/{id}/join`, once and within\n60 seconds; the browser comes here by itself, without a token. The access rule is checked again\nfor whoever the link was made for, and only then is the provider's own join address made: 303\nto it. Otherwise 303 back to the lesson's page on the web with `join` set to `expired` (unknown,\nused or too old), `denied`, `ended` (not on air) or `unavailable` (the provider failed).",
+        "operationId": "open_live_room",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "The ticket in the link from `GET /api/v1/live/{id}/join`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To the room, or back to `<web>/live/{id}?join=<reason>`",
+            "headers": {
+              "Location": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "Where the browser goes"
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/live/{id}/start": {
@@ -16861,7 +16904,7 @@
               "string",
               "null"
             ],
-            "description": "When a personal address stops working (RFC 3339); `null` when it does not expire."
+            "description": "When the link stops working (RFC 3339, 60 s after it was made); `null` for an address that\ndoes not expire (an embedded player)."
           },
           "kind": {
             "$ref": "#/components/schemas/JoinKind",
@@ -16869,7 +16912,7 @@
           },
           "url": {
             "type": "string",
-            "description": "The address. It may be personal: do not store or share it."
+            "description": "The address. For a personal room (BigBlueButton) it is our own single-use link\n(`/live/{id}/room`), valid until `expiresAt`: open it right away, do not store or share it."
           }
         }
       },

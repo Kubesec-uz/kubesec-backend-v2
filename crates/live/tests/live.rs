@@ -48,15 +48,25 @@ async fn a_lesson_goes_on_air_and_ends() {
     let twice = ctx.post(&format!("{uri}/start")).await;
     assert_eq!(twice.status, StatusCode::CONFLICT);
 
+    // A link of ours; BigBlueButton's own address is made when it is opened.
     let viewer = ctx.learner(&format!("{uri}/join")).await.json;
     assert_eq!(viewer["kind"], "redirect");
-    let host = ctx.teacher(Method::GET, &format!("{uri}/join"), None).await;
-    let (viewer, host) = (
-        viewer["url"].as_str().unwrap(),
-        host.json["url"].as_str().unwrap(),
+    assert!(viewer["expiresAt"].is_string());
+    let host = ctx
+        .teacher(Method::GET, &format!("{uri}/join"), None)
+        .await
+        .json;
+    assert_eq!(ctx.bbb.calls(), ["create", "status", "start"]);
+    let (viewer, host) = (ctx.open_room(&viewer).await, ctx.open_room(&host).await);
+    assert!(
+        viewer.ends_with(&format!("/viewer/{}", ctx.learner)),
+        "{viewer}"
     );
-    assert!(viewer.ends_with(&format!("/viewer/{}", ctx.learner)));
-    assert!(host.ends_with(&format!("/host/{}", ctx.teacher)));
+    assert!(host.ends_with(&format!("/host/{}", ctx.teacher)), "{host}");
+    assert_eq!(
+        ctx.bbb.calls(),
+        ["create", "status", "start", "join", "join"]
+    );
     let unfinished = ctx.learner(&format!("{uri}/recording")).await;
     assert_eq!(unfinished.status, StatusCode::CONFLICT);
 
@@ -79,6 +89,7 @@ async fn youtube_lessons_are_embedded() {
     ctx.post(&format!("{uri}/start")).await;
     let join = ctx.learner(&format!("{uri}/join")).await;
     assert_eq!(join.json["kind"], "embed");
+    assert_eq!(join.json["expiresAt"], serde_json::Value::Null);
     assert!(ctx.bbb.calls().is_empty());
 }
 

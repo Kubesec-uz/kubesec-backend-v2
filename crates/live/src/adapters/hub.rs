@@ -2,8 +2,9 @@
 //! to reach the sockets of every instance, single-use tickets, rate limits and viewer counts.
 //!
 //! Redis names (all after the configured prefix `P`): channel `P:live:chat` (every chat event of
-//! every lesson), `P:live:ticket:<ticket>` (60 s), `P:live:viewers:<lesson>` (hash: instance →
-//! `count:expiry`), `P:live:rl:<rule>:<user>` (sliding windows).
+//! every lesson), `P:live:ticket:<ticket>` (socket tickets, 60 s), `P:live:join:<ticket>` (join
+//! links of personal rooms, 60 s), `P:live:viewers:<lesson>` (hash: instance → `count:expiry`),
+//! `P:live:rl:<rule>:<user>` (sliding windows).
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -39,8 +40,11 @@ pub struct ChatSettings {
     pub redis_prefix: String,
     /// How often viewer counts are refreshed and sent (5 s).
     pub viewers_every: Duration,
-    /// How long a ticket stays valid unused (60 s).
+    /// How long a ticket or join link stays valid unused (60 s).
     pub ticket_ttl: Duration,
+    /// Public web origin: a join link that cannot be used sends the browser back to the lesson's
+    /// page there (`KUBESEC_PUBLIC_WEB_URL`; default `http://localhost:3000`).
+    pub public_web_url: String,
 }
 
 impl ChatSettings {
@@ -59,6 +63,7 @@ impl ChatSettings {
             redis_prefix: redis_prefix.into(),
             viewers_every: Duration::from_secs(5),
             ticket_ttl: Duration::from_secs(60),
+            public_web_url: "http://localhost:3000".to_owned(),
         }
     }
 
@@ -68,7 +73,15 @@ impl ChatSettings {
             .unwrap_or_else(|| "http://localhost:8080".to_owned());
         let mut origins = config.cors_allowed_origins.clone();
         origins.push(config.public_web_url.clone());
-        Ok(Self::new(api, origins, config.redis_prefix.clone()))
+        Ok(Self::new(api, origins, config.redis_prefix.clone())
+            .with_public_web_url(&config.public_web_url))
+    }
+
+    /// Another public web origin.
+    #[must_use]
+    pub fn with_public_web_url(mut self, url: &str) -> Self {
+        self.public_web_url = url.trim_end_matches('/').to_owned();
+        self
     }
 
     /// Other timings (tests).
@@ -97,6 +110,18 @@ pub(crate) struct Ticket {
 pub(crate) struct TicketUser {
     pub id: Uuid,
     pub name: String,
+}
+
+/// Who a join link of a personal room (BigBlueButton) was made for. The access rule was checked
+/// when it was made and is checked again when it is opened.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct JoinTicket {
+    pub lecture: Uuid,
+    /// `None`: signed out (a guest of a public lesson).
+    pub user: Option<Uuid>,
+    /// Name shown in the room.
+    pub name: String,
+    pub admin: bool,
 }
 
 /// What travels between instances.
@@ -334,6 +359,33 @@ impl ChatHub {
 
     /// Stores a ticket; returns it and when it expires.
     pub(crate) async fn issue(&self, ticket: &Ticket) -> anyhow::Result<(String, OffsetDateTime)> {
+        self.store("ticket", ticket).await
+    }
+
+    /// Takes a ticket (single use); `None` when it is unknown, used or expired.
+    pub(crate) async fn redeem(&self, token: &str) -> anyhow::Result<Option<Ticket>> {
+        self.take("ticket", token).await
+    }
+
+    /// Stores a join link's ticket; returns it and when it expires.
+    pub(crate) async fn issue_join(
+        &self,
+        ticket: &JoinTicket,
+    ) -> anyhow::Result<(String, OffsetDateTime)> {
+        self.store("join", ticket).await
+    }
+
+    /// Takes a join link's ticket (single use); `None` when it is unknown, used or expired.
+    pub(crate) async fn redeem_join(&self, token: &str) -> anyhow::Result<Option<JoinTicket>> {
+        self.take("join", token).await
+    }
+
+    /// Stores `value` under a new random token for the ticket lifetime (`SET … PX`).
+    async fn store<T: Serialize>(
+        &self,
+        kind: &str,
+        value: &T,
+    ) -> anyhow::Result<(String, OffsetDateTime)> {
         let token = format!(
             "{:032x}{:032x}",
             rand::random::<u128>(),
@@ -343,8 +395,8 @@ impl ChatHub {
         let expires = OffsetDateTime::now_utc() + ttl;
         let millis = u64::try_from(ttl.as_millis()).unwrap_or(u64::MAX).max(1);
         let _: () = redis::cmd("SET")
-            .arg(self.inner.settings.key(&format!("ticket:{token}")))
-            .arg(serde_json::to_string(ticket)?)
+            .arg(self.inner.settings.key(&format!("{kind}:{token}")))
+            .arg(serde_json::to_string(value)?)
             .arg("PX")
             .arg(millis)
             .query_async(&mut self.inner.redis.clone())
@@ -352,16 +404,36 @@ impl ChatHub {
         Ok((token, expires))
     }
 
-    /// Takes a ticket (single use); `None` when it is unknown, used or expired.
-    pub(crate) async fn redeem(&self, token: &str) -> anyhow::Result<Option<Ticket>> {
+    /// Takes what `token` stands for (`GETDEL`: a second call finds nothing).
+    async fn take<T: serde::de::DeserializeOwned>(
+        &self,
+        kind: &str,
+        token: &str,
+    ) -> anyhow::Result<Option<T>> {
         if token.is_empty() || token.len() > 128 || !token.bytes().all(|b| b.is_ascii_hexdigit()) {
             return Ok(None);
         }
         let stored: Option<String> = redis::cmd("GETDEL")
-            .arg(self.inner.settings.key(&format!("ticket:{token}")))
+            .arg(self.inner.settings.key(&format!("{kind}:{token}")))
             .query_async(&mut self.inner.redis.clone())
             .await?;
         Ok(stored.and_then(|s| serde_json::from_str(&s).ok()))
+    }
+
+    /// The join link of a personal room.
+    pub(crate) fn room_url(&self, lecture: Uuid, token: &str) -> String {
+        format!(
+            "{}/api/v1/live/{lecture}/room?ticket={token}",
+            self.inner.settings.public_api_url
+        )
+    }
+
+    /// The lesson's page on the web, with `join` saying why the room did not open.
+    pub(crate) fn lesson_page(&self, lecture: Uuid, join: &str) -> String {
+        format!(
+            "{}/live/{lecture}?join={join}",
+            self.inner.settings.public_web_url
+        )
     }
 
     /// The socket address for a ticket.

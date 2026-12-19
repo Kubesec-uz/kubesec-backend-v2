@@ -6,7 +6,9 @@
 //!   meeting needs (`live.bbb_meetings`); BigBlueButton's own `create`, which is idempotent, is
 //!   called when the lesson starts and again before every join (D-106).
 //! - Join links are made per participant after our access check: moderator for the teacher,
-//!   viewer otherwise, bound to the meeting's `createTime`. The API documents no expiry for them.
+//!   viewer otherwise, bound to the meeting's `createTime`. The API documents no expiry for them,
+//!   so they are made only when our own single-use link (60 s) is opened
+//!   ([`LiveProvider::personal_join`]).
 //! - The recording-ready callback is a JWT signed HS256 with the shared secret
 //!   ([`BbbCallbacks::verify`]).
 //!
@@ -419,6 +421,10 @@ impl LiveProvider for BbbProvider {
         let session = request.lecture.to_string();
         self.store(&session, request).await?;
         Ok(session)
+    }
+
+    fn personal_join(&self) -> bool {
+        true
     }
 
     async fn update(
