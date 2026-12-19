@@ -7,7 +7,7 @@ CARGO ?= cargo
 COMPOSE ?= docker compose
 # Loads .env (git-ignored) into the environment of a recipe line.
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a;
-MODULES := accounts catalog learning assessment gamification certificates billing community live notifications admin
+MODULES := accounts catalog learning assessment gamification certificates billing community classroom live notifications admin
 INFRA := postgres redis minio keycloak mailpit
 
 .PHONY: help
