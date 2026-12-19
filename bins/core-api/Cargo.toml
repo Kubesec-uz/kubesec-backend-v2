@@ -43,5 +43,7 @@ catalog = { workspace = true, features = ["test-support"] }
 billing = { workspace = true, features = ["test-support"] }
 assessment = { workspace = true, features = ["test-support"] }
 base64.workspace = true
+futures.workspace = true
+reqwest = { workspace = true, features = ["form"] }
 secrecy.workspace = true
 serde_json.workspace = true

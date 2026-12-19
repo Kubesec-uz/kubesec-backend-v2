@@ -73,9 +73,10 @@ test-integration: ## Integration tests only (testcontainers: PostgreSQL, Redis; 
 	scripts/test.sh --workspace --all-features --test '*'
 
 .PHONY: test-keycloak
-test-keycloak: .env ## Tokens and the Admin API of the compose Keycloak (needs `make up`)
+test-keycloak: .env ## Staff sign-in, real tokens, core-api's Admin API calls without view-realm (needs `make up`)
 	@$(LOAD_ENV) $(CARGO) test -p platform --test it keycloak_live:: -- --ignored
 	@$(LOAD_ENV) $(CARGO) test -p accounts --lib real_keycloak -- --ignored
+	@$(LOAD_ENV) scripts/test.sh -p core-api --test it e2e::admin_routes_work_without_view_realm -- --ignored
 
 .PHONY: test-clean
 test-clean: ## Remove the test containers and their volumes (after a plain `cargo test`)

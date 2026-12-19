@@ -1088,7 +1088,9 @@ call on a token issued after the change (access tokens live 5 minutes); a teache
 the API and was not created through the admin API is not listed (as in D-113); profiles from before
 this change get their roles at the person's next call or the next change in the admin app. Clock
 skew between Keycloak and core-api moves the comparison by the skew; the next token corrects it.
-Tests: the realm-file guard (CI); the accounts live test asserts that Keycloak refuses the service
-account a role's members (403) and that every call core-api makes still works.
+Tests: the realm-file guard (CI); `make test-keycloak` asserts that Keycloak refuses the service
+account a role's members (403), then runs every Admin API call (accounts) and core-api's admin routes
+with the real Keycloak: create with a role, teacher list, detail, roles off and on, invitation,
+password link, end sessions, the person's first call (`e2e::admin_routes_work_without_view_realm`).
 — Reverse with D-113: `view-realm` back in the realm file (role and scope), `users_with_role`, the
 list from Keycloak; then migration `accounts/0004_roles.sql` and the two writers can go.

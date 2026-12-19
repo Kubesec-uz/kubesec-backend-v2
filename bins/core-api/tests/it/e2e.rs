@@ -22,6 +22,13 @@ async fn app() -> App {
 }
 
 async fn app_with(billing: billing::config::BillingConfig) -> App {
+    app_full(billing, None).await
+}
+
+async fn app_full(
+    billing: billing::config::BillingConfig,
+    keycloak: Option<accounts::identity::KeycloakConfig>,
+) -> App {
     let migrators: Vec<&sqlx::migrate::Migrator> =
         migrators().into_iter().map(|(_, m)| m).collect();
     let db = test_db(&migrators).await;
@@ -44,7 +51,7 @@ async fn app_with(billing: billing::config::BillingConfig) -> App {
         redis: redis().await,
         auth: issuer.authenticator(),
         config,
-        keycloak: None,
+        keycloak,
         billing,
         live: live::fake::FakeLiveProvider::all(),
         support_email: None,
@@ -472,4 +479,157 @@ async fn paying_with_payme_unlocks_pro_courses() {
         .get("/api/v1/me/subscription", Some(&token))
         .await;
     assert_eq!(sub.json["plan"], "pro");
+}
+
+/// A call to Keycloak's Admin API as core-api's service account: the status it gets.
+async fn as_service_account(
+    config: &accounts::identity::KeycloakConfig,
+    method: reqwest::Method,
+    path: &str,
+) -> reqwest::StatusCode {
+    use secrecy::ExposeSecret as _;
+    let http = reqwest::Client::new();
+    let token: serde_json::Value = http
+        .post(format!(
+            "{}/realms/{}/protocol/openid-connect/token",
+            config.url, config.realm
+        ))
+        .form(&[
+            ("grant_type", "client_credentials"),
+            ("client_id", config.client_id.as_str()),
+            ("client_secret", config.client_secret.expose_secret()),
+        ])
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    http.request(
+        method,
+        format!("{}/admin/realms/{}{path}", config.url, config.realm),
+    )
+    .bearer_auth(token["access_token"].as_str().unwrap())
+    .send()
+    .await
+    .unwrap()
+    .status()
+}
+
+/// core-api with the compose Keycloak, whose realm gives the service account only `manage-users`
+/// and `view-users` (D-114): every admin route that calls Keycloak, and the teacher list, through
+/// the wired app. The caller's token is the test issuer's; the Admin API calls are real.
+#[tokio::test]
+#[ignore = "needs the compose Keycloak and .env: make up && make test-keycloak"]
+async fn admin_routes_work_without_view_realm() {
+    let keycloak = accounts::identity::KeycloakConfig::from_env()
+        .unwrap()
+        .expect("KUBESEC_KEYCLOAK_CLIENT_SECRET in .env");
+    // This Keycloak gives the service account no `view-realm`: it may not list a role's members.
+    let members = as_service_account(&keycloak, reqwest::Method::GET, "/roles/teacher/users");
+    assert_eq!(members.await, reqwest::StatusCode::FORBIDDEN);
+    let app = app_full(Default::default(), Some(keycloak.clone())).await;
+    let admin = app
+        .issuer
+        .token(Uuid::now_v7(), &["student", "kubesec-admin"]);
+    let email = format!("core-api-live-{}@example.test", Uuid::now_v7().simple());
+    let created = app
+        .client
+        .json(
+            Method::POST,
+            "/api/v1/admin/users",
+            Some(&admin),
+            Some(
+                json!({"email": email, "firstName": "Jonli", "lastName": "Sinov",
+                        "roles": ["teacher"]}),
+            ),
+        )
+        .await;
+    assert_eq!(created.status, StatusCode::CREATED, "{}", created.json);
+    let id: Uuid = created.json["id"].as_str().unwrap().parse().unwrap();
+
+    let checks = async {
+        assert_eq!(
+            created.json["inviteSent"], true,
+            "Keycloak e-mailed the invitation"
+        );
+        let teachers = format!("/api/v1/admin/teachers?q={email}");
+        let listed = async || {
+            let res = app.client.get(&teachers, Some(&admin)).await;
+            assert_eq!(res.status, StatusCode::OK, "{}", res.json);
+            res.json["items"].clone()
+        };
+        let roles_in_keycloak = async || {
+            let res = app
+                .client
+                .get(&format!("/api/v1/admin/users/{id}"), Some(&admin))
+                .await;
+            assert_eq!(res.status, StatusCode::OK, "{}", res.json);
+            res.json["identity"]["roles"].clone()
+        };
+        let set_roles = async |roles: serde_json::Value| {
+            let res = app
+                .client
+                .json(
+                    Method::PUT,
+                    &format!("/api/v1/admin/users/{id}/roles"),
+                    Some(&admin),
+                    Some(json!({ "roles": roles })),
+                )
+                .await;
+            assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.json);
+        };
+
+        let items = listed().await;
+        assert_eq!(items[0]["id"], id.to_string());
+        assert_eq!(items[0]["status"], "invited");
+        assert_eq!(roles_in_keycloak().await, json!(["teacher"]));
+
+        set_roles(json!([])).await;
+        assert_eq!(listed().await, json!([]));
+        assert_eq!(roles_in_keycloak().await, json!([]));
+        set_roles(json!(["teacher", "support"])).await;
+        assert_eq!(listed().await[0]["id"], id.to_string());
+        let mut roles = roles_in_keycloak().await.as_array().unwrap().clone();
+        roles.sort_by_key(|r| r.as_str().unwrap().to_owned());
+        assert_eq!(roles, [json!("support"), json!("teacher")]);
+
+        for (method, path) in [
+            (Method::POST, format!("/api/v1/admin/users/{id}/invite")),
+            (
+                Method::POST,
+                format!("/api/v1/admin/users/{id}/reset-password"),
+            ),
+            (Method::DELETE, format!("/api/v1/admin/users/{id}/sessions")),
+        ] {
+            let res = app.client.json(method, &path, Some(&admin), None).await;
+            assert_eq!(res.status, StatusCode::NO_CONTENT, "{path}: {}", res.json);
+        }
+
+        // The person's first call accepts the invitation; the token's roles agree with ours.
+        let mut claims = app.issuer.claims(id, &["student", "teacher", "support"]);
+        claims["email"] = json!(email);
+        let person = app.issuer.sign(&claims);
+        let me = app.client.get("/api/v1/me", Some(&person)).await;
+        assert_eq!(me.status, StatusCode::OK, "{}", me.json);
+        assert_eq!(listed().await[0]["status"], "active");
+
+        let outcomes: Vec<(String, String)> = sqlx::query_as(
+            "SELECT action, outcome FROM admin.audit_log WHERE outcome <> 'done' ORDER BY id",
+        )
+        .fetch_all(&app.db.pool)
+        .await
+        .unwrap();
+        assert_eq!(outcomes, [], "every Keycloak call succeeded");
+    };
+    let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(checks)).await;
+    let user = format!("/users/{id}");
+    let deleted = as_service_account(&keycloak, reqwest::Method::DELETE, &user).await;
+    assert!(
+        deleted.is_success(),
+        "deleting the test user {id}: {deleted}"
+    );
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
 }

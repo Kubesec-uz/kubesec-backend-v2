@@ -53,6 +53,7 @@ make test              # unit + integration; testcontainers start PostgreSQL and
 make test-unit         # no containers
 make test-integration
 make test-keycloak     # needs `make up`: staff sign-in with a one-time code, real tokens, the Admin API
+                       # calls and core-api's admin routes without view-realm
 make lint              # fmt --check, clippy -D warnings, scripts/check-boundaries.sh
 make deny audit
 ```
@@ -74,9 +75,11 @@ make deny audit
   per crate saves link time and disk. Run one module with, for example,
   `cargo test -p billing --test it payme::`.
 
-**Ignored tests.** Five tests are `#[ignore]`:
+**Ignored tests.** Six tests are `#[ignore]`:
 
-- Two need a live Keycloak (`make test-keycloak`).
+- Three need a live Keycloak (`make test-keycloak`): a staff sign-in with a one-time code and real
+  tokens; every Admin API call of the identity client; core-api's admin routes and teacher list
+  against a Keycloak that gives the service account no `view-realm` (D-114).
 - Three describe Payme and Click points that must be checked against the providers. They fail on
   purpose until someone checks those points (docs/decisions.md D-37, D-38, D-39).
 
