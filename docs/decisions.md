@@ -795,8 +795,8 @@ users with typos are not blocked by other users' attempts. — Limit by IP as we
 
 ### D-83
 DECISION (overnight) — Accounts cannot tell another user's realm roles, so any member may be
-promoted to co-teacher; the 422 documented on `PUT …/members/{user_id}/role` stays unused. Students
-do not see the join code (only teachers and administrators); a class's code is hidden once it has
+promoted to co-teacher; the 422 documented on `PUT …/members/{user_id}/role` stays unused. Every
+member sees the join code (the design shows it in the student header); it is hidden once it has
 expired or the class is archived. Archived classes refuse new assignments, announcements, code
 rotation and role changes (409) but still allow edits of name, deadlines and removal. — Matches the
 contract's documented responses. — Ask accounts for realm roles and answer 422.

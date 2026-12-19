@@ -245,9 +245,8 @@ async fn joining_by_code_ignores_case_spaces_and_dashes() {
     assert_eq!(joined.json["role"], "student");
     assert_eq!(joined.json["students"], 1);
     assert_eq!(
-        joined.json["joinCode"],
-        Value::Null,
-        "students do not see the code"
+        joined.json["joinCode"]["code"], code,
+        "every member sees the code"
     );
     assert_eq!(joined.json["myProgressPercent"], 0);
     // Joining again changes nothing and is not audited twice.

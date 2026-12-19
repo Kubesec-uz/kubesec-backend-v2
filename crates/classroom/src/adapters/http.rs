@@ -294,6 +294,7 @@ impl ClassroomState {
                 average = Some(progress.average(&students, &rows));
             }
         }
+        let state_join_code = self.join_code(class);
         Ok(ClassDetail {
             id: class.id,
             name: class.name.clone(),
@@ -307,11 +308,7 @@ impl ClassroomState {
                 .map(|id| Self::person(&names, *id))
                 .collect(),
             students: i32::try_from(students.len()).unwrap_or(i32::MAX),
-            join_code: if ctx.teacher() {
-                self.join_code(class)
-            } else {
-                None
-            },
+            join_code: state_join_code,
             my_progress_percent: mine,
             average_progress_percent: average,
             archived_at: opt_time(class.archived_at),
