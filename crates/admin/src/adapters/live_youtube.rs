@@ -3,22 +3,55 @@
 //!
 //! The flow: the admin page asks `connect` for Google's authorization address and sends the
 //! browser there; Google sends the browser back to the admin app's callback page, which posts
-//! `code` and `state` to `callback` with the administrator's token.
+//! `code` and `state` to `callback` with the administrator's token (D-79). The `state` lives in
+//! Redis for 10 minutes, bound to the administrator who asked for it.
 
-// Step 12 contract: the handlers are stubs that do not read their inputs yet.
-#![allow(dead_code)]
-
+use ::live::providers::youtube::{ConnectError, ConnectedChannel, YoutubeAccount};
 use axum::Json;
+use axum::extract::State;
 use axum::http::StatusCode;
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
+use platform::http::ApiJson;
+use platform::time_fmt::rfc3339;
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use utoipa::ToSchema;
 
-use super::http::PROBLEM;
+use super::db::Outcome;
+use super::http::{AdminState, PROBLEM};
 
-fn not_built<T>() -> ApiResult<T> {
-    Err(ApiError::NotImplemented("YouTube channel".to_owned()))
+/// The channel's administration, or 409 when YouTube is not configured on this server.
+fn configured(state: &AdminState) -> ApiResult<&YoutubeAccount> {
+    state.youtube.as_ref().ok_or_else(|| {
+        ApiError::Conflict(
+            "YouTube is not configured on this server (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET)"
+                .to_owned(),
+        )
+    })
+}
+
+fn channel_view(configured: bool, channel: Option<ConnectedChannel>) -> YoutubeChannel {
+    YoutubeChannel {
+        configured,
+        connected: channel.is_some(),
+        channel_id: channel.as_ref().map(|c| c.channel_id.clone()),
+        channel_title: channel.as_ref().map(|c| c.channel_title.clone()),
+        connected_at: channel.map(|c| rfc3339(c.connected_at)),
+    }
+}
+
+fn connect_error(error: ConnectError) -> ApiError {
+    match error {
+        ConnectError::UnknownState | ConnectError::Refused(_) => {
+            ApiError::Unprocessable(error.to_string())
+        }
+        ConnectError::OtherAdministrator => ApiError::Forbidden,
+        ConnectError::Unavailable(cause) => {
+            tracing::error!(error = %format!("{cause:#}"), "a call to Google failed");
+            ApiError::Unavailable("Google is not reachable".to_owned())
+        }
+    }
 }
 
 /// The platform's YouTube channel.
@@ -65,8 +98,14 @@ pub struct YoutubeCallback {
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
     )
 )]
-pub(super) async fn youtube_channel(_admin: AdminUser) -> ApiResult<Json<YoutubeChannel>> {
-    not_built()
+pub(super) async fn youtube_channel(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<YoutubeChannel>> {
+    let Some(youtube) = &state.youtube else {
+        return Ok(Json(channel_view(false, None)));
+    };
+    Ok(Json(channel_view(true, youtube.channel().await?)))
 }
 
 /// Starts connecting the channel: Google's authorization address.
@@ -80,8 +119,14 @@ pub(super) async fn youtube_channel(_admin: AdminUser) -> ApiResult<Json<Youtube
         (status = 409, description = "YouTube is not configured on this server", body = Problem, content_type = PROBLEM),
     )
 )]
-pub(super) async fn youtube_connect(_admin: AdminUser) -> ApiResult<Json<YoutubeAuthorization>> {
-    not_built()
+pub(super) async fn youtube_connect(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+) -> ApiResult<Json<YoutubeAuthorization>> {
+    let youtube = configured(&state)?;
+    Ok(Json(YoutubeAuthorization {
+        authorize_url: youtube.authorize_url(admin.id).await?,
+    }))
 }
 
 /// Finishes connecting: exchanges the code, seals the refresh token, reads the channel.
@@ -98,8 +143,41 @@ pub(super) async fn youtube_connect(_admin: AdminUser) -> ApiResult<Json<Youtube
         (status = 503, description = "Google is not reachable", body = Problem, content_type = PROBLEM),
     )
 )]
-pub(super) async fn youtube_callback(_admin: AdminUser) -> ApiResult<Json<YoutubeChannel>> {
-    not_built()
+pub(super) async fn youtube_callback(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiJson(body): ApiJson<YoutubeCallback>,
+) -> ApiResult<Json<YoutubeChannel>> {
+    let youtube = configured(&state)?;
+    youtube
+        .take_state(admin.id, &body.state)
+        .await
+        .map_err(connect_error)?;
+    let intent = state
+        .db
+        .intent(
+            admin.id,
+            "live.youtube_connect",
+            "youtube:channel".to_owned(),
+            json!({}),
+        )
+        .await?;
+    let authorization = match youtube.authorize(&body.code).await {
+        Ok(authorization) => authorization,
+        Err(error) => {
+            intent.settle(Outcome::Failed).await?;
+            return Err(connect_error(error));
+        }
+    };
+    let mut follow_up = intent.follow_up().await?;
+    let channel = youtube
+        .store(follow_up.conn(), admin.id, &authorization)
+        .await?;
+    follow_up
+        .commit(Some(format!("youtube:{}", channel.channel_id)))
+        .await?;
+    youtube.reset();
+    Ok(Json(channel_view(true, Some(channel))))
 }
 
 /// Disconnects the channel: revokes the token at Google and forgets it. Scheduled YouTube lessons
@@ -113,6 +191,32 @@ pub(super) async fn youtube_callback(_admin: AdminUser) -> ApiResult<Json<Youtub
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
     )
 )]
-pub(super) async fn youtube_disconnect(_admin: AdminUser) -> ApiResult<StatusCode> {
-    not_built()
+pub(super) async fn youtube_disconnect(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+) -> ApiResult<StatusCode> {
+    let Some(youtube) = &state.youtube else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let Some(channel) = youtube.channel().await? else {
+        return Ok(StatusCode::NO_CONTENT);
+    };
+    let intent = state
+        .db
+        .intent(
+            admin.id,
+            "live.youtube_disconnect",
+            format!("youtube:{}", channel.channel_id),
+            json!({ "channelTitle": channel.channel_title }),
+        )
+        .await?;
+    if let Err(error) = youtube.revoke().await {
+        intent.settle(Outcome::Failed).await?;
+        return Err(connect_error(error));
+    }
+    let mut follow_up = intent.follow_up().await?;
+    youtube.forget(follow_up.conn()).await?;
+    follow_up.commit(None).await?;
+    youtube.reset();
+    Ok(StatusCode::NO_CONTENT)
 }

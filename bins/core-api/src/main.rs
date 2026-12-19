@@ -61,6 +61,7 @@ async fn serve() -> anyhow::Result<()> {
     let auth = Authenticator::new(Arc::new(verifier), auth_config.admin_role.clone());
     let pool = platform::db::connect(&config.database_url, config.database_max_connections).await?;
     let redis = platform::cache::connect(&config.redis_url).await?;
+    let live = live::provider::LiveProviders::from_env(&config, &pool, &redis)?;
     let deps = app::Deps {
         pool,
         redis,
@@ -68,7 +69,7 @@ async fn serve() -> anyhow::Result<()> {
         config: config.clone(),
         keycloak: accounts::identity::KeycloakConfig::from_env()?,
         billing: billing::config::BillingConfig::from_env(&config.public_web_url)?,
-        live: live::provider::LiveProviders::from_env()?,
+        live,
         support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
         smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
     };

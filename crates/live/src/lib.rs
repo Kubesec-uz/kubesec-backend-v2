@@ -10,6 +10,7 @@ pub mod chat;
 pub mod domain;
 pub mod fake;
 pub mod provider;
+pub mod providers;
 
 mod adapters;
 

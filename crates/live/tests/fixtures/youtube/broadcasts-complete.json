@@ -1,0 +1,45 @@
+{
+  "kind": "youtube#liveBroadcastListResponse",
+  "etag": "fake-etag",
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 1
+  },
+  "items": [
+    {
+      "kind": "youtube#liveBroadcast",
+      "etag": "fake-etag",
+      "id": "fakeBroadcast01",
+      "snippet": {
+        "publishedAt": "2026-12-01T09:00:00Z",
+        "channelId": "UCfakeChannel0001",
+        "title": "Fake lesson",
+        "description": "",
+        "scheduledStartTime": "2026-12-24T10:00:00Z",
+        "scheduledEndTime": "2026-12-24T11:00:00Z",
+        "isDefaultBroadcast": false,
+        "liveChatId": "fake-live-chat-id"
+      },
+      "status": {
+        "lifeCycleStatus": "complete",
+        "privacyStatus": "unlisted",
+        "recordingStatus": "recorded",
+        "madeForKids": false,
+        "selfDeclaredMadeForKids": false
+      },
+      "contentDetails": {
+        "monitorStream": {
+          "enableMonitorStream": false,
+          "broadcastStreamDelayMs": 0
+        },
+        "enableEmbed": true,
+        "enableDvr": true,
+        "recordFromStart": true,
+        "enableAutoStart": false,
+        "enableAutoStop": false,
+        "latencyPreference": "low",
+        "boundStreamId": "fakeStream01"
+      }
+    }
+  ]
+}

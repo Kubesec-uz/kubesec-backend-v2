@@ -1,0 +1,42 @@
+{
+  "kind": "youtube#liveStreamListResponse",
+  "etag": "fake-etag",
+  "pageInfo": {
+    "totalResults": 1,
+    "resultsPerPage": 1
+  },
+  "items": [
+    {
+      "kind": "youtube#liveStream",
+      "etag": "fake-etag",
+      "id": "fakeStream01",
+      "snippet": {
+        "publishedAt": "2026-12-01T09:00:00Z",
+        "channelId": "UCfakeChannel0001",
+        "title": "KubeSec fake",
+        "isDefaultStream": false
+      },
+      "cdn": {
+        "ingestionType": "rtmp",
+        "resolution": "variable",
+        "frameRate": "variable",
+        "ingestionInfo": {
+          "streamName": "fake-stream-key-0001",
+          "ingestionAddress": "rtmp://ingest.example.invalid/live2",
+          "backupIngestionAddress": "rtmp://backup.ingest.example.invalid/live2?backup=1",
+          "rtmpsIngestionAddress": "rtmps://ingest.example.invalid:443/live2",
+          "rtmpsBackupIngestionAddress": "rtmps://backup.ingest.example.invalid:443/live2?backup=1"
+        }
+      },
+      "status": {
+        "streamStatus": "inactive",
+        "healthStatus": {
+          "status": "noData"
+        }
+      },
+      "contentDetails": {
+        "isReusable": false
+      }
+    }
+  ]
+}

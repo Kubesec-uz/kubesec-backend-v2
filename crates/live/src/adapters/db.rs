@@ -99,6 +99,11 @@ impl PgLive {
         Ok(self.pool.begin().await?)
     }
 
+    /// The providers of this server (provider callbacks).
+    pub(crate) fn providers(&self) -> &LiveProviders {
+        &self.providers
+    }
+
     /// The provider, or 503 when this server does not have it (any more).
     pub(crate) fn provider(&self, kind: LiveProviderKind) -> ApiResult<&Arc<dyn LiveProvider>> {
         self.providers

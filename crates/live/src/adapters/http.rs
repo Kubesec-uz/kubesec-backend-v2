@@ -59,6 +59,11 @@ impl LiveState {
         }
     }
 
+    /// The schedule (provider callbacks, `super::providers`).
+    pub(super) fn db(&self) -> &PgLive {
+        &self.db
+    }
+
     async fn names(&self, mut ids: Vec<Uuid>) -> anyhow::Result<HashMap<Uuid, String>> {
         ids.sort_unstable();
         ids.dedup();
