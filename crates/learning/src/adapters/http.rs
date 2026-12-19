@@ -757,7 +757,7 @@ pub struct ActivityQuery {
 pub struct ActivityDay {
     /// Day, `YYYY-MM-DD` (UTC).
     pub date: String,
-    /// Heatmap shade 0–3.
+    /// Heatmap level 0–4: 0 actions, 1–2, 3–5, 6–9, 10 or more.
     #[schema(minimum = 0, maximum = 3)]
     pub level: u8,
     /// Lessons started plus lessons completed that day.

@@ -1029,3 +1029,11 @@ test database is left and removes both containers with `--volumes`; `make test-c
 after a plain `cargo test`. `KUBESEC_TEST_KEEP_DB=1` keeps a failed test's database and the
 containers. — One full run used to leave 226 databases; the test server's shared memory filled up
 twice in step 12. — Remove the guard from `platform::testing::TestDb` and call `cargo test` directly.
+
+### D-112
+DECISION (2026-12-20, answer to the step 12 report) — Activity heatmap levels are 0–4 (`ActivityDay.level`):
+0 actions, 1–2, 3–5, 6–9, 10 or more; the web draws them in five colours (#161B22, #0E4429,
+#006D32, #26A641, #39D353). The first three bands are the old ones; the old top band (6+) is split
+at 10. — The product owner's answer gives five colours; the v2.3 boards in the design package show
+four blue shades, so the colours follow the answer. — Restore the `_ => 3` arm in
+`learning::domain::activity_level` and the 0–3 doc.

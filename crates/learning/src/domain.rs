@@ -137,13 +137,15 @@ pub fn percent(done: usize, total: usize) -> u8 {
     u8::try_from(pct).unwrap_or(100)
 }
 
-/// Heatmap shade for a day with `count` learning actions: 0, 1–2, 3–5, 6+.
+/// Heatmap level for a day with `count` learning actions: 0 for none, then 1–2, 3–5, 6–9 and 10+
+/// (levels 1–4; five colours on the boards, D-112).
 pub fn activity_level(count: i32) -> u8 {
     match count {
         i32::MIN..=0 => 0,
         1..=2 => 1,
         3..=5 => 2,
-        _ => 3,
+        6..=9 => 3,
+        _ => 4,
     }
 }
 
@@ -293,8 +295,8 @@ mod tests {
     #[test]
     fn activity_levels() {
         assert_eq!(
-            [0, 1, 2, 3, 5, 6, 100].map(activity_level),
-            [0, 1, 1, 2, 2, 3, 3]
+            [-1, 0, 1, 2, 3, 5, 6, 9, 10, 100].map(activity_level),
+            [0, 0, 1, 1, 2, 2, 3, 3, 4, 4]
         );
     }
 
