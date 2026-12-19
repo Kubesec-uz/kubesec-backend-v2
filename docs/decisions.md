@@ -95,7 +95,8 @@ place with runtime-built SQL (schema names come from a `[a-z_]` allow-list, wrap
 DECISION (overnight) — Unit tests live in `src/` (`cargo test --lib --bins`), integration tests in
 `tests/` (`cargo test --test '*'`). Testcontainers start one reusable PostgreSQL and one Redis
 (`kubesec-test-postgres`, `kubesec-test-redis`); every test gets a fresh database, and databases older
-than one hour are dropped. `KUBESEC_TEST_DATABASE_URL` / `KUBESEC_TEST_REDIS_URL` use existing servers.
+than one hour are dropped (cleanup tightened in D-111). `KUBESEC_TEST_DATABASE_URL` /
+`KUBESEC_TEST_REDIS_URL` use existing servers.
 — One container per test is slow on CI runners; one per binary leaks containers because statics are
 never dropped. — Remove `ReuseDirective::Always` in `platform::testing`.
 
@@ -1010,3 +1011,16 @@ callback section of the BigBlueButton API page documents 410 as "the meeting was
 application" and every other code as transient, so a 404 would be retried without end
 (docs/providers-notes.md, D-107). — Return `ApiError::not_found("meeting")` again and drop the 410
 response from the contract.
+
+### D-111
+DECISION (2026-12-20, answer to the step 12 report) — Tests clean up after themselves. `TestDb` holds
+a drop guard: when its last clone goes away (also after a failure) the database is dropped `WITH
+(FORCE)`, from a thread with its own runtime because `Drop` cannot wait inside the test's runtime.
+The first test of each binary drops leftovers: test databases older than two minutes that nobody is
+connected to (a run going on now holds its pools' connections), and any older than an hour.
+PostgreSQL's data directory, a volume declared by the image, is a tmpfs mount, so the containers
+make no volumes. `scripts/test.sh` (`make test`, `make test-integration`, CI) fails the run when a
+test database is left and removes both containers with `--volumes`; `make test-clean` does the same
+after a plain `cargo test`. `KUBESEC_TEST_KEEP_DB=1` keeps a failed test's database and the
+containers. — One full run used to leave 226 databases; the test server's shared memory filled up
+twice in step 12. — Remove the guard from `platform::testing::TestDb` and call `cargo test` directly.

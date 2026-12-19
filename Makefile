@@ -5,6 +5,9 @@ SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 CARGO ?= cargo
 COMPOSE ?= docker compose
+# Container CLI of the test scripts (Podman: DOCKER_HOST at its socket, or DOCKER=podman).
+DOCKER ?= docker
+export DOCKER
 # Loads .env (git-ignored) into the environment of a recipe line.
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a;
 MODULES := accounts catalog learning assessment gamification certificates billing community classroom live notifications admin
@@ -58,16 +61,16 @@ lint: ## fmt --check, clippy -D warnings, module boundaries
 	scripts/check-boundaries.sh
 
 .PHONY: test
-test: ## All tests (integration tests start containers via testcontainers)
-	$(CARGO) test --workspace --all-features
+test: ## All tests; the test containers and their volumes are removed afterwards
+	scripts/test.sh --workspace --all-features
 
 .PHONY: test-unit
 test-unit: ## Unit tests only (no containers)
 	$(CARGO) test --workspace --all-features --lib --bins
 
 .PHONY: test-integration
-test-integration: ## Integration tests only (testcontainers: PostgreSQL, Redis)
-	$(CARGO) test --workspace --all-features --test '*'
+test-integration: ## Integration tests only (testcontainers: PostgreSQL, Redis; removed afterwards)
+	scripts/test.sh --workspace --all-features --test '*'
 
 .PHONY: test-keycloak
 test-keycloak: .env ## Tokens and the Admin API of the compose Keycloak (needs `make up`)
@@ -75,8 +78,8 @@ test-keycloak: .env ## Tokens and the Admin API of the compose Keycloak (needs `
 	@$(LOAD_ENV) $(CARGO) test -p accounts --lib real_keycloak -- --ignored
 
 .PHONY: test-clean
-test-clean: ## Remove the reusable test containers
-	-docker rm --force kubesec-test-postgres kubesec-test-redis
+test-clean: ## Remove the test containers and their volumes (after a plain `cargo test`)
+	-$(DOCKER) rm --force --volumes kubesec-test-postgres kubesec-test-redis
 
 .PHONY: openapi
 openapi: ## Regenerate api/openapi.json

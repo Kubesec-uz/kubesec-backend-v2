@@ -8,7 +8,7 @@ use futures::future::BoxFuture;
 use platform::outbox::{
     self, Actor, DomainEvent, EventEnvelope, EventHandler, Relay, RelayConfig, Schema,
 };
-use platform::testing::test_db;
+use platform::testing::{TestDb, test_db};
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -27,7 +27,8 @@ impl DomainEvent for Pinged {
     }
 }
 
-async fn setup() -> PgPool {
+/// A database with the probe tables. Keep it while the test runs: dropping it drops the database.
+async fn setup() -> TestDb {
     let db = test_db(&[]).await;
     for sql in [
         "CREATE SCHEMA probe",
@@ -41,7 +42,7 @@ async fn setup() -> PgPool {
     ] {
         sqlx::query(sql).execute(&db.pool).await.unwrap();
     }
-    db.pool
+    db
 }
 
 /// Records each event once (inbox) and can be told to fail the first N calls.
@@ -110,7 +111,8 @@ async fn effects(pool: &PgPool) -> i64 {
 
 #[tokio::test]
 async fn delivers_and_marks_published() {
-    let pool = setup().await;
+    let db = setup().await;
+    let pool = db.pool.clone();
     let handler = Arc::new(Recorder {
         pool: pool.clone(),
         fail_first: AtomicUsize::new(0),
@@ -134,7 +136,8 @@ async fn delivers_and_marks_published() {
 
 #[tokio::test]
 async fn rolled_back_use_case_emits_nothing() {
-    let pool = setup().await;
+    let db = setup().await;
+    let pool = db.pool.clone();
     let mut tx = pool.begin().await.unwrap();
     outbox::enqueue(&mut tx, SCHEMA, Actor::System, &Pinged { n: 1 })
         .await
@@ -149,7 +152,8 @@ async fn rolled_back_use_case_emits_nothing() {
 
 #[tokio::test]
 async fn failures_retry_with_backoff_then_park() {
-    let pool = setup().await;
+    let db = setup().await;
+    let pool = db.pool.clone();
     let handler = Arc::new(Recorder {
         pool: pool.clone(),
         fail_first: AtomicUsize::new(100),
@@ -192,7 +196,8 @@ async fn failures_retry_with_backoff_then_park() {
 
 #[tokio::test]
 async fn redelivery_is_deduplicated_by_the_inbox() {
-    let pool = setup().await;
+    let db = setup().await;
+    let pool = db.pool.clone();
     let handler = Recorder {
         pool: pool.clone(),
         fail_first: AtomicUsize::new(0),

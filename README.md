@@ -34,7 +34,7 @@ The API listens on `http://127.0.0.1:8080` (`/healthz`, `/readyz`, `/api/v1/...`
 
 ```sh
 make lint            # fmt --check, clippy -D warnings, module boundaries
-make test            # unit + integration (testcontainers: PostgreSQL, Redis)
+make test            # unit + integration (testcontainers: PostgreSQL, Redis; removed afterwards)
 make test-keycloak   # tokens and Admin API of the compose Keycloak (after `make up`)
 make deny audit      # licenses, bans, advisories
 make openapi         # regenerate api/openapi.json (CI fails when it is stale)

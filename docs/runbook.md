@@ -49,7 +49,7 @@ Optional integrations stay off while their variables are empty:
 ## 2. Test
 
 ```sh
-make test              # unit + integration; testcontainers start PostgreSQL, Redis, MinIO, Mailpit
+make test              # unit + integration; testcontainers start PostgreSQL and Redis, removed afterwards
 make test-unit         # no containers
 make test-integration
 make test-keycloak     # needs `make up`: decodes a real token from the compose Keycloak
@@ -57,10 +57,15 @@ make lint              # fmt --check, clippy -D warnings, scripts/check-boundari
 make deny audit
 ```
 
-- **Reused containers.** The PostgreSQL and Redis test containers are reused between runs
-  (`kubesec-test-postgres`, `kubesec-test-redis`). `make test-clean` removes them. To use servers
-  you already have, set `KUBESEC_TEST_DATABASE_URL` (an admin URL; every test makes its own
-  database) and `KUBESEC_TEST_REDIS_URL`.
+- **Test containers.** The test binaries of a run share one PostgreSQL and one Redis container
+  (`kubesec-test-postgres`, `kubesec-test-redis`, data in tmpfs, so no volumes). `make test` and
+  `make test-integration` run `scripts/test.sh`: it fails the run if a test database is left and
+  then removes both containers with their volumes. After a plain `cargo test`, `make test-clean`
+  removes them. Every test drops its own database when its `TestDb` goes away, and the first test
+  of each binary drops what an interrupted run left (D-111). `KUBESEC_TEST_KEEP_DB=1` keeps the
+  database of a failed test and the containers. To use servers you already have, set
+  `KUBESEC_TEST_DATABASE_URL` (an admin URL; every test makes its own database) and
+  `KUBESEC_TEST_REDIS_URL`.
 - **Podman instead of Docker.** Set `DOCKER_HOST` to the Podman API socket.
 - **Offline builds.** Builds use the committed `.sqlx` data (`SQLX_OFFLINE=true` in
   `.cargo/config.toml`), so `cargo build` and `cargo test` do not need a database.

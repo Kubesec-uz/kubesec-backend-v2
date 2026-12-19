@@ -1,10 +1,15 @@
 //! Test support (feature `test-support`): PostgreSQL/Redis containers, a token issuer and HTTP
 //! helpers for integration tests.
 //!
-//! Containers are started once with testcontainers and reused across test binaries and runs
-//! (`kubesec-test-postgres`, `kubesec-test-redis`); each test gets its own database. Set
-//! `KUBESEC_TEST_DATABASE_URL` (an admin URL) and `KUBESEC_TEST_REDIS_URL` to use existing servers.
-//! Remove the containers with `make test-clean`.
+//! Containers are started once with testcontainers and shared by the test binaries of a run
+//! (`kubesec-test-postgres`, `kubesec-test-redis`); their data is in tmpfs, so they make no volumes.
+//! `make test` (`scripts/test.sh`) removes them when the run ends; after a plain `cargo test`,
+//! `make test-clean` does. Set `KUBESEC_TEST_DATABASE_URL` (an admin URL) and
+//! `KUBESEC_TEST_REDIS_URL` to use existing servers instead.
+//!
+//! Each test gets its own database, dropped when the test's last [`TestDb`] goes away (also after
+//! a failure; set `KUBESEC_TEST_KEEP_DB=1` to keep the database of a failed test). The first test
+//! of each binary also drops what earlier runs left behind.
 #![allow(clippy::expect_used, clippy::unwrap_used, clippy::panic)]
 
 use std::sync::Arc;
@@ -21,7 +26,7 @@ use http_body_util::BodyExt;
 use jsonwebtoken::jwk::JwkSet;
 use sqlx::migrate::Migrator;
 use sqlx::{Connection, Executor, PgConnection, PgPool};
-use testcontainers::core::{ContainerPort, WaitFor};
+use testcontainers::core::{ContainerPort, Mount, WaitFor};
 use testcontainers::runners::AsyncRunner;
 use testcontainers::{ContainerAsync, GenericImage, ImageExt, ReuseDirective};
 use tokio::sync::OnceCell;
@@ -37,6 +42,8 @@ const REDIS_IMAGE: &str = "docker.io/library/redis";
 const REDIS_TAG: &str = "8.6.10-alpine";
 /// Password of the throwaway test server (not a secret: the container holds only test data).
 const PG_TEST_PASSWORD: &str = "kubesec-test-only";
+/// Where the PostgreSQL image keeps its data (a declared volume).
+const PG_DATA: &str = "/var/lib/postgresql";
 
 struct Server {
     url: String,
@@ -44,6 +51,7 @@ struct Server {
 }
 
 static POSTGRES: OnceCell<Server> = OnceCell::const_new();
+static SWEPT: OnceCell<()> = OnceCell::const_new();
 static REDIS: OnceCell<Server> = OnceCell::const_new();
 
 async fn postgres_server() -> &'static Server {
@@ -61,6 +69,8 @@ async fn postgres_server() -> &'static Server {
                     "database system is ready to accept connections",
                 ))
                 .with_env_var("POSTGRES_PASSWORD", PG_TEST_PASSWORD)
+                // The image declares a volume here; tmpfs over it keeps the engine from making one.
+                .with_mount(Mount::tmpfs_mount(PG_DATA))
                 .with_container_name("kubesec-test-postgres")
                 .with_reuse(ReuseDirective::Always)
                 .start()
@@ -73,13 +83,19 @@ async fn postgres_server() -> &'static Server {
                 .expect("postgres port");
             let url = format!("postgres://postgres:{PG_TEST_PASSWORD}@{host}:{port}/postgres");
             wait_for_postgres(&url).await;
-            drop_stale_databases(&url).await;
             Server {
                 url,
                 _container: Some(container),
             }
         })
         .await
+}
+
+/// The server, swept once per test binary.
+async fn postgres() -> &'static Server {
+    let server = postgres_server().await;
+    SWEPT.get_or_init(|| drop_leftovers(&server.url)).await;
+    server
 }
 
 async fn wait_for_postgres(url: &str) {
@@ -99,43 +115,112 @@ fn now_secs() -> u64 {
         .unwrap_or(0)
 }
 
-/// Drops test databases (`t_<unix>_<rand>`) older than one hour, left by earlier runs.
-async fn drop_stale_databases(url: &str) {
-    let mut conn = PgConnection::connect(url).await.expect("connect admin");
+/// Whether `name` is one of our test databases (`t_<unix>_<hex>`), safe to put in SQL as it is.
+fn test_database_name(name: &str) -> bool {
+    name.starts_with("t_") && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
+/// Drops the test databases that earlier runs left behind (a killed run, or a test database kept
+/// with `KUBESEC_TEST_KEEP_DB`). A database of a run that is still going has its pool's
+/// connections, and a plain `DROP DATABASE` refuses a database in use: so every one older than two
+/// minutes is dropped unless it is in use, and every one older than an hour in any case.
+async fn drop_leftovers(url: &str) {
+    let Ok(mut conn) = PgConnection::connect(url).await else {
+        return;
+    };
     let names: Vec<(String,)> =
         sqlx::query_as("SELECT datname FROM pg_database WHERE datname LIKE 't\\_%'")
             .fetch_all(&mut conn)
             .await
             .unwrap_or_default();
-    let cutoff = now_secs().saturating_sub(3600);
+    let now = now_secs();
     for (name,) in names {
         let created = name
             .split('_')
             .nth(1)
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(0);
-        if created < cutoff && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_') {
-            let _ = conn
-                .execute(sqlx::AssertSqlSafe(format!(
-                    "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
-                )))
-                .await;
+        let age = now.saturating_sub(created);
+        if !test_database_name(&name) || age < 120 {
+            continue;
+        }
+        let force = if age > 3600 { " WITH (FORCE)" } else { "" };
+        let _ = conn
+            .execute(sqlx::AssertSqlSafe(format!(
+                "DROP DATABASE IF EXISTS {name}{force}"
+            )))
+            .await;
+    }
+}
+
+/// Drops `name` (`WITH (FORCE)`: pools that are still open lose their connections).
+async fn drop_database(admin_url: &str, name: &str) -> Result<(), sqlx::Error> {
+    let mut admin = PgConnection::connect(admin_url).await?;
+    admin
+        .execute(sqlx::AssertSqlSafe(format!(
+            "DROP DATABASE IF EXISTS {name} WITH (FORCE)"
+        )))
+        .await?;
+    Ok(())
+}
+
+/// Drops its database when the last copy of the [`TestDb`] goes away.
+#[derive(Debug)]
+struct DropGuard {
+    name: String,
+    admin_url: String,
+}
+
+impl Drop for DropGuard {
+    fn drop(&mut self) {
+        if std::thread::panicking() && std::env::var_os("KUBESEC_TEST_KEEP_DB").is_some() {
+            eprintln!(
+                "kept test database {} (KUBESEC_TEST_KEEP_DB); the next run drops it",
+                self.name
+            );
+            return;
+        }
+        let (url, name) = (self.admin_url.clone(), self.name.clone());
+        // `drop` runs inside the test's runtime, which cannot wait for another future here: a
+        // thread with a runtime of its own does the work, and the test waits for it.
+        let dropped = std::thread::spawn(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .map_err(|e| e.to_string())?;
+            runtime
+                .block_on(drop_database(&url, &name))
+                .map_err(|e| e.to_string())
+        })
+        .join();
+        match dropped {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => eprintln!("could not drop test database {}: {error}", self.name),
+            Err(_) => eprintln!("could not drop test database {}", self.name),
         }
     }
 }
 
-/// A fresh, empty database for one test.
+/// A fresh, empty database for one test. It is dropped when the last clone goes away, so keep it
+/// for as long as the test uses [`TestDb::pool`] (a pool cloned out of it does not keep it).
 #[derive(Debug, Clone)]
 pub struct TestDb {
     /// Pool connected to the test database.
     pub pool: PgPool,
     /// Connection URL of the test database.
     pub url: String,
+    _guard: Arc<DropGuard>,
+}
+
+// Nothing to do here (the guard drops the database), but with a `Drop` impl the compiler refuses
+// `let pool = db.pool;`, which would drop the database while the pool is still in use.
+impl Drop for TestDb {
+    fn drop(&mut self) {}
 }
 
 /// Creates a fresh database and runs the given migrators on it.
 pub async fn test_db(migrators: &[&Migrator]) -> TestDb {
-    let server = postgres_server().await;
+    let server = postgres().await;
     let name = format!("t_{}_{}", now_secs(), Uuid::new_v4().simple());
     let mut admin = PgConnection::connect(&server.url)
         .await
@@ -144,6 +229,11 @@ pub async fn test_db(migrators: &[&Migrator]) -> TestDb {
         .execute(sqlx::AssertSqlSafe(format!("CREATE DATABASE {name}")))
         .await
         .expect("create test database");
+    // From here on the database is dropped again, even if a migration below fails.
+    let guard = Arc::new(DropGuard {
+        name: name.clone(),
+        admin_url: server.url.clone(),
+    });
     let base = server
         .url
         .rsplit_once('/')
@@ -158,7 +248,11 @@ pub async fn test_db(migrators: &[&Migrator]) -> TestDb {
     for migrator in migrators {
         migrator.run(&pool).await.expect("run migrations");
     }
-    TestDb { pool, url }
+    TestDb {
+        pool,
+        url,
+        _guard: guard,
+    }
 }
 
 /// URL of the shared Redis test server.

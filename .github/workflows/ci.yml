@@ -136,9 +136,10 @@ jobs:
           df -h
           du -sh target
           du -sh ~/.cache/sccache 2>/dev/null || echo "no local sccache dir"
-      # Containers come from the runner's Docker daemon; tests reuse one PostgreSQL and one Redis.
+      # Containers come from the runner's Docker daemon; tests share one PostgreSQL and one Redis.
+      # The script fails the run if a test database is left, then removes the containers.
       - name: Integration tests
-        run: cargo test --workspace --all-features --locked --test '*'
+        run: scripts/test.sh --workspace --all-features --locked --test '*'
       - name: Disk after tests
         if: always()
         run: |
