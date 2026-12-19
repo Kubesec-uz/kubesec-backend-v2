@@ -127,12 +127,28 @@ the site did not answer during this work, so its source in the official reposito
 - `getRecordings`: `meetingID` (comma list), `recordID`, `state` (default published+unpublished),
   `meta_*`, `offset`, `limit` (1–100) → `recordings/recording` with `recordID`, `meetingID`,
   `published`, `state`, `playback/format` (`type` e.g. `presentation`, `podcast`; `url`).
-- Recording ready callback (create, "Recording ready callback URL"): set
-  `meta_bbb-recording-ready-url`; when processing finishes BigBlueButton POSTs
-  `application/x-www-form-urlencoded` with one field `signed_parameters`, a JWT signed **HS256 with
-  the shared secret**, payload `meeting_id` (our meeting id) and `record_id`. No `exp` or other
-  claim is documented. Answers: 2xx = done; 401 = secret does not match; 410 = the meeting was
-  deleted in the application; every other code is a transient error (BigBlueButton retries).
+- Recording ready callback ([API reference, "Recording ready callback URL"](https://docs.bigbluebutton.org/development/api/#recording-ready-callback-url);
+  repository copy `docs/docs/development/api.md` on `v4.0.x-release`, re-read 2026-12-20): set
+  `meta_bbb-recording-ready-url` on `create`. When processing finishes, BigBlueButton POSTs
+  `application/x-www-form-urlencoded` with one parameter `signed_parameters`: "a JWT … encoded using
+  the "HS256" method" whose payload has `meeting_id` ("as provided on the BigBlueButton create API
+  call") and `record_id`; "The secret used to sign the JWT message will be the shared secret of the
+  BigBlueButton API endpoint that was used to create the original meeting" (our `BBB_SECRET`). No
+  `exp` or other claim is documented. Answers in the docs' table: 2xx = done; 3xx = error; 401 =
+  "The shared secret does not match"; 410 = "a meeting/session/recording that has been deleted in
+  the application"; "All other HTTP response codes will be treated as transient errors."
+- The sender is `record-and-playback/core/scripts/post_publish/post_publish_recording_ready_callback.rb`
+  (`v4.0.x-release`): `payload = { meeting_id: external_meeting_id, record_id: meeting_id }`,
+  `JWT.encode(payload, secret)` with `secret = props[:securitySalt]` (ruby-jwt's default is HS256;
+  its header has no `typ`). It sends **one** POST and does not retry: 410 and 404 are only logged,
+  any other failure too. So the worker's recording poll (D-107) is what catches a notice we could
+  not act on (503 while `getRecordings` does not list the recording yet).
+- Callback destination policy (4.0, `record-and-playback/core/lib/recordandplayback/callback_destination.rb`):
+  the callback is sent only over the protocols in bbb-web's `fetchUrlSupportedProtocols` (default
+  `https`) and never to a host that resolves to a loopback, private, link-local or other
+  non-public address unless `fetchUrlAllowedLocalHosts` lists it; a refused callback is only
+  logged ("destination not allowed by the callback URL policy"). `KUBESEC_PUBLIC_API_URL` must
+  therefore be a public `https` address, or the BigBlueButton server must allow ours.
 
 ## HashiCorp Vault Transit (production sealer, not built)
 
@@ -203,8 +219,11 @@ order and compare with "look for". Keep real ids, tokens and keys out of the rep
 6. **Status** while people are inside: `isMeetingRunning` `true`.
 7. **End.** Look for: everybody leaves; the client's OK button leads to `<web>/live/<id>`.
 8. **Recording.** After processing, BigBlueButton POSTs to `/api/v1/live/callbacks/bbb/recording-ready`.
-   Look for: answer 204 in the server's recording logs; our lesson becomes `recording_ready` with
-   the `presentation` playback URL; the playback opens on our page. Check the JWT: header `HS256`,
-   payload exactly `meeting_id` and `record_id`.
+   Look for: answer 204 in the server's recording logs (`Recording notifier successful`; "destination
+   not allowed by the callback URL policy" means `fetchUrlSupportedProtocols` /
+   `fetchUrlAllowedLocalHosts` refuse our address); our lesson becomes `recording_ready` with the
+   `presentation` playback URL; the playback opens on our page. Check the JWT: header `HS256`,
+   payload exactly `meeting_id` and `record_id`. Then post the same body with one character of the
+   signature changed: 401, and nothing changes.
 9. **Undocumented answers to note:** `getRecordings` for a meeting without recordings, and `end`
    for a meeting that is not running (which `messageKey`?).

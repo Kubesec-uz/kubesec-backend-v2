@@ -8094,7 +8094,7 @@
         "tags": [
           "live"
         ],
-        "summary": "BigBlueButton's \"recording ready\" callback, registered on `create`. The body is verified with\nthe shared secret as the BigBlueButton documentation describes; the lesson becomes\n`recording_ready`.",
+        "summary": "BigBlueButton's \"recording ready\" callback, registered on `create`. The body is verified with\nthe shared secret (`BBB_SECRET`) as the BigBlueButton documentation describes (\"Recording ready\ncallback URL\", <https://docs.bigbluebutton.org/development/api/#recording-ready-callback-url>)\nbefore anything is looked up; the lesson becomes `recording_ready`.",
         "operationId": "bbb_recording_ready",
         "requestBody": {
           "description": "As sent by BigBlueButton",

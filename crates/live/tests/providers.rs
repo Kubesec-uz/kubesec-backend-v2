@@ -1017,7 +1017,7 @@ async fn bbb_callback_with_a_good_signature_marks_the_recording_ready() {
         bbb_calls(&mock, "getRecordings")[0].param("meetingID"),
         Some(lecture.to_string())
     );
-    // Sent again (BigBlueButton retries): still fine.
+    // Sent again (a replay, or a server re-running the script): still fine.
     let status = post_callback(&client, form(&signed(&lecture.to_string(), BBB_SECRET))).await;
     assert_eq!(status, StatusCode::NO_CONTENT);
 }
@@ -1048,6 +1048,21 @@ async fn bbb_callback_with_a_bad_signature_is_refused() {
         post_callback(&client, form(&unsigned)).await,
         StatusCode::UNAUTHORIZED
     );
+    // For a meeting that no lesson has, a call that does not verify is 401 too, not 410: it is
+    // refused before anything is looked up.
+    let stranger = Uuid::now_v7().to_string();
+    assert_eq!(
+        post_callback(&client, form(&signed(&stranger, "another-fake-secret"))).await,
+        StatusCode::UNAUTHORIZED
+    );
+    let unsigned = format!(
+        "eyJhbGciOiJub25lIiwidHlwIjoiSldUIn0.{}.",
+        base64_url(&format!(r#"{{"meeting_id":"{stranger}","record_id":"x"}}"#))
+    );
+    assert_eq!(
+        post_callback(&client, form(&unsigned)).await,
+        StatusCode::UNAUTHORIZED
+    );
     assert!(mock.seen().is_empty());
     let state: String = sqlx::query_scalar("SELECT state FROM live.lectures WHERE id = $1")
         .bind(lecture)
@@ -1066,7 +1081,7 @@ fn base64_url(text: &str) -> String {
 async fn bbb_callback_for_an_unknown_meeting_is_410_and_without_bigbluebutton_404() {
     let (_db, mock, client) = callback_app(true).await;
     let token = signed(&Uuid::now_v7().to_string(), BBB_SECRET);
-    // 410 is the answer the BigBlueButton documentation gives for stopping its retries.
+    // 410: "deleted in the application", in the documentation's table of answers.
     assert_eq!(post_callback(&client, form(&token)).await, StatusCode::GONE);
     assert!(mock.seen().is_empty());
 

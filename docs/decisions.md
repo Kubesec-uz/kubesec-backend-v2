@@ -977,7 +977,8 @@ documented: form field `signed_parameters`, a JWT HS256 with the shared secret, 
 `meeting_id` and `record_id`; no expiry is documented, so none is required (a replay only marks
 the same recording again). Anything that does not verify is 401; an unknown meeting or a server
 without BigBlueButton is 404 (the contract; an unknown meeting became 410 in D-110); when `getRecordings` does not list a published
-playback yet the answer is 503, which BigBlueButton treats as transient and retries. A notice for
+playback yet the answer is 503, which the docs call transient (the 4.0 sender does not retry,
+D-110: the worker poll below catches it). A notice for
 a lesson that is not `ended` is accepted (204) and leaves the lesson as it is. The worker also
 polls every 5 minutes (`live-recording-poll`): at most 50 lessons with recording on that ended in
 the last two days, newest first, through the provider's `recording`; YouTube has no callback, so
@@ -1011,6 +1012,10 @@ callback section of the BigBlueButton API page documents 410 as "the meeting was
 application" and every other code as transient, so a 404 would be retried without end
 (docs/providers-notes.md, D-107). — Return `ApiError::not_found("meeting")` again and drop the 410
 response from the contract.
+Corrected 2026-12-20: the sender in BigBlueButton 4.0 (`post_publish_recording_ready_callback.rb`)
+posts once and never retries; it only logs 410 and 404. 410 stays because the docs' table defines it
+for exactly this case; the "retried without end" reason was wrong. The worker's recording poll
+catches what the callback misses.
 
 ### D-111
 DECISION (2026-12-20, answer to the step 12 report) — Tests clean up after themselves. `TestDb` holds

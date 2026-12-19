@@ -25,8 +25,9 @@ struct RecordingReadyForm {
 }
 
 /// BigBlueButton's "recording ready" callback, registered on `create`. The body is verified with
-/// the shared secret as the BigBlueButton documentation describes; the lesson becomes
-/// `recording_ready`.
+/// the shared secret (`BBB_SECRET`) as the BigBlueButton documentation describes ("Recording ready
+/// callback URL", <https://docs.bigbluebutton.org/development/api/#recording-ready-callback-url>)
+/// before anything is looked up; the lesson becomes `recording_ready`.
 #[utoipa::path(
     post, path = "/api/v1/live/callbacks/bbb/recording-ready", tag = "live",
     operation_id = "bbb_recording_ready",
@@ -47,8 +48,8 @@ async fn bbb_recording_ready(
     let Some(callbacks) = live.providers().bbb_callbacks() else {
         return Err(ApiError::not_found("BigBlueButton"));
     };
-    // The form has one field, `signed_parameters`: a JWT signed with the shared secret. Anything
-    // that is not such a form does not verify either.
+    // The form has one field, `signed_parameters`: a JWT, HS256 with the shared secret. Unsigned,
+    // wrongly signed and malformed calls stop here with 401, before any lookup.
     let form: RecordingReadyForm =
         serde_urlencoded::from_str(&body).map_err(|_| ApiError::Unauthorized)?;
     let ready = callbacks
@@ -58,13 +59,13 @@ async fn bbb_recording_ready(
         .lecture_by_session(LiveProviderKind::Bbb, &ready.meeting_id)
         .await?
     else {
-        // 410 is the documented answer for a meeting the application no longer has: it ends
-        // BigBlueButton's retries, which any other status would keep going.
+        // 410 is the documented answer for a meeting the application no longer has (D-110).
         return Err(ApiError::Gone("no lesson has this meeting".to_owned()));
     };
     let provider = live.provider(LiveProviderKind::Bbb)?;
     // The notice names the recording; its playback address comes from getRecordings. Should the
-    // list not show it yet, 503 makes BigBlueButton try again later.
+    // list not show it yet, the answer is 503 (transient, as the docs say). BigBlueButton 4.0 does
+    // not send the notice again: the worker's recording poll picks the recording up (D-107).
     let Some(url) = provider.recording(&ready.meeting_id).await? else {
         return Err(ApiError::Unavailable(
             "BigBlueButton does not list the recording yet".to_owned(),

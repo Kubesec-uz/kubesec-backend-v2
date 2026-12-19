@@ -188,8 +188,12 @@ impl BbbCallbacks {
     }
 
     /// Checks `signed_parameters`: a JWT, HS256 with the shared secret, carrying `meeting_id`
-    /// and `record_id`. The documentation names no expiry or other claim, so none is required;
-    /// a replayed notice only marks the same recording ready again.
+    /// and `record_id` ("Recording ready callback URL" in the API reference,
+    /// <https://docs.bigbluebutton.org/development/api/#recording-ready-callback-url>; the sender,
+    /// `post_publish_recording_ready_callback.rb`, calls ruby-jwt's `JWT.encode(payload,
+    /// securitySalt)`). Only HS256 passes: `none` and every other algorithm are refused. The
+    /// documentation names no expiry or other claim, so none is required; a replayed notice only
+    /// marks the same recording ready again.
     pub fn verify(&self, signed_parameters: &str) -> Result<RecordingReady, CallbackRejected> {
         let key = jsonwebtoken::DecodingKey::from_secret(self.secret.expose_secret().as_bytes())
             .map_err(|_| CallbackRejected)?;
@@ -538,6 +542,68 @@ mod tests {
     fn meeting_names_fit_the_limits() {
         assert_eq!(meeting_name("x"), "KubeSec");
         assert_eq!(meeting_name(&"a".repeat(80)).len(), 64);
+    }
+
+    const SECRET: &str = "fake-shared-secret-for-tests";
+
+    fn token(header: &jsonwebtoken::Header, claims: &serde_json::Value, secret: &str) -> String {
+        let key = jsonwebtoken::EncodingKey::from_secret(secret.as_bytes()).unwrap();
+        jsonwebtoken::encode(header, claims, &key).unwrap()
+    }
+
+    fn notice() -> serde_json::Value {
+        serde_json::json!({ "meeting_id": "0193a7c2-meeting", "record_id": "fake-record-1" })
+    }
+
+    fn callbacks() -> BbbCallbacks {
+        BbbCallbacks::new(SecretString::from(SECRET))
+    }
+
+    #[test]
+    fn a_notice_signed_as_bigbluebutton_signs_it_verifies() {
+        // ruby-jwt's `JWT.encode(payload, secret)` writes `{"alg":"HS256"}` without `typ`; the
+        // documentation shows `{"typ":"JWT","alg":"HS256"}`. Both pass.
+        let mut ruby = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+        ruby.typ = None;
+        let documented = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+        for header in [ruby, documented] {
+            let ready = callbacks()
+                .verify(&token(&header, &notice(), SECRET))
+                .unwrap();
+            assert_eq!(ready.meeting_id, "0193a7c2-meeting");
+            assert_eq!(ready.record_id, "fake-record-1");
+        }
+    }
+
+    #[test]
+    fn anything_else_is_refused() {
+        let hs256 = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS256);
+        let good = token(&hs256, &notice(), SECRET);
+        let refused = |signed: &str| callbacks().verify(signed).is_err();
+        // Another secret, another HMAC algorithm with the right secret, and no signature at all.
+        assert!(refused(&token(&hs256, &notice(), "another-secret")));
+        let hs512 = jsonwebtoken::Header::new(jsonwebtoken::Algorithm::HS512);
+        assert!(refused(&token(&hs512, &notice(), SECRET)));
+        let (head, rest) = good.split_once('.').unwrap();
+        let (payload, _signature) = rest.split_once('.').unwrap();
+        assert!(refused(&format!("{head}.{payload}.")));
+        assert!(refused(&format!("eyJhbGciOiJub25lIn0.{payload}.")));
+        // The signature of one notice on another payload.
+        let other = token(
+            &hs256,
+            &serde_json::json!({ "meeting_id": "another-meeting", "record_id": "r" }),
+            SECRET,
+        );
+        let other_payload = other.split('.').nth(1).unwrap();
+        let signature = good.rsplit('.').next().unwrap();
+        assert!(refused(&format!("{head}.{other_payload}.{signature}")));
+        // A missing claim, a meeting id that is not one of ours, and no token.
+        let no_meeting = serde_json::json!({ "record_id": "r" });
+        assert!(refused(&token(&hs256, &no_meeting, SECRET)));
+        let odd = serde_json::json!({ "meeting_id": "../x y", "record_id": "r" });
+        assert!(refused(&token(&hs256, &odd, SECRET)));
+        assert!(refused(""));
+        assert!(refused("not-a-jwt"));
     }
 
     #[test]
