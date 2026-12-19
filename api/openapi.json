@@ -13244,6 +13244,13 @@
             "format": "uuid",
             "description": "The course (for a lesson: its course)."
           },
+          "courseSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The course's slug, for links (`/learn/<courseSlug>`); `null` if the course was deleted."
+          },
           "courseTitle": {
             "type": [
               "string",
@@ -13266,6 +13273,13 @@
               "null"
             ],
             "description": "For a lesson: `video`, `text`, `lab` or `quiz`."
+          },
+          "lessonSlug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a lesson: its slug (`/learn/<courseSlug>/<lessonSlug>`); `null` for a course, or if the\nlesson was deleted."
           },
           "title": {
             "type": [

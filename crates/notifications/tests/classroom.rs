@@ -239,10 +239,12 @@ async fn the_deadline_job_events_become_reminders_for_unfinished_students() {
 
     let courses = Course(CourseInfo {
         id: course,
+        slug: "kurs".to_owned(),
         title: "[KURS]".to_owned(),
         published: true,
         lessons: vec![LessonInfo {
             id: lesson,
+            slug: "dars-1".to_owned(),
             title: "[DARS 1]".to_owned(),
             kind: "video".to_owned(),
         }],

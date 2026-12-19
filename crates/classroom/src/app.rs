@@ -80,6 +80,8 @@ impl DomainEvent for DeadlineSoon {
 pub struct LessonInfo {
     /// Lesson id.
     pub id: Uuid,
+    /// URL slug within its course.
+    pub slug: String,
     /// Title.
     pub title: String,
     /// `video`, `text`, `lab` or `quiz`.
@@ -91,6 +93,8 @@ pub struct LessonInfo {
 pub struct CourseInfo {
     /// Course id.
     pub id: Uuid,
+    /// URL slug.
+    pub slug: String,
     /// Title.
     pub title: String,
     /// Whether learners can see it (only published courses can be assigned).

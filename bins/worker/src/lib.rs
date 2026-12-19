@@ -120,12 +120,14 @@ impl classroom::app::CourseDirectory for CatalogCourses {
             if let Some(course) = self.0.course_by_id(*id).await? {
                 out.push(classroom::app::CourseInfo {
                     id: course.id,
+                    slug: course.slug.clone(),
                     title: course.title.clone(),
                     published: course.is_published(),
                     lessons: course
                         .lessons()
                         .map(|(_, l)| classroom::app::LessonInfo {
                             id: l.id,
+                            slug: l.slug.clone(),
                             title: l.title.clone(),
                             kind: l.kind.as_str().to_owned(),
                         })

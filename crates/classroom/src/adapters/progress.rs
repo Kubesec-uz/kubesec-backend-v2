@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::db::AssignmentRow;
 use super::http::AssignmentTarget;
-use crate::app::{Completions, CourseDirectory, CourseInfo};
+use crate::app::{Completions, CourseDirectory, CourseInfo, LessonInfo};
 use crate::domain::TargetKind;
 
 /// Titles and lessons of the courses that assignments point at.
@@ -62,6 +62,11 @@ impl Targets {
 
     /// The lesson kind, for lesson targets.
     pub fn lesson_kind(&self, a: &AssignmentRow) -> Option<String> {
+        self.lesson(a).map(|l| l.kind.clone())
+    }
+
+    /// The lesson of a lesson target, if its course still has it.
+    fn lesson(&self, a: &AssignmentRow) -> Option<&LessonInfo> {
         if a.kind().ok() != Some(TargetKind::Lesson) {
             return None;
         }
@@ -70,7 +75,6 @@ impl Targets {
             .lessons
             .iter()
             .find(|l| l.id == a.target_id)
-            .map(|l| l.kind.clone())
     }
 
     /// The target as the API shows it.
@@ -86,6 +90,8 @@ impl Targets {
                 TargetKind::Course => None,
             },
             lesson_kind: self.lesson_kind(a),
+            course_slug: self.courses.get(&a.course_id).map(|c| c.slug.clone()),
+            lesson_slug: self.lesson(a).map(|l| l.slug.clone()),
         })
     }
 }

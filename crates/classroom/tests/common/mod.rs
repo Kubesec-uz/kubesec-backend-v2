@@ -118,26 +118,29 @@ pub async fn setup() -> Ctx {
         Uuid::now_v7(),
         Uuid::now_v7(),
     );
-    let lesson = |id, title: &str, kind: &str| LessonInfo {
+    let lesson = |id, slug: &str, title: &str, kind: &str| LessonInfo {
         id,
+        slug: slug.to_owned(),
         title: title.to_owned(),
         kind: kind.to_owned(),
     };
     *courses.0.lock().unwrap() = vec![
         CourseInfo {
             id: c1,
+            slug: "kurs-1".to_owned(),
             title: "[KURS 1]".to_owned(),
             published: true,
             lessons: vec![
-                lesson(l1, "[DARS 1]", "video"),
-                lesson(l2, "[LAB 2]", "lab"),
+                lesson(l1, "dars-1", "[DARS 1]", "video"),
+                lesson(l2, "lab-2", "[LAB 2]", "lab"),
             ],
         },
         CourseInfo {
             id: c2,
+            slug: "kurs-2".to_owned(),
             title: "[KURS 2]".to_owned(),
             published: false,
-            lessons: vec![lesson(l3, "[DARS 3]", "text")],
+            lessons: vec![lesson(l3, "dars-3", "[DARS 3]", "text")],
         },
     ];
     let issuer = TestIssuer::default();

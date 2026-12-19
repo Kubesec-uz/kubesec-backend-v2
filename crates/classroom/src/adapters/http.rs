@@ -820,6 +820,11 @@ pub struct AssignmentTarget {
     pub course_title: Option<String>,
     /// For a lesson: `video`, `text`, `lab` or `quiz`.
     pub lesson_kind: Option<String>,
+    /// The course's slug, for links (`/learn/<courseSlug>`); `null` if the course was deleted.
+    pub course_slug: Option<String>,
+    /// For a lesson: its slug (`/learn/<courseSlug>/<lessonSlug>`); `null` for a course, or if the
+    /// lesson was deleted.
+    pub lesson_slug: Option<String>,
 }
 
 /// An assignment of a class.

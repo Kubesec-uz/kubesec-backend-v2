@@ -33,6 +33,8 @@ async fn teachers_assign_courses_and_lessons_with_checks() {
     assert_eq!(lesson.json["target"]["courseTitle"], "[KURS 1]");
     assert_eq!(lesson.json["target"]["lessonKind"], "video");
     assert_eq!(lesson.json["target"]["courseId"], ctx.c1.to_string());
+    assert_eq!(lesson.json["target"]["courseSlug"], "kurs-1");
+    assert_eq!(lesson.json["target"]["lessonSlug"], "dars-1");
     assert_eq!(lesson.json["allowLate"], true);
     assert_eq!(lesson.json["completedCount"], 0);
     assert_eq!(lesson.json["myStatus"], Value::Null);
@@ -41,6 +43,8 @@ async fn teachers_assign_courses_and_lessons_with_checks() {
     assert_eq!(course.status, StatusCode::CREATED);
     assert_eq!(course.json["target"]["title"], "[KURS 1]");
     assert_eq!(course.json["target"]["lessonKind"], Value::Null);
+    assert_eq!(course.json["target"]["courseSlug"], "kurs-1");
+    assert_eq!(course.json["target"]["lessonSlug"], Value::Null);
     assert_eq!(course.json["dueAt"], Value::Null);
 
     assert_eq!(
