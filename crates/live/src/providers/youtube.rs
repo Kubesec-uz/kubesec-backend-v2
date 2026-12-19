@@ -1,0 +1,1119 @@
+//! YouTube Live over the YouTube Data API v3, on one channel that belongs to the platform.
+//!
+//! - The channel is connected once by an administrator ([`YoutubeAccount`], OAuth 2.0 for web
+//!   server applications with offline access). Its refresh token is stored sealed in
+//!   `live.provider_accounts`; access tokens live only in memory.
+//! - [`YoutubeProvider::create`] makes the lesson's broadcast (so the link exists before the
+//!   lesson) and its own stream, binds them and stores the stream key sealed in
+//!   `live.stream_keys`. Monitor stream off, so going on air is one transition to `live`;
+//!   ending is the transition to `complete` (or deleting a broadcast that never went on air).
+//! - Viewers watch the embedded player on our page. YouTube itself cannot enforce our `class` or
+//!   `signed_in` rule: such broadcasts are `unlisted`, which anyone with the link can watch
+//!   (docs/decisions.md D-102).
+//!
+//! Facts and links: `docs/providers-notes.md`.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use platform::config::{ConfigError, var};
+use platform::sealer::{Sealed, SecretSealer};
+use redis::AsyncCommands;
+use reqwest::{Method, StatusCode};
+use secrecy::{ExposeSecret, SecretString};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use sqlx::{PgConnection, PgPool};
+use time::OffsetDateTime;
+use uuid::Uuid;
+
+use super::{http_client, plain_id, truncate, unavailable};
+use crate::domain::LiveAccess;
+use crate::provider::{
+    Ingest, Join, JoinKind, LiveProvider, LiveProviderError, Participant, SessionRequest,
+    SessionStatus,
+};
+
+/// The one scope asked for: every call used here accepts it.
+pub const SCOPE: &str = "https://www.googleapis.com/auth/youtube";
+/// Sealing context of the channel's refresh token.
+const ACCOUNT_CONTEXT: &str = "live.provider_accounts:youtube";
+/// How long an authorization address (its `state`) stays valid.
+const STATE_TTL_SECS: u64 = 600;
+/// Embedded player of a video; a broadcast's id is its video's id.
+const EMBED: &str = "https://www.youtube.com/embed/";
+/// An access token is renewed this long before Google says it expires.
+const TOKEN_MARGIN: Duration = Duration::from_secs(60);
+
+/// Google's addresses. [`Default`] is production; tests point them at a local server.
+#[derive(Debug, Clone)]
+pub struct GoogleEndpoints {
+    /// OAuth authorization page.
+    pub authorize: String,
+    /// OAuth token endpoint (code exchange and refresh).
+    pub token: String,
+    /// OAuth revocation endpoint.
+    pub revoke: String,
+    /// YouTube Data API v3 base, without a trailing slash.
+    pub api: String,
+}
+
+impl Default for GoogleEndpoints {
+    fn default() -> Self {
+        Self {
+            authorize: "https://accounts.google.com/o/oauth2/v2/auth".to_owned(),
+            token: "https://oauth2.googleapis.com/token".to_owned(),
+            revoke: "https://oauth2.googleapis.com/revoke".to_owned(),
+            api: "https://youtube.googleapis.com/youtube/v3".to_owned(),
+        }
+    }
+}
+
+/// The platform's OAuth client (a "Web application" client of its Google Cloud project).
+#[derive(Clone)]
+pub struct YoutubeConfig {
+    /// `YOUTUBE_CLIENT_ID`.
+    pub client_id: String,
+    /// `YOUTUBE_CLIENT_SECRET`.
+    pub client_secret: SecretString,
+    /// Where Google sends the administrator back: the admin app's `/live/youtube/callback`. It
+    /// must be registered on the client exactly (scheme, host, port, path, no trailing slash).
+    pub redirect_uri: String,
+    /// Google's addresses.
+    pub endpoints: GoogleEndpoints,
+}
+
+impl std::fmt::Debug for YoutubeConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("YoutubeConfig")
+            .field("client_id", &self.client_id)
+            .field("redirect_uri", &self.redirect_uri)
+            .field("endpoints", &self.endpoints)
+            .finish_non_exhaustive()
+    }
+}
+
+impl YoutubeConfig {
+    /// From `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`: `None` when both are empty (YouTube
+    /// is then disabled), an error when only one is set. The redirect address is
+    /// `<KUBESEC_ADMIN_URL>/live/youtube/callback` (default `http://localhost:3001`).
+    pub fn from_env() -> Result<Option<Self>, ConfigError> {
+        let id = var("YOUTUBE_CLIENT_ID")?;
+        let secret = var("YOUTUBE_CLIENT_SECRET")?;
+        let (client_id, client_secret) = match (id, secret) {
+            (None, None) => return Ok(None),
+            (Some(id), Some(secret)) => (id, SecretString::from(secret)),
+            (Some(_), None) => return Err(ConfigError::Missing("YOUTUBE_CLIENT_SECRET".into())),
+            (None, Some(_)) => return Err(ConfigError::Missing("YOUTUBE_CLIENT_ID".into())),
+        };
+        let admin = var("KUBESEC_ADMIN_URL")?.unwrap_or_else(|| "http://localhost:3001".into());
+        Ok(Some(Self {
+            client_id,
+            client_secret,
+            redirect_uri: format!("{}/live/youtube/callback", admin.trim_end_matches('/')),
+            endpoints: GoogleEndpoints::default(),
+        }))
+    }
+}
+
+/// The YouTube adapter: the provider and the channel's administration share one of these.
+struct Shared {
+    http: reqwest::Client,
+    config: YoutubeConfig,
+    pool: PgPool,
+    sealer: Arc<dyn SecretSealer>,
+    token: Mutex<Option<AccessToken>>,
+}
+
+struct AccessToken {
+    value: SecretString,
+    renew_at: Instant,
+}
+
+/// Builds the provider and the administration of its channel.
+pub fn youtube(
+    config: YoutubeConfig,
+    pool: PgPool,
+    sealer: Arc<dyn SecretSealer>,
+    redis: redis::aio::ConnectionManager,
+    redis_prefix: &str,
+) -> anyhow::Result<(YoutubeProvider, YoutubeAccount)> {
+    let shared = Arc::new(Shared {
+        http: http_client()?,
+        config,
+        pool,
+        sealer,
+        token: Mutex::new(None),
+    });
+    Ok((
+        YoutubeProvider {
+            shared: shared.clone(),
+        },
+        YoutubeAccount {
+            shared,
+            redis,
+            prefix: redis_prefix.to_owned(),
+        },
+    ))
+}
+
+/// Answer of Google's token endpoint.
+#[derive(Deserialize)]
+struct TokenResponse {
+    access_token: String,
+    expires_in: Option<u64>,
+    refresh_token: Option<String>,
+    scope: Option<String>,
+}
+
+/// Error answer of the token endpoint (RFC 6749 §5.2).
+#[derive(Deserialize)]
+struct TokenErrorResponse {
+    error: String,
+}
+
+enum TokenError {
+    /// Google refused the grant (`invalid_grant` and the like).
+    Refused(String),
+    Unavailable(anyhow::Error),
+}
+
+impl Shared {
+    fn cached_token(&self) -> Option<SecretString> {
+        let token = self.token.lock().ok()?;
+        token
+            .as_ref()
+            .filter(|token| Instant::now() < token.renew_at)
+            .map(|token| token.value.clone())
+    }
+
+    fn remember(&self, value: &str, expires_in: Option<u64>) {
+        let lifetime = Duration::from_secs(expires_in.unwrap_or(0)).saturating_sub(TOKEN_MARGIN);
+        if let Ok(mut token) = self.token.lock() {
+            *token = Some(AccessToken {
+                value: SecretString::from(value.to_owned()),
+                renew_at: Instant::now() + lifetime,
+            });
+        }
+    }
+
+    fn forget_token(&self) {
+        if let Ok(mut token) = self.token.lock() {
+            *token = None;
+        }
+    }
+
+    async fn token_request(&self, form: &[(&str, &str)]) -> Result<TokenResponse, TokenError> {
+        let response = self
+            .http
+            .post(&self.config.endpoints.token)
+            .form(form)
+            .send()
+            .await
+            .map_err(|e| TokenError::Unavailable(e.into()))?;
+        let status = response.status();
+        let body = response
+            .bytes()
+            .await
+            .map_err(|e| TokenError::Unavailable(e.into()))?;
+        if status.is_success() {
+            return serde_json::from_slice(&body).map_err(|e| TokenError::Unavailable(e.into()));
+        }
+        if status.is_client_error() {
+            let code = serde_json::from_slice::<TokenErrorResponse>(&body)
+                .map(|e| e.error)
+                .unwrap_or_else(|_| status.as_str().to_owned());
+            return Err(TokenError::Refused(code));
+        }
+        Err(TokenError::Unavailable(anyhow::anyhow!(
+            "Google's token endpoint answered {status}"
+        )))
+    }
+
+    /// The channel's refresh token, opened; `None` when no channel is connected.
+    async fn refresh_token(&self) -> anyhow::Result<Option<SecretString>> {
+        let sealed: Option<String> = sqlx::query_scalar(
+            "SELECT refresh_token_sealed FROM live.provider_accounts WHERE provider = 'youtube'",
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        match sealed {
+            None => Ok(None),
+            Some(sealed) => Ok(Some(
+                self.sealer.open(&Sealed(sealed), ACCOUNT_CONTEXT).await?,
+            )),
+        }
+    }
+
+    /// A valid access token of the channel, refreshed when needed.
+    async fn access_token(&self) -> Result<SecretString, LiveProviderError> {
+        if let Some(token) = self.cached_token() {
+            return Ok(token);
+        }
+        let Some(refresh) = self.refresh_token().await.map_err(unavailable)? else {
+            return Err(LiveProviderError::Rejected(
+                "no YouTube channel is connected: an administrator connects it on the admin live \
+                 page"
+                    .to_owned(),
+            ));
+        };
+        let form = [
+            ("client_id", self.config.client_id.as_str()),
+            ("client_secret", self.config.client_secret.expose_secret()),
+            ("grant_type", "refresh_token"),
+            ("refresh_token", refresh.expose_secret()),
+        ];
+        match self.token_request(&form).await {
+            Ok(grant) => {
+                self.remember(&grant.access_token, grant.expires_in);
+                Ok(SecretString::from(grant.access_token))
+            }
+            Err(TokenError::Refused(code)) => Err(LiveProviderError::Rejected(format!(
+                "Google no longer accepts the YouTube channel's authorization ({code}): an \
+                 administrator must connect the channel again"
+            ))),
+            Err(TokenError::Unavailable(error)) => Err(unavailable(error)),
+        }
+    }
+
+    /// One call to the Data API with the channel's token; `None` for an empty answer (204). A
+    /// 401 renews the token once.
+    async fn api(
+        &self,
+        method: Method,
+        path: &str,
+        query: &[(&str, &str)],
+        body: Option<&Value>,
+    ) -> Result<Option<Value>, LiveProviderError> {
+        let url = format!("{}{path}", self.config.endpoints.api);
+        for attempt in 0..2 {
+            let token = self.access_token().await?;
+            let mut request = self
+                .http
+                .request(method.clone(), &url)
+                .query(query)
+                .bearer_auth(token.expose_secret());
+            if let Some(body) = body {
+                request = request.json(body);
+            }
+            let response = request.send().await.map_err(unavailable)?;
+            let status = response.status();
+            if status == StatusCode::UNAUTHORIZED && attempt == 0 {
+                self.forget_token();
+                continue;
+            }
+            if status == StatusCode::NO_CONTENT {
+                return Ok(None);
+            }
+            let text = response.text().await.map_err(unavailable)?;
+            if status.is_success() {
+                if text.trim().is_empty() {
+                    return Ok(None);
+                }
+                return serde_json::from_str(&text).map(Some).map_err(unavailable);
+            }
+            return Err(api_error(path, status, &text));
+        }
+        Err(unavailable(anyhow::anyhow!(
+            "YouTube refused a freshly renewed access token"
+        )))
+    }
+
+    async fn broadcast(&self, id: &str) -> Result<Broadcast, LiveProviderError> {
+        if !plain_id(id) {
+            return Err(LiveProviderError::NotFound);
+        }
+        let list = self
+            .api(
+                Method::GET,
+                "/liveBroadcasts",
+                &[("id", id), ("part", "id,status,contentDetails")],
+                None,
+            )
+            .await?;
+        first_item(list)
+    }
+
+    async fn stream(&self, id: &str) -> Result<Stream, LiveProviderError> {
+        let list = self
+            .api(
+                Method::GET,
+                "/liveStreams",
+                &[("id", id), ("part", "id,cdn,status")],
+                None,
+            )
+            .await?;
+        first_item(list)
+    }
+
+    /// A new stream for `lecture` (not reusable: it serves this one broadcast).
+    async fn insert_stream(&self, lecture: Uuid) -> Result<Stream, LiveProviderError> {
+        let body = json!({
+            "snippet": { "title": format!("KubeSec {lecture}") },
+            "cdn": { "ingestionType": "rtmp", "resolution": "variable", "frameRate": "variable" },
+            "contentDetails": { "isReusable": false },
+        });
+        let stream = self
+            .api(
+                Method::POST,
+                "/liveStreams",
+                &[("part", "id,snippet,cdn,contentDetails,status")],
+                Some(&body),
+            )
+            .await?;
+        parse(stream)
+    }
+
+    async fn bind(&self, broadcast: &str, stream: &str) -> Result<(), LiveProviderError> {
+        self.api(
+            Method::POST,
+            "/liveBroadcasts/bind",
+            &[
+                ("id", broadcast),
+                ("streamId", stream),
+                ("part", "id,contentDetails"),
+            ],
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn transition(&self, broadcast: &str, to: &str) -> Result<(), LiveProviderError> {
+        self.api(
+            Method::POST,
+            "/liveBroadcasts/transition",
+            &[
+                ("id", broadcast),
+                ("broadcastStatus", to),
+                ("part", "id,status"),
+            ],
+            None,
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn delete(&self, path: &str, id: &str) -> Result<(), LiveProviderError> {
+        match self.api(Method::DELETE, path, &[("id", id)], None).await {
+            Ok(_) | Err(LiveProviderError::NotFound) => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
+    async fn stored_stream(&self, session: &str) -> Result<StoredStream, LiveProviderError> {
+        let row: Option<(Uuid, String, String, Option<String>, String)> = sqlx::query_as(
+            "SELECT lecture_id, provider_stream_id, server_url, backup_server_url,
+                    stream_key_sealed
+             FROM live.stream_keys WHERE provider = 'youtube' AND provider_session_id = $1",
+        )
+        .bind(session)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(unavailable)?;
+        let (lecture, stream_id, server_url, backup_server_url, sealed) =
+            row.ok_or(LiveProviderError::NotFound)?;
+        Ok(StoredStream {
+            lecture,
+            stream_id,
+            server_url,
+            backup_server_url,
+            sealed: Sealed(sealed),
+        })
+    }
+
+    async fn open_ingest(&self, stored: &StoredStream) -> Result<Ingest, LiveProviderError> {
+        let stream_key = self
+            .sealer
+            .open(&stored.sealed, &stream_context(stored.lecture))
+            .await
+            .map_err(unavailable)?;
+        Ok(Ingest {
+            server_url: stored.server_url.clone(),
+            backup_server_url: stored.backup_server_url.clone(),
+            stream_key,
+        })
+    }
+}
+
+struct StoredStream {
+    lecture: Uuid,
+    stream_id: String,
+    server_url: String,
+    backup_server_url: Option<String>,
+    sealed: Sealed,
+}
+
+fn stream_context(lecture: Uuid) -> String {
+    format!("live.stream_keys:{lecture}")
+}
+
+/// An unsuccessful answer of the Data API. The method pages document the statuses and reasons
+/// but not the shape of the body, so the reason is read only when the body has the usual Google
+/// shape (`error.errors[0].reason`).
+fn api_error(path: &str, status: StatusCode, body: &str) -> LiveProviderError {
+    let reason = serde_json::from_str::<Value>(body).ok().and_then(|v| {
+        v.pointer("/error/errors/0/reason")
+            .and_then(Value::as_str)
+            .map(str::to_owned)
+    });
+    let what = match &reason {
+        Some(reason) => format!("{} {reason}", status.as_u16()),
+        None => status.as_u16().to_string(),
+    };
+    match status {
+        StatusCode::NOT_FOUND => LiveProviderError::NotFound,
+        s if s.is_server_error() || s == StatusCode::TOO_MANY_REQUESTS => {
+            unavailable(anyhow::anyhow!("YouTube answered {what} to {path}"))
+        }
+        _ => LiveProviderError::Rejected(format!("YouTube refused {path} ({what})")),
+    }
+}
+
+fn parse<T: serde::de::DeserializeOwned>(value: Option<Value>) -> Result<T, LiveProviderError> {
+    let value = value.ok_or_else(|| unavailable(anyhow::anyhow!("YouTube sent no body")))?;
+    serde_json::from_value(value).map_err(unavailable)
+}
+
+fn first_item<T: serde::de::DeserializeOwned>(list: Option<Value>) -> Result<T, LiveProviderError> {
+    let list: List<T> = parse(list)?;
+    list.items
+        .into_iter()
+        .next()
+        .ok_or(LiveProviderError::NotFound)
+}
+
+#[derive(Deserialize)]
+struct List<T> {
+    #[serde(default = "Vec::new")]
+    items: Vec<T>,
+}
+
+#[derive(Deserialize)]
+struct Broadcast {
+    id: String,
+    #[serde(default)]
+    status: BroadcastStatus,
+    #[serde(default, rename = "contentDetails")]
+    content_details: BroadcastDetails,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct BroadcastStatus {
+    #[serde(default)]
+    life_cycle_status: String,
+    #[serde(default)]
+    recording_status: String,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct BroadcastDetails {
+    bound_stream_id: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Stream {
+    id: String,
+    #[serde(default)]
+    cdn: Cdn,
+    #[serde(default)]
+    status: StreamStatus,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct Cdn {
+    #[serde(default)]
+    ingestion_info: IngestionInfo,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct IngestionInfo {
+    stream_name: Option<String>,
+    ingestion_address: Option<String>,
+    backup_ingestion_address: Option<String>,
+    rtmps_ingestion_address: Option<String>,
+    rtmps_backup_ingestion_address: Option<String>,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StreamStatus {
+    #[serde(default)]
+    stream_status: String,
+}
+
+impl Stream {
+    /// Server, backup server (RTMPS when YouTube offers it) and the key.
+    fn ingest(&self) -> Result<(String, Option<String>, SecretString), LiveProviderError> {
+        let info = &self.cdn.ingestion_info;
+        let server = info
+            .rtmps_ingestion_address
+            .clone()
+            .or_else(|| info.ingestion_address.clone());
+        let backup = info
+            .rtmps_backup_ingestion_address
+            .clone()
+            .or_else(|| info.backup_ingestion_address.clone());
+        match (server, &info.stream_name) {
+            (Some(server), Some(key)) => Ok((server, backup, SecretString::from(key.clone()))),
+            _ => Err(unavailable(anyhow::anyhow!(
+                "YouTube sent a stream without ingestion info"
+            ))),
+        }
+    }
+}
+
+/// Broadcast privacy for our access rule (D-102): `unlisted` is visible to anyone with the link,
+/// `private` only to invited Google accounts, which our viewers are not.
+fn privacy(access: LiveAccess) -> &'static str {
+    match access {
+        LiveAccess::Public => "public",
+        LiveAccess::SignedIn | LiveAccess::Class => "unlisted",
+    }
+}
+
+/// The broadcast's snippet: YouTube refuses a start time in the past, so a lesson planned for now
+/// is scheduled a minute ahead.
+fn snippet(request: &SessionRequest) -> Value {
+    let earliest = OffsetDateTime::now_utc() + time::Duration::minutes(1);
+    let start = request.starts_at.max(earliest);
+    let end = start + time::Duration::minutes(i64::from(request.duration_min.max(1)));
+    json!({
+        "title": truncate(&request.title, 100),
+        "description": truncate(request.description.as_deref().unwrap_or(""), 5000),
+        "scheduledStartTime": platform::time_fmt::rfc3339(start),
+        "scheduledEndTime": platform::time_fmt::rfc3339(end),
+    })
+}
+
+/// Settings of the broadcast's content (D-101).
+fn content_details(record: bool) -> Value {
+    json!({
+        "monitorStream": { "enableMonitorStream": false },
+        "enableEmbed": true,
+        "enableDvr": true,
+        "recordFromStart": record,
+        "enableAutoStart": false,
+        "enableAutoStop": false,
+        "latencyPreference": "low",
+    })
+}
+
+/// The YouTube [`LiveProvider`].
+#[derive(Clone)]
+pub struct YoutubeProvider {
+    shared: Arc<Shared>,
+}
+
+impl std::fmt::Debug for YoutubeProvider {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("YoutubeProvider")
+            .field("config", &self.shared.config)
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl LiveProvider for YoutubeProvider {
+    async fn create(&self, request: &SessionRequest) -> Result<String, LiveProviderError> {
+        let shared = &self.shared;
+        let existing: Option<String> = sqlx::query_scalar(
+            "SELECT provider_session_id FROM live.stream_keys WHERE lecture_id = $1",
+        )
+        .bind(request.lecture)
+        .fetch_optional(&shared.pool)
+        .await
+        .map_err(unavailable)?;
+        if let Some(session) = existing {
+            return Ok(session);
+        }
+        let body = json!({
+            "snippet": snippet(request),
+            "status": { "privacyStatus": privacy(request.access), "selfDeclaredMadeForKids": false },
+            "contentDetails": content_details(request.record),
+        });
+        let broadcast: Broadcast = parse(
+            shared
+                .api(
+                    Method::POST,
+                    "/liveBroadcasts",
+                    &[("part", "id,snippet,status,contentDetails")],
+                    Some(&body),
+                )
+                .await?,
+        )?;
+        let stream = shared.insert_stream(request.lecture).await?;
+        shared.bind(&broadcast.id, &stream.id).await?;
+        let (server_url, backup_server_url, key) = stream.ingest()?;
+        let sealed = shared
+            .sealer
+            .seal(&key, &stream_context(request.lecture))
+            .await
+            .map_err(unavailable)?;
+        sqlx::query(
+            "INSERT INTO live.stream_keys
+               (lecture_id, provider, provider_session_id, provider_stream_id, server_url,
+                backup_server_url, stream_key_sealed)
+             VALUES ($1, 'youtube', $2, $3, $4, $5, $6)",
+        )
+        .bind(request.lecture)
+        .bind(&broadcast.id)
+        .bind(&stream.id)
+        .bind(&server_url)
+        .bind(&backup_server_url)
+        .bind(&sealed.0)
+        .execute(&shared.pool)
+        .await
+        .map_err(unavailable)?;
+        tracing::info!(lecture = %request.lecture, broadcast = %broadcast.id, "YouTube broadcast created");
+        Ok(broadcast.id)
+    }
+
+    async fn update(
+        &self,
+        session: &str,
+        request: &SessionRequest,
+    ) -> Result<(), LiveProviderError> {
+        if !plain_id(session) {
+            return Err(LiveProviderError::NotFound);
+        }
+        let body = json!({
+            "id": session,
+            "snippet": snippet(request),
+            "status": { "privacyStatus": privacy(request.access) },
+            "contentDetails": content_details(request.record),
+        });
+        self.shared
+            .api(
+                Method::PUT,
+                "/liveBroadcasts",
+                &[("part", "id,snippet,status,contentDetails")],
+                Some(&body),
+            )
+            .await?;
+        Ok(())
+    }
+
+    async fn start(&self, session: &str) -> Result<(), LiveProviderError> {
+        let shared = &self.shared;
+        let broadcast = shared.broadcast(session).await?;
+        match broadcast.status.life_cycle_status.as_str() {
+            "live" | "liveStarting" => return Ok(()),
+            "complete" | "revoked" => {
+                return Err(LiveProviderError::Rejected(
+                    "the YouTube broadcast is already over".to_owned(),
+                ));
+            }
+            _ => {}
+        }
+        let stream_id = match broadcast.content_details.bound_stream_id {
+            Some(id) => id,
+            None => shared.stored_stream(session).await?.stream_id,
+        };
+        let stream = shared.stream(&stream_id).await?;
+        if stream.status.stream_status != "active" {
+            return Err(LiveProviderError::Rejected(
+                "YouTube is not receiving the stream yet: start streaming from OBS, then go on air"
+                    .to_owned(),
+            ));
+        }
+        shared.transition(session, "live").await
+    }
+
+    async fn end(&self, session: &str) -> Result<(), LiveProviderError> {
+        let shared = &self.shared;
+        let broadcast = shared.broadcast(session).await?;
+        match broadcast.status.life_cycle_status.as_str() {
+            "complete" | "revoked" => Ok(()),
+            // Never on air (the lesson is cancelled): remove it from the channel's schedule.
+            "created" | "ready" => {
+                shared.delete("/liveBroadcasts", session).await?;
+                if let Ok(stored) = shared.stored_stream(session).await {
+                    shared.delete("/liveStreams", &stored.stream_id).await?;
+                }
+                Ok(())
+            }
+            _ => shared.transition(session, "complete").await,
+        }
+    }
+
+    async fn join(
+        &self,
+        session: &str,
+        _participant: &Participant,
+    ) -> Result<Join, LiveProviderError> {
+        if !plain_id(session) {
+            return Err(LiveProviderError::NotFound);
+        }
+        Ok(Join {
+            kind: JoinKind::Embed,
+            url: format!("{EMBED}{session}"),
+        })
+    }
+
+    async fn status(&self, session: &str) -> Result<SessionStatus, LiveProviderError> {
+        let broadcast = self.shared.broadcast(session).await?;
+        Ok(match broadcast.status.life_cycle_status.as_str() {
+            "live" | "liveStarting" => SessionStatus::Live,
+            "complete" | "revoked" => SessionStatus::Ended,
+            _ => SessionStatus::Created,
+        })
+    }
+
+    async fn recording(&self, session: &str) -> Result<Option<String>, LiveProviderError> {
+        let broadcast = self.shared.broadcast(session).await?;
+        let done = broadcast.status.life_cycle_status == "complete"
+            && broadcast.status.recording_status == "recorded";
+        Ok(done.then(|| format!("{EMBED}{}", broadcast.id)))
+    }
+
+    async fn ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
+        let stored = self.shared.stored_stream(session).await?;
+        Ok(Some(self.shared.open_ingest(&stored).await?))
+    }
+
+    async fn rotate_ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
+        let shared = &self.shared;
+        let stored = shared.stored_stream(session).await?;
+        let broadcast = shared.broadcast(session).await?;
+        if !matches!(
+            broadcast.status.life_cycle_status.as_str(),
+            "created" | "ready"
+        ) {
+            return Err(LiveProviderError::Rejected(
+                "the stream key can be replaced only before the lesson goes on air".to_owned(),
+            ));
+        }
+        let stream = shared.insert_stream(stored.lecture).await?;
+        shared.bind(session, &stream.id).await?;
+        let (server_url, backup_server_url, key) = stream.ingest()?;
+        let sealed = shared
+            .sealer
+            .seal(&key, &stream_context(stored.lecture))
+            .await
+            .map_err(unavailable)?;
+        sqlx::query(
+            "UPDATE live.stream_keys
+             SET provider_stream_id = $2, server_url = $3, backup_server_url = $4,
+                 stream_key_sealed = $5, rotated_at = now()
+             WHERE lecture_id = $1",
+        )
+        .bind(stored.lecture)
+        .bind(&stream.id)
+        .bind(&server_url)
+        .bind(&backup_server_url)
+        .bind(&sealed.0)
+        .execute(&shared.pool)
+        .await
+        .map_err(unavailable)?;
+        // The old stream is no longer bound, so nothing sent to it reaches viewers; deleting it
+        // also retires its key.
+        if let Err(error) = shared.delete("/liveStreams", &stored.stream_id).await {
+            tracing::warn!(error = %error, lecture = %stored.lecture, "the replaced YouTube stream was not deleted");
+        }
+        Ok(Some(Ingest {
+            server_url,
+            backup_server_url,
+            stream_key: key,
+        }))
+    }
+}
+
+/// The connected channel.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConnectedChannel {
+    /// YouTube's channel id.
+    pub channel_id: String,
+    /// The channel's title.
+    pub channel_title: String,
+    /// When it was connected.
+    pub connected_at: OffsetDateTime,
+}
+
+/// What a completed authorization gives: the channel and its tokens.
+pub struct Authorization {
+    /// The channel of the Google account that consented.
+    pub channel_id: String,
+    /// Its title.
+    pub channel_title: String,
+    refresh_token: SecretString,
+}
+
+impl std::fmt::Debug for Authorization {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Authorization")
+            .field("channel_id", &self.channel_id)
+            .field("channel_title", &self.channel_title)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why connecting failed.
+#[derive(Debug, thiserror::Error)]
+pub enum ConnectError {
+    /// The `state` is unknown or older than 10 minutes.
+    #[error("the authorization is unknown or expired: start connecting again")]
+    UnknownState,
+    /// The `state` was made for another administrator.
+    #[error("the authorization was started by another administrator")]
+    OtherAdministrator,
+    /// Google refused, or the account cannot be used.
+    #[error("{0}")]
+    Refused(String),
+    /// Google is unreachable.
+    #[error("Google is not reachable")]
+    Unavailable(#[source] anyhow::Error),
+}
+
+/// The administration of the platform's channel: connecting it with OAuth, its status,
+/// disconnecting it.
+#[derive(Clone)]
+pub struct YoutubeAccount {
+    shared: Arc<Shared>,
+    redis: redis::aio::ConnectionManager,
+    prefix: String,
+}
+
+impl std::fmt::Debug for YoutubeAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("YoutubeAccount")
+            .field("config", &self.shared.config)
+            .finish_non_exhaustive()
+    }
+}
+
+#[derive(Deserialize)]
+struct Channel {
+    id: String,
+    #[serde(default)]
+    snippet: ChannelSnippet,
+}
+
+#[derive(Deserialize, Default)]
+struct ChannelSnippet {
+    #[serde(default)]
+    title: String,
+}
+
+impl YoutubeAccount {
+    fn state_key(&self, state: &str) -> String {
+        format!("{}:live:youtube:oauth-state:{state}", self.prefix)
+    }
+
+    /// The connected channel, if any.
+    pub async fn channel(&self) -> anyhow::Result<Option<ConnectedChannel>> {
+        let row: Option<(String, String, OffsetDateTime)> = sqlx::query_as(
+            "SELECT channel_id, channel_title, connected_at
+             FROM live.provider_accounts WHERE provider = 'youtube'",
+        )
+        .fetch_optional(&self.shared.pool)
+        .await?;
+        Ok(row.map(
+            |(channel_id, channel_title, connected_at)| ConnectedChannel {
+                channel_id,
+                channel_title,
+                connected_at,
+            },
+        ))
+    }
+
+    /// Google's authorization address for `admin`. Its `state` is kept in Redis for 10 minutes,
+    /// bound to that administrator.
+    pub async fn authorize_url(&self, admin: Uuid) -> anyhow::Result<String> {
+        let mut bytes = [0u8; 32];
+        aws_lc_rs::rand::fill(&mut bytes).map_err(|_| anyhow::anyhow!("no randomness"))?;
+        let state = URL_SAFE_NO_PAD.encode(bytes);
+        let mut redis = self.redis.clone();
+        let _: () = redis
+            .set_ex(self.state_key(&state), admin.to_string(), STATE_TTL_SECS)
+            .await?;
+        let config = &self.shared.config;
+        let query = serde_urlencoded::to_string([
+            ("client_id", config.client_id.as_str()),
+            ("redirect_uri", config.redirect_uri.as_str()),
+            ("response_type", "code"),
+            ("scope", SCOPE),
+            ("access_type", "offline"),
+            ("prompt", "consent"),
+            ("state", state.as_str()),
+        ])?;
+        Ok(format!("{}?{query}", config.endpoints.authorize))
+    }
+
+    /// Consumes `state`: it must exist and belong to `admin`.
+    pub async fn take_state(&self, admin: Uuid, state: &str) -> Result<(), ConnectError> {
+        if !plain_id(state) {
+            return Err(ConnectError::UnknownState);
+        }
+        let mut redis = self.redis.clone();
+        let owner: Option<String> = redis
+            .get_del(self.state_key(state))
+            .await
+            .map_err(|e| ConnectError::Unavailable(e.into()))?;
+        match owner {
+            None => Err(ConnectError::UnknownState),
+            Some(owner) if owner == admin.to_string() => Ok(()),
+            Some(_) => Err(ConnectError::OtherAdministrator),
+        }
+    }
+
+    /// Exchanges the code (offline access) and reads the channel of the account that consented.
+    pub async fn authorize(&self, code: &str) -> Result<Authorization, ConnectError> {
+        let shared = &self.shared;
+        let config = &shared.config;
+        let form = [
+            ("code", code),
+            ("client_id", config.client_id.as_str()),
+            ("client_secret", config.client_secret.expose_secret()),
+            ("redirect_uri", config.redirect_uri.as_str()),
+            ("grant_type", "authorization_code"),
+        ];
+        let grant = match shared.token_request(&form).await {
+            Ok(grant) => grant,
+            Err(TokenError::Refused(code)) => {
+                return Err(ConnectError::Refused(format!(
+                    "Google refused the authorization code ({code})"
+                )));
+            }
+            Err(TokenError::Unavailable(error)) => return Err(ConnectError::Unavailable(error)),
+        };
+        let granted = grant
+            .scope
+            .as_deref()
+            .is_some_and(|scope| scope.split(' ').any(|s| s == SCOPE));
+        if !granted {
+            return Err(ConnectError::Refused(
+                "the YouTube permission was not granted on Google's consent page".to_owned(),
+            ));
+        }
+        let Some(refresh_token) = grant.refresh_token else {
+            return Err(ConnectError::Refused(
+                "Google sent no refresh token: remove KubeSec's access in the Google account and \
+                 connect again"
+                    .to_owned(),
+            ));
+        };
+        let response = shared
+            .http
+            .get(format!("{}/channels", config.endpoints.api))
+            .query(&[("part", "snippet"), ("mine", "true")])
+            .bearer_auth(&grant.access_token)
+            .send()
+            .await
+            .map_err(|e| ConnectError::Unavailable(e.into()))?;
+        let status = response.status();
+        let text = response
+            .text()
+            .await
+            .map_err(|e| ConnectError::Unavailable(e.into()))?;
+        if !status.is_success() {
+            return Err(match api_error("/channels", status, &text) {
+                LiveProviderError::Unavailable(error) => ConnectError::Unavailable(error),
+                other => ConnectError::Refused(other.to_string()),
+            });
+        }
+        let list: List<Channel> =
+            serde_json::from_str(&text).map_err(|e| ConnectError::Unavailable(e.into()))?;
+        let Some(channel) = list.items.into_iter().next() else {
+            return Err(ConnectError::Refused(
+                "this Google account has no YouTube channel".to_owned(),
+            ));
+        };
+        Ok(Authorization {
+            channel_id: channel.id,
+            channel_title: channel.snippet.title,
+            refresh_token: SecretString::from(refresh_token),
+        })
+    }
+
+    /// Stores the authorization (refresh token sealed), replacing an earlier channel, on `conn`
+    /// (the caller's audited transaction). Call [`YoutubeAccount::reset`] after the commit.
+    pub async fn store(
+        &self,
+        conn: &mut PgConnection,
+        admin: Uuid,
+        authorization: &Authorization,
+    ) -> anyhow::Result<ConnectedChannel> {
+        let sealed = self
+            .shared
+            .sealer
+            .seal(&authorization.refresh_token, ACCOUNT_CONTEXT)
+            .await?;
+        let connected_at: OffsetDateTime = sqlx::query_scalar(
+            "INSERT INTO live.provider_accounts
+               (provider, channel_id, channel_title, refresh_token_sealed, connected_by)
+             VALUES ('youtube', $1, $2, $3, $4)
+             ON CONFLICT (provider) DO UPDATE SET
+               channel_id = excluded.channel_id, channel_title = excluded.channel_title,
+               refresh_token_sealed = excluded.refresh_token_sealed,
+               connected_by = excluded.connected_by, connected_at = now(), updated_at = now()
+             RETURNING connected_at",
+        )
+        .bind(&authorization.channel_id)
+        .bind(&authorization.channel_title)
+        .bind(&sealed.0)
+        .bind(admin)
+        .fetch_one(conn)
+        .await?;
+        Ok(ConnectedChannel {
+            channel_id: authorization.channel_id.clone(),
+            channel_title: authorization.channel_title.clone(),
+            connected_at,
+        })
+    }
+
+    /// Revokes the stored refresh token at Google (which also ends its access tokens). `false`
+    /// when there is none. Google answering 400 means the token no longer works there either,
+    /// which is the goal; it is logged and counts as revoked.
+    pub async fn revoke(&self) -> Result<bool, ConnectError> {
+        let shared = &self.shared;
+        let Some(token) = shared
+            .refresh_token()
+            .await
+            .map_err(ConnectError::Unavailable)?
+        else {
+            return Ok(false);
+        };
+        let response = shared
+            .http
+            .post(&shared.config.endpoints.revoke)
+            .query(&[("token", token.expose_secret())])
+            .header(
+                reqwest::header::CONTENT_TYPE,
+                "application/x-www-form-urlencoded",
+            )
+            .send()
+            .await
+            .map_err(|e| ConnectError::Unavailable(e.into()))?;
+        let status = response.status();
+        if status == StatusCode::BAD_REQUEST {
+            tracing::warn!("Google did not accept the revocation: the token was no longer valid");
+        } else if !status.is_success() {
+            return Err(ConnectError::Unavailable(anyhow::anyhow!(
+                "Google's revocation endpoint answered {status}"
+            )));
+        }
+        Ok(true)
+    }
+
+    /// Forgets the channel on `conn` (the caller's audited transaction); `false` when none was
+    /// connected. Call [`YoutubeAccount::reset`] after the commit.
+    pub async fn forget(&self, conn: &mut PgConnection) -> anyhow::Result<bool> {
+        let deleted = sqlx::query("DELETE FROM live.provider_accounts WHERE provider = 'youtube'")
+            .execute(conn)
+            .await?
+            .rows_affected();
+        Ok(deleted > 0)
+    }
+
+    /// Drops the access token in memory, after the channel changed.
+    pub fn reset(&self) {
+        self.shared.forget_token();
+    }
+}

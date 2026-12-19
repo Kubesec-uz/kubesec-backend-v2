@@ -27,6 +27,8 @@ pub struct Deps {
     /// The identity provider's administration API; `None`: no "confirm your e-mail" message after
     /// registration.
     pub identity: Option<Arc<dyn accounts::identity::IdentityAdmin>>,
+    /// The video providers; none: no recording poll.
+    pub live: live::provider::LiveProviders,
 }
 
 impl std::fmt::Debug for Deps {
@@ -241,15 +243,15 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             })
         }),
     });
-    let providers = live::provider::LiveProviders::from_env()?;
-    if providers.available().next().is_some() {
-        let lessons = live::PgLive::new(deps.pool.clone(), providers);
+    if deps.live.available().next().is_some() {
+        let poll =
+            live::providers::recordings::RecordingPoll::new(deps.pool.clone(), deps.live.clone());
         jobs.push(Job {
-            name: "live-recordings",
-            every: Duration::from_secs(60),
+            name: "live-recording-poll",
+            every: Duration::from_secs(300),
             run: Arc::new(move || {
-                let lessons = lessons.clone();
-                Box::pin(async move { lessons.poll_recordings(20).await.map(|_| ()) })
+                let poll = poll.clone();
+                Box::pin(async move { poll.run(50).await.map(|_| ()) })
             }),
         });
     }

@@ -1,0 +1,5 @@
+<response>
+  <returncode>FAILED</returncode>
+  <messageKey>invalidMeetingIdentifier</messageKey>
+  <message>No conference with that meeting ID exists</message>
+</response>

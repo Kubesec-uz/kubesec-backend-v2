@@ -67,6 +67,9 @@ pub enum ApiError {
     /// 404: the resource does not exist (or is not visible to the caller).
     #[error("not found: {0}")]
     NotFound(String),
+    /// 410: the resource is gone for good; a caller that retries should stop.
+    #[error("gone: {0}")]
+    Gone(String),
     /// 409: conflicts with the current state.
     #[error("conflict: {0}")]
     Conflict(String),
@@ -119,6 +122,7 @@ impl ApiError {
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden | Self::AccountBlocked | Self::EmailUnverified => StatusCode::FORBIDDEN,
             Self::NotFound(_) => StatusCode::NOT_FOUND,
+            Self::Gone(_) => StatusCode::GONE,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::Validation(_) | Self::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::PaymentRequired(_) => StatusCode::PAYMENT_REQUIRED,
@@ -137,6 +141,7 @@ impl ApiError {
             Self::AccountBlocked => "account-blocked",
             Self::EmailUnverified => "email-unverified",
             Self::NotFound(_) => "not-found",
+            Self::Gone(_) => "gone",
             Self::Conflict(_) => "conflict",
             Self::Validation(_) => "validation",
             Self::Unprocessable(_) => "unprocessable",
@@ -156,6 +161,7 @@ impl ApiError {
             Self::AccountBlocked => "Account blocked",
             Self::EmailUnverified => "E-mail not confirmed",
             Self::NotFound(_) => "Not found",
+            Self::Gone(_) => "Gone",
             Self::Conflict(_) => "Conflict",
             Self::Validation(_) => "Validation failed",
             Self::Unprocessable(_) => "Request cannot be processed",
@@ -173,6 +179,7 @@ impl ApiError {
         let detail = match self {
             Self::BadRequest(d)
             | Self::NotFound(d)
+            | Self::Gone(d)
             | Self::Conflict(d)
             | Self::Unprocessable(d)
             | Self::PaymentRequired(d)

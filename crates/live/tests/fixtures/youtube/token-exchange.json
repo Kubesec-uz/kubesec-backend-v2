@@ -1,0 +1,7 @@
+{
+  "access_token": "fake-access-token-from-code",
+  "expires_in": 3920,
+  "token_type": "Bearer",
+  "scope": "https://www.googleapis.com/auth/youtube",
+  "refresh_token": "fake-refresh-token-from-code"
+}

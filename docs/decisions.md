@@ -882,3 +882,131 @@ days, and calls `PgLive::recording_ready`; it runs only when a provider is confi
 are 256 random bits taken with `GETDEL`; they appear in the socket URL and so in access logs,
 harmless once used. — A recording that takes longer than a week is not looked for again; the
 BigBlueButton callback still marks it. — Poll without a time limit.
+
+### D-100
+DECISION (overnight) — Provider secrets are sealed by `platform::sealer::LocalSealer` in this
+step: AES-256-GCM (aws-lc-rs) with the key in `KUBESEC_SEALER_KEY` (base64 of 32 bytes), a random
+nonce per seal, the context (`live.provider_accounts:youtube`, `live.stream_keys:<lesson id>`) as
+associated data, stored as `local:v1:<key id>:<base64url(nonce ‖ ciphertext ‖ tag)>`. The key id
+is 8 hex digits of a SHA-256 over the key, so a text sealed with another key is refused with a
+clear message. `VaultTransitSealer` documents the Transit `encrypt` / `decrypt` calls
+(`associated_data` = context) and answers "not built". — A key outside the database keeps a dump
+of the database from opening the secrets, with no new service for development; the text names
+its sealer and key so Vault can take over row by row. — Build `VaultTransitSealer` and re-seal
+(open with the local key, seal with Vault) in a one-off job. Docs:
+developer.hashicorp.com/vault/api-docs/secret/transit.
+
+### D-101
+DECISION (overnight) — A YouTube lesson gets its broadcast when the session is created (the
+watch link exists in advance) and its own stream (`isReusable` false, `rtmp` ingestion with
+RTMPS addresses preferred, `variable` resolution and frame rate), bound at once; the stream key is
+sealed in `live.stream_keys`. Broadcast settings: monitor stream off (so `start` is one
+`transition` to `live`, which the docs allow only when the bound stream is `active`; otherwise the
+teacher gets "start streaming from OBS"), `enableEmbed` true, `enableDvr` true, `recordFromStart`
+= the lesson's `record`, auto start / stop off, `latencyPreference` `low` (chat questions),
+`selfDeclaredMadeForKids` false, a start in the past moved one minute ahead (the API refuses past
+start times). The stream key is replaced only before air: a new stream is bound and the old one
+deleted (there is no "new key" call). — The life-of-a-broadcast and resource pages
+(developers.google.com/youtube/v3/live/life-of-a-broadcast, …/docs/liveBroadcasts,
+…/docs/liveStreams); a per-lesson stream keeps one leaked key from opening other lessons.
+— Turn the monitor stream on and add a `testing` step to `start`; share one reusable stream.
+
+### D-102
+DECISION (overnight) — Access maps to YouTube privacy as `public` → `public`, `signed_in` and
+`class` → `unlisted`. `private` would hide the broadcast from everyone except Google accounts
+invited one by one, which our viewers are not; `unlisted` "is visible to anyone with a link"
+(developers.google.com/youtube/v3/live/getting-started). So YouTube itself cannot keep a `class`
+or `signed_in` lesson closed: our page checks access before it shows the player, but anyone who
+copies the video id can watch on youtube.com. Lessons that must stay closed belong on
+BigBlueButton. — The only documented options. — Use `private` for `class` lessons and invite
+viewers by Google account (not possible through this API).
+
+### D-103
+DECISION (overnight) — Ending a YouTube lesson: a broadcast that went on air is moved to
+`complete`; one that never did (`created` / `ready`, i.e. a cancelled lesson) is deleted with its
+stream, so it leaves the channel's schedule. The recording is the embedded player of the same
+video id (`https://www.youtube.com/embed/<id>`) once the broadcast is `complete` and
+`recordingStatus` is `recorded`; joining is that player too (`JoinKind::Embed`) and costs no API
+call or quota. — A broadcast's id is its video's id; with `enableDvr` and `recordFromStart` the
+playback is available right after the end (liveBroadcasts resource page). — Keep cancelled
+broadcasts and transition them to `complete` instead.
+
+### D-104
+DECISION (overnight) — `live.stream_keys` has no foreign key to `live.lectures`, and BigBlueButton
+settings live in their own table `live.bbb_meetings` keyed by the meeting id. — A provider may be
+asked to create a session while the lesson's row is still uncommitted (inside the planning
+transaction); a foreign-key check from the adapter's own connection would wait for that
+transaction, which waits for the adapter. — Add the foreign key once session creation is known to
+run after the commit.
+
+### D-105
+DECISION (overnight) — Connecting the YouTube channel asks for the single scope
+`https://www.googleapis.com/auth/youtube` with `access_type=offline` and `prompt=consent` (Google
+issues a new refresh token only on consent), checks that the scope was granted, reads the
+channel with `channels.list?mine=true`, and stores the refresh token sealed; access tokens stay in
+memory and are renewed a minute before expiry and after a 401. The redirect URI is derived from
+the existing `KUBESEC_ADMIN_URL` (`<admin>/live/youtube/callback`, default
+`http://localhost:3001`). Disconnecting revokes the refresh token at Google first (a 400 there
+means it no longer works, which is the goal) and then forgets it; reconnecting does not revoke the
+old token, because revocation removes every grant of the project for that user, including the new
+one. Both are audited as actions outside the database (`live.youtube_connect`,
+`live.youtube_disconnect`). — developers.google.com/identity/protocols/oauth2/web-server and
+…/oauth2#expiration (a "Testing" consent screen makes refresh tokens expire after 7 days). — Add
+a separate `YOUTUBE_REDIRECT_URI`.
+
+### D-106
+DECISION (overnight) — BigBlueButton's `create` runs when the lesson starts and again before every
+join (it is idempotent), not when the lesson is planned; the adapter's `create` only stores the
+meeting's name and `record` in `live.bbb_meetings` and returns our lesson id as the meeting id.
+`create` sends `record`, `autoStartRecording` = `record` (a playback exists only if recording was
+started), `allowStartStopRecording` true, `logoutURL` `<web>/live/<id>`, and
+`meta_bbb-recording-ready-url` `<KUBESEC_PUBLIC_API_URL>/api/v1/live/callbacks/bbb/recording-ready`.
+Join links use `role` (MODERATOR for the teacher, VIEWER otherwise; the passwords are deprecated),
+`userID`, and the meeting's `createTime`, which makes BigBlueButton refuse the link for a later
+instance of the meeting; the API documents no expiry, so links are made per request and never
+stored. The checksum is SHA-256 by default (`BBB_CHECKSUM_ALGORITHM` for servers that allow only
+another). — A meeting lives in the server's memory and ends 5 minutes after `create` when nobody
+joins (`meetingExpireIfNoUserJoinedInMinutes`, docs.bigbluebutton.org/development/api, "create").
+— Call `create` at planning time with a long `meetingExpireIfNoUserJoinedInMinutes`.
+
+### D-107
+DECISION (overnight) — BigBlueButton status: `isMeetingRunning` true → live, false → created
+(false also means "over"; the schedule knows which). The recording-ready callback is verified as
+documented: form field `signed_parameters`, a JWT HS256 with the shared secret, claims
+`meeting_id` and `record_id`; no expiry is documented, so none is required (a replay only marks
+the same recording again). Anything that does not verify is 401; an unknown meeting or a server
+without BigBlueButton is 404 (the contract; an unknown meeting became 410 in D-110); when `getRecordings` does not list a published
+playback yet the answer is 503, which BigBlueButton treats as transient and retries. A notice for
+a lesson that is not `ended` is accepted (204) and leaves the lesson as it is. The worker also
+polls every 5 minutes (`live-recording-poll`): at most 50 lessons with recording on that ended in
+the last two days, newest first, through the provider's `recording`; YouTube has no callback, so
+this is its only path, at 1 quota unit per waiting lesson and round. — The recording ready
+callback section of the API page; the contract's responses; the quota table. — Answer 410 for
+unknown meetings (the documented "deleted in the application" code) after a contract change;
+change the poll's window, limit or interval in `RecordingPoll::run` and the worker job.
+
+### D-108
+DECISION (overnight) — BigBlueButton's XML answers are read with `roxmltree` (0.21), now a direct
+dependency of `live`; it was already compiled into core-api through typst (certificates), so the
+build and the licence set do not change. — Hand-written XML scanning breaks on entities and
+nesting; the getRecordings answer is nested. — Replace it with `quick-xml`, also in the tree.
+
+### D-109
+DECISION (overnight) — `LiveProviders::from_env(config, pool, redis)`: YouTube is enabled when
+`YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` are set and then requires `KUBESEC_SEALER_KEY`;
+BigBlueButton when `BBB_URL` and `BBB_SECRET` are set (it stores no secret, so it does not need
+the sealer); one value of a pair alone stops the server at start-up; empty settings leave the
+provider out, so `GET /live/providers` does not list it. `KUBESEC_LIVE_FAKE=true` still puts the
+fake provider in the place of both and overrides real settings (with a warning). The BigBlueButton
+callback verifier and the YouTube channel administration travel inside `LiveProviders` (helpers
+`bbb_callbacks`, `youtube_account`), so the callback route and the admin state reach them without
+new wiring. — One place decides what a server can use. — Let real settings win over the fake.
+
+### D-110
+DECISION (overnight, lead, at the merge) — The BigBlueButton recording-ready callback answers 410
+(new `ApiError::Gone`, problem type `gone`) when no lesson has the meeting; 404 stays for a server
+without BigBlueButton. The contract changed with it (`bbb_recording_ready` lists 410). — The
+callback section of the BigBlueButton API page documents 410 as "the meeting was deleted in the
+application" and every other code as transient, so a 404 would be retried without end
+(docs/providers-notes.md, D-107). — Return `ApiError::not_found("meeting")` again and drop the 410
+response from the contract.

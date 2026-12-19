@@ -65,6 +65,7 @@ async fn serve(health_addr: SocketAddr) -> anyhow::Result<()> {
             Some(email) => Some(Arc::new(notifications::SmtpMailer::new(&email)?)),
             None => None,
         },
+        live: live::provider::LiveProviders::from_env(&config, &pool, &redis)?,
     };
 
     let (stop_tx, stop_rx) = watch::channel(false);

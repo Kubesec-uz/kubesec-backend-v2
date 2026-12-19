@@ -84,6 +84,8 @@ pub struct AdminState {
     pub(crate) db: PgAdmin,
     pub(crate) ports: AdminPorts,
     pub(crate) settings: Arc<AdminSettings>,
+    /// The platform's YouTube channel; `None` when YouTube is not configured.
+    pub(crate) youtube: Option<::live::providers::youtube::YoutubeAccount>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -99,7 +101,18 @@ impl AdminState {
             db,
             ports,
             settings: Arc::new(settings),
+            youtube: None,
         }
+    }
+
+    /// Adds the administration of the YouTube channel (`LiveProviders::youtube_account`).
+    #[must_use]
+    pub fn with_youtube(
+        mut self,
+        youtube: Option<::live::providers::youtube::YoutubeAccount>,
+    ) -> Self {
+        self.youtube = youtube;
+        self
     }
 
     /// Keycloak, or 503 when it is not configured.

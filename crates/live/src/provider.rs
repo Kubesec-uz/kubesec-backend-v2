@@ -2,13 +2,15 @@
 
 use std::sync::Arc;
 
-use platform::config::{ConfigError, parse_or};
+use platform::config::{Config, parse_or};
 use platform::error::ApiError;
 use uuid::Uuid;
 
 use secrecy::SecretString;
 
 use crate::domain::{LiveAccess, LiveProviderKind};
+use crate::providers::bbb::{BbbCallbacks, BbbConfig, BbbProvider};
+use crate::providers::youtube::{YoutubeAccount, YoutubeConfig};
 
 /// What a provider needs to know to create a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -171,6 +173,8 @@ pub trait LiveProvider: Send + Sync + 'static {
 pub struct LiveProviders {
     youtube: Option<Arc<dyn LiveProvider>>,
     bbb: Option<Arc<dyn LiveProvider>>,
+    youtube_account: Option<YoutubeAccount>,
+    bbb_callbacks: Option<BbbCallbacks>,
 }
 
 impl std::fmt::Debug for LiveProviders {
@@ -180,17 +184,92 @@ impl std::fmt::Debug for LiveProviders {
 }
 
 impl LiveProviders {
-    /// The providers from the environment. YouTube and BigBlueButton come with their own
-    /// specification; until then there is only `KUBESEC_LIVE_FAKE=true`, which puts a
-    /// [`FakeLiveProvider`] in the place of each.
+    /// The providers from the environment (D-109):
+    ///
+    /// - `KUBESEC_LIVE_FAKE=true`: a [`FakeLiveProvider`] in the place of each, for development
+    ///   and tests; the real settings below are then ignored.
+    /// - YouTube when `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` are set; it needs
+    ///   `KUBESEC_SEALER_KEY` (the channel's refresh token and the stream keys are sealed) and
+    ///   Redis (the `state` of the OAuth flow). Google sends the administrator back to
+    ///   `<KUBESEC_ADMIN_URL>/live/youtube/callback`.
+    /// - BigBlueButton when `BBB_URL` and `BBB_SECRET` are set (`BBB_CHECKSUM_ALGORITHM`,
+    ///   default `sha256`; callbacks to `<KUBESEC_PUBLIC_API_URL>`, default
+    ///   `http://localhost:8080`).
+    ///
+    /// A provider whose settings are empty is disabled: it is missing from the list, so the UI
+    /// hides it. Half a setting (one of a pair) is an error.
     ///
     /// [`FakeLiveProvider`]: crate::fake::FakeLiveProvider
-    pub fn from_env() -> Result<Self, ConfigError> {
-        if !parse_or("KUBESEC_LIVE_FAKE", false)? {
-            return Ok(Self::default());
+    pub fn from_env(
+        config: &Config,
+        pool: &sqlx::PgPool,
+        redis: &redis::aio::ConnectionManager,
+    ) -> anyhow::Result<Self> {
+        let youtube = YoutubeConfig::from_env()?;
+        let bbb = BbbConfig::from_env(&config.public_web_url)?;
+        if parse_or("KUBESEC_LIVE_FAKE", false)? {
+            tracing::warn!(
+                "KUBESEC_LIVE_FAKE is on: live lessons have no video (development only)"
+            );
+            if youtube.is_some() || bbb.is_some() {
+                tracing::warn!(
+                    "KUBESEC_LIVE_FAKE overrides the YouTube and BigBlueButton settings"
+                );
+            }
+            return Ok(crate::fake::FakeLiveProvider::all());
         }
-        tracing::warn!("KUBESEC_LIVE_FAKE is on: live lessons have no video (development only)");
-        Ok(crate::fake::FakeLiveProvider::all())
+        let mut providers = Self::default();
+        if let Some(youtube) = youtube {
+            let Some(sealer) = platform::sealer::from_env()? else {
+                anyhow::bail!(
+                    "YouTube is configured, but {} is not set: its secrets are stored sealed",
+                    platform::sealer::SEALER_KEY_VAR
+                );
+            };
+            let (provider, account) = crate::providers::youtube::youtube(
+                youtube,
+                pool.clone(),
+                sealer,
+                redis.clone(),
+                &config.redis_prefix,
+            )?;
+            providers = providers
+                .with(LiveProviderKind::Youtube, Arc::new(provider))
+                .with_youtube_account(account);
+            tracing::info!("live lessons: YouTube is enabled");
+        }
+        if let Some(bbb) = bbb {
+            let provider = BbbProvider::new(bbb, pool.clone())?;
+            providers = providers
+                .with_bbb_callbacks(provider.callbacks())
+                .with(LiveProviderKind::Bbb, Arc::new(provider));
+            tracing::info!("live lessons: BigBlueButton is enabled");
+        }
+        Ok(providers)
+    }
+
+    /// Adds the administration of the YouTube channel (comes with the YouTube provider).
+    #[must_use]
+    pub fn with_youtube_account(mut self, account: YoutubeAccount) -> Self {
+        self.youtube_account = Some(account);
+        self
+    }
+
+    /// Adds the verifier of BigBlueButton's callbacks (comes with the BigBlueButton provider).
+    #[must_use]
+    pub fn with_bbb_callbacks(mut self, callbacks: BbbCallbacks) -> Self {
+        self.bbb_callbacks = Some(callbacks);
+        self
+    }
+
+    /// The administration of the YouTube channel, when YouTube is configured.
+    pub fn youtube_account(&self) -> Option<&YoutubeAccount> {
+        self.youtube_account.as_ref()
+    }
+
+    /// The verifier of BigBlueButton's callbacks, when BigBlueButton is configured.
+    pub fn bbb_callbacks(&self) -> Option<&BbbCallbacks> {
+        self.bbb_callbacks.as_ref()
     }
 
     /// Adds a provider, or replaces the one of this kind.

@@ -218,11 +218,10 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         deps.smtp_configured,
         deps.config.s3.is_some(),
     );
-    Ok(admin::AdminState::new(
-        admin::PgAdmin::new(pool.clone()),
-        ports,
-        settings,
-    ))
+    Ok(
+        admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
+            .with_youtube(deps.live.youtube_account().cloned()),
+    )
 }
 
 /// The token verifier plus what every authenticated request passes through: the profile is

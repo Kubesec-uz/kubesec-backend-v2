@@ -9,5 +9,6 @@ mod courses;
 mod exams;
 mod exports;
 mod live_lessons;
+mod live_youtube;
 mod payments;
 mod users;

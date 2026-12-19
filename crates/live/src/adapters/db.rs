@@ -21,7 +21,7 @@ use crate::provider::{
 /// Most lessons in one answer; a programme has about 24 a month.
 const MAX_LECTURES: i64 = 500;
 /// How long after its end the worker keeps asking the provider for a lesson's recording.
-const RECORDING_POLL_DAYS: i32 = 7;
+const RECORDING_POLL_DAYS: i32 = 2;
 /// Tashkent time, for the month of the admin statistics (no daylight saving time).
 const TASHKENT_HOURS: i8 = 5;
 
@@ -171,14 +171,15 @@ impl PgLive {
     }
 
     /// Asks the providers for the recordings of recorded lessons that ended in the last days and
-    /// marks the ones they have as ready (the worker's `live-recordings` job). Returns how many
+    /// marks the ones they have as ready (the worker's `live-recording-poll` job, through
+    /// `providers::recordings::RecordingPoll`; 2 days, most recently ended first, D-107). Returns how many
     /// became ready. A provider that fails is asked again next time.
     pub async fn poll_recordings(&self, limit: i64) -> anyhow::Result<usize> {
         let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM live.lectures
              WHERE state = 'ended' AND record AND provider_session_id IS NOT NULL
                AND ended_at > now() - make_interval(days => $1)
-             ORDER BY ended_at LIMIT $2"
+             ORDER BY ended_at DESC LIMIT $2"
         )))
         .bind(RECORDING_POLL_DAYS)
         .bind(limit)
@@ -211,6 +212,11 @@ impl PgLive {
     /// Opens a transaction for a change that has no audit entry (a teacher's own lesson).
     pub(crate) async fn begin(&self) -> ApiResult<Transaction<'static, Postgres>> {
         Ok(self.pool.begin().await?)
+    }
+
+    /// The providers of this server (provider callbacks).
+    pub(crate) fn providers(&self) -> &LiveProviders {
+        &self.providers
     }
 
     /// The provider, or 503 when this server does not have it (any more).

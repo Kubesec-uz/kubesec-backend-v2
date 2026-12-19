@@ -8122,7 +8122,17 @@
             }
           },
           "404": {
-            "description": "BigBlueButton is not configured, or no such meeting",
+            "description": "BigBlueButton is not configured",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "No lesson has this meeting; BigBlueButton stops retrying",
             "content": {
               "application/problem+json": {
                 "schema": {
