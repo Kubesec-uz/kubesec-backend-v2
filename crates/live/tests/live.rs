@@ -364,3 +364,52 @@ async fn the_schedule_shows_a_period() {
         StatusCode::BAD_REQUEST
     );
 }
+
+#[tokio::test]
+async fn a_recording_is_marked_ready_once_and_found_by_session() {
+    let ctx = setup().await;
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO live.lectures
+             (id, title, teacher_id, starts_at, duration_min, state, provider,
+              provider_session_id, started_at, ended_at)
+         VALUES ($1, 'Yozuv', $2, now(), 60, 'ended', 'bbb', 'bbb-session-1', now(), now())",
+    )
+    .bind(id)
+    .bind(ctx.teacher)
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    let found = ctx
+        .live
+        .lecture_by_session(LiveProviderKind::Bbb, "bbb-session-1")
+        .await
+        .unwrap();
+    assert_eq!(found, Some(id));
+    let none = ctx
+        .live
+        .lecture_by_session(LiveProviderKind::Youtube, "bbb-session-1")
+        .await
+        .unwrap();
+    assert_eq!(none, None);
+    assert!(
+        ctx.live
+            .recording_ready(id, "https://example.test/r/1")
+            .await
+            .unwrap()
+    );
+    assert!(
+        !ctx.live
+            .recording_ready(id, "https://example.test/r/2")
+            .await
+            .unwrap()
+    );
+    let (state, url): (String, Option<String>) =
+        sqlx::query_as("SELECT state, recording_url FROM live.lectures WHERE id = $1")
+            .bind(id)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(state, "recording_ready");
+    assert_eq!(url.as_deref(), Some("https://example.test/r/1"));
+}

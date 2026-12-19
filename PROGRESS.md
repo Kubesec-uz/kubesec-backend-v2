@@ -93,8 +93,8 @@ worktrees, Phase 2 merge and checks).
 
 Phase 0: every new route is a stub that answers 501, so the generated OpenAPI is the contract
 (D-70); decisions D-70 to D-79; owners, rules and migrations in `docs/step12-contract.md`. Checks:
-fmt, clippy `-D warnings`; tests of live 11, admin 44, notifications 8, core-api 13 + 6 (all
-migrations applied, classroom included); frontend turbo 23/23. The test Postgres had 1,293
+fmt, clippy `-D warnings`; tests of live 9, admin 3 + 44, notifications 7 + 11, core-api 13 + 6
+(all migrations applied, classroom included); frontend turbo 23/23. The test Postgres had 1,293
 leftover test databases (tests never drop theirs); PostgreSQL 18 loads the statistics of all of
 them into dynamic shared memory at start and filled the container's 64 MB `/dev/shm`, so every
 test failed with "No space left on device". The leftover `t_*` databases were dropped.

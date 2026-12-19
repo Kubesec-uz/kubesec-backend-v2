@@ -61,6 +61,39 @@ impl PgLive {
         Self { pool, providers }
     }
 
+    /// The lesson whose session at `provider` has this id (provider callbacks).
+    pub async fn lecture_by_session(
+        &self,
+        provider: LiveProviderKind,
+        session: &str,
+    ) -> anyhow::Result<Option<Uuid>> {
+        Ok(sqlx::query_scalar(
+            "SELECT id FROM live.lectures WHERE provider = $1 AND provider_session_id = $2",
+        )
+        .bind(provider.as_str())
+        .bind(session)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Marks the recording of an ended lesson as ready (`ended` → `recording_ready`). Returns
+    /// whether it changed anything: `false` when the lesson is in another state, for example
+    /// because a callback and the poll both saw the recording.
+    pub async fn recording_ready(&self, lecture: Uuid, url: &str) -> anyhow::Result<bool> {
+        let changed = sqlx::query(
+            "UPDATE live.lectures
+             SET state = 'recording_ready', recording_url = $2, recording_ready_at = now(),
+                 updated_at = now()
+             WHERE id = $1 AND state = 'ended'",
+        )
+        .bind(lecture)
+        .bind(url)
+        .execute(&self.pool)
+        .await?
+        .rows_affected();
+        Ok(changed == 1)
+    }
+
     /// Opens a transaction for a change that has no audit entry (a teacher's own lesson).
     pub(crate) async fn begin(&self) -> ApiResult<Transaction<'static, Postgres>> {
         Ok(self.pool.begin().await?)
