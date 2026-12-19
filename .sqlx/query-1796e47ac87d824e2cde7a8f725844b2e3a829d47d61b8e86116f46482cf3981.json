@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE accounts.profiles SET\n              locale = coalesce($2, locale),\n              profile_public = coalesce($3, profile_public),\n              updated_at = now()\n            WHERE id = $1\n            RETURNING id, email, display_name, headline, city, github_username, skills, locale,\n                      profile_public, created_at, invited_at IS NOT NULL AS \"invited!\"\n            ",
+  "query": "\n            SELECT id, email, display_name, headline, city, github_username, skills, locale,\n                   profile_public, created_at, invited_at IS NOT NULL AS \"invited!\", roles,\n                   roles_at\n            FROM accounts.profiles WHERE id = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -118,13 +118,33 @@
         "name": "invited!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "roles"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "roles_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "roles_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid",
-        "Text",
-        "Bool"
+        "Uuid"
       ]
     },
     "nullable": [
@@ -138,8 +158,10 @@
       false,
       false,
       false,
-      null
+      null,
+      false,
+      true
     ]
   },
-  "hash": "ffcd3c69916e730fa5e495a9e0efabfd9e5e096bbea08c4c64af569611c0d9ef"
+  "hash": "1796e47ac87d824e2cde7a8f725844b2e3a829d47d61b8e86116f46482cf3981"
 }

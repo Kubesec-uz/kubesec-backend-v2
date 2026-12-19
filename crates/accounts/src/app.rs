@@ -7,6 +7,7 @@ use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::domain::{AccountStatus, Locale};
+use crate::identity::Role;
 
 /// `user.registered`: a profile was created on the user's first API call. Carries only the id
 /// (PII minimization, spec §9); consumers read the profile through [`AccountsQueries`].
@@ -63,6 +64,10 @@ pub struct UserFilter {
     pub only: Option<Vec<Uuid>>,
     /// Not these ids.
     pub except: Vec<Uuid>,
+    /// Only accounts with this role, as their profile stores it (D-114).
+    pub role: Option<Role>,
+    /// Leave out blocked accounts.
+    pub without_blocked: bool,
 }
 
 /// One account with what only the admin sees.
@@ -94,8 +99,8 @@ pub trait AccountsAdmin: Send + Sync + 'static {
     ) -> anyhow::Result<Vec<ProfileSummary>>;
     /// One account.
     async fn account(&self, id: Uuid) -> anyhow::Result<Option<AccountDetail>>;
-    /// Stores the profile of an account an administrator just created in Keycloak, as invited.
-    /// `false` when there is a profile already.
+    /// Stores the profile of an account an administrator just created in Keycloak with `roles`, as
+    /// invited. `false` when there is a profile already.
     /// Runs in the caller's transaction (the admin module commits it with its audit entry).
     async fn add_invited(
         &self,
@@ -103,6 +108,16 @@ pub trait AccountsAdmin: Send + Sync + 'static {
         id: Uuid,
         email: &str,
         display_name: &str,
+        roles: &[Role],
+    ) -> anyhow::Result<bool>;
+    /// Stores the roles an administrator just gave in Keycloak, as of now: tokens issued before
+    /// do not take them back. `false` when there is no profile (the person's first call stores
+    /// them). Runs in the caller's transaction.
+    async fn set_roles(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        roles: &[Role],
     ) -> anyhow::Result<bool>;
     /// Number of profiles.
     async fn user_count(&self) -> anyhow::Result<i64>;

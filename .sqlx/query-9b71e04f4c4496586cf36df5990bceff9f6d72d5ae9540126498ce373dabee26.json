@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, email, display_name, headline, city, github_username, skills, locale,\n                   profile_public, created_at, invited_at IS NOT NULL AS \"invited!\"\n            FROM accounts.profiles WHERE id = $1\n            ",
+  "query": "\n            UPDATE accounts.profiles SET\n              display_name = coalesce($2, display_name),\n              headline = CASE WHEN $3 THEN $4 ELSE headline END,\n              city = CASE WHEN $5 THEN $6 ELSE city END,\n              github_username = CASE WHEN $7 THEN $8 ELSE github_username END,\n              skills = coalesce($9, skills),\n              updated_at = now()\n            WHERE id = $1\n            RETURNING id, email, display_name, headline, city, github_username, skills, locale,\n                      profile_public, created_at, invited_at IS NOT NULL AS \"invited!\", roles,\n                      roles_at\n            ",
   "describe": {
     "columns": [
       {
@@ -118,11 +118,41 @@
         "name": "invited!",
         "type_info": "Bool",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "roles",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "roles"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "roles_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts.profiles",
+            "name": "roles_at"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Uuid"
+        "Uuid",
+        "Text",
+        "Bool",
+        "Text",
+        "Bool",
+        "Text",
+        "Bool",
+        "Text",
+        "TextArray"
       ]
     },
     "nullable": [
@@ -136,8 +166,10 @@
       false,
       false,
       false,
-      null
+      null,
+      false,
+      true
     ]
   },
-  "hash": "47e1f3d1994ea714a6ab9375173ebe3bc430e7022dcb3199abf7e16f3301d656"
+  "hash": "9b71e04f4c4496586cf36df5990bceff9f6d72d5ae9540126498ce373dabee26"
 }

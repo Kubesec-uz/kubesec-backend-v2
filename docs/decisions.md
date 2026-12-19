@@ -481,7 +481,7 @@ If a module gets its own database, write the audit entry through that module's o
 DECISION (overnight) — User management. Sign-in, roles and sessions stay in Keycloak; core-api reaches
 them through the port `accounts::identity::IdentityAdmin` (Keycloak Admin API, service account of the
 confidential client `kubesec-core-api` with only `manage-users` and `view-users`; `view-realm` was added
-in D-113). Without
+in D-113 and taken away again in D-114). Without
 `KUBESEC_KEYCLOAK_CLIENT_SECRET` these endpoints answer 503 and everything else works.
 *Audit:* Keycloak cannot join our database transaction (D-49), so such an action writes its audit row
 first, as `pending`, and settles it as `done` or `failed` afterwards; a row that stays `pending` means
@@ -1064,3 +1064,31 @@ change needs `make keycloak-roles` there once (role and scope, measured: the rol
 403), or a fresh import; this repository's compose imports again when the container is recreated. — Remove the route and
 `users_with_role`, and `view-realm` from `realm-kubesec.json`; the admin form would need another
 source of teachers.
+*Replaced by D-114 (2026-12-20):* the list comes from our profiles, `view-realm` and `make
+keycloak-roles` are gone.
+
+### D-114
+DECISION (2026-12-20, answer to the D-113 report) — Least privilege for core-api: its service account
+has only `manage-users` and `view-users` again (realm file: roles and the client's scope), and
+kubesec-deploy's `make keycloak-roles` is removed. `GET /api/v1/admin/teachers` reads our database:
+`accounts.profiles.roles` holds the roles an administrator can give (`accounts::identity::Role`;
+`student` and Keycloak's own roles are left out), `roles_at` the time Keycloak had them. Two writers:
+- the per-request gate (`AccountGate`) stores the token's roles when they differ from the stored ones
+  and the token was issued (`iat`) after `roles_at`. An older token (another tab, or one issued before
+  an administrator's change) never takes roles back; the comparison is also in the upsert, so a
+  change that commits in between wins;
+- the admin API stores the roles it gives (`PUT /admin/users/{id}/roles`, `POST /admin/users`) in the
+  follow-up transaction of its audit entry, as of `clock_timestamp()`, after Keycloak accepted them.
+Roles given through a group or a composite count too, as the token carries them (D-113 counted only
+direct holders). The route needs no Keycloak at all now (no 503).
+— The product owner's answer of 2026-12-20: no extra Keycloak rights for core-api; roles stay
+Keycloak's (D-50), this is a copy kept as fresh as the person's tokens.
+*Limits:* a role given or taken in the Keycloak console reaches the list with the person's next API
+call on a token issued after the change (access tokens live 5 minutes); a teacher who never called
+the API and was not created through the admin API is not listed (as in D-113); profiles from before
+this change get their roles at the person's next call or the next change in the admin app. Clock
+skew between Keycloak and core-api moves the comparison by the skew; the next token corrects it.
+Tests: the realm-file guard (CI); the accounts live test asserts that Keycloak refuses the service
+account a role's members (403) and that every call core-api makes still works.
+— Reverse with D-113: `view-realm` back in the realm file (role and scope), `users_with_role`, the
+list from Keycloak; then migration `accounts/0004_roles.sql` and the two writers can go.

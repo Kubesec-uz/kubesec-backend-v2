@@ -191,7 +191,8 @@ pub struct TeacherQuery {
 }
 
 /// Accounts with the teacher role that are not blocked, newest first: who can be given a live
-/// lesson. The role is read from Keycloak on every call.
+/// lesson. The roles are the copy in our profiles (D-114): Keycloak's as of the person's newest
+/// token, or of the last change through this API.
 #[utoipa::path(
     get, path = "/api/v1/admin/teachers", tag = "admin",
     security(("bearer" = [])),
@@ -201,7 +202,6 @@ pub struct TeacherQuery {
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
         (status = 422, description = "Invalid search or cursor", body = Problem, content_type = PROBLEM),
-        (status = 503, description = "Keycloak is not configured or does not answer", body = Problem, content_type = PROBLEM),
     )
 )]
 pub(super) async fn list_teachers(
@@ -215,28 +215,17 @@ pub(super) async fn list_teachers(
     };
     let limit = page.limit()?;
     let after = joined_after(&page)?;
-    let q = clean_search(query.q.as_deref())?;
-    let teachers = state
-        .identity()?
-        .users_with_role(Role::Teacher)
-        .await
-        .map_err(identity_error)?;
-    let accounts = &state.ports.accounts;
-    // Blocked teachers are few; leaving them out by id keeps the paging of the account list.
-    let blocked = UserFilter {
-        status: Some(AccountStatus::Blocked),
-        only: Some(teachers.clone()),
-        ..UserFilter::default()
-    };
-    let fetch = i64::try_from(teachers.len() + 1).unwrap_or(i64::MAX);
-    let blocked = accounts.users(&blocked, None, fetch).await?;
     let filter = UserFilter {
-        q,
-        except: blocked.into_iter().map(|p| p.id).collect(),
-        only: Some(teachers),
+        q: clean_search(query.q.as_deref())?,
+        role: Some(Role::Teacher),
+        without_blocked: true,
         ..UserFilter::default()
     };
-    let rows = accounts.users(&filter, after, page.fetch_limit()?).await?;
+    let rows = state
+        .ports
+        .accounts
+        .users(&filter, after, page.fetch_limit()?)
+        .await?;
     let rows = Page::from_rows(rows, limit, |p| {
         vec![rfc3339(p.joined_at), p.id.to_string()]
     });
@@ -455,7 +444,7 @@ pub(super) async fn create_user(
     let mut follow_up = intent.follow_up().await?;
     let name = format!("{} {}", new.first_name, new.last_name);
     accounts
-        .add_invited(follow_up.conn(), id, &new.email, &name)
+        .add_invited(follow_up.conn(), id, &new.email, &name, &body.roles)
         .await?;
     follow_up.commit(Some(format!("user:{id}"))).await?;
     let invite_sent = send_link(&state, admin.id, id, "user.invite", LinkPurpose::Invite)
@@ -643,7 +632,7 @@ pub struct SetRoles {
 }
 
 /// Replaces an account's roles. They are in the person's tokens from the next token refresh
-/// (within 5 minutes).
+/// (within 5 minutes); lists that go by role (teachers) have them at once.
 #[utoipa::path(
     put, path = "/api/v1/admin/users/{id}/roles", tag = "admin",
     security(("bearer" = [])),
@@ -679,8 +668,17 @@ pub(super) async fn set_roles(
             json!({ "roles": body.roles }),
         )
         .await?;
-    let result = identity.set_roles(id, &body.roles).await;
-    state.settle(intent, result).await?;
+    if let Err(error) = identity.set_roles(id, &body.roles).await {
+        return state.settle(intent, Err(error)).await;
+    }
+    // Our copy of the roles (D-114). Without a profile the person's first call stores them.
+    let mut follow_up = intent.follow_up().await?;
+    state
+        .ports
+        .accounts
+        .set_roles(follow_up.conn(), id, &body.roles)
+        .await?;
+    follow_up.commit(None).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

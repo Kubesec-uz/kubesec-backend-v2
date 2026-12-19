@@ -11,6 +11,7 @@ use uuid::Uuid;
 use crate::SCHEMA;
 use crate::app::{AccountsQueries, ProfileSummary, UserRegistered};
 use crate::domain::{AccountStatus, Locale, initial_display_name};
+use crate::identity::Role;
 
 /// Accounts storage.
 #[derive(Debug, Clone)]
@@ -33,6 +34,48 @@ pub(crate) struct ProfileRow {
     pub created_at: OffsetDateTime,
     /// Created by an administrator; the person has not called the API yet.
     pub invited: bool,
+    /// Roles out of [`Role`], as of `roles_at`.
+    pub roles: Vec<String>,
+    /// When Keycloak had these roles: the `iat` of the token they came from, or the time of an
+    /// administrator's change.
+    pub roles_at: Option<OffsetDateTime>,
+}
+
+impl ProfileRow {
+    fn token_facts(&self) -> TokenFacts<'_> {
+        TokenFacts {
+            invited: self.invited,
+            email: self.email.as_deref(),
+            roles: &self.roles,
+            roles_at: self.roles_at,
+        }
+    }
+}
+
+/// The caller's roles out of [`Role`], as profiles store them.
+fn token_roles(user: &AuthUser) -> Vec<String> {
+    Role::names(|role| user.has_role(role.as_str()))
+}
+
+/// What a stored profile keeps from the caller's tokens.
+struct TokenFacts<'a> {
+    invited: bool,
+    email: Option<&'a str>,
+    roles: &'a [String],
+    roles_at: Option<OffsetDateTime>,
+}
+
+impl TokenFacts<'_> {
+    /// True when the token brings what the profile does not have yet: an invitation to accept,
+    /// another e-mail, or other roles in a token issued after the stored ones. An older token
+    /// (still in use, or from before an administrator's change) never takes roles back.
+    fn behind(&self, user: &AuthUser) -> bool {
+        let email = user.email.is_some() && self.email != user.email.as_deref();
+        let newer = user
+            .issued_at
+            .is_some_and(|issued| self.roles_at.is_none_or(|at| issued > at));
+        self.invited || email || (newer && self.roles != token_roles(user).as_slice())
+    }
 }
 
 /// Profile changes; `None` keeps a field, `Some(None)` clears it.
@@ -102,7 +145,8 @@ impl PgAccounts {
             ProfileRow,
             r#"
             SELECT id, email, display_name, headline, city, github_username, skills, locale,
-                   profile_public, created_at, invited_at IS NOT NULL AS "invited!"
+                   profile_public, created_at, invited_at IS NOT NULL AS "invited!", roles,
+                   roles_at
             FROM accounts.profiles WHERE id = $1
             "#,
             id
@@ -113,29 +157,35 @@ impl PgAccounts {
 
     /// The caller's profile, created on first use. An invited account has a profile already; its
     /// first call accepts the invitation. Either way `user.registered` is emitted once. Keeps the
-    /// stored e-mail in step with the token.
+    /// stored e-mail and roles in step with the token (roles only from a newer token).
     pub(crate) async fn ensure_profile(&self, user: &AuthUser) -> anyhow::Result<ProfileRow> {
         if let Some(row) = self.find(user.id).await?
-            && !row.invited
-            && (user.email.is_none() || row.email == user.email)
+            && !row.token_facts().behind(user)
         {
             return Ok(row);
         }
         let mut tx = self.pool.begin().await?;
         let display_name = initial_display_name(user.name.as_deref(), user.email.as_deref());
+        // The comparison of the times is in the statement, so an administrator's change that
+        // commits in between is not overwritten by an older token.
         let row = sqlx::query!(
             r#"
-            INSERT INTO accounts.profiles AS p (id, email, display_name)
-            VALUES ($1, $2, $3)
+            INSERT INTO accounts.profiles AS p (id, email, display_name, roles, roles_at)
+            VALUES ($1, $2, $3, $4, $5)
             ON CONFLICT (id) DO UPDATE
               SET email = coalesce(EXCLUDED.email, p.email),
                   updated_at = CASE WHEN p.email IS DISTINCT FROM coalesce(EXCLUDED.email, p.email)
-                                    THEN now() ELSE p.updated_at END
+                                    THEN now() ELSE p.updated_at END,
+                  roles = CASE WHEN EXCLUDED.roles_at > coalesce(p.roles_at, '-infinity')
+                               THEN EXCLUDED.roles ELSE p.roles END,
+                  roles_at = greatest(p.roles_at, EXCLUDED.roles_at)
             RETURNING (xmax = 0) AS "inserted!"
             "#,
             user.id,
             user.email,
             display_name,
+            &token_roles(user),
+            user.issued_at,
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -180,7 +230,8 @@ impl PgAccounts {
               updated_at = now()
             WHERE id = $1
             RETURNING id, email, display_name, headline, city, github_username, skills, locale,
-                      profile_public, created_at, invited_at IS NOT NULL AS "invited!"
+                      profile_public, created_at, invited_at IS NOT NULL AS "invited!", roles,
+                      roles_at
             "#,
             id,
             c.display_name.as_deref(),
@@ -211,7 +262,8 @@ impl PgAccounts {
               updated_at = now()
             WHERE id = $1
             RETURNING id, email, display_name, headline, city, github_username, skills, locale,
-                      profile_public, created_at, invited_at IS NOT NULL AS "invited!"
+                      profile_public, created_at, invited_at IS NOT NULL AS "invited!", roles,
+                      roles_at
             "#,
             id,
             locale.map(|l| l.as_str()),
@@ -221,13 +273,13 @@ impl PgAccounts {
         .await?)
     }
 
-    /// True when an administrator blocked the account. Unknown users are not blocked.
     /// What the gate needs to know about the caller's profile; `None` when there is none yet.
     async fn gate_view(&self, id: Uuid) -> anyhow::Result<Option<GateView>> {
         Ok(sqlx::query_as!(
             GateView,
             r#"
-            SELECT blocked_at IS NOT NULL AS "blocked!", invited_at IS NOT NULL AS "invited!", email
+            SELECT blocked_at IS NOT NULL AS "blocked!", invited_at IS NOT NULL AS "invited!", email,
+                   roles, roles_at
             FROM accounts.profiles WHERE id = $1
             "#,
             id
@@ -288,13 +340,26 @@ struct GateView {
     blocked: bool,
     invited: bool,
     email: Option<String>,
+    roles: Vec<String>,
+    roles_at: Option<OffsetDateTime>,
+}
+
+impl GateView {
+    fn token_facts(&self) -> TokenFacts<'_> {
+        TokenFacts {
+            invited: self.invited,
+            email: self.email.as_deref(),
+            roles: &self.roles,
+            roles_at: self.roles_at,
+        }
+    }
 }
 
 /// Runs for every authenticated request of every module (installed on the authenticator):
 /// creates the caller's profile at their first request, which emits `user.registered` once and
 /// with it the "confirm your e-mail" message; accepts a pending invitation; keeps the stored
-/// e-mail in step with the token; rejects blocked accounts. One primary-key read when there is
-/// nothing to do.
+/// e-mail and roles in step with the token; rejects blocked accounts. One primary-key read when
+/// there is nothing to do.
 #[derive(Debug, Clone)]
 pub struct AccountGate(pub PgAccounts);
 
@@ -305,11 +370,7 @@ impl UserGate for AccountGate {
     ) -> futures::future::BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move {
             let view = self.0.gate_view(user.id).await?;
-            let stale = match &view {
-                None => true,
-                Some(v) => v.invited || (user.email.is_some() && v.email != user.email),
-            };
-            if stale {
+            if view.as_ref().is_none_or(|v| v.token_facts().behind(user)) {
                 self.0.ensure_profile(user).await?;
             }
             if view.is_some_and(|v| v.blocked) {

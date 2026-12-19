@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::db::{PgAccounts, SummaryRow};
 use crate::app::{AccountDetail, AccountsAdmin, ProfileSummary, UserFilter};
+use crate::identity::Role;
 
 /// `%text%` for ILIKE, with `\`, `%` and `_` escaped.
 fn like_pattern(text: &str) -> String {
@@ -42,6 +43,8 @@ impl AccountsAdmin for PgAccounts {
               AND ($3::uuid[] IS NULL OR id = ANY($3))
               AND NOT (id = ANY($4))
               AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6::uuid))
+              AND ($8::text IS NULL OR roles @> ARRAY[$8::text])
+              AND NOT ($9 AND blocked_at IS NOT NULL)
             ORDER BY created_at DESC, id DESC
             LIMIT $7
             "#,
@@ -51,7 +54,9 @@ impl AccountsAdmin for PgAccounts {
             &filter.except,
             after.map(|(at, _)| at),
             after.map(|(_, id)| id),
-            fetch
+            fetch,
+            filter.role.map(|r| r.as_str()),
+            filter.without_blocked,
         )
         .fetch_all(&self.pool)
         .await?;
@@ -99,13 +104,32 @@ impl AccountsAdmin for PgAccounts {
         id: Uuid,
         email: &str,
         display_name: &str,
+        roles: &[Role],
     ) -> anyhow::Result<bool> {
         let result = sqlx::query!(
-            "INSERT INTO accounts.profiles (id, email, display_name, invited_at)
-             VALUES ($1, $2, $3, now()) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO accounts.profiles (id, email, display_name, invited_at, roles, roles_at)
+             VALUES ($1, $2, $3, now(), $4, clock_timestamp()) ON CONFLICT (id) DO NOTHING",
             id,
             email,
-            display_name
+            display_name,
+            &Role::names(|role| roles.contains(&role)),
+        )
+        .execute(conn)
+        .await?;
+        Ok(result.rows_affected() == 1)
+    }
+
+    async fn set_roles(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        id: Uuid,
+        roles: &[Role],
+    ) -> anyhow::Result<bool> {
+        // `clock_timestamp()`, not the transaction's start: Keycloak changed before this write.
+        let result = sqlx::query!(
+            "UPDATE accounts.profiles SET roles = $2, roles_at = clock_timestamp() WHERE id = $1",
+            id,
+            &Role::names(|role| roles.contains(&role)),
         )
         .execute(conn)
         .await?;

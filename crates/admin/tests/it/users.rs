@@ -317,8 +317,27 @@ async fn mark(pool: &PgPool, id: Uuid, status: &str) {
     sqlx::query(sql).bind(id).execute(pool).await.unwrap();
 }
 
+/// Gives a profile roles, as the accounts module stores them from a token or an admin change.
+async fn give(pool: &PgPool, id: Uuid, roles: &[&str]) {
+    let roles: Vec<String> = roles.iter().map(|r| (*r).to_owned()).collect();
+    sqlx::query("UPDATE accounts.profiles SET roles = $2, roles_at = now() WHERE id = $1")
+        .bind(id)
+        .bind(roles)
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
+fn ids(page: &Value) -> Vec<Uuid> {
+    let items = page["items"].as_array().unwrap();
+    items
+        .iter()
+        .map(|t| t["id"].as_str().unwrap().parse().unwrap())
+        .collect()
+}
+
 #[tokio::test]
-async fn teachers_are_searched_among_the_holders_of_the_role() {
+async fn teachers_are_searched_by_the_role_in_their_profile() {
     let ctx = setup().await;
     let pool = &ctx.db.pool;
     let mut teachers = Vec::new();
@@ -329,7 +348,7 @@ async fn teachers_are_searched_among_the_holders_of_the_role() {
         ("Eldor Blok", "eldor@example.test"),
     ] {
         let id = profile(pool, name, email).await;
-        ctx.identity.add(id, email, &[Role::Teacher, Role::Support]);
+        give(pool, id, &["teacher", "support"]).await;
         teachers.push(id);
     }
     let [aziza, bekzod, dilnoza, eldor] = teachers[..] else {
@@ -338,19 +357,10 @@ async fn teachers_are_searched_among_the_holders_of_the_role() {
     mark(pool, dilnoza, "invited").await;
     mark(pool, eldor, "blocked").await;
     let student = profile(pool, "Aziz Talaba", "aziz@example.test").await;
-    ctx.identity
-        .add(student, "aziz@example.test", &[Role::Support]);
-    // A teacher in Keycloak who has never reached the API has no profile, so no name to show.
-    ctx.identity
-        .add(Uuid::now_v7(), "nobody@example.test", &[Role::Teacher]);
+    give(pool, student, &["support"]).await;
+    // Keycloak says nothing here: the list is ours.
+    *ctx.identity.down.lock().unwrap() = true;
 
-    let ids = |page: &Value| -> Vec<Uuid> {
-        let items = page["items"].as_array().unwrap();
-        items
-            .iter()
-            .map(|t| t["id"].as_str().unwrap().parse().unwrap())
-            .collect()
-    };
     let all = ctx.get("/api/v1/admin/teachers").await;
     assert_eq!(all.status, StatusCode::OK);
     assert_eq!(ids(&all.json), [dilnoza, bekzod, aziza], "newest first");
@@ -387,22 +397,65 @@ async fn teachers_are_searched_among_the_holders_of_the_role() {
             "{bad}"
         );
     }
-}
 
-#[tokio::test]
-async fn teachers_need_the_identity_provider() {
-    let ctx = setup().await;
-    let pool = &ctx.db.pool;
-    let id = profile(pool, "Aziza Karimova", "aziza@example.test").await;
-    ctx.identity.add(id, "aziza@example.test", &[Role::Teacher]);
-    *ctx.identity.down.lock().unwrap() = true;
-    let res = ctx.get("/api/v1/admin/teachers").await;
-    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
-
+    // Without user management in Keycloak at all.
     let (issuer, client) = app(pool, None, None);
     let token = issuer.token(ctx.admin, &[ADMIN_ROLE]);
     let res = client.get("/api/v1/admin/teachers", Some(&token)).await;
+    assert_eq!(res.status, StatusCode::OK);
+    assert_eq!(ids(&res.json), [dilnoza, bekzod, aziza]);
+}
+
+#[tokio::test]
+async fn role_changes_through_the_admin_api_reach_the_teacher_list() {
+    let ctx = setup().await;
+    let pool = &ctx.db.pool;
+    let id = profile(pool, "Aziza Karimova", "aziza@example.test").await;
+    ctx.identity.add(id, "aziza@example.test", &[]);
+    let roles = format!("/api/v1/admin/users/{id}/roles");
+    let teachers = async || ids(&ctx.get("/api/v1/admin/teachers").await.json);
+    assert!(teachers().await.is_empty());
+
+    let set = |roles: Value| json!({ "roles": roles });
+    let res = ctx
+        .send(Method::PUT, &roles, Some(set(json!(["teacher"]))))
+        .await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT, "{}", res.json);
+    assert_eq!(ctx.identity.roles(id), [Role::Teacher]);
+    assert_eq!(teachers().await, [id]);
+
+    let res = ctx.send(Method::PUT, &roles, Some(set(json!([])))).await;
+    assert_eq!(res.status, StatusCode::NO_CONTENT);
+    assert!(teachers().await.is_empty());
+
+    // Keycloak refuses: our copy stays as Keycloak has it.
+    *ctx.identity.down.lock().unwrap() = true;
+    let res = ctx
+        .send(Method::PUT, &roles, Some(set(json!(["teacher"]))))
+        .await;
     assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(teachers().await.is_empty());
+    *ctx.identity.down.lock().unwrap() = false;
+
+    // An account created with the role is a teacher before its first sign-in.
+    let mut body = new_user();
+    body["roles"] = json!(["teacher"]);
+    let res = ctx.post("/api/v1/admin/users", Some(body)).await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json);
+    let created: Uuid = res.json["id"].as_str().unwrap().parse().unwrap();
+    let list = ctx.get("/api/v1/admin/teachers").await;
+    assert_eq!(ids(&list.json), [created]);
+    assert_eq!(list.json["items"][0]["status"], "invited");
+
+    let outcomes: Vec<(String, String)> = sqlx::query_as(
+        "SELECT action, outcome FROM admin.audit_log WHERE action = 'user.set_roles' ORDER BY id",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    let done = ("user.set_roles".to_owned(), "done".to_owned());
+    let failed = ("user.set_roles".to_owned(), "failed".to_owned());
+    assert_eq!(outcomes, [done.clone(), done, failed]);
 }
 
 /// The database fails after Keycloak acted: the entry stays `pending`, so the gap is visible.

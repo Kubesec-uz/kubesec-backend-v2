@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS \"blocked!\",\n                   invited_at IS NOT NULL AS \"invited!\", profile_public, created_at\n            FROM accounts.profiles\n            WHERE ($1::text IS NULL OR display_name ILIKE $1 OR email ILIKE $1)\n              AND ($2::text IS NULL OR $2 = CASE WHEN blocked_at IS NOT NULL THEN 'blocked'\n                                                WHEN invited_at IS NOT NULL THEN 'invited'\n                                                ELSE 'active' END)\n              AND ($3::uuid[] IS NULL OR id = ANY($3))\n              AND NOT (id = ANY($4))\n              AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6::uuid))\n            ORDER BY created_at DESC, id DESC\n            LIMIT $7\n            ",
+  "query": "\n            SELECT id, display_name, email, locale, blocked_at IS NOT NULL AS \"blocked!\",\n                   invited_at IS NOT NULL AS \"invited!\", profile_public, created_at\n            FROM accounts.profiles\n            WHERE ($1::text IS NULL OR display_name ILIKE $1 OR email ILIKE $1)\n              AND ($2::text IS NULL OR $2 = CASE WHEN blocked_at IS NOT NULL THEN 'blocked'\n                                                WHEN invited_at IS NOT NULL THEN 'invited'\n                                                ELSE 'active' END)\n              AND ($3::uuid[] IS NULL OR id = ANY($3))\n              AND NOT (id = ANY($4))\n              AND ($5::timestamptz IS NULL OR (created_at, id) < ($5, $6::uuid))\n              AND ($8::text IS NULL OR roles @> ARRAY[$8::text])\n              AND NOT ($9 AND blocked_at IS NOT NULL)\n            ORDER BY created_at DESC, id DESC\n            LIMIT $7\n            ",
   "describe": {
     "columns": [
       {
@@ -90,7 +90,9 @@
         "UuidArray",
         "Timestamptz",
         "Uuid",
-        "Int8"
+        "Int8",
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -104,5 +106,5 @@
       false
     ]
   },
-  "hash": "11f787af48b54c10d845a2cfd6d3d2a272d4601d2302dfccf422b2d123236608"
+  "hash": "a31cf5054e81d6d1fe939be0043a1f11eca39104e36fb5a121d09d84b54ad854"
 }

@@ -3772,7 +3772,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Accounts with the teacher role that are not blocked, newest first: who can be given a live\nlesson. The role is read from Keycloak on every call.",
+        "summary": "Accounts with the teacher role that are not blocked, newest first: who can be given a live\nlesson. The roles are the copy in our profiles (D-114): Keycloak's as of the person's newest\ntoken, or of the last change through this API.",
         "operationId": "list_teachers",
         "parameters": [
           {
@@ -3839,16 +3839,6 @@
           },
           "422": {
             "description": "Invalid search or cursor",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Keycloak is not configured or does not answer",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -4523,7 +4513,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Replaces an account's roles. They are in the person's tokens from the next token refresh\n(within 5 minutes).",
+        "summary": "Replaces an account's roles. They are in the person's tokens from the next token refresh\n(within 5 minutes); lists that go by role (teachers) have them at once.",
         "operationId": "set_roles",
         "parameters": [
           {

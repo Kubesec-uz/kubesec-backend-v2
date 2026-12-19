@@ -56,6 +56,9 @@ pub struct Claims {
     pub sub: String,
     /// Expiry (seconds since epoch).
     pub exp: u64,
+    /// When the token was issued (seconds since epoch).
+    #[serde(default)]
+    pub iat: Option<i64>,
     /// Authorized party (client id).
     #[serde(default)]
     pub azp: Option<String>,
@@ -90,6 +93,8 @@ pub struct AuthUser {
     pub name: Option<String>,
     /// Realm roles (`realm_access.roles`).
     pub roles: HashSet<String>,
+    /// When the token was issued (`iat`): the roles are Keycloak's as of then.
+    pub issued_at: Option<time::OffsetDateTime>,
 }
 
 impl AuthUser {
@@ -107,6 +112,9 @@ impl AuthUser {
             email_verified: claims.email_verified,
             name: claims.name.or(claims.preferred_username),
             roles: claims.realm_access.roles.into_iter().collect(),
+            issued_at: claims
+                .iat
+                .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at).ok()),
         })
     }
 }

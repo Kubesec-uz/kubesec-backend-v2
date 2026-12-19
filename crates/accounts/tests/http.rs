@@ -46,10 +46,6 @@ impl IdentityAdmin for FakeIdentity {
         unimplemented!("not used by these tests")
     }
 
-    async fn users_with_role(&self, _: Role) -> Result<Vec<Uuid>, IdentityError> {
-        unimplemented!("not used by these tests")
-    }
-
     async fn end_sessions(&self, _: Uuid) -> Result<(), IdentityError> {
         unimplemented!("not used by these tests")
     }
@@ -165,7 +161,13 @@ async fn the_first_call_accepts_an_invitation_once() {
     let store = PgAccounts::new(ctx.db.pool.clone());
     let mut conn = ctx.db.pool.acquire().await.unwrap();
     store
-        .add_invited(&mut conn, user, "invited@example.test", "Taklif Qilingan")
+        .add_invited(
+            &mut conn,
+            user,
+            "invited@example.test",
+            "Taklif Qilingan",
+            &[],
+        )
         .await
         .unwrap();
     let status = async || store.account(user).await.unwrap().unwrap().profile.status;
@@ -204,6 +206,94 @@ async fn email_follows_the_token() {
         .await;
     assert_eq!(res.json["email"], "changed@example.test");
     assert_eq!(outbox(&ctx.db).await.len(), 1);
+}
+
+/// The roles stored for the teacher list (D-114) follow the newest token. An older token (another
+/// tab, or one issued before an administrator's change) never takes them back.
+#[tokio::test]
+async fn roles_follow_the_newest_token() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let store = PgAccounts::new(ctx.db.pool.clone());
+    let now = time::OffsetDateTime::now_utc().unix_timestamp();
+    let call = async |roles: &[&str], iat: Option<i64>| {
+        let mut claims = ctx.issuer.claims(user, roles);
+        match iat {
+            Some(iat) => claims["iat"] = json!(iat),
+            None => {
+                claims.as_object_mut().unwrap().remove("iat");
+            }
+        }
+        let token = ctx.issuer.sign(&claims);
+        let res = ctx.client.get("/api/v1/me", Some(&token)).await;
+        assert_eq!(res.status, StatusCode::OK, "{}", res.json);
+    };
+    let stored = async || -> Vec<String> {
+        sqlx::query_scalar("SELECT roles FROM accounts.profiles WHERE id = $1")
+            .bind(user)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap()
+    };
+
+    // Only roles an administrator can give, in one order; Keycloak's own are left out.
+    let first = [
+        "student",
+        "support",
+        "default-roles-kubesec",
+        "teacher",
+        "staff",
+    ];
+    call(&first, Some(now - 100)).await;
+    assert_eq!(stored().await, ["teacher", "support"]);
+    call(&["student"], Some(now - 200)).await;
+    assert_eq!(stored().await, ["teacher", "support"], "an older token");
+    call(&["student", "teacher"], Some(now - 50)).await;
+    assert_eq!(stored().await, ["teacher"], "a newer token");
+    call(&["student"], None).await;
+    assert_eq!(stored().await, ["teacher"], "a token without iat");
+    // An older token with a new e-mail: the profile takes the address, not the roles.
+    let mut claims = ctx.issuer.claims(user, &["student"]);
+    claims["iat"] = json!(now - 300);
+    claims["email"] = json!("new@example.test");
+    let res = ctx
+        .client
+        .get("/api/v1/me", Some(&ctx.issuer.sign(&claims)))
+        .await;
+    assert_eq!(res.json["email"], "new@example.test");
+    assert_eq!(stored().await, ["teacher"]);
+
+    // An administrator's change is as of now: tokens issued before it do not undo it.
+    let mut conn = ctx.db.pool.acquire().await.unwrap();
+    let editor = [Role::ContentEditor, Role::ContentEditor];
+    assert!(store.set_roles(&mut conn, user, &editor).await.unwrap());
+    assert_eq!(stored().await, ["content-editor"]);
+    call(&["student", "teacher"], Some(now - 10)).await;
+    assert_eq!(stored().await, ["content-editor"]);
+    call(&["student", "lab-operator"], Some(now + 5)).await;
+    assert_eq!(stored().await, ["lab-operator"], "the next token");
+    let nobody = Uuid::now_v7();
+    assert!(
+        !store
+            .set_roles(&mut conn, nobody, &[Role::Teacher])
+            .await
+            .unwrap()
+    );
+
+    // An invited account keeps the roles it was created with until its own token says otherwise.
+    let invited = Uuid::now_v7();
+    let teacher = [Role::Teacher];
+    store
+        .add_invited(&mut conn, invited, "t@example.test", "Taklif", &teacher)
+        .await
+        .unwrap();
+    let roles: Vec<String> =
+        sqlx::query_scalar("SELECT roles FROM accounts.profiles WHERE id = $1")
+            .bind(invited)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(roles, ["teacher"]);
 }
 
 #[tokio::test]
