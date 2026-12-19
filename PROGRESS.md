@@ -28,6 +28,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | Overnight run, steps 1–7 | done | backend `e5670b7`…`63e3bea`; frontend `940d0da`…`be2b77a`; deploy `588ee1c`, `9a7dc5d` |
 | 10. Hide Keycloak from users | **done**, merged into `main` (fast-forward) on 2026-12-18 | backend `e7119fc`…(this file); frontend `b64c94a`…`2495255`; deploy `3a50bd1` |
 | 11. Motion and interactions (web, admin, sign-in theme) | **done**, merged into `main` (fast-forward) on 2026-12-18 | frontend `f1fadd5`…`dd9ae1e` (parts below) |
+| 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
 
 ## Step 10 (done)
 
@@ -40,6 +41,26 @@ server, a GitHub identity provider (needs an OAuth app).
 Note for local runs: on 2026-12-18 another stack (not started by this work; root-owned
 `kubesec-deploy/docker-compose.yml`, a copy of `compose.yaml`) held ports 8000/8001, so the checks ran
 with ports 8100/8101 from a copy of `.env`.
+
+## Follow-ups after step 11 (11b)
+
+| Item | Result | Commits |
+| --- | --- | --- |
+| 1. WCAG 2.2.2: loops stop within 5 s | float once (5 s), blink 5×, pulse 3× (4.2 s), hero grid 5 s; only spinner and skeleton band loop (while loading). `reduced.spec.ts` runs every route with motion on too (62 tests): nothing over 5 s, everything still after 20 s. Exempt: the lab terminal's caret and the hero's one-shot 6 s lab-card bar (reference table; the ~10 s hero intro is flagged in frontend `docs/decisions.md`) | frontend `ff07a7d` |
+| 2. Unsaved changes: Back, Forward, tab close | held through the Navigation API's `navigate` event (popstate is too late: Next's listener runs first, measured); leaving uses `navigation.traverseTo`; tab close: `beforeunload`. Known to hold in Chromium; elsewhere Back leaves as before | frontend `ad8e86e` |
+| 3. Lesson page mobile Lighthouse 75 | cause: the video (1.79 MB) loaded with the page; now it loads on play. Mobile 75 → 100 (LCP 7,379 → 892 ms), desktop 96 → 100. Left as is, with numbers: fonts 226 KB, hls.js 179 KB gzip (Firefox only), legacy JS 14 KiB, unused JS 27 KiB | frontend `36e1bcb` |
+| 4. Rust build cache | `debug = "line-tables-only"` for dev and test in `Cargo.toml` (CI env vars dropped), README "Disk space" (`cargo clean`, `cargo sweep`). From empty: build 120 s, tests 31 s (all pass), `target/` 7.7 GB (full debug info: 158 s, 19 GB) | backend `bf72df7` |
+| 5. Stack images | `web`, `admin` and `auth-theme` `:dev` rebuilt in Podman from frontend `7334e88` with the repo's `.env`, as `make up` builds them (admin links to port 8000, as before). Their files carry the follow-ups (loop counts, `preload:"none"`, `traverseTo`); the stack on 8100/8101 started healthy from them and `check.sh` passed 19 of 19; stopped again | — |
+| Found while testing | a dialog opened from a menu item lost the focus return in 8 of 10 runs (race with the menu's exit); now 10 of 10. The lab page's reduced check raced xterm's lazy load (mask fixed) | frontend `7334e88`, `ff07a7d` |
+
+Checks on frontend `7334e88`: browser tests web 49, admin 22, reduced 124, a11y 124; turbo lint,
+typecheck, test 23/23; prettier clean. All pages: Lighthouse mobile 99/100/100/100, desktop 100
+everywhere; shipped code vs step 11 +118 B JS / +9 B CSS (web), +174 B / +2 B (admin).
+
+**Next action:** none; waiting for the next brief. Nothing is pushed; CI has not run on these commits.
+Cleaned up: the stack and the test containers are stopped, the Podman service is stopped, the
+port-override `.env` copy is deleted. Not done: a run on Firefox or Safari (holding Back is
+measured on Chromium only).
 
 ## Step 11 in parts (motion)
 
@@ -58,7 +79,7 @@ page by page, review material (`/dev/states`, videos in kubesec-frontend `docs/m
 | 11.6 Review material (`/dev/states`, videos in `docs/motion/`) | done: `/dev/states`; eight videos (VP9, 6.7 MB) and `docs/motion/README.md` | frontend `d8953b7`, `e66ea2b` |
 | 11.7 Checks, bundle and Lighthouse after | done: reduced-motion sweep (62 routes) and focus-return tours, two findings fixed; all suites green; shipped code +35,944 B gzip for both apps (limit 40 KB); no Lighthouse score changed | frontend `288dc29`, `dd9ae1e` |
 
-**Next action:** none in step 11; waiting for the next brief. Nothing is pushed (frontend
+**Next action (step 11):** none; the follow-ups (11b) are above. Nothing is pushed (frontend
 `main` is ahead of `origin/main`); CI has not run on these commits. Cleaned up: the Podman
 service is stopped, the stack's containers are stopped (as before), `.work/base-src` and the
 port-override `.env` copy are deleted. Results: kubesec-frontend `docs/motion/README.md`.
