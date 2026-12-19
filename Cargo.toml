@@ -94,3 +94,12 @@ tracing-opentelemetry = "0.34"
 # Tests
 testcontainers = { version = "0.29", features = ["reusable-containers"] }
 aws-lc-rs = "1.20"
+
+# Debug info: line tables only (backtraces keep file and line, debuggers lose local variables).
+# Full debug info made a clean integration build 14 GB instead of 6 GB, and a local target/ grew
+# past 200 GB. CI builds with the same profiles. Test inherits dev; it is set too, to be explicit.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.test]
+debug = "line-tables-only"

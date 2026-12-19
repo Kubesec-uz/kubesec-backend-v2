@@ -42,6 +42,31 @@ make event-schemas   # regenerate api/events/*.schema.json (CI fails when one is
 make sqlx-prepare    # refresh .sqlx after changing SQL
 ```
 
+## Disk space
+
+Cargo keeps every build in `target/` and never removes anything itself. Builds for other
+features, toolchains and old dependency versions pile up there. One local `target/` reached
+about 200 GB. The dev and test profiles in `Cargo.toml` keep only line tables as debug info
+(backtraces keep file and line; a debugger shows no local variables), which more than halves a
+build. To see the size and free space:
+
+```sh
+du -sh target
+cargo clean                  # delete target/ entirely; the next build starts from scratch
+cargo clean -p core-api      # only one package's artifacts
+```
+
+[cargo-sweep](https://github.com/holmgr/cargo-sweep) deletes old artifacts and keeps the rest,
+so the next build stays incremental. It is a separate tool (`cargo install cargo-sweep`), and its
+README says it is no longer maintained.
+
+```sh
+cargo sweep --time 30        # delete artifacts older than 30 days
+cargo sweep --installed      # delete artifacts of Rust toolchains that are no longer installed
+cargo sweep --maxsize 20GiB  # delete the oldest artifacts until target/ is below 20 GiB
+cargo sweep --dry-run --time 30   # show what would go, delete nothing
+```
+
 ## CI
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on `v*` tags and on pull requests. These jobs

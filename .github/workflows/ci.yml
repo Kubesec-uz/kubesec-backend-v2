@@ -32,11 +32,9 @@ env:
   CARGO_INCREMENTAL: "0"
   # Queries are checked against the committed .sqlx data; no database at compile time.
   SQLX_OFFLINE: "true"
-  # Line tables only (backtraces keep file and line). Full debug info made a clean integration
-  # build 14 GB, line tables 6 GB (measured locally), and the integration job's linker died with
-  # SIGBUS. CI only: local builds keep Cargo's defaults. The test profile inherits dev.
-  CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  CARGO_PROFILE_TEST_DEBUG: line-tables-only
+  # Debug info is line tables only, set in Cargo.toml's dev and test profiles for CI and local
+  # builds alike: full debug info made a clean integration build 14 GB instead of 6 GB, and the
+  # integration job's linker died with SIGBUS.
   # RUSTC_WRAPPER is set only in the jobs that install sccache: cargo runs `rustc -vV` through the
   # wrapper even for `cargo metadata` (cargo deny), and fails where sccache is missing.
 
