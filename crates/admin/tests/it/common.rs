@@ -12,6 +12,7 @@ use billing::app::{RefundError, RefundGateway, RefundRequest};
 use live::domain::LiveProviderKind;
 use live::fake::FakeLiveProvider;
 use live::provider::LiveProviders;
+use live::providers::youtube::YoutubeAccount;
 use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
 use serde_json::Value;
 use sqlx::PgPool;
@@ -154,7 +155,7 @@ pub fn app(
     identity: Option<Arc<dyn IdentityAdmin>>,
     refunds: Option<Arc<dyn RefundGateway>>,
 ) -> (TestIssuer, TestClient) {
-    app_with_live(pool, identity, refunds, FakeLiveProvider::all())
+    app_with_live(pool, identity, refunds, FakeLiveProvider::all(), None)
 }
 
 fn app_with_live(
@@ -162,6 +163,7 @@ fn app_with_live(
     identity: Option<Arc<dyn IdentityAdmin>>,
     refunds: Option<Arc<dyn RefundGateway>>,
     providers: LiveProviders,
+    youtube: Option<YoutubeAccount>,
 ) -> (TestIssuer, TestClient) {
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
@@ -185,7 +187,7 @@ fn app_with_live(
         live: Arc::new(live::PgLive::new(pool.clone(), providers)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
-    let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings);
+    let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings).with_youtube(youtube);
     let issuer = TestIssuer::default();
     let (router, _) = admin::router().with_state(state).split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
@@ -193,6 +195,11 @@ fn app_with_live(
 }
 
 pub async fn setup() -> Ctx {
+    setup_with_youtube(|_| None).await
+}
+
+/// [`setup`] with the platform's YouTube channel, which `youtube` builds over the test database.
+pub async fn setup_with_youtube(youtube: impl FnOnce(&PgPool) -> Option<YoutubeAccount>) -> Ctx {
     let db = test_db(&[
         &accounts::MIGRATOR,
         &catalog::MIGRATOR,
@@ -214,6 +221,7 @@ pub async fn setup() -> Ctx {
         Some(identity.clone()),
         Some(refunds.clone()),
         providers,
+        youtube(&db.pool),
     );
     let admin = Uuid::now_v7();
     Ctx {
