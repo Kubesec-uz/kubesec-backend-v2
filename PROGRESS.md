@@ -29,6 +29,8 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 10. Hide Keycloak from users | **done**, merged into `main` (fast-forward) on 2026-12-18 | backend `e7119fc`…(this file); frontend `b64c94a`…`2495255`; deploy `3a50bd1` |
 | 11. Motion and interactions (web, admin, sign-in theme) | **done**, merged into `main` (fast-forward) on 2026-12-18 | frontend `f1fadd5`…`dd9ae1e` (parts below) |
 | 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
+| 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
+| 12. Classrooms and Live | **not started**: the brief's text did not arrive (the message ended at "the task below") | — |
 
 ## Step 10 (done)
 
@@ -57,10 +59,27 @@ Checks on frontend `7334e88`: browser tests web 49, admin 22, reduced 124, a11y 
 typecheck, test 23/23; prettier clean. All pages: Lighthouse mobile 99/100/100/100, desktop 100
 everywhere; shipped code vs step 11 +118 B JS / +9 B CSS (web), +174 B / +2 B (admin).
 
-**Next action:** none; waiting for the next brief. Nothing is pushed; CI has not run on these commits.
+**Next action (11b):** none. Then 11c (below).
 Cleaned up: the stack and the test containers are stopped, the Podman service is stopped, the
 port-override `.env` copy is deleted. Not done: a run on Firefox or Safari (holding Back is
 measured on Chromium only).
+
+## Landing hero in 4.5 s (11c)
+
+Brief: keep the hero's sequence, compress it to at most 4.5 s (faster typing, bar about 2 s,
+overlaps), meet WCAG 2.2.2 without a pause control, remove the test exception. Done: everything in
+the hero, its loops included, runs from 0 to 4.5 s (measured: 4,500 ms over 143 animations; it was
+13,000 ms); the lab-card bar exception is gone; the review video is recorded again. Checks on
+frontend `160af53`: web 50, admin 22, reduced 124, a11y 124; turbo 23/23; prettier clean. Landing
+mobile Lighthouse: median score 99 before and after (blocking time median 126 → 139 ms, within the
+run-to-run spread; main-thread work unchanged). Times and reasons: kubesec-frontend
+`docs/decisions.md`, "The landing hero in 4.5 s".
+
+The stack's `web:dev` image is from `7334e88` (11b): it has the old hero timing until it is built
+again.
+
+**Next action:** step 12, Classrooms and Live, as soon as its brief is pasted (it did not arrive).
+Nothing is pushed; CI has not run on these commits.
 
 ## Step 11 in parts (motion)
 
