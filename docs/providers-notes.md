@@ -60,8 +60,9 @@ describe it as a comma-separated list (`part=id,snippet,status`).
   `authTokenExpired` / `invalidCredentials`; 403 `errorStreamInactive`, `invalidTransition`,
   `redundantTransition`, `insufficientLivePermissions`, `liveStreamingNotEnabled`, `quotaExceeded`;
   404 `liveBroadcastNotFound`, `liveStreamNotFound`; 503 `errorExecutingTransition`. The JSON shape
-  of an error body is not documented on these pages: the adapter decides by HTTP status and only
-  copies the body's text into the log-free error message when it parses.
+  of an error body is not documented on these pages: the adapter decides by HTTP status alone
+  (404 → not found, 401 → renew the token once, 429 and 5xx → unavailable, other 4xx → refused)
+  and adds `error.errors[0].reason` to the message only when the body happens to have it.
 - Embedded player: `https://www.youtube.com/embed/VIDEO_ID`
   ([player parameters](https://developers.google.com/youtube/player_parameters)).
 
@@ -140,3 +141,70 @@ the site did not answer during this work, so its source in the official reposito
 key types) → `data.ciphertext` (`vault:v1:…`, names the key version); `POST /v1/<mount>/decrypt/<key>`
 with `ciphertext` and the same `associated_data` → `data.plaintext` (base64). Token header
 `X-Vault-Token`.
+
+## Live calls to verify with real credentials
+
+Everything above is tested only against fixtures. With a real channel and server, try these in
+order and compare with "look for". Keep real ids, tokens and keys out of the repository.
+
+### YouTube (a test channel first)
+
+1. **Set-up.** Google Cloud project with the YouTube Data API v3 enabled; OAuth consent screen
+   (in "Testing", add the test Google account as a test user: its refresh token then expires after
+   7 days; publish before production); OAuth client "Web application" with the redirect URI
+   `<KUBESEC_ADMIN_URL>/live/youtube/callback` exactly. The channel must be enabled for live
+   streaming. Set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `KUBESEC_SEALER_KEY`,
+   `KUBESEC_LIVE_FAKE=false`. Look for: core-api logs "YouTube is enabled";
+   `GET /api/v1/live/providers` lists youtube.
+2. **Connect** (admin live page → connect → Google consent → back on the callback page). Look for:
+   the consent page names the YouTube permission; the callback answers 200 with the channel's id
+   and title; `live.provider_accounts.refresh_token_sealed` starts with `local:v1:`; audit
+   `live.youtube_connect` `done`. If Google sends no refresh token or another scope, the answer
+   is 422 with the reason.
+3. **Plan a lesson** (YouTube, access `class`, record on). Calls: token refresh,
+   `liveBroadcasts.insert`, `liveStreams.insert`, `liveBroadcasts.bind`. Look for: YouTube Studio
+   shows an upcoming **unlisted** broadcast with the title and time; no `invalidEmbedSetting`
+   (embedding needs eligibility) or `invalidLatencyPreferenceOptions` (`low` latency).
+   Plan one with access `public`: Studio shows it public.
+4. **Plan with record off.** Look for: either accepted (`recordFromStart` false) or 409 with
+   `disableRecordingNotAllowed` (the channel lacks the permission; D-101 keeps the refusal).
+5. **Change** the planned lesson's title, time or access. Look for: Studio shows the change
+   (`liveBroadcasts.update`).
+6. **Stream key** in the studio page. Look for: an `rtmps://` server and a key; OBS connects with
+   them. Rotate it before air: the new key works, the old one no longer does.
+7. **Go on air before OBS streams.** Look for: 409 "start streaming from OBS". Then stream from
+   OBS and go on air: `liveStreams.list` shows `active`, `transition` to `live`; the broadcast is
+   `liveStarting`, then `live` within about a minute.
+8. **Watch** as a class member on `/live/<id>`. Look for: the embedded player
+   (`https://www.youtube.com/embed/<id>`) plays the live picture.
+9. **End.** Look for: `transition` to `complete`; then `recordingStatus` `recorded` and the same
+   embed address plays the recording (`GET /api/v1/live/<id>/recording`).
+10. **Cancel** another planned lesson. Look for: its broadcast and stream disappear from Studio.
+11. **After an hour**, any call (e.g. status). Look for: a silent token refresh, no new consent.
+12. **Quota.** Cloud console → APIs → YouTube Data API v3 → Quotas: about 10 units per lesson.
+13. **Errors.** On any refused call, note the JSON body: does it carry `error.errors[0].reason`?
+14. **Disconnect.** Look for: `POST /revoke` 200; the Google account's "Third-party apps" no longer
+    lists the app; the row in `live.provider_accounts` is gone; audit `live.youtube_disconnect`.
+
+### BigBlueButton (version 4.0)
+
+1. **Set-up.** On the server, `bbb-conf --secret` → `BBB_URL`, `BBB_SECRET`; check
+   `supportedChecksumAlgorithms` in `/etc/bigbluebutton/bbb-web.properties` (set
+   `BBB_CHECKSUM_ALGORITHM` if sha256 is not allowed). `KUBESEC_PUBLIC_API_URL` must be reachable
+   from the BigBlueButton server. Look for: core-api logs "BigBlueButton is enabled".
+2. **Plan** a lesson with record on. Look for: no call to BigBlueButton yet (row in
+   `live.bbb_meetings`).
+3. **Start** it. Look for: `create` answers `SUCCESS` (a `checksumError` means secret or
+   algorithm); `getMeetings` on the server lists our lesson id as `meetingID`.
+4. **Join as the teacher.** Look for: a redirect into the client as moderator; recording starts
+   by itself (`autoStartRecording`) and can be paused.
+5. **Join as a student.** Look for: viewer rights, our display name. Copy the join link, end and
+   start the lesson again, open the old link: BigBlueButton refuses it (`createTime`).
+6. **Status** while people are inside: `isMeetingRunning` `true`.
+7. **End.** Look for: everybody leaves; the client's OK button leads to `<web>/live/<id>`.
+8. **Recording.** After processing, BigBlueButton POSTs to `/api/v1/live/callbacks/bbb/recording-ready`.
+   Look for: answer 204 in the server's recording logs; our lesson becomes `recording_ready` with
+   the `presentation` playback URL; the playback opens on our page. Check the JWT: header `HS256`,
+   payload exactly `meeting_id` and `record_id`.
+9. **Undocumented answers to note:** `getRecordings` for a meeting without recordings, and `end`
+   for a meeting that is not running (which `messageKey`?).
