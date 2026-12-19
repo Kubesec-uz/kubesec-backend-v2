@@ -30,7 +30,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 11. Motion and interactions (web, admin, sign-in theme) | **done**, merged into `main` (fast-forward) on 2026-12-18 | frontend `f1fadd5`…`dd9ae1e` (parts below) |
 | 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
 | 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
-| 12. Classrooms and Live | **in progress**: Phase 0 (contract) done on `main`; Phase 1 (four workers) next | backend (this file); frontend `2dca44b` |
+| 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
 
 ## Step 10 (done)
 
@@ -88,8 +88,8 @@ worktrees, Phase 2 merge and checks).
 | Phase | Status | Commits |
 | --- | --- | --- |
 | 0. Contract: OpenAPI (classroom 23, live 17 new, admin 5 operations), WebSocket messages, migrations pre-assigned per worker, frontend types | done | backend (this file); frontend `2dca44b` |
-| 1. W1 classroom, W2 live, W3 providers, W4 frontend | not started | — |
-| 2. Merge, all checks, real-stack browser test, images | not started | — |
+| 1. W1 classroom, W2 live, W3 providers, W4 frontend | done (worktrees under `.work/wt`, branches `wip/12-*`) | W1 `5fc36c9` `df6ab34` `4d97cb9`; W2 `b3029aa`…`cd382bf`; W3 `5c7a68b`…`857756a`; W4 `1b6f568`…`f53b053` |
+| 2. Merge, all checks, real-stack browser test, images | done | backend `44718d7` (W2), `31e12db` (W3); frontend `4d901d9` `be09aa5` `e496811` `e26273a`; deploy `1270cf4` |
 
 Phase 0: every new route is a stub that answers 501, so the generated OpenAPI is the contract
 (D-70); decisions D-70 to D-79; owners, rules and migrations in `docs/step12-contract.md`. Checks:
@@ -99,7 +99,45 @@ leftover test databases (tests never drop theirs); PostgreSQL 18 loads the stati
 them into dynamic shared memory at start and filled the container's 64 MB `/dev/shm`, so every
 test failed with "No space left on device". The leftover `t_*` databases were dropped.
 
-**Next action:** Phase 1: worktrees and the four workers.
+Phase 1: four workers in parallel worktrees, each running only its own tests. Decisions: W1
+D-80 to D-84, W2 D-90 to D-99, W3 D-100 to D-109 (provider documentation read once, into
+`docs/providers-notes.md`, with the live calls to verify with real credentials).
+
+Phase 2 (lead): W1 fast-forward, then W2 and W3 merged with conflicts resolved by keeping both
+sides (worker jobs, pipeline tests, notification arms, decisions); the recording poll lives once,
+in `PgLive::poll_recordings`. D-110: the BigBlueButton callback answers 410 for an unknown meeting
+(the documented code that stops its retries); contract and frontend types follow. Checks, once on
+the merged trees:
+
+- backend: fmt; clippy `-D warnings`; `cargo deny check` ok; `cargo audit` (7 allowed warnings, as
+  before); `cargo test --workspace` 342 passed, 0 failed, 6 ignored (52 binaries).
+- frontend: turbo lint, typecheck and test 23/23 (web 55, admin 22, ui 100, api-client 14, auth 12,
+  auth-theme 8, tokens 4 + 1 skipped); prettier; e2e tsc; builds. Playwright with `--retries=0`:
+  web 65, admin 26, a11y 138 (1440 and 390, axe, overflow), reduced 138 (incl. motion ≤ 5 s).
+  The fixture suites need the CI build settings (`NEXT_PUBLIC_USE_MOCKS=true`,
+  `NEXT_PUBLIC_LESSON_HLS_URL`); a build without them fails 15 web tests on the "not ready" screens.
+- real stack (Podman, 8100/8101, `KUBESEC_LIVE_FAKE=true`, images core-api, worker, web, admin
+  rebuilt; auth-theme unchanged, from cache): `scripts/check.sh` 19/19; stack Playwright 7/7, twice
+  back to back (class: create, join by code, assign, complete, teacher sees progress; live lesson on
+  the fake provider: schedule, join, chat, end; the sign-in tests).
+
+Found and fixed in Phase 2: the web class list called the administrators' `GET /classes` (403 for
+everyone else; the fixture API had the two routes swapped) instead of `GET /me/classes`; the
+reduced-motion test raced the live chat's first message (flaky on two live pages); the stack spec
+signed in a learner as the teacher and read the lesson URL before navigation; one-time codes were
+refused at a window boundary and when reused across runs (`freshStaffCode` waits for a new window);
+the step 10 lab stack test expected "Bajardim", which motion step 5g replaced with "Tekshirish" when
+the sample shell is on. The test Postgres filled its 64 MB `/dev/shm` again (1,238 leftover test
+databases; one full workspace run leaves 226); the `t_*` databases were dropped.
+
+Open: tests never drop their databases (see above); the brief's heatmap names 5 colours, the
+board's profile heatmap has 4 levels (0–3) and the API returns 0–3, so 4 are used; assignment
+targets carry no course slug (links use the first 100 catalog courses); the admin schedule form
+lists the first 100 users as teachers (no teacher list in the API); BigBlueButton join links have
+no documented expiry (`expiresAt` stays null). YouTube (14 checks) and BigBlueButton (9 checks) need
+the user's credentials to verify: `docs/providers-notes.md`, "Live calls to verify".
+
+**Next action:** none; step 12 is done. Real providers wait for YouTube/BigBlueButton credentials.
 Nothing is pushed; CI has not run on these commits.
 
 ## Step 11 in parts (motion)

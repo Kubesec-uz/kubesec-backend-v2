@@ -38,8 +38,13 @@ Optional integrations stay off while their variables are empty:
 - **Payme / Click** — webhooks answer 503 and checkout refuses that provider.
 - **SMTP** (`KUBESEC_SMTP_URL`) — no e-mails; in-app notifications still work.
 - **S3** — certificates are not rendered.
-- **Live lessons** — no provider exists yet, so no lesson can be planned. `KUBESEC_LIVE_FAKE=true` puts
-  a fake one without video in the place of YouTube and BigBlueButton (development only).
+- **Live lessons** — YouTube is on when `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and
+  `KUBESEC_SEALER_KEY` are set; BigBlueButton when `BBB_URL` and `BBB_SECRET` are set. A provider
+  with empty settings is off and the UI hides it; half a pair stops the server at start-up (D-109).
+  With neither, no lesson can be planned. `KUBESEC_LIVE_FAKE=true` puts a fake one without video in
+  the place of both (development only). Browsers open the chat socket at `KUBESEC_PUBLIC_API_URL`,
+  which BigBlueButton also calls back. Live calls to verify with real credentials:
+  `docs/providers-notes.md`.
 
 ## 2. Test
 
