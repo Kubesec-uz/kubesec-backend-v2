@@ -864,9 +864,13 @@ documented: form field `signed_parameters`, a JWT HS256 with the shared secret, 
 the same recording again). Anything that does not verify is 401; an unknown meeting or a server
 without BigBlueButton is 404 (the contract); when `getRecordings` does not list a published
 playback yet the answer is 503, which BigBlueButton treats as transient and retries. A notice for
-a lesson that is not `ended` is accepted (204) and leaves the lesson as it is. — The recording
-ready callback section of the API page; the contract's responses. — Answer 410 for unknown
-meetings (the documented "deleted in the application" code) after a contract change.
+a lesson that is not `ended` is accepted (204) and leaves the lesson as it is. The worker also
+polls every 5 minutes (`live-recording-poll`): at most 50 lessons with recording on that ended in
+the last two days, newest first, through the provider's `recording`; YouTube has no callback, so
+this is its only path, at 1 quota unit per waiting lesson and round. — The recording ready
+callback section of the API page; the contract's responses; the quota table. — Answer 410 for
+unknown meetings (the documented "deleted in the application" code) after a contract change;
+change the poll's window, limit or interval in `RecordingPoll::run` and the worker job.
 
 ### D-108
 DECISION (overnight) — BigBlueButton's XML answers are read with `roxmltree` (0.21), now a direct

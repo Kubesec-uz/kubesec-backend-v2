@@ -56,6 +56,7 @@ async fn learning_and_assessment_events_grant_points() {
         pdf_store: None,
         mailer: None,
         identity: None,
+        live: Default::default(),
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -139,6 +140,7 @@ async fn completing_a_course_issues_a_certificate_and_renders_its_pdf() {
         pdf_store: Some(store.clone()),
         mailer: None,
         identity: None,
+        live: Default::default(),
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -211,6 +213,7 @@ async fn a_new_account_gets_a_welcome_notification_and_email() {
         pdf_store: None,
         mailer: Some(mailer.clone()),
         identity: None,
+        live: Default::default(),
     };
     let relay = Relay::new(
         db.pool.clone(),
@@ -264,6 +267,7 @@ async fn the_export_jobs_make_and_purge_csv_files() {
         pdf_store: None,
         mailer: None,
         identity: None,
+        live: Default::default(),
     };
     let jobs = worker::jobs(&deps).unwrap();
     for name in ["admin-export", "admin-export-purge"] {

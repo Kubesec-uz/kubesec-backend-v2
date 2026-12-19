@@ -5,6 +5,7 @@
 //! secret and its checksums stay out of every log line and error message.
 
 pub mod bbb;
+pub mod recordings;
 pub mod youtube;
 
 use std::time::Duration;

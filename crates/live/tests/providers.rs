@@ -1070,3 +1070,85 @@ async fn bbb_callback_for_an_unknown_meeting_or_without_bigbluebutton_is_404() {
         StatusCode::NOT_FOUND
     );
 }
+
+// ---------------------------------------------------------------------------------------------
+// The worker's recording poll
+
+/// An ended lesson at `provider` whose session id is its own id.
+async fn ended_lecture(db: &TestDb, provider: &str, ended_hours_ago: i32, record: bool) -> Uuid {
+    let id = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO live.lectures
+           (id, title, teacher_id, starts_at, duration_min, state, provider, provider_session_id,
+            started_at, ended_at, record)
+         VALUES ($1, 'Fake lesson', $2, now() - make_interval(hours => $4 + 1), 60, 'ended', $3,
+                 $1::text, now() - make_interval(hours => $4 + 1),
+                 now() - make_interval(hours => $4), $5)",
+    )
+    .bind(id)
+    .bind(Uuid::now_v7())
+    .bind(provider)
+    .bind(ended_hours_ago)
+    .bind(record)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    id
+}
+
+async fn lecture_state(db: &TestDb, lecture: Uuid) -> (String, Option<String>) {
+    sqlx::query_as("SELECT state, recording_url FROM live.lectures WHERE id = $1")
+        .bind(lecture)
+        .fetch_one(&db.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn recording_poll_asks_only_about_recent_recorded_lessons_of_configured_providers() {
+    let (db, mock, provider) = bbb().await;
+    let poll = live::providers::recordings::RecordingPoll::new(
+        db.pool.clone(),
+        LiveProviders::default().with(LiveProviderKind::Bbb, Arc::new(provider)),
+    );
+    let waiting = ended_lecture(&db, "bbb", 1, true).await;
+    let unrecorded = ended_lecture(&db, "bbb", 1, false).await;
+    let old = ended_lecture(&db, "bbb", 72, true).await;
+    let elsewhere = ended_lecture(&db, "youtube", 1, true).await;
+    let recordings = format!("GET {BBB_API}getRecordings");
+
+    // Not listed yet: nothing changes.
+    mock.on(&recordings, 200, "bbb/getRecordings-none.xml");
+    assert_eq!(poll.run(50).await.unwrap(), 0);
+    assert_eq!(
+        lecture_state(&db, waiting).await,
+        ("ended".to_owned(), None)
+    );
+    let asked: Vec<_> = bbb_calls(&mock, "getRecordings")
+        .iter()
+        .map(|seen| seen.param("meetingID"))
+        .collect();
+    assert_eq!(asked, [Some(waiting.to_string())]);
+
+    // A provider error is logged and the lesson stays as it is.
+    mock.forget();
+    mock.on(&recordings, 200, "bbb/checksumError.xml");
+    assert_eq!(poll.run(50).await.unwrap(), 0);
+    assert_eq!(lecture_state(&db, waiting).await.0, "ended");
+
+    // Listed: the lesson gets its recording, and the next round does not ask again.
+    mock.forget();
+    mock.on(&recordings, 200, "bbb/getRecordings.xml");
+    assert_eq!(poll.run(50).await.unwrap(), 1);
+    let (state, url) = lecture_state(&db, waiting).await;
+    assert_eq!(state, "recording_ready");
+    assert!(url.unwrap().contains("/playback/presentation/"));
+    assert_eq!(poll.run(50).await.unwrap(), 0);
+    assert_eq!(bbb_calls(&mock, "getRecordings").len(), 1);
+    for lecture in [unrecorded, old, elsewhere] {
+        assert_eq!(
+            lecture_state(&db, lecture).await,
+            ("ended".to_owned(), None)
+        );
+    }
+}

@@ -27,6 +27,8 @@ pub struct Deps {
     /// The identity provider's administration API; `None`: no "confirm your e-mail" message after
     /// registration.
     pub identity: Option<Arc<dyn accounts::identity::IdentityAdmin>>,
+    /// The video providers; none: no recording poll.
+    pub live: live::provider::LiveProviders,
 }
 
 impl std::fmt::Debug for Deps {
@@ -167,6 +169,18 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             run: Arc::new(move || {
                 let consumer = consumer.clone();
                 Box::pin(async move { consumer.render_missing(50).await.map(|_| ()) })
+            }),
+        });
+    }
+    if deps.live.available().next().is_some() {
+        let poll =
+            live::providers::recordings::RecordingPoll::new(deps.pool.clone(), deps.live.clone());
+        jobs.push(Job {
+            name: "live-recording-poll",
+            every: Duration::from_secs(300),
+            run: Arc::new(move || {
+                let poll = poll.clone();
+                Box::pin(async move { poll.run(50).await.map(|_| ()) })
             }),
         });
     }

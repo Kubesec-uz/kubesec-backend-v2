@@ -21,6 +21,7 @@ certificates.workspace = true
 community.workspace = true
 gamification.workspace = true
 learning.workspace = true
+live.workspace = true
 notifications.workspace = true
 tokio.workspace = true
 axum.workspace = true

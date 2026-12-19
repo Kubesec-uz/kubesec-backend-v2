@@ -6840,6 +6840,7 @@ dependencies = [
  "futures",
  "gamification",
  "learning",
+ "live",
  "notifications",
  "platform",
  "redis",
