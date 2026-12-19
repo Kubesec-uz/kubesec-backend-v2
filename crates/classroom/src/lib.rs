@@ -10,7 +10,7 @@ pub mod domain;
 mod adapters;
 
 pub use adapters::db::PgClassroom;
-pub use adapters::http::{ClassroomState, router};
+pub use adapters::http::{ClassroomSettings, ClassroomState, router};
 
 /// Event schema of this module (`classroom.outbox`).
 pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("classroom");

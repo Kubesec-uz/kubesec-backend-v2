@@ -358,6 +358,16 @@ async fn reported_labs_and_quizzes_do_not_count() {
         assert_eq!(res.json["verified"], false);
     }
     assert!(ctx.events().await.is_empty());
+    let store = PgLearning::new(ctx.db.pool.clone());
+    let all = [video, text, lab, quiz];
+    assert!(
+        store
+            .lesson_completions(&[ctx.user], &all)
+            .await
+            .unwrap()
+            .is_empty(),
+        "reported completions are not verified completions"
+    );
     let page = ctx.get("/api/v1/me/learning/courses/c1").await.json;
     assert_eq!(page["progress"], 0);
     for item in page["modules"][1]["items"].as_array().unwrap() {
@@ -370,7 +380,6 @@ async fn reported_labs_and_quizzes_do_not_count() {
     // Finishing everything else does not finish the course either.
     ctx.complete(video).await;
     ctx.complete(text).await;
-    let store = PgLearning::new(ctx.db.pool.clone());
     assert!(!store.course_completed(ctx.user, c.id).await.unwrap());
     assert_eq!(store.totals(ctx.user).await.unwrap().labs_completed, 0);
     let dashboard = ctx.get("/api/v1/me/learning").await.json;
@@ -392,6 +401,24 @@ async fn reported_labs_and_quizzes_do_not_count() {
         (&json!("completed"), &json!(true))
     );
     assert_eq!(ctx.events().await.len(), 3);
+    let done = store
+        .lesson_completions(&[ctx.user, Uuid::now_v7()], &all)
+        .await
+        .unwrap();
+    let mut lessons: Vec<Uuid> = done
+        .iter()
+        .map(|(u, l, _)| {
+            assert_eq!(*u, ctx.user);
+            *l
+        })
+        .collect();
+    lessons.sort();
+    let mut want = vec![video, text, quiz];
+    want.sort();
+    assert_eq!(
+        lessons, want,
+        "the verified lessons only, not the reported lab"
+    );
 }
 
 #[tokio::test]

@@ -769,3 +769,42 @@ DECISION (overnight) — Google returns from YouTube OAuth to a page of the admi
 `code` and `state` to `POST /api/v1/admin/live/youtube/callback` with the administrator's token.
 — The callback is then authenticated twice (bearer and the state bound to that administrator) and
 audited like every admin change. — An unauthenticated core-api callback checked by `state` only.
+
+### D-80
+DECISION (overnight) — Classroom reads courses, lessons and completions through two ports in
+`classroom::app` (`CourseDirectory`, `Completions`), not through `ClassroomQueries`. `core-api`
+implements them in `ports.rs` over catalog's `CatalogQueries` and a new read-only
+`LearningQueries::lesson_completions`; the worker has its own two small adapters for the deadline
+job (the worker does not depend on `core-api`). — Classroom stays independent of catalog and
+learning, and the contract trait is unchanged. — Move the four adapters to one shared crate.
+
+### D-81
+DECISION (overnight) — Progress counts a lesson only when learning has a verified completion
+(`verified_at`, status `completed`), and its time is `verified_at`, the moment it started to count;
+a course is completed when every lesson of its current outline is, at the time of the last one.
+A course that has no lessons (or was deleted) is never completed. Late work that is not allowed
+(`allowLate = false`) is `overdue`, also after completion. — Reported labs and quizzes must never
+reach a teacher's gradebook. — Use `completed_at` for the time.
+
+### D-82
+DECISION (overnight) — Wrong join codes are counted per user in Redis
+(`<prefix>:classroom:wrong-codes:<user>`, 10 per 10 minutes, `SET NX EX` then `INCR`); at 10 every
+attempt gets 429, a correct code included, until the key expires. Right codes are not counted.
+Preview and join share the counter. — A brute-forcer must not learn a code by retrying; honest
+users with typos are not blocked by other users' attempts. — Limit by IP as well.
+
+### D-83
+DECISION (overnight) — Accounts cannot tell another user's realm roles, so any member may be
+promoted to co-teacher; the 422 documented on `PUT …/members/{user_id}/role` stays unused. Students
+do not see the join code (only teachers and administrators); a class's code is hidden once it has
+expired or the class is archived. Archived classes refuse new assignments, announcements, code
+rotation and role changes (409) but still allow edits of name, deadlines and removal. — Matches the
+contract's documented responses. — Ask accounts for realm roles and answer 422.
+
+### D-84
+DECISION (overnight) — The deadline reminder claims assignments due within 24 hours with
+`UPDATE … WHERE id IN (… FOR UPDATE SKIP LOCKED)` and writes the events in the same transaction, so
+two workers never send twice; changing a deadline clears `deadline_notified_at`. An assignment
+created with a deadline already inside 24 hours is reminded at the next run (every 5 minutes).
+Deadlines in the text are shown in Tashkent time (UTC+5). — Once per assignment, no scheduler lock
+needed. — Store the reminder per student.

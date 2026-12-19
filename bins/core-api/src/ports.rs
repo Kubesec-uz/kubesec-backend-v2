@@ -47,3 +47,64 @@ impl learning::app::ConfirmedEmail for AccountsConfirmedEmail {
         }
     }
 }
+
+/// Course and lesson facts for classes, from the catalog.
+#[derive(Clone)]
+pub struct ClassroomCourses(pub Arc<dyn catalog::app::CatalogQueries>);
+
+impl std::fmt::Debug for ClassroomCourses {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClassroomCourses").finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl classroom::app::CourseDirectory for ClassroomCourses {
+    async fn courses(&self, ids: &[Uuid]) -> anyhow::Result<Vec<classroom::app::CourseInfo>> {
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(course) = self.0.course_by_id(*id).await? {
+                out.push(classroom::app::CourseInfo {
+                    id: course.id,
+                    title: course.title.clone(),
+                    published: course.is_published(),
+                    lessons: course
+                        .lessons()
+                        .map(|(_, l)| classroom::app::LessonInfo {
+                            id: l.id,
+                            title: l.title.clone(),
+                            kind: l.kind.as_str().to_owned(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    async fn course_of_lesson(&self, lesson: Uuid) -> anyhow::Result<Option<Uuid>> {
+        self.0.course_of_lesson(lesson).await
+    }
+}
+
+/// Verified lesson completions for class progress, from learning.
+#[derive(Clone)]
+pub struct ClassroomCompletions(pub Arc<dyn learning::app::LearningQueries>);
+
+impl std::fmt::Debug for ClassroomCompletions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClassroomCompletions")
+            .finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl classroom::app::Completions for ClassroomCompletions {
+    async fn completed_at(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, time::OffsetDateTime)>> {
+        self.0.lesson_completions(users, lessons).await
+    }
+}

@@ -131,6 +131,18 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             classroom::router().with_state(classroom::ClassroomState::new(
                 classroom_db.clone(),
                 Arc::new(accounts_db.clone()),
+                Arc::new(crate::ports::ClassroomCourses(Arc::new(
+                    catalog::PgCatalog::new(deps.pool.clone()),
+                ))),
+                Arc::new(crate::ports::ClassroomCompletions(Arc::new(
+                    learning::PgLearning::new(deps.pool.clone()),
+                ))),
+                deps.redis.clone(),
+                classroom::ClassroomSettings {
+                    public_web_url: deps.config.public_web_url.clone(),
+                    redis_prefix: deps.config.redis_prefix.clone(),
+                    admin_role: deps.auth.admin_role().to_owned(),
+                },
             )),
         )
         .merge(live::router().with_state(live::LiveState::new(

@@ -44,6 +44,7 @@ pub fn producer_schemas() -> Vec<Schema> {
         certificates::SCHEMA,
         billing::SCHEMA,
         community::SCHEMA,
+        classroom::SCHEMA,
     ]
 }
 
@@ -102,6 +103,55 @@ pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
         accounts::EmailVerification::new(accounts, deps.identity.clone()),
     )));
     Ok(handlers)
+}
+
+/// Course facts for the deadline reminders (same port as the API's, over the catalog).
+struct CatalogCourses(catalog::PgCatalog);
+
+#[async_trait::async_trait]
+impl classroom::app::CourseDirectory for CatalogCourses {
+    async fn courses(&self, ids: &[uuid::Uuid]) -> anyhow::Result<Vec<classroom::app::CourseInfo>> {
+        use catalog::app::CatalogQueries as _;
+        let mut out = Vec::with_capacity(ids.len());
+        for id in ids {
+            if let Some(course) = self.0.course_by_id(*id).await? {
+                out.push(classroom::app::CourseInfo {
+                    id: course.id,
+                    title: course.title.clone(),
+                    published: course.is_published(),
+                    lessons: course
+                        .lessons()
+                        .map(|(_, l)| classroom::app::LessonInfo {
+                            id: l.id,
+                            title: l.title.clone(),
+                            kind: l.kind.as_str().to_owned(),
+                        })
+                        .collect(),
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    async fn course_of_lesson(&self, lesson: uuid::Uuid) -> anyhow::Result<Option<uuid::Uuid>> {
+        use catalog::app::CatalogQueries as _;
+        self.0.course_of_lesson(lesson).await
+    }
+}
+
+/// Verified completions for the deadline reminders (learning).
+struct LearningCompletions(learning::PgLearning);
+
+#[async_trait::async_trait]
+impl classroom::app::Completions for LearningCompletions {
+    async fn completed_at(
+        &self,
+        users: &[uuid::Uuid],
+        lessons: &[uuid::Uuid],
+    ) -> anyhow::Result<Vec<(uuid::Uuid, uuid::Uuid, time::OffsetDateTime)>> {
+        use learning::app::LearningQueries as _;
+        self.0.lesson_completions(users, lessons).await
+    }
 }
 
 /// A job that runs every `every`.
@@ -170,6 +220,26 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             }),
         });
     }
+    let classroom = classroom::PgClassroom::new(deps.pool.clone());
+    let courses = Arc::new(CatalogCourses(catalog::PgCatalog::new(deps.pool.clone())));
+    let completions = Arc::new(LearningCompletions(learning::PgLearning::new(
+        deps.pool.clone(),
+    )));
+    jobs.push(Job {
+        name: "class-deadlines",
+        every: Duration::from_secs(300),
+        run: Arc::new(move || {
+            let classroom = classroom.clone();
+            let courses = Arc::clone(&courses);
+            let completions = Arc::clone(&completions);
+            Box::pin(async move {
+                classroom
+                    .notify_deadlines(courses.as_ref(), completions.as_ref())
+                    .await
+                    .map(|_| ())
+            })
+        }),
+    });
     match &deps.mailer {
         Some(mailer) => {
             let sender = notifications::EmailSender::new(

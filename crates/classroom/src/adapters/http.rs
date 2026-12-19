@@ -4,17 +4,20 @@
 //! assignments, announcements, members); only the owner changes roles; the admin realm role may
 //! do everything in every class. Creating a class needs the realm role `teacher` (or admin).
 
-// Step 12 contract: the handlers are stubs that do not read their inputs yet.
-#![allow(dead_code)]
-
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use accounts::app::AccountsQueries;
 use axum::Json;
+use axum::extract::State;
 use axum::http::StatusCode;
-use platform::auth::AuthUser;
+use axum::http::header::{CONTENT_DISPOSITION, CONTENT_TYPE};
+use axum::response::{IntoResponse, Response};
+use platform::auth::{AdminUser, AuthUser};
 use platform::error::{ApiError, ApiResult, Problem};
-use platform::pagination::PageQuery;
+use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::pagination::{Page, PageQuery};
+use platform::time_fmt::rfc3339;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
@@ -22,18 +25,46 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
-use super::db::PgClassroom;
-use crate::domain::{AssignmentStatus, FeedKind, MemberRole, TargetKind};
+use super::db::{
+    AnnouncementRow, AssignmentRow, Audit, ClassChanges, ClassRow, FeedKey, MemberRow,
+    NewAssignment, NewClass, PgClassroom,
+};
+use super::progress::{Targets, completion_times};
+use crate::app::{Completions, CourseDirectory};
+use crate::domain::{
+    AssignmentStatus, FeedKind, MemberRole, TargetKind, assignment_status, csv_field,
+    is_code_shaped, normalize_code, percent,
+};
 
 const PROBLEM: &str = "application/problem+json";
+
+/// Settings of the classroom routes.
+#[derive(Debug, Clone)]
+pub struct ClassroomSettings {
+    /// Public web origin (`KUBESEC_PUBLIC_WEB_URL`), for invite links.
+    pub public_web_url: String,
+    /// Prefix of Redis keys.
+    pub redis_prefix: String,
+    /// The realm role of administrators.
+    pub admin_role: String,
+}
+
+/// Wrong join codes allowed per user and window.
+const WRONG_CODES_MAX: i64 = 10;
+/// The window, in seconds.
+const WRONG_CODES_WINDOW_SECS: u64 = 600;
+/// Realm role that may create classes.
+const TEACHER_ROLE: &str = "teacher";
 
 /// State of the classroom routes.
 #[derive(Clone)]
 pub struct ClassroomState {
-    #[allow(dead_code)]
     db: PgClassroom,
-    #[allow(dead_code)]
     accounts: Arc<dyn AccountsQueries>,
+    courses: Arc<dyn CourseDirectory>,
+    completions: Arc<dyn Completions>,
+    redis: redis::aio::ConnectionManager,
+    settings: ClassroomSettings,
 }
 
 impl std::fmt::Debug for ClassroomState {
@@ -43,9 +74,512 @@ impl std::fmt::Debug for ClassroomState {
 }
 
 impl ClassroomState {
-    /// State over storage and the members' names (accounts).
-    pub fn new(db: PgClassroom, accounts: Arc<dyn AccountsQueries>) -> Self {
-        Self { db, accounts }
+    /// State over storage, the members' names (accounts), course facts and verified completions
+    /// (ports), Redis (wrong-code limit) and settings.
+    pub fn new(
+        db: PgClassroom,
+        accounts: Arc<dyn AccountsQueries>,
+        courses: Arc<dyn CourseDirectory>,
+        completions: Arc<dyn Completions>,
+        redis: redis::aio::ConnectionManager,
+        settings: ClassroomSettings,
+    ) -> Self {
+        Self {
+            db,
+            accounts,
+            courses,
+            completions,
+            redis,
+            settings,
+        }
+    }
+}
+
+/// The routes' view of one class: the row and the caller's place in it.
+struct Ctx {
+    class: ClassRow,
+    role: Option<MemberRole>,
+    admin: bool,
+}
+
+impl Ctx {
+    fn teacher(&self) -> bool {
+        self.admin || self.role == Some(MemberRole::Teacher)
+    }
+
+    fn owner(&self, user: &AuthUser) -> bool {
+        self.admin || self.class.owner_id == user.id
+    }
+
+    fn need_teacher(&self) -> ApiResult<()> {
+        if self.teacher() {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    fn need_owner(&self, user: &AuthUser) -> ApiResult<()> {
+        if self.owner(user) {
+            Ok(())
+        } else {
+            Err(ApiError::Forbidden)
+        }
+    }
+
+    fn need_active(&self) -> ApiResult<()> {
+        if self.class.archived_at.is_some() {
+            Err(ApiError::Conflict("the class is archived".to_owned()))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+fn no_class() -> ApiError {
+    ApiError::not_found("class")
+}
+
+fn opt_time(at: Option<OffsetDateTime>) -> Option<String> {
+    at.map(rfc3339)
+}
+
+fn clean(field: &str, value: Option<String>, max: usize) -> ApiResult<Option<String>> {
+    match value {
+        None => Ok(None),
+        Some(v) => {
+            let v = platform::input::optional_text(field, &v, max)?;
+            Ok((!v.is_empty()).then_some(v))
+        }
+    }
+}
+
+fn clean_patch(
+    field: &str,
+    value: Option<Option<String>>,
+    max: usize,
+) -> ApiResult<Option<Option<String>>> {
+    match value {
+        None => Ok(None),
+        Some(inner) => Ok(Some(clean(field, inner, max)?)),
+    }
+}
+
+fn expiry(days: Option<i32>) -> ApiResult<Option<OffsetDateTime>> {
+    days.map(|d| {
+        platform::input::range("expiresInDays", d, 1, 365)
+            .map(|d| OffsetDateTime::now_utc() + time::Duration::days(i64::from(d)))
+    })
+    .transpose()
+}
+
+/// Completions and statuses of some students over some assignments.
+struct Progress {
+    done: HashMap<(Uuid, Uuid), OffsetDateTime>,
+    now: OffsetDateTime,
+}
+
+impl Progress {
+    fn cell(&self, user: Uuid, a: &AssignmentRow) -> (AssignmentStatus, Option<OffsetDateTime>) {
+        let at = self.done.get(&(user, a.id)).copied();
+        (assignment_status(at, a.due_at, a.allow_late, self.now), at)
+    }
+
+    fn percent(&self, user: Uuid, rows: &[AssignmentRow]) -> i32 {
+        let completed = rows
+            .iter()
+            .filter(|a| self.cell(user, a).0.is_completed())
+            .count();
+        percent(completed, rows.len())
+    }
+
+    fn average(&self, users: &[Uuid], rows: &[AssignmentRow]) -> i32 {
+        if users.is_empty() {
+            return 0;
+        }
+        let total: i64 = users
+            .iter()
+            .map(|u| i64::from(self.percent(*u, rows)))
+            .sum();
+        let n = i64::try_from(users.len()).unwrap_or(i64::MAX);
+        i32::try_from((total * 2 + n) / (n * 2)).unwrap_or(100)
+    }
+}
+
+impl ClassroomState {
+    fn is_admin(&self, user: &AuthUser) -> bool {
+        !self.settings.admin_role.is_empty() && user.has_role(&self.settings.admin_role)
+    }
+
+    /// The class for a member or an administrator; anyone else gets 404.
+    async fn open(&self, user: &AuthUser, id: Uuid) -> ApiResult<Ctx> {
+        let class = self.db.class(id).await?.ok_or_else(no_class)?;
+        let role = self.db.member_role(id, user.id).await?;
+        let admin = self.is_admin(user);
+        if role.is_none() && !admin {
+            return Err(no_class());
+        }
+        Ok(Ctx { class, role, admin })
+    }
+
+    async fn names(&self, ids: &[Uuid]) -> ApiResult<HashMap<Uuid, String>> {
+        if ids.is_empty() {
+            return Ok(HashMap::new());
+        }
+        Ok(self
+            .accounts
+            .profiles(ids)
+            .await?
+            .into_iter()
+            .map(|p| (p.id, p.display_name))
+            .collect())
+    }
+
+    fn person(names: &HashMap<Uuid, String>, id: Uuid) -> ClassPerson {
+        ClassPerson {
+            id,
+            name: names.get(&id).cloned(),
+        }
+    }
+
+    async fn progress(
+        &self,
+        targets: &Targets,
+        rows: &[AssignmentRow],
+        users: &[Uuid],
+    ) -> ApiResult<Progress> {
+        Ok(Progress {
+            done: completion_times(self.completions.as_ref(), targets, rows, users).await?,
+            now: OffsetDateTime::now_utc(),
+        })
+    }
+
+    fn join_code(&self, class: &ClassRow) -> Option<JoinCode> {
+        let code = class.live_code()?;
+        let web = self.settings.public_web_url.trim_end_matches('/');
+        Some(JoinCode {
+            code: code.to_owned(),
+            invite_url: format!("{web}/join/{code}"),
+            expires_at: opt_time(class.code_expires_at),
+        })
+    }
+
+    async fn detail(&self, ctx: &Ctx, user: &AuthUser) -> ApiResult<ClassDetail> {
+        let class = &ctx.class;
+        let members = self.db.members(class.id).await?;
+        let mut students = Vec::new();
+        let mut co_teachers = Vec::new();
+        for m in &members {
+            match m.role()? {
+                MemberRole::Student => students.push(m.user_id),
+                MemberRole::Teacher if m.user_id != class.owner_id => co_teachers.push(m.user_id),
+                MemberRole::Teacher => {}
+            }
+        }
+        let mut ids = co_teachers.clone();
+        ids.push(class.owner_id);
+        let names = self.names(&ids).await?;
+        let (mut mine, mut average) = (None, None);
+        let show_mine = ctx.role == Some(MemberRole::Student);
+        let show_average = ctx.teacher();
+        if show_mine || show_average {
+            let rows = self.db.assignments(class.id).await?;
+            let targets = Targets::load(self.courses.as_ref(), &rows).await?;
+            let progress = self.progress(&targets, &rows, &students).await?;
+            if show_mine {
+                let own = self.progress(&targets, &rows, &[user.id]).await?;
+                mine = Some(own.percent(user.id, &rows));
+            }
+            if show_average {
+                average = Some(progress.average(&students, &rows));
+            }
+        }
+        Ok(ClassDetail {
+            id: class.id,
+            name: class.name.clone(),
+            description: class.description.clone(),
+            subject: class.subject.clone(),
+            group: class.group_label.clone(),
+            role: ctx.role,
+            owner: Self::person(&names, class.owner_id),
+            co_teachers: co_teachers
+                .iter()
+                .map(|id| Self::person(&names, *id))
+                .collect(),
+            students: i32::try_from(students.len()).unwrap_or(i32::MAX),
+            join_code: if ctx.teacher() {
+                self.join_code(class)
+            } else {
+                None
+            },
+            my_progress_percent: mine,
+            average_progress_percent: average,
+            archived_at: opt_time(class.archived_at),
+            created_at: rfc3339(class.created_at),
+        })
+    }
+
+    fn wrong_codes_key(&self, user: Uuid) -> String {
+        format!(
+            "{}:classroom:wrong-codes:{user}",
+            self.settings.redis_prefix
+        )
+    }
+
+    /// Finds the class of a typed code. Wrong codes are counted per user; after ten in ten
+    /// minutes every attempt gets 429 until the window ends.
+    async fn class_of_code(&self, user: Uuid, typed: &str) -> ApiResult<ClassRow> {
+        let key = self.wrong_codes_key(user);
+        let mut redis = self.redis.clone();
+        let wrong: Option<i64> = redis::cmd("GET")
+            .arg(&key)
+            .query_async(&mut redis)
+            .await
+            .map_err(anyhow::Error::from)?;
+        if wrong.unwrap_or(0) >= WRONG_CODES_MAX {
+            return Err(ApiError::TooManyRequests);
+        }
+        let code = normalize_code(typed);
+        let found = if is_code_shaped(&code) {
+            self.db.class_by_code(&code).await?
+        } else {
+            None
+        };
+        match found {
+            Some(class) => Ok(class),
+            None => {
+                let _: () = redis::cmd("SET")
+                    .arg(&key)
+                    .arg(0)
+                    .arg("EX")
+                    .arg(WRONG_CODES_WINDOW_SECS)
+                    .arg("NX")
+                    .query_async(&mut redis)
+                    .await
+                    .map_err(anyhow::Error::from)?;
+                let _: i64 = redis::cmd("INCR")
+                    .arg(&key)
+                    .query_async(&mut redis)
+                    .await
+                    .map_err(anyhow::Error::from)?;
+                Err(ApiError::not_found("class code"))
+            }
+        }
+    }
+
+    async fn assignment_view(
+        &self,
+        ctx: &Ctx,
+        user: &AuthUser,
+        rows: &[AssignmentRow],
+    ) -> ApiResult<Vec<Assignment>> {
+        let targets = Targets::load(self.courses.as_ref(), rows).await?;
+        let students: Vec<Uuid> = if ctx.role == Some(MemberRole::Student) {
+            vec![user.id]
+        } else {
+            self.db.students_of(ctx.class.id).await?
+        };
+        let progress = self.progress(&targets, rows, &students).await?;
+        rows.iter()
+            .map(|a| {
+                let (my_status, completed_at, completed_count) =
+                    if ctx.role == Some(MemberRole::Student) {
+                        let (status, at) = progress.cell(user.id, a);
+                        (Some(status), opt_time(at), None)
+                    } else {
+                        let n = students
+                            .iter()
+                            .filter(|s| progress.cell(**s, a).0.is_completed())
+                            .count();
+                        (None, None, Some(i32::try_from(n).unwrap_or(i32::MAX)))
+                    };
+                Ok(Assignment {
+                    id: a.id,
+                    class_id: a.class_id,
+                    target: targets.target(a)?,
+                    due_at: opt_time(a.due_at),
+                    allow_late: a.allow_late,
+                    created_at: rfc3339(a.created_at),
+                    my_status,
+                    completed_at,
+                    completed_count,
+                })
+            })
+            .collect()
+    }
+
+    async fn cards(&self, user: &AuthUser, rows: Vec<ClassRow>) -> ApiResult<Vec<ClassCard>> {
+        let ids: Vec<Uuid> = rows.iter().map(|c| c.id).collect();
+        let roles: HashMap<Uuid, MemberRole> = self
+            .db
+            .roles_of(user.id)
+            .await?
+            .into_iter()
+            .collect::<HashMap<_, _>>();
+        let counts: HashMap<Uuid, i64> = self.db.student_counts(&ids).await?.into_iter().collect();
+        let owners: Vec<Uuid> = rows.iter().map(|c| c.owner_id).collect();
+        let names = self.names(&owners).await?;
+        let all = self.db.assignments_of(&ids).await?;
+        let now = OffsetDateTime::now_utc();
+        let mut cards = Vec::with_capacity(rows.len());
+        for class in rows {
+            let role = roles.get(&class.id).copied();
+            let mine: Vec<AssignmentRow> = all
+                .iter()
+                .filter(|a| a.class_id == class.id)
+                .cloned()
+                .collect();
+            let targets = Targets::load(self.courses.as_ref(), &mine).await?;
+            let as_student = role == Some(MemberRole::Student);
+            let users = if as_student {
+                vec![user.id]
+            } else {
+                self.db.students_of(class.id).await?
+            };
+            let progress = self.progress(&targets, &mine, &users).await?;
+            let progress_percent = if as_student {
+                progress.percent(user.id, &mine)
+            } else {
+                progress.average(&users, &mine)
+            };
+            let next = mine
+                .iter()
+                .filter(|a| a.due_at.is_some_and(|d| d >= now))
+                .filter(|a| !as_student || !progress.cell(user.id, a).0.is_completed())
+                .filter(|_| class.archived_at.is_none())
+                .min_by_key(|a| a.due_at);
+            let next_deadline = match next {
+                Some(a) => match (targets.title(a), a.due_at) {
+                    (Some(title), Some(due)) => Some(NextDeadline {
+                        assignment_id: a.id,
+                        title,
+                        kind: a.kind()?,
+                        lesson_kind: targets.lesson_kind(a),
+                        due_at: rfc3339(due),
+                    }),
+                    _ => None,
+                },
+                None => None,
+            };
+            cards.push(ClassCard {
+                id: class.id,
+                name: class.name.clone(),
+                subject: class.subject.clone(),
+                group: class.group_label.clone(),
+                role,
+                owner: Self::person(&names, class.owner_id),
+                students: i32::try_from(counts.get(&class.id).copied().unwrap_or(0))
+                    .unwrap_or(i32::MAX),
+                progress_percent,
+                next_deadline,
+                archived_at: opt_time(class.archived_at),
+            });
+        }
+        Ok(cards)
+    }
+
+    async fn announcement_view(&self, rows: Vec<AnnouncementRow>) -> ApiResult<Vec<Announcement>> {
+        let authors: Vec<Uuid> = rows.iter().map(|r| r.author_id).collect();
+        let names = self.names(&authors).await?;
+        Ok(rows
+            .into_iter()
+            .map(|r| Announcement {
+                id: r.id,
+                class_id: r.class_id,
+                author: Self::person(&names, r.author_id),
+                body: r.body,
+                created_at: rfc3339(r.created_at),
+            })
+            .collect())
+    }
+
+    async fn member_view(
+        &self,
+        class: &ClassRow,
+        rows: Vec<MemberRow>,
+    ) -> ApiResult<Vec<ClassMember>> {
+        let ids: Vec<Uuid> = rows.iter().map(|m| m.user_id).collect();
+        let names = self.names(&ids).await?;
+        let mut out = Vec::with_capacity(rows.len());
+        for m in rows {
+            out.push(ClassMember {
+                user_id: m.user_id,
+                name: names.get(&m.user_id).cloned(),
+                role: m.role()?,
+                owner: m.user_id == class.owner_id,
+                joined_at: rfc3339(m.joined_at),
+            });
+        }
+        out.sort_by(|a, b| {
+            let rank = |m: &ClassMember| (m.role != MemberRole::Teacher, !m.owner);
+            rank(a).cmp(&rank(b)).then_with(|| {
+                a.name
+                    .as_deref()
+                    .unwrap_or("")
+                    .to_lowercase()
+                    .cmp(&b.name.as_deref().unwrap_or("").to_lowercase())
+                    .then(a.user_id.cmp(&b.user_id))
+            })
+        });
+        Ok(out)
+    }
+
+    async fn gradebook_of(&self, class: &ClassRow) -> ApiResult<Gradebook> {
+        let mut rows = self.db.assignments(class.id).await?;
+        rows.sort_by_key(|a| (a.created_at, a.id));
+        let targets = Targets::load(self.courses.as_ref(), &rows).await?;
+        let students = self.db.students_of(class.id).await?;
+        let names = self.names(&students).await?;
+        let progress = self.progress(&targets, &rows, &students).await?;
+        let columns = rows
+            .iter()
+            .map(|a| {
+                Ok(GradebookColumn {
+                    assignment_id: a.id,
+                    target: targets.target(a)?,
+                    due_at: opt_time(a.due_at),
+                })
+            })
+            .collect::<ApiResult<Vec<_>>>()?;
+        let mut completed = 0usize;
+        let mut out = Vec::with_capacity(students.len());
+        for student in &students {
+            let cells = rows
+                .iter()
+                .map(|a| {
+                    let (status, at) = progress.cell(*student, a);
+                    if status.is_completed() {
+                        completed += 1;
+                    }
+                    GradebookCell {
+                        assignment_id: a.id,
+                        status,
+                        completed_at: opt_time(at),
+                    }
+                })
+                .collect();
+            out.push(GradebookRow {
+                user_id: *student,
+                name: names.get(student).cloned(),
+                progress_percent: progress.percent(*student, &rows),
+                cells,
+            });
+        }
+        out.sort_by(|a, b| {
+            let key = |r: &GradebookRow| r.name.as_deref().unwrap_or("").to_lowercase();
+            key(a).cmp(&key(b)).then(a.user_id.cmp(&b.user_id))
+        });
+        let n = |x: usize| i32::try_from(x).unwrap_or(i32::MAX);
+        Ok(Gradebook {
+            columns,
+            summary: GradebookSummary {
+                students: n(students.len()),
+                average_percent: progress.average(&students, &rows),
+                completed: n(completed),
+                expected: n(students.len() * rows.len()),
+            },
+            rows: out,
+        })
     }
 }
 
@@ -71,10 +605,6 @@ pub fn router() -> OpenApiRouter<ClassroomState> {
         .routes(routes!(delete_announcement))
         .routes(routes!(gradebook))
         .routes(routes!(gradebook_csv))
-}
-
-fn not_built<T>() -> ApiResult<T> {
-    Err(ApiError::NotImplemented("classrooms".to_owned()))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -489,8 +1019,16 @@ pub struct ClassListQuery {
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn my_classes(_user: AuthUser) -> ApiResult<Json<Vec<ClassCard>>> {
-    not_built()
+async fn my_classes(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiQuery(query): ApiQuery<ClassListQuery>,
+) -> ApiResult<Json<Vec<ClassCard>>> {
+    let rows = state
+        .db
+        .classes_of_member(user.id, query.archived.unwrap_or(false))
+        .await?;
+    Ok(Json(state.cards(&user, rows).await?))
 }
 
 /// Every class (administrators).
@@ -504,8 +1042,16 @@ async fn my_classes(_user: AuthUser) -> ApiResult<Json<Vec<ClassCard>>> {
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn all_classes(_user: AuthUser) -> ApiResult<Json<Vec<ClassCard>>> {
-    not_built()
+async fn all_classes(
+    State(state): State<ClassroomState>,
+    AdminUser(user): AdminUser,
+    ApiQuery(query): ApiQuery<ClassListQuery>,
+) -> ApiResult<Json<Vec<ClassCard>>> {
+    let rows = state
+        .db
+        .all_classes(query.archived.unwrap_or(false))
+        .await?;
+    Ok(Json(state.cards(&user, rows).await?))
 }
 
 /// Creates a class owned by the caller (realm role `teacher` or admin).
@@ -520,8 +1066,28 @@ async fn all_classes(_user: AuthUser) -> ApiResult<Json<Vec<ClassCard>>> {
         (status = 422, description = "Invalid field", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn create_class(_user: AuthUser) -> ApiResult<(StatusCode, Json<ClassDetail>)> {
-    not_built()
+async fn create_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiJson(draft): ApiJson<ClassDraft>,
+) -> ApiResult<(StatusCode, Json<ClassDetail>)> {
+    if !(state.is_admin(&user) || user.has_role(TEACHER_ROLE)) {
+        return Err(ApiError::Forbidden);
+    }
+    let new = NewClass {
+        name: platform::input::text("name", &draft.name, 120)?,
+        description: clean("description", draft.description, 2000)?,
+        subject: clean("subject", draft.subject, 80)?,
+        group: clean("group", draft.group, 40)?,
+        code_expires_at: expiry(draft.code_expires_in_days)?,
+    };
+    let class = state.db.create_class(user.id, &new).await?;
+    let ctx = Ctx {
+        class,
+        role: Some(MemberRole::Teacher),
+        admin: state.is_admin(&user),
+    };
+    Ok((StatusCode::CREATED, Json(state.detail(&ctx, &user).await?)))
 }
 
 /// Joins a class by code as a student. Joining again changes nothing.
@@ -537,8 +1103,18 @@ async fn create_class(_user: AuthUser) -> ApiResult<(StatusCode, Json<ClassDetai
         (status = 429, description = "Too many wrong codes", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn join_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
-    not_built()
+async fn join_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiJson(body): ApiJson<JoinRequest>,
+) -> ApiResult<Json<ClassDetail>> {
+    let class = state.class_of_code(user.id, &body.code).await?;
+    if class.archived_at.is_some() {
+        return Err(ApiError::Conflict("the class is archived".to_owned()));
+    }
+    state.db.join(class.id, user.id).await?;
+    let ctx = state.open(&user, class.id).await?;
+    Ok(Json(state.detail(&ctx, &user).await?))
 }
 
 /// What a code leads to, before joining (invite link page).
@@ -553,8 +1129,25 @@ async fn join_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
         (status = 429, description = "Too many wrong codes", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn preview_code(_user: AuthUser) -> ApiResult<Json<ClassPreview>> {
-    not_built()
+async fn preview_code(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(code): ApiPath<String>,
+) -> ApiResult<Json<ClassPreview>> {
+    let class = state.class_of_code(user.id, &code).await?;
+    if class.archived_at.is_some() {
+        return Err(ApiError::not_found("class code"));
+    }
+    let owner = state.names(&[class.owner_id]).await?;
+    let students = state.db.students_of(class.id).await?;
+    let member = state.db.member_role(class.id, user.id).await?.is_some();
+    Ok(Json(ClassPreview {
+        id: class.id,
+        name: class.name,
+        owner_name: owner.get(&class.owner_id).cloned(),
+        students: i32::try_from(students.len()).unwrap_or(i32::MAX),
+        member,
+    }))
 }
 
 /// A class (members and administrators).
@@ -568,8 +1161,13 @@ async fn preview_code(_user: AuthUser) -> ApiResult<Json<ClassPreview>> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn get_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
-    not_built()
+async fn get_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<ClassDetail>> {
+    let ctx = state.open(&user, id).await?;
+    Ok(Json(state.detail(&ctx, &user).await?))
 }
 
 /// Changes a class (its teachers).
@@ -586,8 +1184,30 @@ async fn get_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
         (status = 422, description = "Invalid field", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn update_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
-    not_built()
+async fn update_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(patch): ApiJson<ClassPatch>,
+) -> ApiResult<Json<ClassDetail>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    let changes = ClassChanges {
+        name: patch
+            .name
+            .map(|n| platform::input::text("name", &n, 120))
+            .transpose()?,
+        description: clean_patch("description", patch.description, 2000)?,
+        subject: clean_patch("subject", patch.subject, 80)?,
+        group: clean_patch("group", patch.group, 40)?,
+    };
+    let class = state
+        .db
+        .update_class(id, &changes)
+        .await?
+        .ok_or_else(no_class)?;
+    let ctx = Ctx { class, ..ctx };
+    Ok(Json(state.detail(&ctx, &user).await?))
 }
 
 /// Archives a class (owner or administrator): read-only for everyone, code stops working.
@@ -602,8 +1222,17 @@ async fn update_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn archive_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
-    not_built()
+async fn archive_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<ClassDetail>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_owner(&user)?;
+    state.db.set_archived(id, true).await?;
+    let class = state.db.class(id).await?.ok_or_else(no_class)?;
+    let ctx = Ctx { class, ..ctx };
+    Ok(Json(state.detail(&ctx, &user).await?))
 }
 
 /// Brings an archived class back (owner or administrator).
@@ -618,8 +1247,17 @@ async fn archive_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn restore_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
-    not_built()
+async fn restore_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<ClassDetail>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_owner(&user)?;
+    state.db.set_archived(id, false).await?;
+    let class = state.db.class(id).await?.ok_or_else(no_class)?;
+    let ctx = Ctx { class, ..ctx };
+    Ok(Json(state.detail(&ctx, &user).await?))
 }
 
 /// Makes a new join code; the old code and its invite link stop working.
@@ -636,8 +1274,23 @@ async fn restore_class(_user: AuthUser) -> ApiResult<Json<ClassDetail>> {
         (status = 409, description = "The class is archived", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn rotate_code(_user: AuthUser) -> ApiResult<Json<JoinCode>> {
-    not_built()
+async fn rotate_code(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CodeRotation>,
+) -> ApiResult<Json<JoinCode>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    ctx.need_active()?;
+    let class = state
+        .db
+        .rotate_code(id, expiry(body.expires_in_days)?)
+        .await?;
+    state
+        .join_code(&class)
+        .map(Json)
+        .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("a new join code is not valid")))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -654,8 +1307,14 @@ async fn rotate_code(_user: AuthUser) -> ApiResult<Json<JoinCode>> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn members(_user: AuthUser) -> ApiResult<Json<Vec<ClassMember>>> {
-    not_built()
+async fn members(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<Vec<ClassMember>>> {
+    let ctx = state.open(&user, id).await?;
+    let rows = state.db.members(id).await?;
+    Ok(Json(state.member_view(&ctx.class, rows).await?))
 }
 
 /// Changes a member's role (owner or administrator). Audited.
@@ -677,8 +1336,33 @@ async fn members(_user: AuthUser) -> ApiResult<Json<Vec<ClassMember>>> {
         (status = 422, description = "A co-teacher without the realm role teacher", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn change_role(_user: AuthUser) -> ApiResult<Json<ClassMember>> {
-    not_built()
+async fn change_role(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath((id, member)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(body): ApiJson<RoleChange>,
+) -> ApiResult<Json<ClassMember>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_owner(&user)?;
+    ctx.need_active()?;
+    if state.db.member(id, member).await?.is_none() {
+        return Err(ApiError::not_found("member"));
+    }
+    if member == ctx.class.owner_id {
+        return Err(ApiError::Conflict(
+            "the owner's role cannot change".to_owned(),
+        ));
+    }
+    state.db.set_role(id, member, user.id, body.role).await?;
+    let row = state
+        .db
+        .member(id, member)
+        .await?
+        .ok_or_else(|| ApiError::not_found("member"))?;
+    let mut out = state.member_view(&ctx.class, vec![row]).await?;
+    out.pop()
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("member"))
 }
 
 /// Removes a member (teachers remove students; the owner also co-teachers). Audited.
@@ -698,8 +1382,29 @@ async fn change_role(_user: AuthUser) -> ApiResult<Json<ClassMember>> {
         (status = 409, description = "The owner cannot be removed", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn remove_member(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn remove_member(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath((id, member)): ApiPath<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    let target = state
+        .db
+        .member(id, member)
+        .await?
+        .ok_or_else(|| ApiError::not_found("member"))?;
+    if member == ctx.class.owner_id {
+        return Err(ApiError::Conflict("the owner cannot be removed".to_owned()));
+    }
+    if target.role()? == MemberRole::Teacher {
+        ctx.need_owner(&user)?;
+    }
+    state
+        .db
+        .remove_member(id, member, user.id, Audit::Removed)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Leaves a class (not the owner). Audited.
@@ -714,8 +1419,25 @@ async fn remove_member(_user: AuthUser) -> ApiResult<StatusCode> {
         (status = 409, description = "The owner cannot leave", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn leave_class(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn leave_class(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<StatusCode> {
+    let ctx = state.open(&user, id).await?;
+    if ctx.role.is_none() {
+        return Err(no_class());
+    }
+    if ctx.class.owner_id == user.id {
+        return Err(ApiError::Conflict(
+            "the owner cannot leave the class".to_owned(),
+        ));
+    }
+    state
+        .db
+        .remove_member(id, user.id, user.id, Audit::Left)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -732,8 +1454,14 @@ async fn leave_class(_user: AuthUser) -> ApiResult<StatusCode> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn assignments(_user: AuthUser) -> ApiResult<Json<Vec<Assignment>>> {
-    not_built()
+async fn assignments(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<Vec<Assignment>>> {
+    let ctx = state.open(&user, id).await?;
+    let rows = state.db.assignments(id).await?;
+    Ok(Json(state.assignment_view(&ctx, &user, &rows).await?))
 }
 
 /// Assigns a course or lesson (teachers). Students are notified.
@@ -751,8 +1479,78 @@ async fn assignments(_user: AuthUser) -> ApiResult<Json<Vec<Assignment>>> {
         (status = 422, description = "Unknown course or lesson, or a deadline in the past", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn create_assignment(_user: AuthUser) -> ApiResult<(StatusCode, Json<Assignment>)> {
-    not_built()
+async fn create_assignment(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(draft): ApiJson<AssignmentDraft>,
+) -> ApiResult<(StatusCode, Json<Assignment>)> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    ctx.need_active()?;
+    if draft.due_at.is_some_and(|d| d <= OffsetDateTime::now_utc()) {
+        return Err(ApiError::field(
+            "dueAt",
+            "past",
+            "the deadline must be in the future",
+        ));
+    }
+    let unknown = |what: &str| {
+        ApiError::field(
+            "targetId",
+            "unknown",
+            format!("no published {what} with this id"),
+        )
+    };
+    let (course_id, title) = match draft.kind {
+        TargetKind::Course => {
+            let course = state
+                .courses
+                .courses(&[draft.target_id])
+                .await?
+                .into_iter()
+                .find(|c| c.published)
+                .ok_or_else(|| unknown("course"))?;
+            (course.id, course.title)
+        }
+        TargetKind::Lesson => {
+            let course_id = state
+                .courses
+                .course_of_lesson(draft.target_id)
+                .await?
+                .ok_or_else(|| unknown("lesson"))?;
+            let course = state
+                .courses
+                .courses(&[course_id])
+                .await?
+                .into_iter()
+                .find(|c| c.published)
+                .ok_or_else(|| unknown("lesson"))?;
+            let lesson = course
+                .lessons
+                .iter()
+                .find(|l| l.id == draft.target_id)
+                .ok_or_else(|| unknown("lesson"))?;
+            (course.id, lesson.title.clone())
+        }
+    };
+    let new = NewAssignment {
+        kind: draft.kind,
+        target_id: draft.target_id,
+        course_id,
+        due_at: draft.due_at,
+        allow_late: draft.allow_late,
+    };
+    let row = state
+        .db
+        .create_assignment(&ctx.class, &new, &title, user.id)
+        .await?
+        .ok_or_else(|| ApiError::Conflict("this is already assigned to the class".to_owned()))?;
+    let mut view = state.assignment_view(&ctx, &user, &[row]).await?;
+    let made = view
+        .pop()
+        .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("no assignment")))?;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
 /// Changes an assignment's deadline or late rule (teachers).
@@ -773,8 +1571,40 @@ async fn create_assignment(_user: AuthUser) -> ApiResult<(StatusCode, Json<Assig
         (status = 422, description = "Invalid field", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn update_assignment(_user: AuthUser) -> ApiResult<Json<Assignment>> {
-    not_built()
+async fn update_assignment(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath((id, assignment)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(patch): ApiJson<AssignmentPatch>,
+) -> ApiResult<Json<Assignment>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    let due_at = match patch.due_at {
+        None => None,
+        Some(None) => Some(None),
+        Some(Some(text)) => {
+            let at = platform::time_fmt::parse_rfc3339(&text).ok_or_else(|| {
+                ApiError::field("dueAt", "format", "must be an RFC 3339 date and time")
+            })?;
+            if at <= OffsetDateTime::now_utc() {
+                return Err(ApiError::field(
+                    "dueAt",
+                    "past",
+                    "the deadline must be in the future",
+                ));
+            }
+            Some(Some(at))
+        }
+    };
+    let row = state
+        .db
+        .update_assignment(id, assignment, due_at, patch.allow_late)
+        .await?
+        .ok_or_else(|| ApiError::not_found("assignment"))?;
+    let mut view = state.assignment_view(&ctx, &user, &[row]).await?;
+    view.pop()
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("assignment"))
 }
 
 /// Withdraws an assignment (teachers).
@@ -793,8 +1623,18 @@ async fn update_assignment(_user: AuthUser) -> ApiResult<Json<Assignment>> {
         (status = 404, description = "No such class or assignment", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn delete_assignment(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn delete_assignment(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath((id, assignment)): ApiPath<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    if state.db.delete_assignment(id, assignment).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found("assignment"))
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -811,8 +1651,68 @@ async fn delete_assignment(_user: AuthUser) -> ApiResult<StatusCode> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn feed(_user: AuthUser) -> ApiResult<Json<FeedPage>> {
-    not_built()
+async fn feed(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiQuery(page): ApiQuery<PageQuery>,
+) -> ApiResult<Json<FeedPage>> {
+    let ctx = state.open(&user, id).await?;
+    let limit = page.limit()?;
+    let keys = state
+        .db
+        .feed_keys(id, page.after_id()?, page.fetch_limit()?)
+        .await?;
+    let page = Page::from_rows(keys, limit, |k| vec![k.id().to_string()]);
+    let announcement_ids: Vec<Uuid> = page
+        .items
+        .iter()
+        .filter(|k| matches!(k, FeedKey::Announcement(_)))
+        .map(|k| k.id())
+        .collect();
+    let assignment_ids: Vec<Uuid> = page
+        .items
+        .iter()
+        .filter(|k| matches!(k, FeedKey::Assignment(_)))
+        .map(|k| k.id())
+        .collect();
+    let mut announcements: HashMap<Uuid, Announcement> = state
+        .announcement_view(state.db.announcements_by_id(&announcement_ids).await?)
+        .await?
+        .into_iter()
+        .map(|a| (a.id, a))
+        .collect();
+    let assignment_rows = state.db.assignments_by_id(&assignment_ids).await?;
+    let mut assignments: HashMap<Uuid, Assignment> = state
+        .assignment_view(&ctx, &user, &assignment_rows)
+        .await?
+        .into_iter()
+        .map(|a| (a.id, a))
+        .collect();
+    let items = page
+        .items
+        .iter()
+        .filter_map(|key| match key {
+            FeedKey::Announcement(id) => announcements.remove(id).map(|a| FeedItem {
+                id: a.id,
+                kind: FeedKind::Announcement,
+                created_at: a.created_at.clone(),
+                announcement: Some(a),
+                assignment: None,
+            }),
+            FeedKey::Assignment(id) => assignments.remove(id).map(|a| FeedItem {
+                id: a.id,
+                kind: FeedKind::Assignment,
+                created_at: a.created_at.clone(),
+                announcement: None,
+                assignment: Some(a),
+            }),
+        })
+        .collect();
+    Ok(Json(FeedPage {
+        items,
+        next_cursor: page.next_cursor,
+    }))
 }
 
 /// Posts an announcement (teachers). Students are notified.
@@ -830,8 +1730,25 @@ async fn feed(_user: AuthUser) -> ApiResult<Json<FeedPage>> {
         (status = 422, description = "Empty or too long", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn post_announcement(_user: AuthUser) -> ApiResult<(StatusCode, Json<Announcement>)> {
-    not_built()
+async fn post_announcement(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(draft): ApiJson<AnnouncementDraft>,
+) -> ApiResult<(StatusCode, Json<Announcement>)> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    ctx.need_active()?;
+    let body = platform::input::text("body", &draft.body, 4000)?;
+    let row = state
+        .db
+        .post_announcement(&ctx.class, user.id, &body)
+        .await?;
+    let mut view = state.announcement_view(vec![row]).await?;
+    let made = view
+        .pop()
+        .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("no announcement")))?;
+    Ok((StatusCode::CREATED, Json(made)))
 }
 
 /// Deletes an announcement (teachers).
@@ -850,8 +1767,18 @@ async fn post_announcement(_user: AuthUser) -> ApiResult<(StatusCode, Json<Annou
         (status = 404, description = "No such class or announcement", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn delete_announcement(_user: AuthUser) -> ApiResult<StatusCode> {
-    not_built()
+async fn delete_announcement(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath((id, announcement)): ApiPath<(Uuid, Uuid)>,
+) -> ApiResult<StatusCode> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    if state.db.delete_announcement(id, announcement).await? {
+        Ok(StatusCode::NO_CONTENT)
+    } else {
+        Err(ApiError::not_found("announcement"))
+    }
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -869,8 +1796,14 @@ async fn delete_announcement(_user: AuthUser) -> ApiResult<StatusCode> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn gradebook(_user: AuthUser) -> ApiResult<Json<Gradebook>> {
-    not_built()
+async fn gradebook(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<Gradebook>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    Ok(Json(state.gradebook_of(&ctx.class).await?))
 }
 
 /// The gradebook as CSV (RFC 4180, UTF-8 with a byte order mark so spreadsheets read the
@@ -886,6 +1819,41 @@ async fn gradebook(_user: AuthUser) -> ApiResult<Json<Gradebook>> {
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn gradebook_csv(_user: AuthUser) -> ApiResult<String> {
-    not_built()
+async fn gradebook_csv(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Response> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    let book = state.gradebook_of(&ctx.class).await?;
+    let mut csv = String::from("\u{feff}");
+    let mut header = vec![csv_field("Ism"), csv_field("Progress (%)")];
+    header.extend(
+        book.columns
+            .iter()
+            .map(|c| csv_field(c.target.title.as_deref().unwrap_or("—"))),
+    );
+    csv.push_str(&header.join(","));
+    csv.push_str("\r\n");
+    for row in &book.rows {
+        let mut fields = vec![
+            csv_field(row.name.as_deref().unwrap_or("")),
+            row.progress_percent.to_string(),
+        ];
+        fields.extend(row.cells.iter().map(|c| c.status.as_str().to_owned()));
+        csv.push_str(&fields.join(","));
+        csv.push_str("\r\n");
+    }
+    Ok((
+        [
+            (CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (
+                CONTENT_DISPOSITION,
+                "attachment; filename=\"gradebook.csv\"",
+            ),
+        ],
+        csv,
+    )
+        .into_response())
 }

@@ -43,3 +43,128 @@ platform::string_enum! {
         Assignment = "assignment",
     }
 }
+
+/// Characters of a join code: no 0/O/1/I/L.
+pub const CODE_ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
+/// Length of a join code.
+pub const CODE_LEN: usize = 8;
+
+/// A fresh random join code.
+pub fn generate_code() -> String {
+    (0..CODE_LEN)
+        .map(|_| char::from(CODE_ALPHABET[rand::random_range(0..CODE_ALPHABET.len())]))
+        .collect()
+}
+
+/// A typed code as it is stored: upper case, spaces and dashes removed.
+pub fn normalize_code(input: &str) -> String {
+    input
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .flat_map(char::to_uppercase)
+        .collect()
+}
+
+/// Whether a normalized code can be a join code at all (the alphabet and the length).
+pub fn is_code_shaped(code: &str) -> bool {
+    code.len() == CODE_LEN && code.bytes().all(|b| CODE_ALPHABET.contains(&b))
+}
+
+/// Where a student is with an assignment. `completed_at` is the time of the verified completion
+/// (of the last lesson, for a course).
+pub fn assignment_status(
+    completed_at: Option<time::OffsetDateTime>,
+    due_at: Option<time::OffsetDateTime>,
+    allow_late: bool,
+    now: time::OffsetDateTime,
+) -> AssignmentStatus {
+    match (completed_at, due_at) {
+        (Some(_), None) => AssignmentStatus::Done,
+        (Some(done), Some(due)) if done <= due => AssignmentStatus::Done,
+        (Some(_), Some(_)) if allow_late => AssignmentStatus::Late,
+        (Some(_), Some(_)) => AssignmentStatus::Overdue,
+        (None, Some(due)) if due < now => AssignmentStatus::Overdue,
+        (None, _) => AssignmentStatus::Pending,
+    }
+}
+
+impl AssignmentStatus {
+    /// Completed (`done` or `late`).
+    pub fn is_completed(self) -> bool {
+        matches!(self, AssignmentStatus::Done | AssignmentStatus::Late)
+    }
+}
+
+/// Share of `part` in `whole` as a whole percent, rounded; 0 when `whole` is 0.
+pub fn percent(part: usize, whole: usize) -> i32 {
+    if whole == 0 {
+        return 0;
+    }
+    i32::try_from((part * 200 + whole) / (whole * 2)).unwrap_or(100)
+}
+
+/// One CSV field (RFC 4180): quoted when it holds a comma, quote or line break. A text that
+/// starts like a spreadsheet formula gets a leading apostrophe.
+pub fn csv_field(value: &str) -> String {
+    let guarded = match value.chars().next() {
+        Some('=' | '+' | '-' | '@' | '\t' | '\r') => format!("'{value}"),
+        _ => value.to_owned(),
+    };
+    if guarded.contains([',', '"', '\r', '\n']) {
+        format!("\"{}\"", guarded.replace('"', "\"\""))
+    } else {
+        guarded
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use time::{Duration, OffsetDateTime};
+
+    use super::*;
+
+    #[test]
+    fn codes_are_normalized_and_shaped() {
+        assert_eq!(normalize_code(" ab cd-ef\tgh "), "ABCDEFGH");
+        assert!(is_code_shaped("ABCDEFGH"));
+        assert!(!is_code_shaped("ABCDEFG0"));
+        assert!(!is_code_shaped("ABCDEFG"));
+        for _ in 0..50 {
+            assert!(is_code_shaped(&generate_code()));
+        }
+    }
+
+    #[test]
+    fn statuses() {
+        let now = OffsetDateTime::now_utc();
+        let h = Duration::hours(1);
+        use AssignmentStatus::*;
+        assert_eq!(assignment_status(Some(now), None, false, now), Done);
+        assert_eq!(assignment_status(Some(now), Some(now + h), true, now), Done);
+        assert_eq!(assignment_status(Some(now), Some(now - h), true, now), Late);
+        assert_eq!(
+            assignment_status(Some(now), Some(now - h), false, now),
+            Overdue
+        );
+        assert_eq!(assignment_status(None, Some(now + h), true, now), Pending);
+        assert_eq!(assignment_status(None, None, true, now), Pending);
+        assert_eq!(assignment_status(None, Some(now - h), true, now), Overdue);
+    }
+
+    #[test]
+    fn percent_rounds() {
+        assert_eq!(percent(0, 0), 0);
+        assert_eq!(percent(1, 3), 33);
+        assert_eq!(percent(2, 3), 67);
+        assert_eq!(percent(3, 3), 100);
+    }
+
+    #[test]
+    fn csv_quotes_and_guards() {
+        assert_eq!(csv_field("plain"), "plain");
+        assert_eq!(csv_field("a,b"), "\"a,b\"");
+        assert_eq!(csv_field("say \"hi\""), "\"say \"\"hi\"\"\"");
+        assert_eq!(csv_field("=1+1"), "'=1+1");
+        assert_eq!(csv_field("l1\nl2"), "\"l1\nl2\"");
+    }
+}

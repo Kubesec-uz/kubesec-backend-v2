@@ -3,6 +3,7 @@
 use platform::outbox::{Actor, DomainEvent};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
@@ -79,6 +80,13 @@ pub trait LearningQueries: Send + Sync + 'static {
     async fn totals(&self, user: Uuid) -> anyhow::Result<LearnerTotals>;
     /// Number of enrolled learners per course (courses without learners are absent).
     async fn enrollment_counts(&self, courses: &[Uuid]) -> anyhow::Result<Vec<(Uuid, i64)>>;
+    /// `(user, lesson, completed at)` of the verified completions of these users in these
+    /// lessons (client-reported completions that were never verified are left out).
+    async fn lesson_completions(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, OffsetDateTime)>>;
 }
 
 /// Outcome of [`LessonVerification::verify`].

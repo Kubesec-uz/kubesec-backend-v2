@@ -298,6 +298,22 @@ impl LearningQueries for PgLearning {
         .await?;
         Ok(rows.into_iter().map(|r| (r.course_id, r.n)).collect())
     }
+
+    async fn lesson_completions(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, OffsetDateTime)>> {
+        Ok(sqlx::query_as(
+            "SELECT user_id, lesson_id, verified_at FROM learning.lesson_progress
+             WHERE user_id = ANY($1) AND lesson_id = ANY($2)
+               AND status = 'completed' AND verified_at IS NOT NULL",
+        )
+        .bind(users)
+        .bind(lessons)
+        .fetch_all(&self.pool)
+        .await?)
+    }
 }
 
 /// Updates one lesson, the learner's daily activity and the enrolment. When the completion starts
