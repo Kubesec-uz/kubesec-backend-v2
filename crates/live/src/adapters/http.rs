@@ -176,6 +176,16 @@ impl LiveState {
     /// Lessons as the caller sees them.
     async fn present(&self, lectures: Vec<Lecture>, caller: &Caller) -> ApiResult<Vec<LiveLesson>> {
         let members = self.member_classes(&lectures, caller).await?;
+        self.present_with(lectures, caller, &members).await
+    }
+
+    /// Lessons as the caller sees them, who belongs to `members`.
+    async fn present_with(
+        &self,
+        lectures: Vec<Lecture>,
+        caller: &Caller,
+        members: &HashSet<Uuid>,
+    ) -> ApiResult<Vec<LiveLesson>> {
         let names = self
             .names(lectures.iter().map(|l| l.teacher_id).collect())
             .await?;
@@ -480,7 +490,10 @@ async fn schedule(
             || l.teacher_id == me
             || l.class_id.is_some_and(|c| members.contains(&c))
     });
-    state.present(lectures, &caller).await.map(Json)
+    state
+        .present_with(lectures, &caller, &members)
+        .await
+        .map(Json)
 }
 
 /// One live lesson. Anyone may read it (signed out too): `viewer` says whether the caller may

@@ -277,3 +277,42 @@ async fn the_export_jobs_make_and_purge_csv_files() {
         .unwrap();
     assert_eq!(made, ("done".to_owned(), 1));
 }
+
+#[tokio::test]
+async fn a_lesson_on_air_reaches_the_holders_of_its_reminders() {
+    let db = database().await;
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
+        mailer: None,
+        identity: None,
+    };
+    let relay = Relay::new(
+        db.pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps).unwrap(),
+        RelayConfig::default(),
+    );
+    let user = Uuid::now_v7();
+    profile(&db.pool, user).await;
+    let mut conn = db.pool.acquire().await.unwrap();
+    enqueue(
+        &mut conn,
+        live::SCHEMA,
+        Actor::System,
+        &live::app::ReminderDue {
+            user_id: user,
+            lecture_id: Uuid::now_v7(),
+            title: "[JONLI DARS]".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    assert_eq!(relay.poll_once().await.unwrap().published, 1);
+    assert_eq!(kinds(&db.pool, user).await, ["live_starting"]);
+}

@@ -7,7 +7,7 @@
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, LazyLock, Mutex, MutexGuard, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use futures::StreamExt;
@@ -292,6 +292,9 @@ end
 return 0
 ";
 
+static VIEWERS: LazyLock<redis::Script> = LazyLock::new(|| redis::Script::new(VIEWERS_SCRIPT));
+static LIMITS: LazyLock<redis::Script> = LazyLock::new(|| redis::Script::new(LIMIT_SCRIPT));
+
 impl ChatHub {
     /// A hub over Redis (`client` opens the pub/sub connection) and the schedule. Its background
     /// work starts with the first socket and stops when the last clone is dropped.
@@ -388,8 +391,7 @@ impl ChatHub {
 
     /// `None` when the user may act now, else the milliseconds to wait.
     pub(crate) async fn limit(&self, limit: Limit, user: Uuid) -> anyhow::Result<Option<i64>> {
-        let script = redis::Script::new(LIMIT_SCRIPT);
-        let mut call = script.prepare_invoke();
+        let mut call = LIMITS.prepare_invoke();
         call.arg(Uuid::now_v7().to_string());
         for (name, window, max) in limit.windows() {
             call.key(self.inner.settings.key(&format!("rl:{name}:{user}")))
@@ -507,7 +509,7 @@ impl HubInner {
             .viewers_every
             .saturating_mul(3)
             .max(Duration::from_secs(3));
-        let total: i64 = redis::Script::new(VIEWERS_SCRIPT)
+        let total: i64 = VIEWERS
             .key(self.settings.key(&format!("viewers:{lecture}")))
             .arg(self.instance.to_string())
             .arg(local)
