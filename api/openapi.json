@@ -2418,6 +2418,277 @@
         ]
       }
     },
+    "/api/v1/admin/live/stats": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Numbers of the live lessons page.",
+        "operationId": "admin_live_stats",
+        "responses": {
+          "200": {
+            "description": "Numbers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLiveStats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/youtube": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The YouTube channel and whether it is connected.",
+        "operationId": "admin_youtube_channel",
+        "responses": {
+          "200": {
+            "description": "The channel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YoutubeChannel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Disconnects the channel: revokes the token at Google and forgets it. Scheduled YouTube lessons\nkeep their broadcasts but cannot be started until a channel is connected again.",
+        "operationId": "admin_youtube_disconnect",
+        "responses": {
+          "204": {
+            "description": "Disconnected (or was not connected)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/youtube/callback": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Finishes connecting: exchanges the code, seals the refresh token, reads the channel.",
+        "operationId": "admin_youtube_callback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/YoutubeCallback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Connected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YoutubeChannel"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator, or another administrator's state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "YouTube is not configured on this server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown or expired state, or Google refused the code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Google is not reachable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/youtube/connect": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Starts connecting the channel: Google's authorization address.",
+        "operationId": "admin_youtube_connect",
+        "responses": {
+          "200": {
+            "description": "Where to send the browser",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/YoutubeAuthorization"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "YouTube is not configured on this server",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/live/{id}": {
       "get": {
         "tags": [
@@ -4833,6 +5104,1660 @@
         ]
       }
     },
+    "/api/v1/classes": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Every class (administrators).",
+        "operationId": "list_all_classes",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "`true`: archived classes only; default `false`: active ones.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Classes, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClassCard"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Creates a class owned by the caller (realm role `teacher` or admin).",
+        "operationId": "create_class",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/join": {
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Joins a class by code as a student. Joining again changes nothing.",
+        "operationId": "join_class",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Joined, or already a member",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No class has this code, or it expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The class is archived",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/join/{code}": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "What a code leads to, before joining (invite link page).",
+        "operationId": "preview_class_code",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "path",
+            "description": "Join code, any case",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The class",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No class has this code, or it expired",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "A class (members and administrators).",
+        "operationId": "get_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The class",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Changes a class (its teachers).",
+        "operationId": "update_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClassPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/announcements": {
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Posts an announcement (teachers). Students are notified.",
+        "operationId": "post_class_announcement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Posted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Announcement"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The class is archived",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Empty or too long",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/announcements/{announcement_id}": {
+      "delete": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Deletes an announcement (teachers).",
+        "operationId": "delete_class_announcement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "description": "Announcement id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class or announcement",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/archive": {
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Archives a class (owner or administrator): read-only for everyone, code stops working.",
+        "operationId": "archive_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Archived (or was already)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/assignments": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Assignments of a class, nearest deadline first (no deadline last).",
+        "operationId": "list_class_assignments",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Assignments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Assignment"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Assigns a course or lesson (teachers). Students are notified.",
+        "operationId": "create_class_assignment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Assigned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Assignment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already assigned, or the class is archived",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown course or lesson, or a deadline in the past",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/assignments/{assignment_id}": {
+      "delete": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Withdraws an assignment (teachers).",
+        "operationId": "delete_class_assignment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "description": "Assignment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class or assignment",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Changes an assignment's deadline or late rule (teachers).",
+        "operationId": "update_class_assignment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "assignment_id",
+            "in": "path",
+            "description": "Assignment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssignmentPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Assignment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class or assignment",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/code": {
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Makes a new join code; the old code and its invite link stop working.",
+        "operationId": "rotate_class_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CodeRotation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The class is archived",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/feed": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "The class feed: announcements and new-assignment posts, newest first.",
+        "operationId": "class_feed",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page's `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FeedPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/gradebook": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Progress of every student (teachers and administrators).",
+        "operationId": "class_gradebook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The gradebook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Gradebook"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/gradebook.csv": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "The gradebook as CSV (RFC 4180, UTF-8 with a byte order mark so spreadsheets read the\nUzbek letters).",
+        "operationId": "export_class_gradebook",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CSV: name, progress, then one column per assignment",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/leave": {
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Leaves a class (not the owner). Audited.",
+        "operationId": "leave_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Left"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The owner cannot leave",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/members": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Members of a class: teachers first, then students by name.",
+        "operationId": "list_class_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClassMember"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/members/{user_id}": {
+      "delete": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Removes a member (teachers remove students; the owner also co-teachers). Audited.",
+        "operationId": "remove_class_member",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Member's user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not allowed to remove this member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class or member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The owner cannot be removed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/members/{user_id}/role": {
+      "put": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Changes a member's role (owner or administrator). Audited.",
+        "operationId": "change_class_member_role",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "Member's user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassMember"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class or member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The owner's role, or an archived class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A co-teacher without the realm role teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/restore": {
+      "post": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Brings an archived class back (owner or administrator).",
+        "operationId": "restore_class",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Active again (or was already)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the owner",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/comments": {
       "get": {
         "tags": [
@@ -5928,7 +7853,7 @@
         "tags": [
           "live"
         ],
-        "summary": "The schedule, earliest first. Cancelled lessons are shown to their teacher only.",
+        "summary": "The schedule, earliest first. Cancelled lessons are shown to their teacher only; `class`\nlessons only to members of their class (and administrators).",
         "operationId": "list_live_lessons",
         "parameters": [
           {
@@ -5949,6 +7874,44 @@
             "schema": {
               "type": "string",
               "format": "date-time"
+            }
+          },
+          {
+            "name": "classId",
+            "in": "query",
+            "description": "Only lessons of this class (members and administrators).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "description": "Only lessons of this course.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only lessons in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/LectureState"
+            }
+          },
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Only the caller's own lessons (teachers).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
             }
           }
         ],
@@ -6068,6 +8031,109 @@
         ]
       }
     },
+    "/api/v1/live/attendance": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Attendance of a class's live lessons (teachers of the class, administrators). A student\nattended when they joined while the lesson was on air.",
+        "operationId": "get_live_attendance",
+        "parameters": [
+          {
+            "name": "classId",
+            "in": "query",
+            "description": "Class id.",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Attendance",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveAttendance"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of the class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/callbacks/bbb/recording-ready": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "BigBlueButton's \"recording ready\" callback, registered on `create`. The body is verified with\nthe shared secret as the BigBlueButton documentation describes; the lesson becomes\n`recording_ready`.",
+        "operationId": "bbb_recording_ready",
+        "requestBody": {
+          "description": "As sent by BigBlueButton",
+          "content": {
+            "application/x-www-form-urlencoded": {
+              "schema": {
+                "type": "string"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Accepted"
+          },
+          "401": {
+            "description": "Signature does not verify",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "BigBlueButton is not configured, or no such meeting",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/live/providers": {
       "get": {
         "tags": [
@@ -6122,7 +8188,7 @@
         "tags": [
           "live"
         ],
-        "summary": "One live lesson.",
+        "summary": "One live lesson. Anyone may read it (signed out too): `viewer` says whether the caller may\nwatch.",
         "operationId": "get_live_lesson",
         "parameters": [
           {
@@ -6169,6 +8235,7 @@
           }
         },
         "security": [
+          {},
           {
             "bearer": []
           }
@@ -6359,6 +8426,616 @@
         ]
       }
     },
+    "/api/v1/live/{id}/chat": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The chat of a lesson, during and after it (same access rule as watching).",
+        "operationId": "list_live_chat",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page's `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "One page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The access rule does not let the caller in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/chat/messages/{message_id}": {
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Deletes a chat message (its teacher, administrators). Everyone gets `deleted`.",
+        "operationId": "delete_live_chat_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "message_id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted (or was)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a moderator of this lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or message",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/chat/mutes/{user_id}": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Mutes a user in this lesson's chat and questions (moderators; not the teacher). Audited.",
+        "operationId": "mute_live_chat_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User to mute",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MuteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Muted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatMute"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a moderator of this lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The teacher or a moderator cannot be muted",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Unmutes a user (moderators).",
+        "operationId": "unmute_live_chat_user",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User to unmute",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unmuted (or was not muted)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a moderator of this lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/chat/pin": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Pins a message (moderators). Everyone gets `pinned`.",
+        "operationId": "pin_live_chat_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Pinned"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a moderator of this lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or message",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Unpins (moderators).",
+        "operationId": "unpin_live_chat_message",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Unpinned (or nothing was pinned)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a moderator of this lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/chat/ticket": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "A single-use ticket for the chat socket. Signed-out callers get a read-only ticket for `public`\nlessons.",
+        "operationId": "create_live_chat_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The access rule does not let the caller in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The chat is off, or the lesson was cancelled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/chat/ws": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The chat socket (WebSocket upgrade). The browser sends `ChatClientMessage` frames and receives\n`ChatServerMessage` frames (JSON text). Close codes are in the description of\n`ChatServerMessage`'s module (`crates/live/src/chat.rs`).",
+        "operationId": "open_live_chat_socket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "ticket",
+            "in": "query",
+            "description": "The ticket from `POST /api/v1/live/{id}/chat/ticket`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "Frames from the browser",
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChatClientMessage"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "101": {
+            "description": "Switching protocols; frames from the server",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatServerMessage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not a WebSocket request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Origin not allowed",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/live/{id}/end": {
       "post": {
         "tags": [
@@ -6452,7 +9129,7 @@
         "tags": [
           "live"
         ],
-        "summary": "How the caller gets into a lesson that is on air. Its teacher gets in as the host.",
+        "summary": "How the caller gets into a lesson that is on air. Its teacher gets in as the host. The access\nrule is checked first: `public` lets signed-out callers in, `class` only members.",
         "operationId": "join_live_lesson",
         "parameters": [
           {
@@ -6487,6 +9164,16 @@
               }
             }
           },
+          "403": {
+            "description": "The access rule does not let the caller in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
             "description": "No such lesson",
             "content": {
@@ -6509,6 +9196,177 @@
           },
           "503": {
             "description": "The provider is not available",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/questions": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The questions the caller may see: approved and answered ones, plus the caller's own; teachers\nand administrators see all. Most votes first.",
+        "operationId": "list_live_questions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Questions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ChatQuestion"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The access rule does not let the caller in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/questions/{question_id}/status": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Approves, answers or hides a question (moderators). Receivers get `question` or\n`questionRemoved`.",
+        "operationId": "set_live_question_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "question_id",
+            "in": "path",
+            "description": "Question id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/QuestionStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChatQuestion"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a moderator of this lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or question",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`pending` is not a target",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6603,6 +9461,126 @@
         ]
       }
     },
+    "/api/v1/live/{id}/reminder": {
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Sets a reminder: the caller is notified when the lesson goes on air.",
+        "operationId": "set_live_reminder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Set (or was set)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The access rule does not let the caller in",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson is not scheduled any more",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Removes the caller's reminder.",
+        "operationId": "drop_live_reminder",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed (or there was none)"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/live/{id}/start": {
       "post": {
         "tags": [
@@ -6675,6 +9653,260 @@
           },
           "503": {
             "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/stream-key": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Reveals the stream key: the assigned teacher only, from 30 minutes before the start until the\nlesson ends. Answered with `Cache-Control: no-store`.",
+        "operationId": "reveal_live_stream_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the assigned teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too early, ended, or a provider without a stream",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/stream-key/rotate": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Replaces the stream key (same rules as revealing it); the old key stops working.",
+        "operationId": "rotate_live_stream_key",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The new key",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamKey"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the assigned teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Too early, on air, ended, or a provider without a stream",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/studio": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The teacher's studio of a lesson (its teacher and administrators).",
+        "operationId": "get_live_studio",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The studio",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveStudio"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not its teacher or an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The provider is not available",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7013,6 +10245,56 @@
                   "type": "array",
                   "items": {
                     "$ref": "#/components/schemas/MyCertificate"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/classes": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "The caller's classes (\"Sinfxonalarim\").",
+        "operationId": "list_my_classes",
+        "parameters": [
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "`true`: archived classes only; default `false`: active ones.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Classes, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ClassCard"
                   }
                 }
               }
@@ -8779,9 +12061,29 @@
           "startsAt",
           "durationMin",
           "state",
-          "provider"
+          "provider",
+          "access"
         ],
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LiveAccess",
+            "description": "Who may watch."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class it is for."
+          },
+          "className": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The class name."
+          },
           "durationMin": {
             "type": "integer",
             "format": "int32",
@@ -8799,6 +12101,14 @@
             "format": "uuid",
             "description": "Id."
           },
+          "peakViewers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most viewers at once (after it went on air)."
+          },
           "provider": {
             "$ref": "#/components/schemas/LiveProviderKind",
             "description": "Where it is broadcast."
@@ -8809,6 +12119,13 @@
               "null"
             ],
             "description": "The provider's id of the session, once it exists."
+          },
+          "recordingUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The recording (state `recording_ready`)."
           },
           "startedAt": {
             "type": [
@@ -8854,6 +12171,37 @@
           "provider"
         ],
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LiveAccess",
+            "description": "Who may watch (default `signed_in`); `class` needs `classId`."
+          },
+          "chat": {
+            "type": "boolean",
+            "description": "Chat on the lesson page (default `true`)."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class it is for (any class)."
+          },
+          "courseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The course it belongs to."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters."
+          },
           "durationMin": {
             "type": "integer",
             "format": "int32",
@@ -8861,9 +12209,17 @@
             "maximum": 600,
             "minimum": 5
           },
+          "moderateQuestions": {
+            "type": "boolean",
+            "description": "Questions need the teacher's approval (default `true`)."
+          },
           "provider": {
             "$ref": "#/components/schemas/LiveProviderKind",
             "description": "Where it is broadcast; one of the available providers."
+          },
+          "record": {
+            "type": "boolean",
+            "description": "Record the lesson (default `true`)."
           },
           "startsAt": {
             "type": "string",
@@ -8881,6 +12237,38 @@
           }
         },
         "additionalProperties": false
+      },
+      "AdminLiveStats": {
+        "type": "object",
+        "description": "Numbers of the live lessons page (\"Jonli darslar\"). There is no cost figure: YouTube and a\nself-hosted BigBlueButton have no per-minute price to multiply.",
+        "required": [
+          "monthLessons",
+          "watchMinutes",
+          "recordings",
+          "recordingMinutes"
+        ],
+        "properties": {
+          "monthLessons": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lessons that start this calendar month (Tashkent time), cancelled ones not counted."
+          },
+          "recordingMinutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Their total length in minutes (time on air)."
+          },
+          "recordings": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lessons with a recording."
+          },
+          "watchMinutes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Minutes watched this month: the sum over lessons of socket-minutes on our page."
+          }
+        }
       },
       "AdminModule": {
         "type": "object",
@@ -9303,6 +12691,55 @@
         },
         "additionalProperties": false
       },
+      "Announcement": {
+        "type": "object",
+        "description": "A teacher's announcement.",
+        "required": [
+          "id",
+          "classId",
+          "author",
+          "body",
+          "createdAt"
+        ],
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/ClassPerson",
+            "description": "The teacher who wrote it."
+          },
+          "body": {
+            "type": "string",
+            "description": "Plain text, 1–4000 characters (line breaks kept)."
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Class id."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was posted (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          }
+        }
+      },
+      "AnnouncementDraft": {
+        "type": "object",
+        "description": "A new announcement.",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Plain text, 1–4000 characters."
+          }
+        },
+        "additionalProperties": false
+      },
       "AnswerRequest": {
         "type": "object",
         "description": "Body of `PUT /attempts/{id}/answers/{questionId}`.",
@@ -9608,6 +13045,184 @@
           "devops"
         ]
       },
+      "Assignment": {
+        "type": "object",
+        "description": "An assignment of a class.",
+        "required": [
+          "id",
+          "classId",
+          "target",
+          "allowLate",
+          "createdAt"
+        ],
+        "properties": {
+          "allowLate": {
+            "type": "boolean",
+            "description": "Whether completing after the deadline still counts (as `late`)."
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Class id."
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Student: when the caller completed it (RFC 3339)."
+          },
+          "completedCount": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Teacher: students who completed it (`done` or `late`); `null` for students."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was given (RFC 3339)."
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deadline (RFC 3339); `null` for none."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "myStatus": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AssignmentStatus",
+                "description": "Student: where the caller is with it; `null` for teachers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "target": {
+            "$ref": "#/components/schemas/AssignmentTarget",
+            "description": "The course or lesson."
+          }
+        }
+      },
+      "AssignmentDraft": {
+        "type": "object",
+        "description": "A new assignment.",
+        "required": [
+          "kind",
+          "targetId"
+        ],
+        "properties": {
+          "allowLate": {
+            "type": "boolean",
+            "description": "Default `true`."
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Deadline (RFC 3339, in the future); absent or `null` for none."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind",
+            "description": "Course or lesson."
+          },
+          "targetId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The course id or lesson id (must exist and be published)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignmentPatch": {
+        "type": "object",
+        "description": "Changes to an assignment: absent keeps, `null` clears the deadline.",
+        "properties": {
+          "allowLate": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Late work allowed."
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Deadline (RFC 3339)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AssignmentStatus": {
+        "type": "string",
+        "description": "Where one student is with one assignment.",
+        "enum": [
+          "done",
+          "late",
+          "pending",
+          "overdue"
+        ]
+      },
+      "AssignmentTarget": {
+        "type": "object",
+        "description": "What an assignment points at.",
+        "required": [
+          "kind",
+          "id",
+          "courseId"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The course (for a lesson: its course)."
+          },
+          "courseTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a lesson: the course title."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The course id or the lesson id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind",
+            "description": "Course or lesson."
+          },
+          "lessonKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For a lesson: `video`, `text`, `lab` or `quiz`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the course or lesson; `null` if it was deleted."
+          }
+        }
+      },
       "Attempt": {
         "type": "object",
         "description": "An exam attempt.",
@@ -9879,6 +13494,611 @@
           }
         }
       },
+      "ChatAuthor": {
+        "type": "object",
+        "description": "Who wrote something.",
+        "required": [
+          "id",
+          "name",
+          "role"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "role": {
+            "$ref": "#/components/schemas/ChatRole",
+            "description": "Role in this lesson."
+          }
+        }
+      },
+      "ChatClientMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Sends a chat message. The server answers with `ack` (and broadcasts `message`) or `error`.",
+            "required": [
+              "clientId",
+              "text",
+              "type"
+            ],
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "description": "The client's id for this message (1–64 characters), echoed in `ack` or `error`."
+              },
+              "text": {
+                "type": "string",
+                "description": "1–500 characters."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "send"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Asks a question. The server answers with `ack` and sends `question` to whoever may see it.",
+            "required": [
+              "clientId",
+              "text",
+              "type"
+            ],
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "description": "The client's id, echoed back."
+              },
+              "text": {
+                "type": "string",
+                "description": "1–300 characters."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ask"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Upvotes a visible question, or takes the upvote back if there is one.",
+            "required": [
+              "questionId",
+              "type"
+            ],
+            "properties": {
+              "questionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Question id."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "vote"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Keeps the socket open; answered with `pong`. Send one every 25 s.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ping"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A message from the browser."
+      },
+      "ChatErrorCode": {
+        "type": "string",
+        "description": "Why the server refused a client message.",
+        "enum": [
+          "rate_limited",
+          "muted",
+          "invalid_text",
+          "not_allowed",
+          "not_found",
+          "bad_message"
+        ]
+      },
+      "ChatMessage": {
+        "type": "object",
+        "description": "A chat message. Stored with the lesson and readable after it ends.",
+        "required": [
+          "id",
+          "author",
+          "text",
+          "sentAt"
+        ],
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/ChatAuthor",
+            "description": "Author."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id (UUIDv7: sorts by time)."
+          },
+          "sentAt": {
+            "type": "string",
+            "description": "When it was sent (RFC 3339)."
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain text, 1–500 characters."
+          }
+        }
+      },
+      "ChatMute": {
+        "type": "object",
+        "description": "A muted user.",
+        "required": [
+          "userId"
+        ],
+        "properties": {
+          "until": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Until when (RFC 3339); `null` for the rest of the lesson."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          }
+        }
+      },
+      "ChatPage": {
+        "type": "object",
+        "description": "One page of chat history.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ChatMessage"
+            },
+            "description": "Messages, newest first."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next (older) page; `null` at the end."
+          }
+        }
+      },
+      "ChatQuestion": {
+        "type": "object",
+        "description": "A question to the teacher.",
+        "required": [
+          "id",
+          "author",
+          "text",
+          "askedAt",
+          "status",
+          "votes",
+          "voted"
+        ],
+        "properties": {
+          "askedAt": {
+            "type": "string",
+            "description": "When it was asked (RFC 3339)."
+          },
+          "author": {
+            "$ref": "#/components/schemas/ChatAuthor",
+            "description": "Author."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id (UUIDv7)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/QuestionStatus",
+            "description": "Status."
+          },
+          "text": {
+            "type": "string",
+            "description": "Plain text, 1–300 characters."
+          },
+          "voted": {
+            "type": "boolean",
+            "description": "Whether the receiving user upvoted it."
+          },
+          "votes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Upvotes."
+          }
+        }
+      },
+      "ChatRole": {
+        "type": "string",
+        "description": "Role of a chat participant.",
+        "enum": [
+          "teacher",
+          "moderator",
+          "viewer"
+        ]
+      },
+      "ChatServerMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "First message after connecting.",
+            "required": [
+              "canPost",
+              "canModerate",
+              "state",
+              "viewers",
+              "history",
+              "questions",
+              "type"
+            ],
+            "properties": {
+              "canModerate": {
+                "type": "boolean",
+                "description": "Whether the caller may moderate (teacher, administrator)."
+              },
+              "canPost": {
+                "type": "boolean",
+                "description": "Whether the caller may send and ask now."
+              },
+              "history": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatMessage"
+                },
+                "description": "The last 50 messages, oldest first."
+              },
+              "mutedUntil": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Until when the caller is muted (RFC 3339); `null` when not muted."
+              },
+              "pinned": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatMessage",
+                    "description": "The pinned message."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "questions": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/ChatQuestion"
+                },
+                "description": "Questions this caller may see, most votes first."
+              },
+              "state": {
+                "$ref": "#/components/schemas/LectureState",
+                "description": "Lesson state."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "welcome"
+                ]
+              },
+              "viewers": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Sockets connected to this lesson now."
+              },
+              "you": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatAuthor",
+                    "description": "The caller; `null` when signed out (read-only)."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Confirms the caller's `send` or `ask`.",
+            "required": [
+              "clientId",
+              "id",
+              "type"
+            ],
+            "properties": {
+              "clientId": {
+                "type": "string",
+                "description": "The client's id."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "The stored id."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ack"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A new chat message.",
+            "required": [
+              "message",
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "$ref": "#/components/schemas/ChatMessage",
+                "description": "The message."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "message"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A message was deleted by a moderator.",
+            "required": [
+              "messageId",
+              "type"
+            ],
+            "properties": {
+              "messageId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Message id."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "deleted"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The pinned message changed.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "message": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ChatMessage",
+                    "description": "The pinned message; `null` when unpinned."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pinned"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A question is new or changed (status, votes) for this receiver.",
+            "required": [
+              "question",
+              "type"
+            ],
+            "properties": {
+              "question": {
+                "$ref": "#/components/schemas/ChatQuestion",
+                "description": "The question as this receiver sees it."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "question"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A question is no longer visible to this receiver.",
+            "required": [
+              "questionId",
+              "type"
+            ],
+            "properties": {
+              "questionId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Question id."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "question_removed"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The caller was muted or unmuted.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "muted"
+                ]
+              },
+              "until": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Until when (RFC 3339); `null` when unmuted."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The number of viewers changed (at most one of these every 5 s).",
+            "required": [
+              "count",
+              "type"
+            ],
+            "properties": {
+              "count": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Sockets connected to this lesson now."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "viewers"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The lesson's state changed.",
+            "required": [
+              "state",
+              "type"
+            ],
+            "properties": {
+              "state": {
+                "$ref": "#/components/schemas/LectureState",
+                "description": "The new state."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "state"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The caller's last message was refused.",
+            "required": [
+              "code",
+              "type"
+            ],
+            "properties": {
+              "clientId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The client's id of the refused message, if it had one."
+              },
+              "code": {
+                "$ref": "#/components/schemas/ChatErrorCode",
+                "description": "Why."
+              },
+              "retryAfterMs": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64",
+                "description": "For `rate_limited`: when to try again."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "error"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Answer to `ping`.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pong"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A message from the server."
+      },
+      "ChatTicket": {
+        "type": "object",
+        "description": "A ticket for the chat socket.",
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "When the ticket expires unused (RFC 3339; 60 s)."
+          },
+          "url": {
+            "type": "string",
+            "description": "The socket address with the ticket, `wss://…/api/v1/live/{id}/chat/ws?ticket=…`."
+          }
+        }
+      },
       "CheckoutRequest": {
         "type": "object",
         "description": "Body of `POST /checkout`.",
@@ -9932,6 +14152,385 @@
             "description": "Provider checkout page; the browser goes there."
           }
         }
+      },
+      "ClassCard": {
+        "type": "object",
+        "description": "A class in a list (\"Sinfxonalarim\").",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "students",
+          "progressPercent"
+        ],
+        "properties": {
+          "archivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was archived (RFC 3339); `null` while active."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Group label, e.g. \"KS-24\"."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "nextDeadline": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/NextDeadline",
+                "description": "The nearest deadline still open for the caller (students), or of the class (teachers)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "owner": {
+            "$ref": "#/components/schemas/ClassPerson",
+            "description": "The owner (teacher)."
+          },
+          "progressPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Student: own progress; teacher or administrator: the class average (0–100)."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberRole",
+                "description": "The caller's role; `null` for an administrator who is not a member."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of students."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subject line shown above the name, e.g. \"Kubernetes xavfsizligi\"."
+          }
+        }
+      },
+      "ClassDetail": {
+        "type": "object",
+        "description": "A class page's header and the caller's place in it.",
+        "required": [
+          "id",
+          "name",
+          "owner",
+          "coTeachers",
+          "students",
+          "createdAt"
+        ],
+        "properties": {
+          "archivedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was archived (RFC 3339)."
+          },
+          "averageProgressPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Teacher or administrator: the class average (0–100); `null` for students."
+          },
+          "coTeachers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClassPerson"
+            },
+            "description": "Co-teachers (the owner not included)."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was created (RFC 3339)."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Description."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Group label."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "joinCode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JoinCode",
+                "description": "The join code; `null` when there is none (rotated away or expired and not renewed)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "myProgressPercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Student: own progress (0–100); `null` for others."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "owner": {
+            "$ref": "#/components/schemas/ClassPerson",
+            "description": "The owner."
+          },
+          "role": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/MemberRole",
+                "description": "The caller's role; `null` for an administrator who is not a member."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of students."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Subject line."
+          }
+        }
+      },
+      "ClassDraft": {
+        "type": "object",
+        "description": "A new class. The caller becomes its owner; a join code is made at once.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "codeExpiresInDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days until the first code expires, 1–365; absent or `null` for never.",
+            "maximum": 365,
+            "minimum": 1
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 40 characters."
+          },
+          "name": {
+            "type": "string",
+            "description": "1–120 characters."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 80 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClassMember": {
+        "type": "object",
+        "description": "A member of a class.",
+        "required": [
+          "userId",
+          "role",
+          "owner",
+          "joinedAt"
+        ],
+        "properties": {
+          "joinedAt": {
+            "type": "string",
+            "description": "When they joined (RFC 3339)."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name."
+          },
+          "owner": {
+            "type": "boolean",
+            "description": "Whether this is the owner."
+          },
+          "role": {
+            "$ref": "#/components/schemas/MemberRole",
+            "description": "Role."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          }
+        }
+      },
+      "ClassPatch": {
+        "type": "object",
+        "description": "Changes to a class: absent keeps, `null` clears (not the name).",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters."
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 40 characters."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "1–120 characters."
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 80 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ClassPerson": {
+        "type": "object",
+        "description": "A person shown in a class.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name; `null` if the profile is gone."
+          }
+        }
+      },
+      "ClassPreview": {
+        "type": "object",
+        "description": "What a join code leads to, shown before joining (the invite link page).",
+        "required": [
+          "id",
+          "name",
+          "students",
+          "member"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Class id."
+          },
+          "member": {
+            "type": "boolean",
+            "description": "Whether the caller is already a member."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "ownerName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The owner's display name."
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of students."
+          }
+        }
+      },
+      "CodeRotation": {
+        "type": "object",
+        "description": "A new join code (the old one stops working at once).",
+        "properties": {
+          "expiresInDays": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days until it expires, 1–365; absent or `null` for never.",
+            "maximum": 365,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "Comment": {
         "type": "object",
@@ -11175,6 +15774,83 @@
           "failed"
         ]
       },
+      "FeedItem": {
+        "type": "object",
+        "description": "One item of the class feed, newest first. Live lessons are not in it: the page adds them from\n`GET /api/v1/live?classId=`.",
+        "required": [
+          "id",
+          "kind",
+          "createdAt"
+        ],
+        "properties": {
+          "announcement": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Announcement",
+                "description": "Set for `announcement`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "assignment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Assignment",
+                "description": "Set for `assignment`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id of the announcement or assignment."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FeedKind",
+            "description": "What it is."
+          }
+        }
+      },
+      "FeedKind": {
+        "type": "string",
+        "description": "What an item of the class feed is.",
+        "enum": [
+          "announcement",
+          "assignment"
+        ]
+      },
+      "FeedPage": {
+        "type": "object",
+        "description": "One page of the feed.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FeedItem"
+            },
+            "description": "Items, newest first."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor of the next page; `null` at the end."
+          }
+        }
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid field.",
@@ -11195,6 +15871,154 @@
           "message": {
             "type": "string",
             "description": "Human-readable message (English)."
+          }
+        }
+      },
+      "Gradebook": {
+        "type": "object",
+        "description": "The progress of every student of a class, from verified completions only.",
+        "required": [
+          "columns",
+          "rows",
+          "summary"
+        ],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GradebookColumn"
+            },
+            "description": "Assignments, oldest first."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GradebookRow"
+            },
+            "description": "Students by name."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/GradebookSummary",
+            "description": "Totals."
+          }
+        }
+      },
+      "GradebookCell": {
+        "type": "object",
+        "description": "One student's cell.",
+        "required": [
+          "assignmentId",
+          "status"
+        ],
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Assignment id."
+          },
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was completed (RFC 3339)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/AssignmentStatus",
+            "description": "Status."
+          }
+        }
+      },
+      "GradebookColumn": {
+        "type": "object",
+        "description": "A column of the gradebook.",
+        "required": [
+          "assignmentId",
+          "target"
+        ],
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Assignment id."
+          },
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deadline (RFC 3339)."
+          },
+          "target": {
+            "$ref": "#/components/schemas/AssignmentTarget",
+            "description": "The course or lesson."
+          }
+        }
+      },
+      "GradebookRow": {
+        "type": "object",
+        "description": "One student's row.",
+        "required": [
+          "userId",
+          "progressPercent",
+          "cells"
+        ],
+        "properties": {
+          "cells": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GradebookCell"
+            },
+            "description": "One cell per column, in column order."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name."
+          },
+          "progressPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Share of assignments `done` or `late` (0–100)."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          }
+        }
+      },
+      "GradebookSummary": {
+        "type": "object",
+        "description": "Numbers above the gradebook.",
+        "required": [
+          "students",
+          "averagePercent",
+          "completed",
+          "expected"
+        ],
+        "properties": {
+          "averagePercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Average progress (0–100)."
+          },
+          "completed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Completed cells (`done` or `late`)."
+          },
+          "expected": {
+            "type": "integer",
+            "format": "int32",
+            "description": "All cells (students × assignments)."
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Students."
           }
         }
       },
@@ -11238,6 +16062,39 @@
         ],
         "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
       },
+      "JoinCode": {
+        "type": "object",
+        "description": "The join code of a class and the invite link that carries it.",
+        "required": [
+          "code",
+          "inviteUrl"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code, upper case (input is case-insensitive)."
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the code stops working (RFC 3339); `null` for never."
+          },
+          "inviteUrl": {
+            "type": "string",
+            "description": "The invite link, `<web>/join/<code>`."
+          }
+        }
+      },
+      "JoinDenial": {
+        "type": "string",
+        "description": "Why the caller may not watch.",
+        "enum": [
+          "sign_in",
+          "class_only"
+        ]
+      },
       "JoinKind": {
         "type": "string",
         "description": "How the browser uses the address.",
@@ -11245,6 +16102,20 @@
           "embed",
           "redirect"
         ]
+      },
+      "JoinRequest": {
+        "type": "object",
+        "description": "Joining by code.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code, any case; spaces and dashes are ignored."
+          }
+        },
+        "additionalProperties": false
       },
       "LabContent": {
         "type": "object",
@@ -11599,6 +16470,37 @@
           "provider"
         ],
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LiveAccess",
+            "description": "Who may watch (default `signed_in`); `class` needs `classId`."
+          },
+          "chat": {
+            "type": "boolean",
+            "description": "Chat on the lesson page (default `true`)."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class it is for; the teacher must teach that class (administrators: any class)."
+          },
+          "courseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The course it belongs to."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters."
+          },
           "durationMin": {
             "type": "integer",
             "format": "int32",
@@ -11606,9 +16508,17 @@
             "maximum": 600,
             "minimum": 5
           },
+          "moderateQuestions": {
+            "type": "boolean",
+            "description": "Questions are shown to everyone only after the teacher approves them (default `true`)."
+          },
           "provider": {
             "$ref": "#/components/schemas/LiveProviderKind",
             "description": "Where it is broadcast; one of the available providers."
+          },
+          "record": {
+            "type": "boolean",
+            "description": "Record the lesson (default `true`)."
           },
           "startsAt": {
             "type": "string",
@@ -11626,6 +16536,47 @@
         "type": "object",
         "description": "Changes to a live lesson that has not started. Absent fields stay as they are.",
         "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveAccess",
+                "description": "Who may watch."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "chat": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Chat on the lesson page."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class; `null` detaches it (then `access` must not be `class`)."
+          },
+          "courseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The course; `null` detaches it."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Up to 2000 characters; `null` clears."
+          },
           "durationMin": {
             "type": [
               "integer",
@@ -11635,6 +16586,13 @@
             "description": "Planned length in minutes (5–600).",
             "maximum": 600,
             "minimum": 5
+          },
+          "moderateQuestions": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Questions need the teacher's approval."
           },
           "provider": {
             "oneOf": [
@@ -11646,6 +16604,13 @@
                 "type": "null"
               }
             ]
+          },
+          "record": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Record the lesson."
           },
           "startsAt": {
             "type": [
@@ -11672,6 +16637,7 @@
           "scheduled",
           "live",
           "ended",
+          "recording_ready",
           "cancelled"
         ]
       },
@@ -11841,6 +16807,37 @@
           }
         }
       },
+      "LiveAccess": {
+        "type": "string",
+        "description": "Who may watch a live lesson and its recording. Checked whenever someone joins.",
+        "enum": [
+          "public",
+          "signed_in",
+          "class"
+        ]
+      },
+      "LiveAttendance": {
+        "type": "object",
+        "description": "Attendance of a class's live lessons.",
+        "required": [
+          "lessons"
+        ],
+        "properties": {
+          "averagePercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Average share of students who joined each of them (0–100); `null` without lessons."
+          },
+          "lessons": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Ended lessons of the class."
+          }
+        }
+      },
       "LiveJoin": {
         "type": "object",
         "description": "How to get into a live lesson.",
@@ -11849,6 +16846,13 @@
           "url"
         ],
         "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When a personal address stops working (RFC 3339); `null` when it does not expire."
+          },
           "kind": {
             "$ref": "#/components/schemas/JoinKind",
             "description": "Show the address in a frame, or open it as a page."
@@ -11869,9 +16873,52 @@
           "startsAt",
           "durationMin",
           "state",
-          "provider"
+          "provider",
+          "access",
+          "record",
+          "chat",
+          "moderateQuestions",
+          "viewer"
         ],
         "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LiveAccess",
+            "description": "Who may watch."
+          },
+          "chat": {
+            "type": "boolean",
+            "description": "Whether the page has a chat."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class it is for."
+          },
+          "className": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The class name."
+          },
+          "courseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The course it belongs to."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Description."
+          },
           "durationMin": {
             "type": "integer",
             "format": "int32",
@@ -11893,9 +16940,24 @@
             "type": "boolean",
             "description": "Whether the caller is its teacher."
           },
+          "moderateQuestions": {
+            "type": "boolean",
+            "description": "Whether questions need the teacher's approval."
+          },
           "provider": {
             "$ref": "#/components/schemas/LiveProviderKind",
             "description": "Where it is broadcast."
+          },
+          "record": {
+            "type": "boolean",
+            "description": "Whether it is recorded."
+          },
+          "recordingUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The recording (state `recording_ready`); watch it on our page, never link it elsewhere."
           },
           "startedAt": {
             "type": [
@@ -11922,6 +16984,18 @@
           "title": {
             "type": "string",
             "description": "Title."
+          },
+          "viewer": {
+            "$ref": "#/components/schemas/LiveViewer",
+            "description": "What the caller may do."
+          },
+          "viewers": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Sockets connected now (on air only)."
           }
         }
       },
@@ -11961,6 +17035,107 @@
               "null"
             ],
             "description": "Its address; `null` while the provider has none."
+          }
+        }
+      },
+      "LiveStats": {
+        "type": "object",
+        "description": "Numbers of a lesson.",
+        "required": [
+          "viewers",
+          "peakViewers",
+          "durationSec",
+          "questions",
+          "pendingQuestions"
+        ],
+        "properties": {
+          "durationSec": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds on air so far (or in total)."
+          },
+          "peakViewers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Most sockets at once."
+          },
+          "pendingQuestions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Questions waiting for approval."
+          },
+          "questions": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Questions asked."
+          },
+          "viewers": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sockets connected now."
+          }
+        }
+      },
+      "LiveStudio": {
+        "type": "object",
+        "description": "The teacher's studio (\"Efir studiyasi\").",
+        "required": [
+          "lesson",
+          "stats"
+        ],
+        "properties": {
+          "ingest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StudioIngest",
+                "description": "Streaming software settings; `null` for providers without a stream (BigBlueButton: the\nteacher joins as moderator with `GET /live/{id}/join`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lesson": {
+            "$ref": "#/components/schemas/LiveLesson",
+            "description": "The lesson."
+          },
+          "stats": {
+            "$ref": "#/components/schemas/LiveStats",
+            "description": "Numbers."
+          }
+        }
+      },
+      "LiveViewer": {
+        "type": "object",
+        "description": "What the caller may do with a live lesson.",
+        "required": [
+          "canWatch",
+          "reminder",
+          "canModerate"
+        ],
+        "properties": {
+          "canModerate": {
+            "type": "boolean",
+            "description": "Whether the caller may moderate the chat and questions (its teacher, administrators)."
+          },
+          "canWatch": {
+            "type": "boolean",
+            "description": "Whether the caller may watch the lesson (join when on air, the recording afterwards)."
+          },
+          "denial": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/JoinDenial",
+                "description": "Why not; `null` when allowed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reminder": {
+            "type": "boolean",
+            "description": "Whether the caller set a reminder."
           }
         }
       },
@@ -12064,6 +17239,14 @@
           }
         }
       },
+      "MemberRole": {
+        "type": "string",
+        "description": "A member's role in a class. The owner is a teacher member too.",
+        "enum": [
+          "teacher",
+          "student"
+        ]
+      },
       "ModuleOrder": {
         "type": "object",
         "description": "A module with its lessons in the wanted order.",
@@ -12166,6 +17349,23 @@
             "description": "`YYYY-MM` (UTC)."
           }
         }
+      },
+      "MuteRequest": {
+        "type": "object",
+        "description": "How long to mute.",
+        "properties": {
+          "minutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes, 1–1440; absent or `null` for the rest of the lesson.",
+            "maximum": 1440,
+            "minimum": 1
+          }
+        },
+        "additionalProperties": false
       },
       "MyCertificate": {
         "type": "object",
@@ -12423,6 +17623,42 @@
         },
         "additionalProperties": false
       },
+      "NextDeadline": {
+        "type": "object",
+        "description": "The next deadline of a class for the caller.",
+        "required": [
+          "assignmentId",
+          "title",
+          "kind",
+          "dueAt"
+        ],
+        "properties": {
+          "assignmentId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Assignment id."
+          },
+          "dueAt": {
+            "type": "string",
+            "description": "Deadline (RFC 3339)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind",
+            "description": "Course or lesson."
+          },
+          "lessonKind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The lesson's kind (`video`, `text`, `lab`, `quiz`); `null` for a course."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the course or lesson."
+          }
+        }
+      },
       "NextLesson": {
         "type": "object",
         "description": "The lesson to continue with.",
@@ -12480,6 +17716,13 @@
             "$ref": "#/components/schemas/NotificationKind",
             "description": "What it is about; the frontend picks the tone from it."
           },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where it leads in the web app, a path such as `/classes/<id>`; `null` for nowhere."
+          },
           "read": {
             "type": "boolean",
             "description": "Whether the user has read it."
@@ -12499,7 +17742,11 @@
           "exam_passed",
           "payment_succeeded",
           "payment_refunded",
-          "forum_reply"
+          "forum_reply",
+          "class_assignment",
+          "class_deadline",
+          "class_announcement",
+          "live_starting"
         ]
       },
       "NotificationPage": {
@@ -13350,6 +18597,21 @@
           "yearly"
         ]
       },
+      "PinRequest": {
+        "type": "object",
+        "description": "Which message to pin.",
+        "required": [
+          "messageId"
+        ],
+        "properties": {
+          "messageId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Message id (a message of this lesson)."
+          }
+        },
+        "additionalProperties": false
+      },
       "Plan": {
         "type": "string",
         "description": "Subscription plan tier. Course access: `free` courses are open to everyone, `pro` courses\nneed `pro` or `team`, `team` courses need `team`.",
@@ -13586,6 +18848,30 @@
               "format": "uuid"
             },
             "description": "Every question of the exam, in the wanted order."
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuestionStatus": {
+        "type": "string",
+        "description": "Where a question is.",
+        "enum": [
+          "pending",
+          "approved",
+          "answered",
+          "hidden"
+        ]
+      },
+      "QuestionStatusChange": {
+        "type": "object",
+        "description": "A question's new status.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/QuestionStatus",
+            "description": "`approved`, `answered` or `hidden` (not `pending`)."
           }
         },
         "additionalProperties": false
@@ -13877,6 +19163,20 @@
           "kubesec-admin"
         ]
       },
+      "RoleChange": {
+        "type": "object",
+        "description": "A role change (owner only; the owner's own role cannot change).",
+        "required": [
+          "role"
+        ],
+        "properties": {
+          "role": {
+            "$ref": "#/components/schemas/MemberRole",
+            "description": "The new role. A co-teacher must have the realm role `teacher`."
+          }
+        },
+        "additionalProperties": false
+      },
       "SetRoles": {
         "type": "object",
         "description": "Body of `PUT /admin/users/{id}/roles`.",
@@ -13909,6 +19209,61 @@
           "profilePublic": {
             "type": "boolean",
             "description": "Whether other users may see the profile."
+          }
+        }
+      },
+      "StreamKey": {
+        "type": "object",
+        "description": "A stream key. Never cache, log or store it in the browser.",
+        "required": [
+          "serverUrl",
+          "streamKey"
+        ],
+        "properties": {
+          "backupServerUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Backup server address."
+          },
+          "serverUrl": {
+            "type": "string",
+            "description": "Server address."
+          },
+          "streamKey": {
+            "type": "string",
+            "description": "The key."
+          }
+        }
+      },
+      "StudioIngest": {
+        "type": "object",
+        "description": "Where the stream goes, without the key.",
+        "required": [
+          "serverUrl",
+          "keyAvailableFrom",
+          "keyAvailable"
+        ],
+        "properties": {
+          "backupServerUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Backup server address."
+          },
+          "keyAvailable": {
+            "type": "boolean",
+            "description": "Whether the caller may read the key now."
+          },
+          "keyAvailableFrom": {
+            "type": "string",
+            "description": "From when the assigned teacher may read the key: 30 minutes before the start (RFC 3339)."
+          },
+          "serverUrl": {
+            "type": "string",
+            "description": "Server address for the streaming software, e.g. `rtmps://…`."
           }
         }
       },
@@ -13974,6 +19329,14 @@
           "none",
           "active",
           "expired"
+        ]
+      },
+      "TargetKind": {
+        "type": "string",
+        "description": "What an assignment points at.",
+        "enum": [
+          "course",
+          "lesson"
         ]
       },
       "ThreadCard": {
@@ -14366,6 +19729,77 @@
           "valid": {
             "type": "boolean",
             "description": "`false` when the certificate was revoked."
+          }
+        }
+      },
+      "YoutubeAuthorization": {
+        "type": "object",
+        "description": "Where to send the administrator's browser.",
+        "required": [
+          "authorizeUrl"
+        ],
+        "properties": {
+          "authorizeUrl": {
+            "type": "string",
+            "description": "Google's authorization address (with `state`; valid for 10 minutes)."
+          }
+        }
+      },
+      "YoutubeCallback": {
+        "type": "object",
+        "description": "What Google sent back to the callback page.",
+        "required": [
+          "code",
+          "state"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The authorization code."
+          },
+          "state": {
+            "type": "string",
+            "description": "The `state` from the authorization address."
+          }
+        },
+        "additionalProperties": false
+      },
+      "YoutubeChannel": {
+        "type": "object",
+        "description": "The platform's YouTube channel.",
+        "required": [
+          "configured",
+          "connected"
+        ],
+        "properties": {
+          "channelId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel's id."
+          },
+          "channelTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The channel's title."
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Whether the server has `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`."
+          },
+          "connected": {
+            "type": "boolean",
+            "description": "Whether a channel is connected (a refresh token is stored)."
+          },
+          "connectedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was connected (RFC 3339)."
           }
         }
       }

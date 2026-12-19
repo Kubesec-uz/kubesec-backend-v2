@@ -1,73 +1,19 @@
-//! `classroom` module (spec §4.6) — Phase 1b. Only the application interface exists now, so other
-//! modules and `core-api` can be written against it; there are no tables, routes or adapters yet.
+//! Classroom module (spec §4.6, step 12 PART A): classes with an owner and co-teachers, join
+//! codes and invite links, members, assigned courses and lessons with deadlines, announcements,
+//! and per-class progress built from verified completions only. A teacher manages own classes;
+//! the admin realm role sees all. Membership and role changes are audited.
 #![forbid(unsafe_code)]
 
-pub mod app {
-    //! Use cases of the classroom module.
+pub mod app;
+pub mod domain;
 
-    use futures::future::BoxFuture;
-    use platform::ApiResult;
-    use time::OffsetDateTime;
-    use uuid::Uuid;
+mod adapters;
 
-    /// Role of a member in a class.
-    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-    pub enum MemberRole {
-        /// Teaches the class (realm role `teacher` needed to create classes).
-        Teacher,
-        /// Learner who joined with an invite code.
-        Student,
-    }
+pub use adapters::db::PgClassroom;
+pub use adapters::http::{ClassroomState, router};
 
-    /// What an assignment points to (existing content only).
-    #[derive(Debug, Clone, PartialEq, Eq)]
-    pub enum AssignmentTarget {
-        /// A course module.
-        Module(Uuid),
-        /// A lab template.
-        Lab(String),
-        /// An exam.
-        Exam(Uuid),
-        /// A CTF set.
-        Ctf(Uuid),
-    }
+/// Event schema of this module (`classroom.outbox`).
+pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("classroom");
 
-    /// A class as its members see it.
-    #[derive(Debug, Clone)]
-    pub struct ClassSummary {
-        /// Class id.
-        pub id: Uuid,
-        /// Title.
-        pub title: String,
-        /// The caller's role in it.
-        pub role: MemberRole,
-        /// Archived classes are read-only.
-        pub archived_at: Option<OffsetDateTime>,
-    }
-
-    /// New assignment (teacher).
-    #[derive(Debug, Clone)]
-    pub struct NewAssignment {
-        /// Content it points to.
-        pub target: AssignmentTarget,
-        /// Deadline.
-        pub due_at: OffsetDateTime,
-        /// Whether late submissions are accepted.
-        pub allow_late: bool,
-    }
-
-    /// Classroom use cases (`GET /me/classes`, `POST /classes/join`, …).
-    pub trait ClassroomApi: Send + Sync {
-        /// Classes the user teaches or attends.
-        fn my_classes(&self, user: Uuid) -> BoxFuture<'_, ApiResult<Vec<ClassSummary>>>;
-        /// Joins with a case-insensitive invite code.
-        fn join<'a>(&'a self, user: Uuid, code: &'a str) -> BoxFuture<'a, ApiResult<ClassSummary>>;
-        /// Creates an assignment; only teachers of the class may.
-        fn create_assignment(
-            &self,
-            teacher: Uuid,
-            class: Uuid,
-            assignment: NewAssignment,
-        ) -> BoxFuture<'_, ApiResult<Uuid>>;
-    }
-}
+/// Migrations of the `classroom` schema (tracked in `classroom._sqlx_migrations`).
+pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();

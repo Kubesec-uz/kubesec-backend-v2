@@ -6,7 +6,9 @@ use platform::config::{ConfigError, parse_or};
 use platform::error::ApiError;
 use uuid::Uuid;
 
-use crate::domain::LiveProviderKind;
+use secrecy::SecretString;
+
+use crate::domain::{LiveAccess, LiveProviderKind};
 
 /// What a provider needs to know to create a session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +21,33 @@ pub struct SessionRequest {
     pub starts_at: time::OffsetDateTime,
     /// Planned length in minutes.
     pub duration_min: i32,
+    /// Description shown to viewers, if any.
+    pub description: Option<String>,
+    /// Who may watch on our page. YouTube cannot enforce it on its own site: a provider that
+    /// cannot keep a `class` lesson private there must say so in its documentation.
+    pub access: LiveAccess,
+    /// Whether the provider should record.
+    pub record: bool,
+}
+
+/// Where a teacher's streaming software (OBS) sends the picture, for providers that take a stream.
+#[derive(Clone)]
+pub struct Ingest {
+    /// Server address, e.g. an `rtmps://` URL.
+    pub server_url: String,
+    /// Backup server address, if the provider has one.
+    pub backup_server_url: Option<String>,
+    /// The stream key. Secret: never logged, stored only sealed.
+    pub stream_key: SecretString,
+}
+
+impl std::fmt::Debug for Ingest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Ingest")
+            .field("server_url", &self.server_url)
+            .field("backup_server_url", &self.backup_server_url)
+            .finish_non_exhaustive()
+    }
 }
 
 /// Who wants to enter.
@@ -116,6 +145,25 @@ pub trait LiveProvider: Send + Sync + 'static {
     async fn status(&self, session: &str) -> Result<SessionStatus, LiveProviderError>;
     /// Address of the recording; `None` while there is none (yet).
     async fn recording(&self, session: &str) -> Result<Option<String>, LiveProviderError>;
+    /// Changes the planned title, description, start or length of a session that has not
+    /// started. Default: the provider keeps nothing that could change.
+    async fn update(
+        &self,
+        _session: &str,
+        _request: &SessionRequest,
+    ) -> Result<(), LiveProviderError> {
+        Ok(())
+    }
+    /// Where the teacher sends the stream; `None` for a provider without a stream (BigBlueButton
+    /// runs in the browser). Default: `None`.
+    async fn ingest(&self, _session: &str) -> Result<Option<Ingest>, LiveProviderError> {
+        Ok(None)
+    }
+    /// Replaces the stream key (the old one stops working) and returns the new ingest.
+    /// Default: `None`.
+    async fn rotate_ingest(&self, _session: &str) -> Result<Option<Ingest>, LiveProviderError> {
+        Ok(None)
+    }
 }
 
 /// The providers that this server can use.

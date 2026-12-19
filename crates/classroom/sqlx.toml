@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["classroom"]
+table-name = "classroom._sqlx_migrations"

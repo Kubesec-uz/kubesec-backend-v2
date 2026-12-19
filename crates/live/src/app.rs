@@ -7,7 +7,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{LectureState, LiveProviderKind, Transition};
+use crate::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
 
 /// A live lesson as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -49,6 +49,37 @@ pub struct LectureDraft {
     pub duration_min: i32,
     /// Where it is broadcast; one of the available providers.
     pub provider: LiveProviderKind,
+    /// Up to 2000 characters.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The class it is for; the teacher must teach that class (administrators: any class).
+    #[serde(default)]
+    pub class_id: Option<Uuid>,
+    /// The course it belongs to.
+    #[serde(default)]
+    pub course_id: Option<Uuid>,
+    /// Who may watch (default `signed_in`); `class` needs `classId`.
+    #[serde(default = "LectureDraft::default_access")]
+    pub access: LiveAccess,
+    /// Record the lesson (default `true`).
+    #[serde(default = "yes")]
+    pub record: bool,
+    /// Chat on the lesson page (default `true`).
+    #[serde(default = "yes")]
+    pub chat: bool,
+    /// Questions are shown to everyone only after the teacher approves them (default `true`).
+    #[serde(default = "yes")]
+    pub moderate_questions: bool,
+}
+
+impl LectureDraft {
+    fn default_access() -> LiveAccess {
+        LiveAccess::SignedIn
+    }
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Changes to a live lesson that has not started. Absent fields stay as they are.
@@ -66,6 +97,26 @@ pub struct LecturePatch {
     pub duration_min: Option<i32>,
     /// Where it is broadcast; fixed once the session exists at the provider.
     pub provider: Option<LiveProviderKind>,
+    /// Up to 2000 characters; `null` clears.
+    #[serde(default, deserialize_with = "platform::patch::double_option")]
+    #[schema(value_type = Option<String>)]
+    pub description: Option<Option<String>>,
+    /// The class; `null` detaches it (then `access` must not be `class`).
+    #[serde(default, deserialize_with = "platform::patch::double_option")]
+    #[schema(value_type = Option<Uuid>)]
+    pub class_id: Option<Option<Uuid>>,
+    /// The course; `null` detaches it.
+    #[serde(default, deserialize_with = "platform::patch::double_option")]
+    #[schema(value_type = Option<Uuid>)]
+    pub course_id: Option<Option<Uuid>>,
+    /// Who may watch.
+    pub access: Option<LiveAccess>,
+    /// Record the lesson.
+    pub record: Option<bool>,
+    /// Chat on the lesson page.
+    pub chat: Option<bool>,
+    /// Questions need the teacher's approval.
+    pub moderate_questions: Option<bool>,
 }
 
 impl LecturePatch {
@@ -76,6 +127,13 @@ impl LecturePatch {
             ("startsAt", self.starts_at.is_some()),
             ("durationMin", self.duration_min.is_some()),
             ("provider", self.provider.is_some()),
+            ("description", self.description.is_some()),
+            ("classId", self.class_id.is_some()),
+            ("courseId", self.course_id.is_some()),
+            ("access", self.access.is_some()),
+            ("record", self.record.is_some()),
+            ("chat", self.chat.is_some()),
+            ("moderateQuestions", self.moderate_questions.is_some()),
         ];
         fields
             .into_iter()

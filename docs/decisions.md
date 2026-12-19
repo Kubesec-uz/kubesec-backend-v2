@@ -700,3 +700,72 @@ required action is added to the account, and the link marks the e-mail confirmed
 "Davom etish". `execute-actions-email` gives every message one subject ("KubeSec.uz hisobingiz"),
 which said nothing about its purpose. — Follow-up of step 10. — `send_link` in
 `crates/accounts/src/identity.rs`.
+
+## Step 12: classrooms and live lessons (contract)
+
+### D-70
+DECISION (overnight) — The step 12 contract is code: the DTOs and `#[utoipa::path]` handlers of
+every new route are committed as stubs that answer 501, so `api/openapi.json` (and the frontend's
+generated types) come from the same macros that the finished handlers use. A worker branch that
+changes `api/openapi.json` is changing the contract and needs the lead. — A hand-written OpenAPI
+file would drift from what utoipa generates (nullability, required fields) and break the frontend
+at the merge. — Replace a stub's body; nothing to reverse.
+
+### D-71
+DECISION (overnight) — An assignment points at a course or a lesson of a course (`target.kind`
+`course` | `lesson`), as the step 12 brief says; the design's type picker (Lab/Modul/Imtihon/CTF)
+becomes the lesson's own kind (`video`, `text`, `lab`, `quiz`) shown as its badge. Progress counts
+verified completions from learning only. — Exams and CTF have no per-class completion source
+yet. — Add `TargetKind` values with their completion source.
+
+### D-72
+DECISION (overnight) — The class feed holds announcements and new-assignment posts; the page adds
+the class's live lessons from `GET /api/v1/live?classId=`. Students do not post in the feed in this
+step (the design's composer is shown to teachers). — `live` depends on `classroom` for the
+`access = class` check (`classroom::app::ClassroomQueries`); `classroom` depending on `live` would
+be a cycle. — A `live.scheduled` event consumed by classroom would put live posts into the feed.
+
+### D-73
+DECISION (overnight) — The chat socket is opened with a single-use ticket valid 60 s
+(`POST /api/v1/live/{id}/chat/ticket`), not with the access token: tokens stay on the web server
+and never appear in a URL. Sending, asking and voting go over the socket; moderation (delete, pin,
+mute, question status) is REST with the bearer token and written to `live.moderation_log`. — The
+browser has no access token (Auth.js keeps it server-side). — Accept a token in the first frame
+instead.
+
+### D-74
+DECISION (overnight) — Questions with approval (LiveLesson, LiveStudio and LiveStates boards:
+`pending` → `approved` | `answered` | `hidden`, upvotes) and a pinned message are part of the chat
+contract. — The boards show them; the brief's "chat" covers the panel with both tabs. — Leave the
+routes unused.
+
+### D-75
+DECISION (overnight) — A live lesson gets the state `recording_ready` after `ended` (the brief's
+"recording available"); `recordingUrl` is set exactly then. — One state field answers "can I watch
+the recording" for lists and the admin table. — Fold it back into `ended` plus a URL.
+
+### D-76
+DECISION (overnight) — The admin live page shows no cost: YouTube and a self-hosted BigBlueButton
+have no per-minute price, and prices are not invented. The board's provider panel (Cloudflare
+Stream / MediaMTX) becomes the YouTube channel (connect with OAuth) and the BigBlueButton status,
+the providers of the brief. — The design predates the provider choice. — Add a price setting.
+
+### D-77
+DECISION (overnight) — Notifications get a `link` (a web path) and the kinds `class_assignment`,
+`class_announcement` (switch "courses"), `class_deadline` and `live_starting` (switch
+"reminders"). Producers write one outbox event per recipient, so the consumer stays one event, one
+user, idempotent by `(source_event_id, user_id)`. — Fan-out in the consumer would need a classroom
+port inside notifications and a partial-failure story. — Fan out in the consumer.
+
+### D-78
+DECISION (overnight) — `platform::sealer::SecretSealer` seals provider secrets (YouTube refresh
+token, stream keys) with a context per row; only the provider adapters store and open them
+(`live.provider_accounts`, `live.stream_keys`). The session code asks the provider for the ingest
+(`LiveProvider::ingest`). — Secrets stay in one place, behind one trait that Vault Transit can
+implement. — Store them in the lesson row.
+
+### D-79
+DECISION (overnight) — Google returns from YouTube OAuth to a page of the admin app, which posts
+`code` and `state` to `POST /api/v1/admin/live/youtube/callback` with the administrator's token.
+— The callback is then authenticated twice (bearer and the state bound to that administrator) and
+audited like every admin change. — An unauthenticated core-api callback checked by `state` only.

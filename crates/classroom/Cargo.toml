@@ -1,6 +1,6 @@
 [package]
 name = "classroom"
-description = "Phase 1b: application traits only (no implementation yet)."
+description = "Classes: members, join codes, assignments, announcements and progress."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +12,19 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
-uuid.workspace = true
+accounts.workspace = true
+anyhow.workspace = true
+async-trait.workspace = true
+axum.workspace = true
+serde.workspace = true
+sqlx.workspace = true
 time.workspace = true
-futures.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+platform = { workspace = true, features = ["test-support"] }
+serde_json.workspace = true
+tokio.workspace = true

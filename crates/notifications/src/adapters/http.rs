@@ -60,6 +60,8 @@ pub struct NotificationItem {
     pub created_at: String,
     /// Whether the user has read it.
     pub read: bool,
+    /// Where it leads in the web app, a path such as `/classes/<id>`; `null` for nowhere.
+    pub link: Option<String>,
 }
 
 /// A page of notifications, newest first.
@@ -108,6 +110,7 @@ async fn list(
                 body: r.body,
                 created_at: rfc3339(r.created_at),
                 read: r.read_at.is_some(),
+                link: None,
             })
             .collect(),
         next_cursor: page.next_cursor,

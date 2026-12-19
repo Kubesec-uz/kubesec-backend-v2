@@ -30,7 +30,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 11. Motion and interactions (web, admin, sign-in theme) | **done**, merged into `main` (fast-forward) on 2026-12-18 | frontend `f1fadd5`…`dd9ae1e` (parts below) |
 | 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
 | 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
-| 12. Classrooms and Live | **not started**: the brief's text did not arrive (the message ended at "the task below") | — |
+| 12. Classrooms and Live | **in progress**: Phase 0 (contract) done on `main`; Phase 1 (four workers) next | backend (this file); frontend `2dca44b` |
 
 ## Step 10 (done)
 
@@ -78,7 +78,28 @@ run-to-run spread; main-thread work unchanged). Times and reasons: kubesec-front
 The stack's `web:dev` image is from `7334e88` (11b): it has the old hero timing until it is built
 again.
 
-**Next action:** step 12, Classrooms and Live, as soon as its brief is pasted (it did not arrive).
+**Next action:** none (step 12 below).
+
+## Step 12: classrooms and live lessons
+
+Brief: `~/code/Kubesec/STEP12.md` (lead and four workers; Phase 0 contract, Phase 1 in parallel
+worktrees, Phase 2 merge and checks).
+
+| Phase | Status | Commits |
+| --- | --- | --- |
+| 0. Contract: OpenAPI (classroom 23, live 17 new, admin 5 operations), WebSocket messages, migrations pre-assigned per worker, frontend types | done | backend (this file); frontend `2dca44b` |
+| 1. W1 classroom, W2 live, W3 providers, W4 frontend | not started | — |
+| 2. Merge, all checks, real-stack browser test, images | not started | — |
+
+Phase 0: every new route is a stub that answers 501, so the generated OpenAPI is the contract
+(D-70); decisions D-70 to D-79; owners, rules and migrations in `docs/step12-contract.md`. Checks:
+fmt, clippy `-D warnings`; tests of live 11, admin 44, notifications 8, core-api 13 + 6 (all
+migrations applied, classroom included); frontend turbo 23/23. The test Postgres had 1,293
+leftover test databases (tests never drop theirs); PostgreSQL 18 loads the statistics of all of
+them into dynamic shared memory at start and filled the container's 64 MB `/dev/shm`, so every
+test failed with "No space left on device". The leftover `t_*` databases were dropped.
+
+**Next action:** Phase 1: worktrees and the four workers.
 Nothing is pushed; CI has not run on these commits.
 
 ## Step 11 in parts (motion)

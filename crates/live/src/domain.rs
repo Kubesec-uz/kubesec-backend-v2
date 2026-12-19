@@ -17,10 +17,34 @@ platform::string_enum! {
         Scheduled = "scheduled",
         /// Broadcasting.
         Live = "live",
-        /// Finished.
+        /// Finished; the recording is not ready (yet), or the lesson was not recorded.
         Ended = "ended",
+        /// Finished, and its recording can be watched.
+        RecordingReady = "recording_ready",
         /// Called off before it started.
         Cancelled = "cancelled",
+    }
+}
+
+platform::string_enum! {
+    /// Who may watch a live lesson and its recording. Checked whenever someone joins.
+    pub enum LiveAccess {
+        /// Anyone with the link, signed in or not (chat needs signing in).
+        Public = "public",
+        /// Any signed-in user.
+        SignedIn = "signed_in",
+        /// Members of the lesson's class only.
+        Class = "class",
+    }
+}
+
+platform::string_enum! {
+    /// Why the caller may not watch.
+    pub enum JoinDenial {
+        /// Sign in first (`signed_in` or `class` access).
+        SignIn = "sign_in",
+        /// Only members of the class may watch (`class` access).
+        ClassOnly = "class_only",
     }
 }
 

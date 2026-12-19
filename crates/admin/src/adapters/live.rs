@@ -2,7 +2,7 @@
 
 use ::live::LiveProviderOption;
 use ::live::app::{Lecture, LectureDraft, LecturePatch, Period};
-use ::live::domain::{LectureState, LiveProviderKind, Transition};
+use ::live::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -45,6 +45,16 @@ pub struct AdminLiveLesson {
     pub started_at: Option<String>,
     /// When it ended (RFC 3339).
     pub ended_at: Option<String>,
+    /// The class it is for.
+    pub class_id: Option<Uuid>,
+    /// The class name.
+    pub class_name: Option<String>,
+    /// Who may watch.
+    pub access: LiveAccess,
+    /// Most viewers at once (after it went on air).
+    pub peak_viewers: Option<i32>,
+    /// The recording (state `recording_ready`).
+    pub recording_url: Option<String>,
 }
 
 /// A new live lesson for a teacher.
@@ -64,6 +74,35 @@ pub struct AdminLiveLessonDraft {
     pub duration_min: i32,
     /// Where it is broadcast; one of the available providers.
     pub provider: LiveProviderKind,
+    /// Up to 2000 characters.
+    #[serde(default)]
+    pub description: Option<String>,
+    /// The class it is for (any class).
+    #[serde(default)]
+    pub class_id: Option<Uuid>,
+    /// The course it belongs to.
+    #[serde(default)]
+    pub course_id: Option<Uuid>,
+    /// Who may watch (default `signed_in`); `class` needs `classId`.
+    #[serde(default = "signed_in")]
+    pub access: LiveAccess,
+    /// Record the lesson (default `true`).
+    #[serde(default = "yes")]
+    pub record: bool,
+    /// Chat on the lesson page (default `true`).
+    #[serde(default = "yes")]
+    pub chat: bool,
+    /// Questions need the teacher's approval (default `true`).
+    #[serde(default = "yes")]
+    pub moderate_questions: bool,
+}
+
+fn signed_in() -> LiveAccess {
+    LiveAccess::SignedIn
+}
+
+fn yes() -> bool {
+    true
 }
 
 /// Which part of the schedule.
@@ -98,6 +137,11 @@ async fn shown(state: &AdminState, lectures: Vec<Lecture>) -> ApiResult<Vec<Admi
             provider_session_id: l.provider_session_id,
             started_at: l.started_at.map(rfc3339),
             ended_at: l.ended_at.map(rfc3339),
+            class_id: None,
+            class_name: None,
+            access: LiveAccess::SignedIn,
+            peak_viewers: None,
+            recording_url: None,
         })
         .collect())
 }
@@ -207,6 +251,13 @@ pub(super) async fn create_live(
         starts_at: body.starts_at,
         duration_min: body.duration_min,
         provider: body.provider,
+        description: body.description,
+        class_id: body.class_id,
+        course_id: body.course_id,
+        access: body.access,
+        record: body.record,
+        chat: body.chat,
+        moderate_questions: body.moderate_questions,
     };
     let mut change = state.db.change(admin.id).await?;
     let live = &state.ports.live;
@@ -353,4 +404,33 @@ pub(super) async fn cancel_live(
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<AdminLiveLesson>> {
     step(&state, &admin, id, Transition::Cancel).await
+}
+
+/// Numbers of the live lessons page ("Jonli darslar"). There is no cost figure: YouTube and a
+/// self-hosted BigBlueButton have no per-minute price to multiply.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminLiveStats {
+    /// Lessons that start this calendar month (Tashkent time), cancelled ones not counted.
+    pub month_lessons: i32,
+    /// Minutes watched this month: the sum over lessons of socket-minutes on our page.
+    pub watch_minutes: i64,
+    /// Lessons with a recording.
+    pub recordings: i32,
+    /// Their total length in minutes (time on air).
+    pub recording_minutes: i64,
+}
+
+/// Numbers of the live lessons page.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live/stats", tag = "admin", operation_id = "admin_live_stats",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Numbers", body = AdminLiveStats),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn live_stats(_admin: AdminUser) -> ApiResult<Json<AdminLiveStats>> {
+    Err(ApiError::NotImplemented("live statistics".to_owned()))
 }

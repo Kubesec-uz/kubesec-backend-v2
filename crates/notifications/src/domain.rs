@@ -21,6 +21,14 @@ platform::string_enum! {
         PaymentRefunded = "payment_refunded",
         /// Someone replied to the user's forum thread.
         ForumReply = "forum_reply",
+        /// A teacher assigned a course or lesson to the user's class.
+        ClassAssignment = "class_assignment",
+        /// An assignment's deadline is in 24 hours and the user has not completed it.
+        ClassDeadline = "class_deadline",
+        /// A teacher posted an announcement in the user's class.
+        ClassAnnouncement = "class_announcement",
+        /// A live lesson the user set a reminder for went on air.
+        LiveStarting = "live_starting",
     }
 }
 
@@ -69,6 +77,12 @@ impl NotificationKind {
                 Some(PrefKey::Courses)
             }
             NotificationKind::ForumReply => Some(PrefKey::Community),
+            NotificationKind::ClassAssignment | NotificationKind::ClassAnnouncement => {
+                Some(PrefKey::Courses)
+            }
+            NotificationKind::ClassDeadline | NotificationKind::LiveStarting => {
+                Some(PrefKey::Reminders)
+            }
         }
     }
 }

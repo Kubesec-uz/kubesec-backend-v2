@@ -46,7 +46,11 @@ async fn setup_with(
     let accounts = Arc::new(accounts::PgAccounts::new(db.pool.clone()));
     let issuer = TestIssuer::default();
     let (router, _) = live::router()
-        .with_state(LiveState::new(store.clone(), accounts))
+        .with_state(LiveState::new(
+            store.clone(),
+            accounts,
+            Arc::new(classroom::PgClassroom::new(db.pool.clone())),
+        ))
         .split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
     Ctx {

@@ -13,6 +13,7 @@ pub mod input;
 pub mod outbox;
 pub mod pagination;
 pub mod patch;
+pub mod sealer;
 pub mod telemetry;
 pub mod time_fmt;
 pub mod vocab;

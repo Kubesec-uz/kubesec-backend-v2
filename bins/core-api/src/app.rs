@@ -52,6 +52,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         billing::router().split_for_parts().1,
         notifications::router().split_for_parts().1,
         community::router().split_for_parts().1,
+        classroom::router().split_for_parts().1,
         live::router().split_for_parts().1,
         admin::router().split_for_parts().1,
     ]
@@ -76,6 +77,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         Arc::new(crate::ports::AccountsConfirmedEmail(verification.clone())),
     );
     let gamification_db = gamification::PgGamification::new(deps.pool.clone());
+    let classroom_db = classroom::PgClassroom::new(deps.pool.clone());
     let assessment_state = assessment::AssessmentState::new(
         assessment::PgAssessment::new(deps.pool.clone()),
         Arc::new(catalog_db.clone()),
@@ -125,9 +127,16 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
             )),
         )
+        .merge(
+            classroom::router().with_state(classroom::ClassroomState::new(
+                classroom_db.clone(),
+                Arc::new(accounts_db.clone()),
+            )),
+        )
         .merge(live::router().with_state(live::LiveState::new(
             live::PgLive::new(deps.pool.clone(), deps.live.clone()),
             Arc::new(accounts_db),
+            Arc::new(classroom_db),
         )))
         .merge(admin::router().with_state(admin_state(deps)?)))
 }
@@ -232,6 +241,7 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("certificates", &certificates::MIGRATOR),
         ("billing", &billing::MIGRATOR),
         ("community", &community::MIGRATOR),
+        ("classroom", &classroom::MIGRATOR),
         ("live", &live::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
         ("admin", &admin::MIGRATOR),

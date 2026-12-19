@@ -31,7 +31,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{articles, courses, exams, exports, live, payments, progress, users};
+use super::{articles, courses, exams, exports, live, live_youtube, payments, progress, users};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -174,6 +174,13 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(articles::article_detail, articles::update_article))
         .routes(routes!(live::list_live, live::create_live))
         .routes(routes!(live::live_providers))
+        .routes(routes!(live::live_stats))
+        .routes(routes!(
+            live_youtube::youtube_channel,
+            live_youtube::youtube_disconnect
+        ))
+        .routes(routes!(live_youtube::youtube_connect))
+        .routes(routes!(live_youtube::youtube_callback))
         .routes(routes!(live::live_detail, live::update_live))
         .routes(routes!(live::start_live))
         .routes(routes!(live::end_live))

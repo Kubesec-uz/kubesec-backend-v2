@@ -9,6 +9,7 @@ use axum::Json;
 use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
 use axum::http::request::Parts;
+use classroom::app::ClassroomQueries;
 use platform::auth::AuthUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
@@ -22,7 +23,7 @@ use uuid::Uuid;
 
 use super::db::PgLive;
 use crate::app::{Lecture, LectureDraft, LecturePatch, LiveAdmin, Period};
-use crate::domain::{LectureState, LiveProviderKind, Transition};
+use crate::domain::{JoinDenial, LectureState, LiveAccess, LiveProviderKind, Transition};
 use crate::provider::{JoinKind, Participant};
 
 const PROBLEM: &str = "application/problem+json";
@@ -34,6 +35,8 @@ const TEACHER_ROLE: &str = "teacher";
 pub struct LiveState {
     db: PgLive,
     accounts: Arc<dyn AccountsQueries>,
+    #[allow(dead_code)]
+    classroom: Arc<dyn ClassroomQueries>,
 }
 
 impl std::fmt::Debug for LiveState {
@@ -43,9 +46,17 @@ impl std::fmt::Debug for LiveState {
 }
 
 impl LiveState {
-    /// State over the schedule and the teachers' names (accounts).
-    pub fn new(db: PgLive, accounts: Arc<dyn AccountsQueries>) -> Self {
-        Self { db, accounts }
+    /// State over the schedule, the teachers' names (accounts) and class membership (classroom).
+    pub fn new(
+        db: PgLive,
+        accounts: Arc<dyn AccountsQueries>,
+        classroom: Arc<dyn ClassroomQueries>,
+    ) -> Self {
+        Self {
+            db,
+            accounts,
+            classroom,
+        }
     }
 
     async fn names(&self, mut ids: Vec<Uuid>) -> anyhow::Result<HashMap<Uuid, String>> {
@@ -110,6 +121,13 @@ pub fn router() -> OpenApiRouter<LiveState> {
         .routes(routes!(cancel))
         .routes(routes!(join))
         .routes(routes!(recording))
+        .routes(routes!(set_reminder, drop_reminder))
+        .routes(routes!(studio))
+        .routes(routes!(stream_key))
+        .routes(routes!(rotate_stream_key))
+        .routes(routes!(attendance))
+        .merge(super::chat::router())
+        .merge(super::providers::router())
 }
 
 /// A live lesson.
@@ -136,6 +154,42 @@ pub struct LiveLesson {
     pub started_at: Option<String>,
     /// When it ended (RFC 3339).
     pub ended_at: Option<String>,
+    /// Description.
+    pub description: Option<String>,
+    /// The class it is for.
+    pub class_id: Option<Uuid>,
+    /// The class name.
+    pub class_name: Option<String>,
+    /// The course it belongs to.
+    pub course_id: Option<Uuid>,
+    /// Who may watch.
+    pub access: LiveAccess,
+    /// Whether it is recorded.
+    pub record: bool,
+    /// Whether the page has a chat.
+    pub chat: bool,
+    /// Whether questions need the teacher's approval.
+    pub moderate_questions: bool,
+    /// Sockets connected now (on air only).
+    pub viewers: Option<i32>,
+    /// The recording (state `recording_ready`); watch it on our page, never link it elsewhere.
+    pub recording_url: Option<String>,
+    /// What the caller may do.
+    pub viewer: LiveViewer,
+}
+
+/// What the caller may do with a live lesson.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveViewer {
+    /// Whether the caller may watch the lesson (join when on air, the recording afterwards).
+    pub can_watch: bool,
+    /// Why not; `null` when allowed.
+    pub denial: Option<JoinDenial>,
+    /// Whether the caller set a reminder.
+    pub reminder: bool,
+    /// Whether the caller may moderate the chat and questions (its teacher, administrators).
+    pub can_moderate: bool,
 }
 
 impl LiveLesson {
@@ -151,6 +205,22 @@ impl LiveLesson {
             provider: lecture.provider,
             started_at: lecture.started_at.map(rfc3339),
             ended_at: lecture.ended_at.map(rfc3339),
+            description: None,
+            class_id: None,
+            class_name: None,
+            course_id: None,
+            access: LiveAccess::SignedIn,
+            record: true,
+            chat: true,
+            moderate_questions: true,
+            viewers: None,
+            recording_url: None,
+            viewer: LiveViewer {
+                can_watch: true,
+                denial: None,
+                reminder: false,
+                can_moderate: lecture.teacher_id == viewer,
+            },
         }
     }
 }
@@ -158,6 +228,7 @@ impl LiveLesson {
 /// Which part of the schedule.
 #[derive(Debug, Clone, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
+#[allow(dead_code)] // Step 12 contract: read once the handlers are built.
 pub struct ScheduleQuery {
     /// First start time (RFC 3339; default: yesterday).
     #[serde(default, with = "time::serde::rfc3339::option")]
@@ -168,9 +239,22 @@ pub struct ScheduleQuery {
     #[serde(default, with = "time::serde::rfc3339::option")]
     #[param(value_type = Option<String>, format = DateTime)]
     pub to: Option<OffsetDateTime>,
+    /// Only lessons of this class (members and administrators).
+    #[serde(default, rename = "classId")]
+    pub class_id: Option<Uuid>,
+    /// Only lessons of this course.
+    #[serde(default, rename = "courseId")]
+    pub course_id: Option<Uuid>,
+    /// Only lessons in this state.
+    #[serde(default)]
+    pub state: Option<LectureState>,
+    /// Only the caller's own lessons (teachers).
+    #[serde(default)]
+    pub mine: Option<bool>,
 }
 
-/// The schedule, earliest first. Cancelled lessons are shown to their teacher only.
+/// The schedule, earliest first. Cancelled lessons are shown to their teacher only; `class`
+/// lessons only to members of their class (and administrators).
 #[utoipa::path(
     get, path = "/api/v1/live", tag = "live", operation_id = "list_live_lessons",
     security(("bearer" = [])),
@@ -201,10 +285,11 @@ async fn schedule(
     ))
 }
 
-/// One live lesson.
+/// One live lesson. Anyone may read it (signed out too): `viewer` says whether the caller may
+/// watch.
 #[utoipa::path(
     get, path = "/api/v1/live/{id}", tag = "live", operation_id = "get_live_lesson",
-    security(("bearer" = [])),
+    security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Live lesson id")),
     responses(
         (status = 200, description = "The lesson", body = LiveLesson),
@@ -228,16 +313,20 @@ pub struct LiveJoin {
     pub kind: JoinKind,
     /// The address. It may be personal: do not store or share it.
     pub url: String,
+    /// When a personal address stops working (RFC 3339); `null` when it does not expire.
+    pub expires_at: Option<String>,
 }
 
-/// How the caller gets into a lesson that is on air. Its teacher gets in as the host.
+/// How the caller gets into a lesson that is on air. Its teacher gets in as the host. The access
+/// rule is checked first: `public` lets signed-out callers in, `class` only members.
 #[utoipa::path(
     get, path = "/api/v1/live/{id}/join", tag = "live", operation_id = "join_live_lesson",
-    security(("bearer" = [])),
+    security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Live lesson id")),
     responses(
         (status = 200, description = "The address for this caller", body = LiveJoin),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "The access rule does not let the caller in", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
         (status = 409, description = "The lesson is not on air", body = Problem, content_type = PROBLEM),
         (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
@@ -263,6 +352,7 @@ async fn join(
     Ok(Json(LiveJoin {
         kind: join.kind,
         url: join.url,
+        expires_at: None,
     }))
 }
 
@@ -473,4 +563,196 @@ async fn cancel(
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LiveLesson>> {
     step(&state, &teacher, id, Transition::Cancel).await
+}
+
+// ---------------------------------------------------------------------------------------------
+// Step 12 contract: reminders, the teacher's studio, attendance.
+
+fn not_built<T>() -> ApiResult<T> {
+    Err(ApiError::NotImplemented("live lessons, step 12".to_owned()))
+}
+
+/// Sets a reminder: the caller is notified when the lesson goes on air.
+#[utoipa::path(
+    put, path = "/api/v1/live/{id}/reminder", tag = "live", operation_id = "set_live_reminder",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 204, description = "Set (or was set)"),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "The access rule does not let the caller in", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The lesson is not scheduled any more", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn set_reminder(_user: AuthUser) -> ApiResult<StatusCode> {
+    not_built()
+}
+
+/// Removes the caller's reminder.
+#[utoipa::path(
+    delete, path = "/api/v1/live/{id}/reminder", tag = "live", operation_id = "drop_live_reminder",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 204, description = "Removed (or there was none)"),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn drop_reminder(_user: AuthUser) -> ApiResult<StatusCode> {
+    not_built()
+}
+
+/// Where the stream goes, without the key.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StudioIngest {
+    /// Server address for the streaming software, e.g. `rtmps://…`.
+    pub server_url: String,
+    /// Backup server address.
+    pub backup_server_url: Option<String>,
+    /// From when the assigned teacher may read the key: 30 minutes before the start (RFC 3339).
+    pub key_available_from: String,
+    /// Whether the caller may read the key now.
+    pub key_available: bool,
+}
+
+/// Numbers of a lesson.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveStats {
+    /// Sockets connected now.
+    pub viewers: i32,
+    /// Most sockets at once.
+    pub peak_viewers: i32,
+    /// Seconds on air so far (or in total).
+    pub duration_sec: i64,
+    /// Questions asked.
+    pub questions: i32,
+    /// Questions waiting for approval.
+    pub pending_questions: i32,
+}
+
+/// The teacher's studio ("Efir studiyasi").
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveStudio {
+    /// The lesson.
+    pub lesson: LiveLesson,
+    /// Streaming software settings; `null` for providers without a stream (BigBlueButton: the
+    /// teacher joins as moderator with `GET /live/{id}/join`).
+    pub ingest: Option<StudioIngest>,
+    /// Numbers.
+    pub stats: LiveStats,
+}
+
+/// The teacher's studio of a lesson (its teacher and administrators).
+#[utoipa::path(
+    get, path = "/api/v1/live/{id}/studio", tag = "live", operation_id = "get_live_studio",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "The studio", body = LiveStudio),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not its teacher or an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn studio(_user: AuthUser) -> ApiResult<Json<LiveStudio>> {
+    not_built()
+}
+
+/// A stream key. Never cache, log or store it in the browser.
+#[derive(Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamKey {
+    /// Server address.
+    pub server_url: String,
+    /// Backup server address.
+    pub backup_server_url: Option<String>,
+    /// The key.
+    pub stream_key: String,
+}
+
+impl std::fmt::Debug for StreamKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StreamKey")
+            .field("server_url", &self.server_url)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Reveals the stream key: the assigned teacher only, from 30 minutes before the start until the
+/// lesson ends. Answered with `Cache-Control: no-store`.
+#[utoipa::path(
+    post, path = "/api/v1/live/{id}/stream-key", tag = "live", operation_id = "reveal_live_stream_key",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "The key", body = StreamKey),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not the assigned teacher", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Too early, ended, or a provider without a stream", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn stream_key(_user: AuthUser) -> ApiResult<Json<StreamKey>> {
+    not_built()
+}
+
+/// Replaces the stream key (same rules as revealing it); the old key stops working.
+#[utoipa::path(
+    post, path = "/api/v1/live/{id}/stream-key/rotate", tag = "live", operation_id = "rotate_live_stream_key",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "The new key", body = StreamKey),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not the assigned teacher", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Too early, on air, ended, or a provider without a stream", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn rotate_stream_key(_user: AuthUser) -> ApiResult<Json<StreamKey>> {
+    not_built()
+}
+
+/// Which class.
+#[derive(Debug, Clone, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+#[allow(dead_code)] // Step 12 contract: read once the handlers are built.
+pub struct AttendanceQuery {
+    /// Class id.
+    #[serde(rename = "classId")]
+    pub class_id: Uuid,
+}
+
+/// Attendance of a class's live lessons.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveAttendance {
+    /// Ended lessons of the class.
+    pub lessons: i32,
+    /// Average share of students who joined each of them (0–100); `null` without lessons.
+    pub average_percent: Option<i32>,
+}
+
+/// Attendance of a class's live lessons (teachers of the class, administrators). A student
+/// attended when they joined while the lesson was on air.
+#[utoipa::path(
+    get, path = "/api/v1/live/attendance", tag = "live", operation_id = "get_live_attendance",
+    security(("bearer" = [])),
+    params(AttendanceQuery),
+    responses(
+        (status = 200, description = "Attendance", body = LiveAttendance),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not a teacher of the class", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn attendance(_user: AuthUser) -> ApiResult<Json<LiveAttendance>> {
+    not_built()
 }

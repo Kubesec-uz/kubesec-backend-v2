@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::app::{Lecture, LectureDraft, LecturePatch, LiveAdmin, Period, wrong_state};
-use crate::domain::{LectureState, LiveProviderKind, Transition};
+use crate::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
 use crate::provider::{
     LiveProvider, LiveProviderError, LiveProviders, SessionRequest, SessionStatus,
 };
@@ -106,6 +106,9 @@ impl PgLive {
                 title: lecture.title.clone(),
                 starts_at: lecture.starts_at,
                 duration_min: lecture.duration_min,
+                description: None,
+                access: LiveAccess::SignedIn,
+                record: true,
             })
             .await?;
         // When two requests start the lesson at the same time, the first session wins.
