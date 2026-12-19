@@ -18,6 +18,7 @@ use platform::time_fmt::{parse_rfc3339, rfc3339};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
@@ -92,6 +93,20 @@ pub(super) async fn user_filter(
     Ok(filter)
 }
 
+/// The position after which the next page of accounts starts: join time and id.
+fn joined_after(page: &PageQuery) -> ApiResult<Option<(OffsetDateTime, Uuid)>> {
+    let Some(parts) = page.cursor_parts()? else {
+        return Ok(None);
+    };
+    match parts.as_slice() {
+        [at, id] => Ok(Some((
+            parse_rfc3339(at).ok_or_else(bad_cursor)?,
+            Uuid::parse_str(id).map_err(|_| bad_cursor())?,
+        ))),
+        _ => Err(bad_cursor()),
+    }
+}
+
 /// Accounts, newest first.
 #[utoipa::path(
     get, path = "/api/v1/admin/users", tag = "admin",
@@ -114,16 +129,7 @@ pub(super) async fn list_users(
         limit: query.limit,
     };
     let limit = page.limit()?;
-    let after = match page.cursor_parts()? {
-        None => None,
-        Some(parts) => match parts.as_slice() {
-            [at, id] => Some((
-                parse_rfc3339(at).ok_or_else(bad_cursor)?,
-                Uuid::parse_str(id).map_err(|_| bad_cursor())?,
-            )),
-            _ => return Err(bad_cursor()),
-        },
-    };
+    let after = joined_after(&page)?;
     let filter = user_filter(
         state.ports.billing.as_ref(),
         clean_search(query.q.as_deref())?,
@@ -154,6 +160,91 @@ pub(super) async fn list_users(
         id: p.id,
         display_name: p.display_name,
         email: p.email,
+    })))
+}
+
+/// An account with the teacher role.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct AdminTeacher {
+    /// Keycloak user id.
+    pub id: Uuid,
+    /// Display name.
+    pub display_name: String,
+    /// E-mail from the last token seen.
+    pub email: Option<String>,
+    /// `active`, or `invited` when the person has not signed in yet. Blocked accounts are left out.
+    pub status: AccountStatus,
+}
+
+/// Teacher search.
+#[derive(Debug, Clone, Default, Deserialize, IntoParams)]
+#[into_params(parameter_in = Query)]
+pub struct TeacherQuery {
+    /// Text in name or e-mail (1–100 characters).
+    pub q: Option<String>,
+    /// Cursor from the previous page.
+    pub cursor: Option<String>,
+    /// Page size, 1–100 (default 20).
+    #[param(minimum = 1, maximum = 100)]
+    pub limit: Option<u32>,
+}
+
+/// Accounts with the teacher role that are not blocked, newest first: who can be given a live
+/// lesson. The role is read from Keycloak on every call.
+#[utoipa::path(
+    get, path = "/api/v1/admin/teachers", tag = "admin",
+    security(("bearer" = [])),
+    params(TeacherQuery),
+    responses(
+        (status = 200, description = "A page of teachers", body = Page<AdminTeacher>),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid search or cursor", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "Keycloak is not configured or does not answer", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn list_teachers(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+    ApiQuery(query): ApiQuery<TeacherQuery>,
+) -> ApiResult<Json<Page<AdminTeacher>>> {
+    let page = PageQuery {
+        cursor: query.cursor,
+        limit: query.limit,
+    };
+    let limit = page.limit()?;
+    let after = joined_after(&page)?;
+    let q = clean_search(query.q.as_deref())?;
+    let teachers = state
+        .identity()?
+        .users_with_role(Role::Teacher)
+        .await
+        .map_err(identity_error)?;
+    let accounts = &state.ports.accounts;
+    // Blocked teachers are few; leaving them out by id keeps the paging of the account list.
+    let blocked = UserFilter {
+        status: Some(AccountStatus::Blocked),
+        only: Some(teachers.clone()),
+        ..UserFilter::default()
+    };
+    let fetch = i64::try_from(teachers.len() + 1).unwrap_or(i64::MAX);
+    let blocked = accounts.users(&blocked, None, fetch).await?;
+    let filter = UserFilter {
+        q,
+        except: blocked.into_iter().map(|p| p.id).collect(),
+        only: Some(teachers),
+        ..UserFilter::default()
+    };
+    let rows = accounts.users(&filter, after, page.fetch_limit()?).await?;
+    let rows = Page::from_rows(rows, limit, |p| {
+        vec![rfc3339(p.joined_at), p.id.to_string()]
+    });
+    Ok(Json(rows.map(|p| AdminTeacher {
+        id: p.id,
+        display_name: p.display_name,
+        email: p.email,
+        status: p.status,
     })))
 }
 

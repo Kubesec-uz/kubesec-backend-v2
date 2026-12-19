@@ -420,7 +420,8 @@
         "client": "kubesec-core-api",
         "roles": [
           "manage-users",
-          "view-users"
+          "view-users",
+          "view-realm"
         ]
       }
     ]
@@ -433,7 +434,8 @@
       "clientRoles": {
         "realm-management": [
           "manage-users",
-          "view-users"
+          "view-users",
+          "view-realm"
         ]
       }
     }

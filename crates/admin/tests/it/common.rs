@@ -104,6 +104,15 @@ impl IdentityAdmin for FakeIdentity {
         Ok(())
     }
 
+    async fn users_with_role(&self, role: Role) -> Result<Vec<Uuid>, IdentityError> {
+        self.up()?;
+        let accounts = self.accounts.lock().unwrap();
+        let holders = accounts
+            .iter()
+            .filter(|(_, (_, roles))| roles.contains(&role));
+        Ok(holders.map(|(id, _)| *id).collect())
+    }
+
     async fn end_sessions(&self, id: Uuid) -> Result<(), IdentityError> {
         self.known(id)?;
         self.ended.lock().unwrap().push(id);

@@ -475,7 +475,8 @@ If a module gets its own database, write the audit entry through that module's o
 ### D-50
 DECISION (overnight) — User management. Sign-in, roles and sessions stay in Keycloak; core-api reaches
 them through the port `accounts::identity::IdentityAdmin` (Keycloak Admin API, service account of the
-confidential client `kubesec-core-api` with only `manage-users` and `view-users`). Without
+confidential client `kubesec-core-api` with only `manage-users` and `view-users`; `view-realm` was added
+in D-113). Without
 `KUBESEC_KEYCLOAK_CLIENT_SECRET` these endpoints answer 503 and everything else works.
 *Audit:* Keycloak cannot join our database transaction (D-49), so such an action writes its audit row
 first, as `pending`, and settles it as `done` or `failed` afterwards; a row that stays `pending` means
@@ -1037,3 +1038,23 @@ DECISION (2026-12-20, answer to the step 12 report) — Activity heatmap levels 
 at 10. — The product owner's answer gives five colours; the v2.3 boards in the design package show
 four blue shades, so the colours follow the answer. — Restore the `_ => 3` arm in
 `learning::domain::activity_level` and the 0–3 doc.
+
+### D-113
+DECISION (2026-12-20, answer to the step 12 report) — Teachers for the live-lesson form:
+`GET /api/v1/admin/teachers?q=&cursor=&limit=` lists accounts with the realm role `teacher` that are
+not blocked (`active` and `invited`), newest first, with the search and paging of the user list. The
+role holders come from Keycloak on every call (`IdentityAdmin::users_with_role`:
+`GET /admin/realms/kubesec/roles/teacher/users`, 500 a page, at most 20 000), and our profiles are
+filtered by those ids. Only direct holders count; the realm gives `teacher` through no group or
+composite. The service account of `kubesec-core-api` gets the realm-management role `view-realm` for
+this, in its roles and in the client's scope. — Roles live only in Keycloak (D-50), so a copy in our
+database could go stale; Keycloak's endpoint has no search, so the search runs on our profiles.
+Keycloak 26.8.2 checks `auth.roles().requireView(realm)` before it lists a role's users
+(`RoleContainerResource.getUsersInRole`); for a realm that means `manage-realm` or `view-realm`
+(`RolePermissions.canView`, `RealmPermissions.canViewRealmDefault`). Measured with `make
+test-keycloak` against the compose Keycloak: 403 without `view-realm`, the call works with it.
+`view-realm` is the read-only one of the two; identity providers still need roles of their own.
+Keycloak imports the realm only when it does not exist: a stack started before this change needs the
+role added by hand (kubesec-deploy README) or a fresh import. — Remove the route and
+`users_with_role`, and `view-realm` from `realm-kubesec.json`; the admin form would need another
+source of teachers.

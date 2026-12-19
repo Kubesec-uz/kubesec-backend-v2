@@ -46,6 +46,10 @@ impl IdentityAdmin for FakeIdentity {
         unimplemented!("not used by these tests")
     }
 
+    async fn users_with_role(&self, _: Role) -> Result<Vec<Uuid>, IdentityError> {
+        unimplemented!("not used by these tests")
+    }
+
     async fn end_sessions(&self, _: Uuid) -> Result<(), IdentityError> {
         unimplemented!("not used by these tests")
     }

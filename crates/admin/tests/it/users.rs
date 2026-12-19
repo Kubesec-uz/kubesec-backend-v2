@@ -52,6 +52,7 @@ async fn account_routes_need_the_admin_role() {
         (Method::POST, format!("{one}/invite"), None),
         (Method::POST, format!("{one}/reset-password"), None),
         (Method::DELETE, format!("{one}/sessions"), None),
+        (Method::GET, "/api/v1/admin/teachers".to_owned(), None),
     ];
     for roles in [&["student"][..], &["teacher", "support", "content-editor"]] {
         let token = ctx.issuer.token(id, roles);
@@ -302,6 +303,106 @@ async fn without_the_identity_provider_the_rest_of_the_page_works() {
     assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(client.get(&one, Some(&token)).await.status, StatusCode::OK);
     assert_eq!(audit_outcomes(pool).await.len(), entries);
+}
+
+/// Marks a profile as invited or blocked, as the accounts module does.
+async fn mark(pool: &PgPool, id: Uuid, status: &str) {
+    let sql = match status {
+        "invited" => "UPDATE accounts.profiles SET invited_at = now() WHERE id = $1",
+        "blocked" => {
+            "UPDATE accounts.profiles SET blocked_at = now(), blocked_reason = 'test' WHERE id = $1"
+        }
+        other => panic!("no such status {other}"),
+    };
+    sqlx::query(sql).bind(id).execute(pool).await.unwrap();
+}
+
+#[tokio::test]
+async fn teachers_are_searched_among_the_holders_of_the_role() {
+    let ctx = setup().await;
+    let pool = &ctx.db.pool;
+    let mut teachers = Vec::new();
+    for (name, email) in [
+        ("Aziza Karimova", "aziza@example.test"),
+        ("Bekzod Rahimov", "bekzod@example.test"),
+        ("Dilnoza Yusupova", "dilnoza@example.test"),
+        ("Eldor Blok", "eldor@example.test"),
+    ] {
+        let id = profile(pool, name, email).await;
+        ctx.identity.add(id, email, &[Role::Teacher, Role::Support]);
+        teachers.push(id);
+    }
+    let [aziza, bekzod, dilnoza, eldor] = teachers[..] else {
+        unreachable!()
+    };
+    mark(pool, dilnoza, "invited").await;
+    mark(pool, eldor, "blocked").await;
+    let student = profile(pool, "Aziz Talaba", "aziz@example.test").await;
+    ctx.identity
+        .add(student, "aziz@example.test", &[Role::Support]);
+    // A teacher in Keycloak who has never reached the API has no profile, so no name to show.
+    ctx.identity
+        .add(Uuid::now_v7(), "nobody@example.test", &[Role::Teacher]);
+
+    let ids = |page: &Value| -> Vec<Uuid> {
+        let items = page["items"].as_array().unwrap();
+        items
+            .iter()
+            .map(|t| t["id"].as_str().unwrap().parse().unwrap())
+            .collect()
+    };
+    let all = ctx.get("/api/v1/admin/teachers").await;
+    assert_eq!(all.status, StatusCode::OK);
+    assert_eq!(ids(&all.json), [dilnoza, bekzod, aziza], "newest first");
+    assert_eq!(
+        all.json["items"][0],
+        json!({"id": dilnoza, "displayName": "Dilnoza Yusupova",
+               "email": "dilnoza@example.test", "status": "invited"})
+    );
+    assert_eq!(all.json["items"][1]["status"], "active");
+
+    let found = ctx.get("/api/v1/admin/teachers?q=%20AZIZ%20").await;
+    assert_eq!(ids(&found.json), [aziza], "{}", found.json);
+    let found = ctx.get("/api/v1/admin/teachers?q=bekzod@").await;
+    assert_eq!(ids(&found.json), [bekzod]);
+
+    let first = ctx.get("/api/v1/admin/teachers?limit=2").await;
+    assert_eq!(ids(&first.json), [dilnoza, bekzod]);
+    let cursor = first.json["nextCursor"].as_str().unwrap();
+    let rest = ctx
+        .get(&format!("/api/v1/admin/teachers?limit=2&cursor={cursor}"))
+        .await;
+    assert_eq!(ids(&rest.json), [aziza]);
+    assert_eq!(rest.json["nextCursor"], Value::Null);
+
+    let long = "a".repeat(101);
+    for bad in [
+        format!("/api/v1/admin/teachers?q={long}"),
+        "/api/v1/admin/teachers?cursor=bm90LWEtY3Vyc29y".to_owned(),
+        "/api/v1/admin/teachers?limit=0".to_owned(),
+    ] {
+        assert_eq!(
+            ctx.get(&bad).await.status,
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "{bad}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn teachers_need_the_identity_provider() {
+    let ctx = setup().await;
+    let pool = &ctx.db.pool;
+    let id = profile(pool, "Aziza Karimova", "aziza@example.test").await;
+    ctx.identity.add(id, "aziza@example.test", &[Role::Teacher]);
+    *ctx.identity.down.lock().unwrap() = true;
+    let res = ctx.get("/api/v1/admin/teachers").await;
+    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
+
+    let (issuer, client) = app(pool, None, None);
+    let token = issuer.token(ctx.admin, &[ADMIN_ROLE]);
+    let res = client.get("/api/v1/admin/teachers", Some(&token)).await;
+    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE);
 }
 
 /// The database fails after Keycloak acted: the entry stays `pending`, so the gap is visible.

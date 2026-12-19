@@ -161,6 +161,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(users::list_users, users::create_user))
         .routes(routes!(users::user_detail))
         .routes(routes!(users::set_roles))
+        .routes(routes!(users::list_teachers))
         .routes(routes!(users::resend_invite))
         .routes(routes!(users::reset_password))
         .routes(routes!(users::end_sessions))

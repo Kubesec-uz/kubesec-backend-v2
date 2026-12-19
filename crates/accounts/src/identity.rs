@@ -107,6 +107,9 @@ pub trait IdentityAdmin: Send + Sync + 'static {
     async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError>;
     /// Gives exactly these [`Role`]s; other roles are left alone.
     async fn set_roles(&self, id: Uuid, roles: &[Role]) -> Result<(), IdentityError>;
+    /// Ids of the accounts given `role` directly (not through a group or a composite role), in no
+    /// particular order.
+    async fn users_with_role(&self, role: Role) -> Result<Vec<Uuid>, IdentityError>;
     /// Ends every session. Access tokens already issued work until they expire.
     async fn end_sessions(&self, id: Uuid) -> Result<(), IdentityError>;
     /// E-mails a link for `purpose`.
@@ -161,9 +164,13 @@ fn link_lifespan(purpose: LinkPurpose) -> u64 {
     }
 }
 
+/// Accounts per page when listing the holders of a role, and the most pages read (20 000 accounts).
+const ROLE_PAGE: usize = 500;
+const ROLE_PAGES: usize = 40;
+
 /// Keycloak over its Admin REST API, as the service account of a confidential client. The client
-/// needs the `kc-admin-api` client scope and the `realm-management` roles `manage-users` and
-/// `view-users`.
+/// needs the `kc-admin-api` client scope and the `realm-management` roles `manage-users`,
+/// `view-users` and `view-realm` (D-113: listing the holders of a role).
 #[derive(Debug)]
 pub struct KeycloakAdmin {
     config: KeycloakConfig,
@@ -408,6 +415,38 @@ impl IdentityAdmin for KeycloakAdmin {
         Ok(())
     }
 
+    async fn users_with_role(&self, role: Role) -> Result<Vec<Uuid>, IdentityError> {
+        // `GET /roles/{role-name}/users` has no search; it pages with `first` and `max`. It needs
+        // `view-realm` besides `view-users` (D-113).
+        let path = format!("/roles/{role}/users");
+        let max = ROLE_PAGE.to_string();
+        let mut ids = Vec::new();
+        for page in 0..ROLE_PAGES {
+            let first = (page * ROLE_PAGE).to_string();
+            let query = [
+                ("briefRepresentation", "true"),
+                ("first", first.as_str()),
+                ("max", max.as_str()),
+            ];
+            let users: Vec<UserRepresentation> =
+                self.get(&path, &query).await.map_err(|error| match error {
+                    IdentityError::NotFound => {
+                        unavailable(anyhow::anyhow!("the realm has no role {role}"))
+                    }
+                    error => error,
+                })?;
+            let last = users.len() < ROLE_PAGE;
+            ids.extend(users.into_iter().map(|u| u.id));
+            if last {
+                return Ok(ids);
+            }
+        }
+        Err(unavailable(anyhow::anyhow!(
+            "more than {} accounts have the role {role}",
+            ROLE_PAGE * ROLE_PAGES
+        )))
+    }
+
     async fn end_sessions(&self, id: Uuid) -> Result<(), IdentityError> {
         self.send(
             reqwest::Method::POST,
@@ -623,6 +662,43 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn lists_the_holders_of_a_role_page_by_page() {
+        let ids: Vec<Uuid> = (0..503).map(|_| Uuid::now_v7()).collect();
+        let all = ids.clone();
+        let (keycloak, log) = serve(move |method: &Method, uri: &Uri| {
+            let users = |ids: &[Uuid]| {
+                let users: Vec<Value> = ids.iter().map(|id| json!({"id": id})).collect();
+                axum::Json(users).into_response()
+            };
+            match (uri.path(), uri.query().unwrap_or_default()) {
+                ("/admin/realms/kubesec/roles/teacher/users", query) => match query {
+                    "briefRepresentation=true&first=0&max=500" => users(&all[..500]),
+                    "briefRepresentation=true&first=500&max=500" => users(&all[500..]),
+                    other => panic!("unexpected page {other}"),
+                },
+                ("/admin/realms/kubesec/roles/support/users", _) => {
+                    StatusCode::NOT_FOUND.into_response()
+                }
+                _ => answer(method, uri),
+            }
+        })
+        .await;
+        assert_eq!(keycloak.users_with_role(Role::Teacher).await.unwrap(), ids);
+        let pages = log
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(_, uri, _)| uri.contains("/roles/"))
+            .count();
+        assert_eq!(pages, 2, "a short page is the last one");
+        // A realm without the role is misconfigured, not empty.
+        assert!(matches!(
+            keycloak.users_with_role(Role::Support).await,
+            Err(IdentityError::Unavailable(_))
+        ));
+    }
+
+    #[tokio::test]
     async fn failures_keep_their_meaning() {
         let (keycloak, _) = serve(answer).await;
         assert!(matches!(
@@ -680,6 +756,8 @@ mod tests {
                 let mut found = keycloak.identity(id).await.unwrap().roles;
                 found.sort_by_key(|r| r.as_str() != roles[0].as_str());
                 assert_eq!(found, roles);
+                let teachers = keycloak.users_with_role(Role::Teacher).await.unwrap();
+                assert_eq!(teachers.contains(&id), roles.contains(&Role::Teacher));
             }
             keycloak.send_link(id, LinkPurpose::Invite).await.unwrap();
             keycloak.end_sessions(id).await.unwrap();

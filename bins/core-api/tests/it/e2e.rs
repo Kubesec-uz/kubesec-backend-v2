@@ -219,6 +219,13 @@ impl accounts::identity::IdentityAdmin for Mailbox {
         unimplemented!("not used here")
     }
 
+    async fn users_with_role(
+        &self,
+        _: accounts::identity::Role,
+    ) -> Result<Vec<Uuid>, accounts::identity::IdentityError> {
+        unimplemented!("not used here")
+    }
+
     async fn end_sessions(&self, _: Uuid) -> Result<(), accounts::identity::IdentityError> {
         unimplemented!("not used here")
     }

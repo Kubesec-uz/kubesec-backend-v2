@@ -3767,6 +3767,104 @@
         ]
       }
     },
+    "/api/v1/admin/teachers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Accounts with the teacher role that are not blocked, newest first: who can be given a live\nlesson. The role is read from Keycloak on every call.",
+        "operationId": "list_teachers",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text in name or e-mail (1–100 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of teachers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminTeacher"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid search or cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Keycloak is not configured or does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/threads/{id}/hide": {
       "post": {
         "tags": [
@@ -12571,6 +12669,37 @@
           }
         }
       },
+      "AdminTeacher": {
+        "type": "object",
+        "description": "An account with the teacher role.",
+        "required": [
+          "id",
+          "displayName",
+          "status"
+        ],
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail from the last token seen."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
+          },
+          "status": {
+            "$ref": "#/components/schemas/AccountStatus",
+            "description": "`active`, or `invited` when the person has not signed in yet. Blocked accounts are left out."
+          }
+        }
+      },
       "AdminTextContent": {
         "type": "object",
         "description": "A text.",
@@ -18041,6 +18170,57 @@
                     "null"
                   ],
                   "description": "Buyer's display name; `null` without a profile."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
+      "Page_AdminTeacher": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An account with the teacher role.",
+              "required": [
+                "id",
+                "displayName",
+                "status"
+              ],
+              "properties": {
+                "displayName": {
+                  "type": "string",
+                  "description": "Display name."
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "E-mail from the last token seen."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Keycloak user id."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/AccountStatus",
+                  "description": "`active`, or `invited` when the person has not signed in yet. Blocked accounts are left out."
                 }
               }
             },
