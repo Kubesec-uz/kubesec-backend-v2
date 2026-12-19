@@ -399,6 +399,7 @@ else's thread emits `thread.replied`. Events have no admin API yet (seeded; mana
 Simplest model that matches the design and resists spam. — Limits are constants in `domain.rs`.
 
 ### D-44
+*Note (2026-12-20, D-115):* the two hide routes also admit the `teacher` role.
 DECISION (overnight) — Admin API: every `/api/v1/admin/*` route needs the realm role `kubesec-admin`
 (401 without a token, 403 without the role). The admin module reads and changes other modules only
 through admin traits added to their `app` (`AccountsAdmin`, `BillingAdmin`, `CatalogAdmin`,
@@ -1094,3 +1095,28 @@ with the real Keycloak: create with a role, teacher list, detail, roles off and 
 password link, end sessions, the person's first call (`e2e::admin_routes_work_without_view_realm`).
 — Reverse with D-113: `view-realm` back in the realm file (role and scope), `users_with_role`, the
 list from Keycloak; then migration `accounts/0004_roles.sql` and the two writers can go.
+
+### D-115
+DECISION (2026-12-20, follow-up "Community") — Teachers moderate the forum with the
+administrators. They use the existing routes: `POST /api/v1/admin/threads/{id}/hide` and
+`POST /api/v1/admin/comments/{id}/hide` admit the realm role `teacher` as well as `kubesec-admin`,
+through the extractor `Moderator` in `admin/src/adapters/http.rs`. Every other admin route stays
+administrator-only (D-44). Hiding is audited as before, under the teacher's id. It still hides
+and never deletes, and there is still no route to show again (SQL only, D-43). The `thread.replied`
+notification now links to the web app's new thread page, `/community/threads/{id}`
+(`Message::ForumReply` carries the thread id). Notifications stored before have no link.
+— The owner's brief: "using the existing moderation endpoints for teachers and admins". Teachers
+already moderate their lesson chats (D-73). A second pair of routes in the community module would
+duplicate the audit path.
+— Limits: the role is global. Any teacher can hide any thread or comment, including on articles and
+docs pages, not only in their own classes. `support` is not a moderator.
+Tests: `teachers_hide_threads_and_comments_too`:
+- a teacher hides a reply and a thread (204);
+- the audit rows name the teacher;
+- `support` gets 403;
+- the teacher gets 403 on the audit log.
+
+`forum_replies_follow_the_community_switch` asserts the link. Mutations without the teacher branch
+or without the link fail them.
+— To reverse: `AdminUser` back in the two handlers. The web app (kubesec-frontend `lib/moderation.ts`)
+then shows the controls to administrators only.

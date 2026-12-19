@@ -468,7 +468,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Hides a comment.",
+        "summary": "Hides a comment on a thread, an article or a docs page (teachers and administrators).",
         "operationId": "hide_comment",
         "parameters": [
           {
@@ -497,7 +497,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator",
+            "description": "Neither a teacher nor an administrator",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3860,7 +3860,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Hides a forum thread.",
+        "summary": "Hides a forum thread (teachers and administrators).",
         "operationId": "hide_thread",
         "parameters": [
           {
@@ -3889,7 +3889,7 @@
             }
           },
           "403": {
-            "description": "Not an administrator",
+            "description": "Neither a teacher nor an administrator",
             "content": {
               "application/problem+json": {
                 "schema": {

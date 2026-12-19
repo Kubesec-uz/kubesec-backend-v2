@@ -295,7 +295,14 @@ impl NotifyConsumer {
                     .await?
                     .map(|p| p.display_name);
                 let thread = self.community.thread_title(e.thread_id).await?;
-                (e.thread_author_id, Message::ForumReply { replier, thread })
+                (
+                    e.thread_author_id,
+                    Message::ForumReply {
+                        thread_id: e.thread_id,
+                        replier,
+                        thread,
+                    },
+                )
             }
             AssignmentCreated::TYPE => {
                 let e: AssignmentCreated = event.decode()?;

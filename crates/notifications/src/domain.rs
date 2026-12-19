@@ -189,6 +189,8 @@ pub enum Message {
     },
     /// A reply to the user's thread.
     ForumReply {
+        /// Thread id (for the link to the thread's page).
+        thread_id: Uuid,
         /// Display name of the replier, if known.
         replier: Option<String>,
         /// Thread title, if known.
@@ -269,6 +271,9 @@ impl Message {
             | Message::ClassAnnouncement { class_id, .. }
             | Message::ClassDeadline { class_id, .. } => Some(format!("/classes/{class_id}")),
             Message::LiveStarting { lecture, .. } => Some(format!("/live/{lecture}")),
+            Message::ForumReply { thread_id, .. } => {
+                Some(format!("/community/threads/{thread_id}"))
+            }
             _ => None,
         }
     }
@@ -318,7 +323,9 @@ impl Message {
                     format_soum(*amount_tiyin)
                 ),
             },
-            Message::ForumReply { replier, thread } => {
+            Message::ForumReply {
+                replier, thread, ..
+            } => {
                 let who = replier
                     .as_deref()
                     .map(|n| one_line(n, NAME_MAX))
@@ -487,7 +494,9 @@ mod tests {
 
     #[test]
     fn forum_reply_text_works_without_names() {
+        let thread_id = uuid::Uuid::nil();
         let full = Message::ForumReply {
+            thread_id,
             replier: Some("Ism\nFamiliya".to_owned()),
             thread: Some("Savol".to_owned()),
         };
@@ -496,10 +505,13 @@ mod tests {
             "Ism Familiya savolingizga javob berdi: «Savol»"
         );
         let bare = Message::ForumReply {
+            thread_id,
             replier: Some("  ".to_owned()),
             thread: None,
         };
         assert_eq!(bare.text().body, "Savolingizga javob berildi");
+        // The thread's page (web /community/threads/[id]).
+        assert_eq!(bare.link(), Some(format!("/community/threads/{thread_id}")));
     }
 
     #[test]

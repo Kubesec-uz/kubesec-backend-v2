@@ -763,6 +763,11 @@ async fn forum_replies_follow_the_community_switch() {
         page.json["items"][0]["body"],
         "[ISM FAMILIYA] savolingizga javob berdi: «Savol sarlavhasi»"
     );
+    // It opens the thread's page.
+    assert_eq!(
+        page.json["items"][0]["link"],
+        format!("/community/threads/{thread}")
+    );
 
     // Switched on: e-mailed.
     ctx.client

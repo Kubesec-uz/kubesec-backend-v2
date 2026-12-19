@@ -1,5 +1,6 @@
-//! The admin app's API. Every route needs the `kubesec-admin` realm role; every mutation is
-//! written to the audit log.
+//! The admin app's API. Every route needs the `kubesec-admin` realm role, except hiding forum
+//! threads and comments, which teachers may do too (D-115); every mutation is written to the
+//! audit log.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,15 +10,16 @@ use accounts::app::{AccountsAdmin, AccountsQueries};
 use accounts::identity::{IdentityAdmin, IdentityError};
 use assessment::app::{AssessmentAdmin, AssessmentEditor};
 use axum::Json;
-use axum::extract::State;
+use axum::extract::{FromRequestParts, State};
 use axum::http::StatusCode;
+use axum::http::request::Parts;
 use billing::app::{BillingAdmin, RefundGateway};
 use billing::domain::OrderStatus;
 use catalog::app::{ArticleEditor, CatalogAdmin, CatalogQueries, CourseEditor};
 use certificates::app::CertificatesAdmin;
 use community::app::CommunityModeration;
 use learning::app::{LearningQueries, LessonVerification};
-use platform::auth::AdminUser;
+use platform::auth::{AdminUser, AuthUser};
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use platform::pagination::{Page, PageQuery};
@@ -215,6 +217,24 @@ pub fn router() -> OpenApiRouter<AdminState> {
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";
+/// The realm role of teachers, who moderate the forum with the administrators (D-115).
+const TEACHER_ROLE: &str = "teacher";
+
+/// A caller who may hide forum threads and comments: a teacher or an administrator (D-115).
+struct Moderator(AuthUser);
+
+impl<S: Send + Sync> FromRequestParts<S> for Moderator {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
+        let user = AuthUser::from_request_parts(parts, state).await?;
+        if user.has_role(TEACHER_ROLE) {
+            return Ok(Self(user));
+        }
+        let AdminUser(admin) = AdminUser::from_request_parts(parts, state).await?;
+        Ok(Self(admin))
+    }
+}
 const OVERVIEW_MONTHS: i32 = 12;
 const RECENT_EVENTS: i64 = 10;
 const REASON_MAX: usize = 500;
@@ -503,7 +523,7 @@ async fn revoke_certificate(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Hides a forum thread.
+/// Hides a forum thread (teachers and administrators).
 #[utoipa::path(
     post, path = "/api/v1/admin/threads/{id}/hide", tag = "admin",
     security(("bearer" = [])),
@@ -511,20 +531,20 @@ async fn revoke_certificate(
     responses(
         (status = 204, description = "Hidden"),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Neither a teacher nor an administrator", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such thread, or already hidden", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn hide_thread(
     State(state): State<AdminState>,
-    AdminUser(admin): AdminUser,
+    Moderator(moderator): Moderator,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let mut change = state.db.change(admin.id).await?;
+    let mut change = state.db.change(moderator.id).await?;
     let changed = state
         .ports
         .community
-        .hide_thread(change.conn(), id, admin.id)
+        .hide_thread(change.conn(), id, moderator.id)
         .await?;
     if !changed {
         return Err(ApiError::not_found("thread"));
@@ -535,7 +555,7 @@ async fn hide_thread(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// Hides a comment.
+/// Hides a comment on a thread, an article or a docs page (teachers and administrators).
 #[utoipa::path(
     post, path = "/api/v1/admin/comments/{id}/hide", tag = "admin",
     security(("bearer" = [])),
@@ -543,20 +563,20 @@ async fn hide_thread(
     responses(
         (status = 204, description = "Hidden"),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Neither a teacher nor an administrator", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such comment, or already hidden", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn hide_comment(
     State(state): State<AdminState>,
-    AdminUser(admin): AdminUser,
+    Moderator(moderator): Moderator,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<StatusCode> {
-    let mut change = state.db.change(admin.id).await?;
+    let mut change = state.db.change(moderator.id).await?;
     let changed = state
         .ports
         .community
-        .hide_comment(change.conn(), id, admin.id)
+        .hide_comment(change.conn(), id, moderator.id)
         .await?;
     if !changed {
         return Err(ApiError::not_found("comment"));
