@@ -178,8 +178,47 @@ for the skeletons to go, like the reduced spec (frontend `afdd4dd`; after: 20/20
 
 Open: `make test-keycloak`'s platform half (`keycloak_live`) fails since D-62 (2026-12-18): its
 temporary `kubesec-admin` user is staff and must set up a one-time code before a token is issued.
-Not changed here. The step 12 "Open" items above are answered by this section except the live
+Not changed here (fixed in 12c below). The step 12 "Open" items above are answered by this section except the live
 provider checks, which still need YouTube and BigBlueButton credentials.
+
+**Next action:** none. Nothing is pushed; CI has not run on these commits.
+
+## Follow-ups after 12b (12c)
+
+The product owner's two follow-ups of 2026-12-20. All on `main`.
+
+| Item | Commits |
+| --- | --- |
+| 1. `keycloak_live` signs in as staff: enrols TOTP with `KUBESEC_DEV_TOTP_SECRET` on Keycloak's setup page, then password + code (a wrong code refused); D-12 note | backend `7a3310e` |
+| 2. Least privilege: no `view-realm` for core-api; roles kept in `accounts.profiles` (gate + admin API), `GET /admin/teachers` from our database, D-114 (replaces D-113's source) | backend `a6bf710`, `c083ac9`; deploy `509e65d`; frontend `7e08473`, `b37eedb` |
+
+Item 1: the setup page keeps the key the form posts back (Keycloak 26.8.2
+`UpdateTotp.processAction`). `KUBESEC_DEV_TOTP_SECRET` is in `.env.example` (placeholder); the
+user's git-ignored `.env` got the line from kubesec-deploy's `.env` (the 43 lines before it unchanged).
+A code from another key is refused (mutation).
+
+Item 2: roles stored are the `Role` values, as of `roles_at` (token `iat`, or `clock_timestamp()` of an
+admin change); an older token never takes them back (also checked inside the upsert; mutation without
+that check fails the accounts test). Limits in D-114: Keycloak-console changes arrive with the
+person's next call; profiles from before fill at the next call. Realm file: core-api gets
+`manage-users` and `view-users` (role and scope), guarded by a CI test. `make keycloak-roles` is
+gone; this machine's deploy Keycloak, which had `view-realm` from it, was set back with kcadm. A stack
+where someone ran it keeps `view-realm` until it is taken back the same way or `make reset`.
+
+Checks on the final trees:
+
+- backend: fmt; `make lint` (clippy `-D warnings`, boundaries); `cargo deny check` ok; `cargo audit`
+  (7 allowed warnings, as before); `scripts/test.sh --workspace --all-features` 352 passed, 0 failed,
+  6 ignored (52 binaries); test databases left 0, volumes unchanged; OpenAPI regenerated (teachers:
+  no 503). `make test-keycloak` (Keycloak from the current realm file: "view-users manage-users",
+  role and scope): all three pass (staff sign-in, every Admin API call with a 403 for a role's members,
+  core-api's admin routes and teacher list); against the old realm file (with `view-realm`) the 403
+  check fails, as it should.
+- frontend: turbo lint, typecheck, test 23/23; prettier; e2e tsc and eslint.
+- real stack (Podman, 8100/8101; core-api, worker, web, admin rebuilt, 27 min): migration 0004
+  applied; the teacher's profile had no roles before, `{teacher}` after the sign-in; stack Playwright
+  8/8 twice (new: the admin's schedule form finds the teacher, a learner is not found); core-api
+  logged no error.
 
 **Next action:** none. Nothing is pushed; CI has not run on these commits.
 
