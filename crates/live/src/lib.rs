@@ -15,6 +15,10 @@ mod adapters;
 
 pub use adapters::db::PgLive;
 pub use adapters::http::{LiveProviderOption, LiveState, provider_options, router};
+pub use adapters::hub::{ChatHub, ChatSettings};
+
+/// Outbox schema of this module (`live.outbox`).
+pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("live");
 
 /// Migrations of the `live` schema (tracked in `live._sqlx_migrations`).
 pub static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!();

@@ -223,6 +223,13 @@ pub enum Message {
         /// Deadline.
         due_at: OffsetDateTime,
     },
+    /// A live lesson the user set a reminder for went on air.
+    LiveStarting {
+        /// The lesson.
+        lecture: uuid::Uuid,
+        /// Its title.
+        title: String,
+    },
 }
 
 /// A deadline as the students read it: Tashkent time (UTC+5), `25.12.2026 18:00`.
@@ -251,6 +258,7 @@ impl Message {
             Message::ClassAssignment { .. } => NotificationKind::ClassAssignment,
             Message::ClassAnnouncement { .. } => NotificationKind::ClassAnnouncement,
             Message::ClassDeadline { .. } => NotificationKind::ClassDeadline,
+            Message::LiveStarting { .. } => NotificationKind::LiveStarting,
         }
     }
 
@@ -260,6 +268,7 @@ impl Message {
             Message::ClassAssignment { class_id, .. }
             | Message::ClassAnnouncement { class_id, .. }
             | Message::ClassDeadline { class_id, .. } => Some(format!("/classes/{class_id}")),
+            Message::LiveStarting { lecture, .. } => Some(format!("/live/{lecture}")),
             _ => None,
         }
     }
@@ -365,6 +374,13 @@ impl Message {
                     one_line(class, TITLE_MAX),
                     one_line(title, TITLE_MAX),
                     format_deadline(*due_at)
+                ),
+            },
+            Message::LiveStarting { title, .. } => Text {
+                title: "Jonli dars boshlandi".to_owned(),
+                body: format!(
+                    "«{}» jonli darsi efirda. Qoʻshiling!",
+                    one_line(title, TITLE_MAX)
                 ),
             },
         }
@@ -484,6 +500,22 @@ mod tests {
             thread: None,
         };
         assert_eq!(bare.text().body, "Savolingizga javob berildi");
+    }
+
+    #[test]
+    fn live_starting_links_to_the_lesson() {
+        let lecture = uuid::Uuid::nil();
+        let message = Message::LiveStarting {
+            lecture,
+            title: "Kubernetes\ntarmoq".to_owned(),
+        };
+        assert_eq!(message.kind(), NotificationKind::LiveStarting);
+        assert_eq!(
+            message.text().body,
+            "«Kubernetes tarmoq» jonli darsi efirda. Qoʻshiling!"
+        );
+        assert_eq!(message.link(), Some(format!("/live/{lecture}")));
+        assert_eq!(Message::Welcome.link(), None);
     }
 
     #[test]

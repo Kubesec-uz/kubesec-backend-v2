@@ -11,6 +11,7 @@ use certificates::app::CertificateIssued;
 use classroom::app::{AnnouncementPosted, AssignmentCreated, DeadlineSoon};
 use community::app::{CommunityQueries, ThreadReplied};
 use futures::future::BoxFuture;
+use live::app::ReminderDue;
 use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler, backoff, claim};
 use platform::vocab::decode;
 use sqlx::{PgConnection, PgPool};
@@ -330,6 +331,14 @@ impl NotifyConsumer {
                     },
                 )
             }
+            ReminderDue::TYPE => {
+                let e: ReminderDue = event.decode()?;
+                let message = Message::LiveStarting {
+                    lecture: e.lecture_id,
+                    title: e.title,
+                };
+                (e.user_id, message)
+            }
             _ => return Ok(None),
         };
         Ok(Some(out))
@@ -410,6 +419,7 @@ impl EventHandler for NotifyConsumer {
             AssignmentCreated::TYPE,
             AnnouncementPosted::TYPE,
             DeadlineSoon::TYPE,
+            ReminderDue::TYPE,
         ]
     }
 

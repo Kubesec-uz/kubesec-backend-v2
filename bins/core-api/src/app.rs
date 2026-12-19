@@ -145,12 +145,28 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 },
             )),
         )
-        .merge(live::router().with_state(live::LiveState::new(
-            live::PgLive::new(deps.pool.clone(), deps.live.clone()),
+        .merge(live::router().with_state(live_state(
+            deps,
             Arc::new(accounts_db),
             Arc::new(classroom_db),
-        )))
+        )?))
         .merge(admin::router().with_state(admin_state(deps)?)))
+}
+
+/// Live lessons with their chat: a hub per instance over Redis (pub/sub, tickets, counts).
+fn live_state(
+    deps: &Deps,
+    accounts: Arc<dyn accounts::app::AccountsQueries>,
+    classroom: Arc<dyn classroom::app::ClassroomQueries>,
+) -> anyhow::Result<live::LiveState> {
+    let db = live::PgLive::new(deps.pool.clone(), deps.live.clone());
+    let chat = live::ChatHub::open(
+        &deps.config.redis_url,
+        deps.redis.clone(),
+        db.clone(),
+        live::ChatSettings::from_env(&deps.config)?,
+    )?;
+    Ok(live::LiveState::new(db, accounts, classroom, chat))
 }
 
 /// The identity provider's administration API, when it is configured.
@@ -190,7 +206,10 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         assessment_editor: Arc::new(assessment),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
-        live: Arc::new(live::PgLive::new(pool.clone(), deps.live.clone())),
+        live: Arc::new(
+            live::PgLive::new(pool.clone(), deps.live.clone())
+                .with_classroom(Arc::new(classroom::PgClassroom::new(pool.clone()))),
+        ),
     };
     let settings = admin::AdminSettings::from_flags(
         deps.support_email.clone(),

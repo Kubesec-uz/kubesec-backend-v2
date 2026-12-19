@@ -149,6 +149,11 @@ fn documents() -> Vec<(String, Value, Value)> {
             comment_id: id(),
             replier_id: id(),
         }),
+        document(&live::app::ReminderDue {
+            user_id: id(),
+            lecture_id: id(),
+            title: "[JONLI DARS]".to_owned(),
+        }),
     ]
 }
 

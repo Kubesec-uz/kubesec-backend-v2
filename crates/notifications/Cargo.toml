@@ -19,6 +19,7 @@ catalog.workspace = true
 certificates.workspace = true
 community.workspace = true
 classroom.workspace = true
+live.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true

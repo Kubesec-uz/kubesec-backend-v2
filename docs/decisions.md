@@ -808,3 +808,77 @@ two workers never send twice; changing a deadline clears `deadline_notified_at`.
 created with a deadline already inside 24 hours is reminded at the next run (every 5 minutes).
 Deadlines in the text are shown in Tashkent time (UTC+5). — Once per assignment, no scheduler lock
 needed. — Store the reminder per student.
+
+### D-90
+DECISION (overnight) — The chat uses one Redis channel, `<prefix>:live:chat`, for every lesson.
+Each core-api instance subscribes once (at its first socket) and hands each event to its own
+sockets of that lesson. — Subscriptions never change per socket, a lost connection is one
+resubscription, and the traffic of a few lessons at a time is small. — Use a channel per lesson,
+subscribed while the instance has sockets of it.
+
+### D-91
+DECISION (overnight) — Viewers: every instance writes its socket count of a lesson into the hash
+`<prefix>:live:viewers:<lesson>` (field = instance, value = count and expiry, 3 ticks), and the
+total is the sum of the fields that have not expired (one Lua script, Redis time). Each instance
+sends `viewers` on its 5-second tick when the total changed; the same tick raises `peak_viewers`
+and adds whole socket-minutes (on air only) to `watch_minutes`. — A crashed instance's sockets
+drop out of the count within 15 s without cleanup. — Keep one key per socket with a TTL.
+
+### D-92
+DECISION (overnight) — Chat rate limits are sliding windows in Redis sorted sets per user (not per
+lesson): 1 message per second and 10 per 30 s checked together in one script, 3 questions per
+minute; refused attempts do not count, votes are not limited. — The tabs of one user on other
+instances share the limit, and Redis time avoids clock skew between instances. — Fixed windows
+with `INCR`.
+
+### D-93
+DECISION (overnight) — A mute "for the rest of the lesson" is stored without an end and enforced
+so, but sockets are told an end (`muted.until`, `welcome.mutedUntil`): the planned end of the
+lesson, or an hour from now when that has passed, because in the contract `null` there means "not
+muted". Mute ends are whole seconds. — Changing the message would be a contract change. — Add a
+`forever` flag to `muted` (contract change).
+
+### D-94
+DECISION (overnight) — Opening the studio (and reading the stream key) creates the lesson's session
+at the provider if it has none yet, as going on air does. — The teacher needs the ingest server
+before going on air, and YouTube needs the broadcast to exist for a key. Planning still stays in
+our database; the provider is fixed from the first studio visit (as after a failed start). —
+Create sessions only inside the key window and answer `ingest: null` before it.
+
+### D-95
+DECISION (overnight) — Access answers: a signed-out caller who must sign in gets 401, a signed-in
+outsider of a `class` lesson 403 (join, chat ticket, history, questions, reminder, recording);
+reading the lesson always answers 200 with `viewer.denial`. Sockets check the rule again when they
+connect and before every send, ask and vote; a member who left is closed with 4403. Lists hide
+`class` lessons from outsiders; the class name is shown to whoever may read the lesson. — 401
+tells the page to offer signing in. — Answer 403 for both.
+
+### D-96
+DECISION (overnight) — Socket limits: at most 5 sockets of a user in one lesson per instance
+(4429; counted per instance, not across instances), frames up to 16 KiB, a socket without frames
+for 90 s is closed with 1001, a socket that falls 256 pushes behind is dropped, and the shutdown
+signal closes every socket with 1001. — Simple and enough against a runaway tab. — Count sockets
+per user in Redis like the viewers.
+
+### D-97
+DECISION (overnight) — State changes reach sockets two ways: a teacher's start, end or cancel
+publishes `state` at once; changes made elsewhere (admin app, the recording poll, the BigBlueButton
+callback) are found by the 5-second tick, which reads the states of the lessons an instance has
+sockets for. A cancelled lesson closes its sockets with 4410. — The admin module and the worker
+have no chat hub. — Give them a publisher port.
+
+### D-98
+DECISION (overnight) — `PgLive` learns class names from `ClassroomQueries` through
+`PgLive::with_classroom` (core-api wires `PgClassroom` for the live routes and the admin app);
+without it every class is unknown. A teacher may attach only a class they teach (422 `classId`
+`not_teacher`), an administrator any class that exists (422 `classId` `unknown`); `access = class`
+without a class is 422 `classId` `required`. — The admin port stays `LiveAdmin`, with
+`class_names` and `totals` added. — Give the admin module its own classroom port.
+
+### D-99
+DECISION (overnight) — The worker's `live-recordings` job (every 60 s, 20 lessons a run) asks the
+provider for the recording of lessons that are `ended`, have `record` and ended in the last 7
+days, and calls `PgLive::recording_ready`; it runs only when a provider is configured. Chat tickets
+are 256 random bits taken with `GETDEL`; they appear in the socket URL and so in access logs,
+harmless once used. — A recording that takes longer than a week is not looked for again; the
+BigBlueButton callback still marks it. — Poll without a time limit.

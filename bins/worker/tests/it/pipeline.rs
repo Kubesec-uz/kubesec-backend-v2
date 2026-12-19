@@ -40,6 +40,7 @@ async fn database() -> TestDb {
         &billing::MIGRATOR,
         &community::MIGRATOR,
         &classroom::MIGRATOR,
+        &live::MIGRATOR,
         &notifications::MIGRATOR,
         &admin::MIGRATOR,
     ])
@@ -346,4 +347,43 @@ async fn the_deadline_job_reminds_students_through_the_relay() {
     assert_eq!(kinds(&db.pool, first).await, ["class_deadline"]);
     assert_eq!(kinds(&db.pool, second).await, ["class_deadline"]);
     assert!(kinds(&db.pool, teacher).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_lesson_on_air_reaches_the_holders_of_its_reminders() {
+    let db = database().await;
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
+        mailer: None,
+        identity: None,
+    };
+    let relay = Relay::new(
+        db.pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps).unwrap(),
+        RelayConfig::default(),
+    );
+    let user = Uuid::now_v7();
+    profile(&db.pool, user).await;
+    let mut conn = db.pool.acquire().await.unwrap();
+    enqueue(
+        &mut conn,
+        live::SCHEMA,
+        Actor::System,
+        &live::app::ReminderDue {
+            user_id: user,
+            lecture_id: Uuid::now_v7(),
+            title: "[JONLI DARS]".to_owned(),
+        },
+    )
+    .await
+    .unwrap();
+    drop(conn);
+
+    assert_eq!(relay.poll_once().await.unwrap().published, 1);
+    assert_eq!(kinds(&db.pool, user).await, ["live_starting"]);
 }

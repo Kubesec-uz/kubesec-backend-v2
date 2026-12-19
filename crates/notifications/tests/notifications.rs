@@ -780,3 +780,38 @@ async fn forum_replies_follow_the_community_switch() {
     // The replier is not notified.
     assert!(emails(&ctx.db.pool, replier).await.is_empty());
 }
+
+#[tokio::test]
+async fn a_live_lesson_on_air_reaches_reminder_holders_with_a_link() {
+    let ctx = setup().await;
+    let user = profile(&ctx.db.pool, Some("learner@example.test")).await;
+    let lecture = Uuid::now_v7();
+    let due = envelope(&live::app::ReminderDue {
+        user_id: user,
+        lecture_id: lecture,
+        title: "Kubernetes\ntarmoqlari".to_owned(),
+    });
+    ctx.consumer.handle(&due).await.unwrap();
+    ctx.consumer.handle(&due).await.unwrap();
+
+    let stored: Vec<(String, String, String, Option<String>)> = sqlx::query_as(
+        "SELECT kind, title, body, link FROM notifications.notifications WHERE user_id = $1",
+    )
+    .bind(user)
+    .fetch_all(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        stored,
+        [(
+            "live_starting".to_owned(),
+            "Jonli dars boshlandi".to_owned(),
+            "«Kubernetes tarmoqlari» jonli darsi efirda. Qoʻshiling!".to_owned(),
+            Some(format!("/live/{lecture}")),
+        )]
+    );
+    // Reminders are e-mailed by default.
+    let sent = emails(&ctx.db.pool, user).await;
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].1, "Jonli dars boshlandi");
+}
