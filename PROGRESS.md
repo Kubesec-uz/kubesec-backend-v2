@@ -140,6 +140,49 @@ the user's credentials to verify: `docs/providers-notes.md`, "Live calls to veri
 **Next action:** none; step 12 is done. Real providers wait for YouTube/BigBlueButton credentials.
 Nothing is pushed; CI has not run on these commits.
 
+## Follow-ups after step 12 (12b)
+
+The product owner's answers of 2026-12-20 to the step 12 report, items 1–7. All on `main`.
+
+| Item | Commits |
+| --- | --- |
+| 1. Heatmap levels 0–4 in five colours (#161B22, #0E4429, #006D32, #26A641, #39D353), D-112 | backend `82e22ab`; frontend `d7a4e4c` |
+| 2. Assignment targets carry `courseSlug` and `lessonSlug`; no catalog lookup | backend `ac5f2fe`; frontend `013b0aa` |
+| 3. `GET /admin/teachers` (teacher role from Keycloak, search, cursor), D-113; admin picker | backend `05b6208`; frontend `51d4702`; deploy `2f2a25a` |
+| 4. BigBlueButton join: our single-use link (60 s), room URL made on open | backend `a2c01eb`; frontend `c813cd9` |
+| 5. Tests drop their databases; test containers and volumes removed, D-111 | backend `e417fac` |
+| 6. BBB recording callback: JWT (HS256, shared secret) verified before any lookup, cited | backend `6464ff9` |
+| 7. `NEXT_PUBLIC_USE_MOCKS=false` by default in kubesec-deploy; how to turn it on | deploy `9d45637` |
+
+Item 3 needs the realm-management role `view-realm` for core-api's service account (role and
+client scope; Keycloak checks `requireView(realm)` before listing a role's users). Measured: 403
+without it; the role alone still 403; both: works. The realm file has it; a kubesec-deploy stack
+started before needs `make keycloak-roles` once. D-110 got a dated correction: BigBlueButton 4.0
+posts the callback once and does not retry.
+
+Checks on the final trees:
+
+- backend: fmt; clippy `-D warnings`; boundaries; `cargo deny check` ok; `cargo audit` (7 allowed
+  warnings, as before); `scripts/test.sh --workspace --all-features` 350 passed, 0 failed, 6 ignored
+  (52 binaries); test databases left 0; test containers removed; the volume list is the same as
+  before the run. OpenAPI drift test 5/5. `make test-keycloak`, accounts half: passes on a fresh
+  import.
+- frontend: turbo lint, typecheck, test 23/23 (web 58, admin 24, ui 101, api-client 14, auth 12,
+  auth-theme 8, tokens 4 + 1 skipped); prettier; e2e tsc. Playwright on CI-like builds,
+  `--retries=0`: web 65, admin 26, a11y 138, reduced 138. Heatmap colours read from the built
+  pages: exactly the five above; the admin schedule dialog checked at 1440 and 390 px.
+
+Found and fixed: the a11y spec sometimes ran axe on `/learn` before React revealed the streamed
+dashboard (the h1 still in a hidden segment in 2 of 12 loads; 4 of 16 runs failed); it now waits
+for the skeletons to go, like the reduced spec (frontend `afdd4dd`; after: 20/20 and 138/138).
+
+Open: `make test-keycloak`'s platform half (`keycloak_live`) fails since D-62 (2026-12-18): its
+temporary `kubesec-admin` user is staff and must set up a one-time code before a token is issued.
+Not changed here. The step 12 "Open" items above are answered by this section except the live
+provider checks, which still need YouTube and BigBlueButton credentials.
+
+**Next action:** none. Nothing is pushed; CI has not run on these commits.
+
 ## Step 11 in parts (motion)
 
 Brief: motion foundation (tokens, primitives), component states, overlays, navigation and data,

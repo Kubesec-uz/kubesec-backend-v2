@@ -1054,7 +1054,8 @@ Keycloak 26.8.2 checks `auth.roles().requireView(realm)` before it lists a role'
 (`RolePermissions.canView`, `RealmPermissions.canViewRealmDefault`). Measured with `make
 test-keycloak` against the compose Keycloak: 403 without `view-realm`, the call works with it.
 `view-realm` is the read-only one of the two; identity providers still need roles of their own.
-Keycloak imports the realm only when it does not exist: a stack started before this change needs the
-role added by hand (kubesec-deploy README) or a fresh import. — Remove the route and
+Keycloak imports the realm only when it does not exist: a kubesec-deploy stack started before this
+change needs `make keycloak-roles` there once (role and scope, measured: the role alone still gives
+403), or a fresh import; this repository's compose imports again when the container is recreated. — Remove the route and
 `users_with_role`, and `view-realm` from `realm-kubesec.json`; the admin form would need another
 source of teachers.
