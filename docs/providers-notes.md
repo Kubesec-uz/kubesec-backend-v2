@@ -1,0 +1,142 @@
+# Video providers: facts from the official documentation
+
+What the YouTube and BigBlueButton adapters (`crates/live/src/providers/`) rely on, with the page
+each fact comes from. Read in December 2026. "Not documented" means the page says nothing about
+it; the adapter then takes the safe option named next to it.
+
+## YouTube Live Streaming API (YouTube Data API v3)
+
+Base `https://youtube.googleapis.com/youtube/v3`. The method pages name the selector `part[]` and
+describe it as a comma-separated list (`part=id,snippet,status`).
+
+| Call | Request | Quota | Page |
+| --- | --- | --- | --- |
+| `liveBroadcasts.insert` | `POST /liveBroadcasts?part=…`; required `snippet.title`, `snippet.scheduledStartTime`, `status.privacyStatus` | 1 | [insert](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/insert) |
+| `liveBroadcasts.update` | `PUT /liveBroadcasts?part=…`; body has `id`; part `snippet` requires `snippet.scheduledStartTime`; part `contentDetails` requires `monitorStream.enableMonitorStream` (the adapter never sends it) | 1 | [update](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/update) |
+| `liveBroadcasts.bind` | `POST /liveBroadcasts/bind?id=&streamId=&part=`; empty body; one stream per broadcast | 1 | [bind](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/bind) |
+| `liveBroadcasts.transition` | `POST /liveBroadcasts/transition?id=&broadcastStatus=testing\|live\|complete&part=`; empty body; the bound stream must be `active` before `testing` or `live` | 1 | [transition](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/transition) |
+| `liveBroadcasts.list` | `GET /liveBroadcasts?id=…&part=…` (exactly one of `id`, `mine`, `broadcastStatus`) | 1 | [list](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/list) |
+| `liveBroadcasts.delete` | `DELETE /liveBroadcasts?id=`; 204, empty body | 1 | [delete](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/delete) |
+| `liveStreams.insert` | `POST /liveStreams?part=…`; required `snippet.title`, `cdn.frameRate`, `cdn.ingestionType`, `cdn.resolution` | 1 | [insert](https://developers.google.com/youtube/v3/live/docs/liveStreams/insert) |
+| `liveStreams.list` | `GET /liveStreams?id=…&part=…`; non-reusable streams are found only by `id` | 1 | [list](https://developers.google.com/youtube/v3/live/docs/liveStreams/list) |
+| `liveStreams.delete` | `DELETE /liveStreams?id=`; not while bound to an active, pre-live or persistent broadcast | 1 | [delete](https://developers.google.com/youtube/v3/live/docs/liveStreams/delete) |
+| `channels.list` | `GET /channels?part=snippet&mine=true` (OAuth required for `mine`) | 1 | [channels.list](https://developers.google.com/youtube/v3/docs/channels/list) |
+
+- Quota: 10,000 units a day per Cloud project by default, reset at midnight Pacific Time; every
+  call above costs 1, invalid requests too ([quota](https://developers.google.com/youtube/v3/determine_quota_cost)).
+  One lesson costs about 10 units (insert, stream insert, bind, list, stream list, transition ×2,
+  status polls); joining costs nothing (the embed address is built locally).
+- Scope: every call above accepts `https://www.googleapis.com/auth/youtube` (method pages,
+  "Authorization scopes"). The adapter asks only for this one.
+- Broadcast resource ([liveBroadcasts](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts)):
+  - The broadcast id is also the id of its video ([life of a broadcast](https://developers.google.com/youtube/v3/live/life-of-a-broadcast), step 1.1).
+  - `status.lifeCycleStatus`: `created`, `ready`, `testing`, `live`, `complete`, `revoked`,
+    `testStarting`, `liveStarting`. `status.recordingStatus`: `notRecording`, `recording`, `recorded`.
+  - `status.privacyStatus`: `public`, `unlisted`, `private`. "A private broadcast is only visible
+    to users who have been explicitly invited to watch it, while an unlisted broadcast is visible
+    to anyone with a link" ([getting started](https://developers.google.com/youtube/v3/live/getting-started)).
+  - `contentDetails.monitorStream.enableMonitorStream` (default true): when true the broadcast must
+    go through `testing` before `live`; "When false, you can move directly to live".
+  - `contentDetails.enableEmbed` (default true): "Enabling embedding requires live embedding
+    eligibility for the video" (otherwise `invalidEmbedSetting`, 400).
+  - `contentDetails.recordFromStart` (default true): setting it to false needs a permission
+    (`disableRecordingNotAllowed`, 403, on the [errors page](https://developers.google.com/youtube/v3/live/docs/errors));
+    can't change once live. With `enableDvr` true too the recording plays right after the end;
+    with `enableDvr` false it can take up to a day.
+  - `enableAutoStart` / `enableAutoStop` default false.
+  - `snippet.title` up to 100 characters, `snippet.description` up to 5000;
+    `scheduledStartTime` at most 3 years ahead and must be in the future.
+  - `status.selfDeclaredMadeForKids` can be set only on insert.
+- Stream resource ([liveStreams](https://developers.google.com/youtube/v3/live/docs/liveStreams)):
+  `cdn.ingestionInfo.streamName` is the stream key; `ingestionAddress`, `backupIngestionAddress`,
+  `rtmpsIngestionAddress`, `rtmpsBackupIngestionAddress`; `cdn.ingestionType` `rtmp` (includes
+  RTMPS); `cdn.resolution` and `cdn.frameRate` `variable` (both together); `status.streamStatus`
+  `ready` / `active` / `inactive`; `contentDetails.isReusable` false = one broadcast only, "might be
+  deleted by an automated process after the broadcast ends". Title 1–128 characters, no `<` `>`.
+- Life of a broadcast: insert broadcast → insert stream → bind → (stream `active`) → transition
+  `live` (5–10 s, up to a minute in `liveStarting`) → transition `complete`. To replace a stream:
+  bind without `streamId` (or to a new stream), delete the old one ([life of a broadcast](https://developers.google.com/youtube/v3/live/life-of-a-broadcast), 3.5).
+- Errors used ([errors](https://developers.google.com/youtube/v3/live/docs/errors)): 401
+  `authTokenExpired` / `invalidCredentials`; 403 `errorStreamInactive`, `invalidTransition`,
+  `redundantTransition`, `insufficientLivePermissions`, `liveStreamingNotEnabled`, `quotaExceeded`;
+  404 `liveBroadcastNotFound`, `liveStreamNotFound`; 503 `errorExecutingTransition`. The JSON shape
+  of an error body is not documented on these pages: the adapter decides by HTTP status and only
+  copies the body's text into the log-free error message when it parses.
+- Embedded player: `https://www.youtube.com/embed/VIDEO_ID`
+  ([player parameters](https://developers.google.com/youtube/player_parameters)).
+
+## Google OAuth 2.0 for web server applications
+
+[Page](https://developers.google.com/identity/protocols/oauth2/web-server).
+
+- Authorization: `https://accounts.google.com/o/oauth2/v2/auth` with `client_id`, `redirect_uri`
+  (must match a registered URI exactly: scheme, case, trailing slash), `response_type=code`,
+  `scope` (space-delimited), `access_type=offline` (refresh token), `state` (CSRF; returned
+  unchanged), `prompt=consent` (ask again; also the documented way to get a new refresh token
+  when one exists), `include_granted_scopes`, `login_hint`. Errors come back as `?error=…`
+  (`access_denied`).
+- Code exchange: `POST https://oauth2.googleapis.com/token`, form body `code`, `client_id`,
+  `client_secret`, `redirect_uri`, `grant_type=authorization_code`. Response `access_token`,
+  `expires_in` (s), `refresh_token` (only with `access_type=offline`), `scope`, `token_type`
+  (`Bearer`), `refresh_token_expires_in` (time-based access only). Bad code: `invalid_grant`.
+- Refresh: same endpoint, `client_id`, `client_secret`, `grant_type=refresh_token`,
+  `refresh_token`. `invalid_grant` = expired or revoked: connect again.
+- Revoke: `POST https://oauth2.googleapis.com/revoke?token=…` with
+  `Content-Type: application/x-www-form-urlencoded`; 200 = done, 400 = error. Revoking removes
+  every scope granted to the project for that user, and "might take some time" to take effect.
+- API calls carry `Authorization: Bearer <access token>`.
+- DPoP is optional; PKCE is not described on this page (the adapter uses neither).
+- Refresh tokens stop working when ([overview](https://developers.google.com/identity/protocols/oauth2#expiration)):
+  the user revokes access; unused for six months; more than 100 refresh tokens per account per
+  client (the oldest is dropped silently); **a project whose consent screen is "External" and
+  "Testing" gets refresh tokens that expire after 7 days** — publish the consent screen (or use an
+  "Internal" one) before production.
+
+## BigBlueButton API
+
+Current docs are version 4.0 ([API reference](https://docs.bigbluebutton.org/development/api/);
+the site did not answer during this work, so its source in the official repository was read:
+`bigbluebutton/bigbluebutton`, branch `v4.0.x-release`, `docs/docs/development/api.md` and
+`docs/docs/data/*.tsx` for the parameter tables).
+
+- Endpoint: `<server>/bigbluebutton/api/<call>?<query>&checksum=<hex>`; `bbb-conf --secret` prints
+  the base URL (`…/bigbluebutton/`) and the shared secret. Responses are XML with `returncode`
+  `SUCCESS` / `FAILED`, `messageKey`, `message`; every `FAILED` has a `messageKey` since 4.0.1
+  (`notFound` for an unknown meeting on `getMeetingInfo`, `checksumError` for a bad checksum).
+- Checksum ("API Security Model"): hex digest of `callName + queryString + sharedSecret`, where the
+  query string is exactly the one sent, without `checksum`. SHA-1 in the example; sha256, sha384
+  and sha512 are supported too, and a server may restrict them (`supportedChecksumAlgorithms`).
+  Docs' test vector: call `create`, query `name=Test+Meeting&meetingID=abc123&attendeePW=111222&moderatorPW=333444`,
+  secret `639259d4-9dd8-4b25-bf01-95f9567eaf4b` → SHA-1 `1fcbb0c4fc1f039f73aa6d697d2db9ba7f803f17`.
+  For POST, the checksum covers the URL query only.
+- `create`: idempotent; required `name` (2–64 characters since 2.6) and `meetingID` (letters,
+  digits, `-`, `_`); `record` (default false; a playback is produced only if recording was started
+  at least once), `autoStartRecording` (default false), `allowStartStopRecording` (default true),
+  `logoutURL`, `meta_*` (e.g. `meta_bbb-recording-ready-url`), `meetingExpireIfNoUserJoinedInMinutes`
+  (default 5: an empty meeting disappears), `meetingExpireWhenLastUserLeftInMinutes` (default 1).
+  Response has `createTime`; a repeated call returns `SUCCESS` with `messageKey` `duplicateWarning`.
+  `attendeePW` / `moderatorPW` are deprecated in favour of `role` on `join`.
+- `join`: `fullName` (required, ≤255), `meetingID`, `role` `MODERATOR` | `VIEWER`, `userID`,
+  `createTime` ("BigBlueButton will ensure it matches the 'createTime' for the session … This
+  prevents a user from reusing their join URL for a subsequent session"), `redirect` (default:
+  the browser is redirected into the client). **A join link has no documented expiry**; binding it
+  to `createTime` is the only limit the API offers.
+- `isMeetingRunning`: `meetingID` → `<running>true|false</running>`.
+- `end`: `meetingID` → `SUCCESS` / `sentEndMeetingRequest`; ending takes a few seconds.
+- `getRecordings`: `meetingID` (comma list), `recordID`, `state` (default published+unpublished),
+  `meta_*`, `offset`, `limit` (1–100) → `recordings/recording` with `recordID`, `meetingID`,
+  `published`, `state`, `playback/format` (`type` e.g. `presentation`, `podcast`; `url`).
+- Recording ready callback (create, "Recording ready callback URL"): set
+  `meta_bbb-recording-ready-url`; when processing finishes BigBlueButton POSTs
+  `application/x-www-form-urlencoded` with one field `signed_parameters`, a JWT signed **HS256 with
+  the shared secret**, payload `meeting_id` (our meeting id) and `record_id`. No `exp` or other
+  claim is documented. Answers: 2xx = done; 401 = secret does not match; 410 = the meeting was
+  deleted in the application; every other code is a transient error (BigBlueButton retries).
+
+## HashiCorp Vault Transit (production sealer, not built)
+
+[Transit API](https://developer.hashicorp.com/vault/api-docs/secret/transit):
+`POST /v1/<mount>/encrypt/<key>` with `plaintext` (base64) and `associated_data` (base64, for AEAD
+key types) → `data.ciphertext` (`vault:v1:…`, names the key version); `POST /v1/<mount>/decrypt/<key>`
+with `ciphertext` and the same `associated_data` → `data.plaintext` (base64). Token header
+`X-Vault-Token`.
