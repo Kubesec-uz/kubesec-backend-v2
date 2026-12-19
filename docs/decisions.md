@@ -107,6 +107,11 @@ the real `kubesec-web` client (authorization code + PKCE through the login form)
 `realm_access.roles`, `aud` and `azp`, validates the token with `JwksVerifier`, and deletes the user.
 It is `#[ignore]`d in CI because it needs the compose Keycloak. — Tests the real client configuration,
 not a test-only client with password grant. — Run it in CI with a Keycloak service container.
+*2026-12-20:* staff must give a one-time code since D-62, so the test signs in as staff does: the
+first sign-in sets up an authenticator on Keycloak's setup page with `KUBESEC_DEV_TOTP_SECRET` (in
+`.env`; Keycloak 26.8.2 keeps the key the form sends back, `UpdateTotp.processAction`), the second
+one gives a code on the one-time-code form after a wrong code was refused. The token checks run on
+the second sign-in's token.
 
 ### D-13
 DECISION (overnight) — Admin 2FA (spec §4.5: "required for all admin roles") is not in the realm export

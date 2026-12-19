@@ -52,7 +52,7 @@ Optional integrations stay off while their variables are empty:
 make test              # unit + integration; testcontainers start PostgreSQL and Redis, removed afterwards
 make test-unit         # no containers
 make test-integration
-make test-keycloak     # needs `make up`: decodes a real token from the compose Keycloak
+make test-keycloak     # needs `make up`: staff sign-in with a one-time code, real tokens, the Admin API
 make lint              # fmt --check, clippy -D warnings, scripts/check-boundaries.sh
 make deny audit
 ```
