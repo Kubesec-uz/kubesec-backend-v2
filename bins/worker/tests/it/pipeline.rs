@@ -277,3 +277,73 @@ async fn the_export_jobs_make_and_purge_csv_files() {
         .unwrap();
     assert_eq!(made, ("done".to_owned(), 1));
 }
+
+#[tokio::test]
+async fn the_deadline_job_reminds_students_through_the_relay() {
+    let db = database().await;
+    let deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
+        mailer: None,
+        identity: None,
+    };
+    let relay = Relay::new(
+        db.pool.clone(),
+        worker::producer_schemas(),
+        worker::handlers(&deps).unwrap(),
+        RelayConfig::default(),
+    );
+    let course = insert_course(&db.pool, &NewCourse::sample("worker-sinf")).await;
+    let (teacher, first, second, class) = (
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+        Uuid::now_v7(),
+    );
+    for user in [teacher, first, second] {
+        profile(&db.pool, user).await;
+    }
+    sqlx::query("INSERT INTO classroom.classes (id, name, owner_id) VALUES ($1, '[SINF]', $2)")
+        .bind(class)
+        .bind(teacher)
+        .execute(&db.pool)
+        .await
+        .unwrap();
+    for (user, role) in [
+        (teacher, "teacher"),
+        (first, "student"),
+        (second, "student"),
+    ] {
+        sqlx::query("INSERT INTO classroom.members (class_id, user_id, role) VALUES ($1, $2, $3)")
+            .bind(class)
+            .bind(user)
+            .bind(role)
+            .execute(&db.pool)
+            .await
+            .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO classroom.assignments
+           (id, class_id, target_kind, target_id, course_id, due_at, created_by)
+         VALUES ($1, $2, 'course', $3, $3, now() + interval '3 hours', $4)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(class)
+    .bind(course.id)
+    .bind(teacher)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+
+    let jobs = worker::jobs(&deps).unwrap();
+    let job = jobs.iter().find(|j| j.name == "class-deadlines").unwrap();
+    (job.run)().await.unwrap();
+    (job.run)().await.unwrap();
+    assert_eq!(relay.poll_once().await.unwrap().published, 2);
+    assert_eq!(kinds(&db.pool, first).await, ["class_deadline"]);
+    assert_eq!(kinds(&db.pool, second).await, ["class_deadline"]);
+    assert!(kinds(&db.pool, teacher).await.is_empty());
+}

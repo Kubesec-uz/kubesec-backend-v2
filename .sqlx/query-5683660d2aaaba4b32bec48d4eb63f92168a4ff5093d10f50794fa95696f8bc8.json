@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, kind, title, body, created_at, read_at\n            FROM notifications.notifications\n            WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)\n            ORDER BY id DESC\n            LIMIT $3\n            ",
+  "query": "\n            SELECT id, kind, title, body, created_at, read_at, link\n            FROM notifications.notifications\n            WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)\n            ORDER BY id DESC\n            LIMIT $3\n            ",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "read_at"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "link",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications.notifications",
+            "name": "link"
+          }
+        }
       }
     ],
     "parameters": {
@@ -83,8 +94,9 @@
       false,
       false,
       false,
+      true,
       true
     ]
   },
-  "hash": "ce745629b49f73de62ec22992850d6cae6b064bd50e285739dc64156f2e4ab4d"
+  "hash": "5683660d2aaaba4b32bec48d4eb63f92168a4ff5093d10f50794fa95696f8bc8"
 }

@@ -5,6 +5,8 @@
 
 use billing::domain::Period;
 use platform::vocab::Plan;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
 
 platform::string_enum! {
     /// What a notification is about. The frontend maps it to a tone (colour).
@@ -192,6 +194,48 @@ pub enum Message {
         /// Thread title, if known.
         thread: Option<String>,
     },
+    /// A teacher assigned a course or lesson to the user's class.
+    ClassAssignment {
+        /// Class id (for the link).
+        class_id: Uuid,
+        /// Class name.
+        class: String,
+        /// Title of the course or lesson.
+        title: String,
+        /// Deadline, if there is one.
+        due_at: Option<OffsetDateTime>,
+    },
+    /// A teacher posted an announcement.
+    ClassAnnouncement {
+        /// Class id (for the link).
+        class_id: Uuid,
+        /// Class name.
+        class: String,
+    },
+    /// An assignment is due in 24 hours and the user has not completed it.
+    ClassDeadline {
+        /// Class id (for the link).
+        class_id: Uuid,
+        /// Class name.
+        class: String,
+        /// Title of the course or lesson.
+        title: String,
+        /// Deadline.
+        due_at: OffsetDateTime,
+    },
+}
+
+/// A deadline as the students read it: Tashkent time (UTC+5), `25.12.2026 18:00`.
+pub fn format_deadline(at: OffsetDateTime) -> String {
+    let local = at.to_offset(time::UtcOffset::UTC) + Duration::hours(5);
+    format!(
+        "{:02}.{:02}.{} {:02}:{:02}",
+        local.day(),
+        u8::from(local.month()),
+        local.year(),
+        local.hour(),
+        local.minute()
+    )
 }
 
 impl Message {
@@ -204,6 +248,19 @@ impl Message {
             Message::PaymentSucceeded { .. } => NotificationKind::PaymentSucceeded,
             Message::PaymentRefunded { .. } => NotificationKind::PaymentRefunded,
             Message::ForumReply { .. } => NotificationKind::ForumReply,
+            Message::ClassAssignment { .. } => NotificationKind::ClassAssignment,
+            Message::ClassAnnouncement { .. } => NotificationKind::ClassAnnouncement,
+            Message::ClassDeadline { .. } => NotificationKind::ClassDeadline,
+        }
+    }
+
+    /// The web path the notification leads to.
+    pub fn link(&self) -> Option<String> {
+        match self {
+            Message::ClassAssignment { class_id, .. }
+            | Message::ClassAnnouncement { class_id, .. }
+            | Message::ClassDeadline { class_id, .. } => Some(format!("/classes/{class_id}")),
+            _ => None,
         }
     }
 
@@ -270,6 +327,46 @@ impl Message {
                     },
                 }
             }
+            Message::ClassAssignment {
+                class,
+                title,
+                due_at,
+                ..
+            } => {
+                let class = one_line(class, TITLE_MAX);
+                let title = one_line(title, TITLE_MAX);
+                Text {
+                    title: "Yangi topshiriq".to_owned(),
+                    body: match due_at {
+                        Some(due) => format!(
+                            "«{class}» sinfida yangi topshiriq: «{title}». Muddat: {} (Toshkent vaqti).",
+                            format_deadline(*due)
+                        ),
+                        None => format!("«{class}» sinfida yangi topshiriq: «{title}»."),
+                    },
+                }
+            }
+            Message::ClassAnnouncement { class, .. } => Text {
+                title: "Yangi eʼlon".to_owned(),
+                body: format!(
+                    "«{}» sinfida oʻqituvchi yangi eʼlon joyladi.",
+                    one_line(class, TITLE_MAX)
+                ),
+            },
+            Message::ClassDeadline {
+                class,
+                title,
+                due_at,
+                ..
+            } => Text {
+                title: "Topshiriq muddati yaqin".to_owned(),
+                body: format!(
+                    "«{}» sinfidagi «{}» topshirigʻiga 24 soatdan kam qoldi. Muddat: {} (Toshkent vaqti).",
+                    one_line(class, TITLE_MAX),
+                    one_line(title, TITLE_MAX),
+                    format_deadline(*due_at)
+                ),
+            },
         }
     }
 }

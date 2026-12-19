@@ -110,7 +110,7 @@ async fn list(
                 body: r.body,
                 created_at: rfc3339(r.created_at),
                 read: r.read_at.is_some(),
-                link: None,
+                link: r.link,
             })
             .collect(),
         next_cursor: page.next_cursor,

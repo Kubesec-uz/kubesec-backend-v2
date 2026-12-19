@@ -8,6 +8,7 @@ use assessment::app::ExamPassed;
 use billing::app::{PaymentRefunded, PaymentSucceeded};
 use catalog::app::CatalogQueries;
 use certificates::app::CertificateIssued;
+use classroom::app::{AnnouncementPosted, AssignmentCreated, DeadlineSoon};
 use community::app::{CommunityQueries, ThreadReplied};
 use futures::future::BoxFuture;
 use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler, backoff, claim};
@@ -35,6 +36,8 @@ pub struct NotificationRow {
     pub created_at: OffsetDateTime,
     /// When the user read it.
     pub read_at: Option<OffsetDateTime>,
+    /// Web path it leads to (`/classes/<id>`).
+    pub link: Option<String>,
 }
 
 /// Storage of the notifications module.
@@ -58,7 +61,7 @@ impl PgNotifications {
     ) -> anyhow::Result<Vec<NotificationRow>> {
         let rows = sqlx::query!(
             r#"
-            SELECT id, kind, title, body, created_at, read_at
+            SELECT id, kind, title, body, created_at, read_at, link
             FROM notifications.notifications
             WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)
             ORDER BY id DESC
@@ -79,6 +82,7 @@ impl PgNotifications {
                     body: r.body,
                     created_at: r.created_at,
                     read_at: r.read_at,
+                    link: r.link,
                 })
             })
             .collect()
@@ -292,6 +296,40 @@ impl NotifyConsumer {
                 let thread = self.community.thread_title(e.thread_id).await?;
                 (e.thread_author_id, Message::ForumReply { replier, thread })
             }
+            AssignmentCreated::TYPE => {
+                let e: AssignmentCreated = event.decode()?;
+                (
+                    e.user_id,
+                    Message::ClassAssignment {
+                        class_id: e.class_id,
+                        class: e.class_name,
+                        title: e.title,
+                        due_at: e.due_at,
+                    },
+                )
+            }
+            AnnouncementPosted::TYPE => {
+                let e: AnnouncementPosted = event.decode()?;
+                (
+                    e.user_id,
+                    Message::ClassAnnouncement {
+                        class_id: e.class_id,
+                        class: e.class_name,
+                    },
+                )
+            }
+            DeadlineSoon::TYPE => {
+                let e: DeadlineSoon = event.decode()?;
+                (
+                    e.user_id,
+                    Message::ClassDeadline {
+                        class_id: e.class_id,
+                        class: e.class_name,
+                        title: e.title,
+                        due_at: e.due_at,
+                    },
+                )
+            }
             _ => return Ok(None),
         };
         Ok(Some(out))
@@ -306,6 +344,7 @@ impl NotifyConsumer {
         let profile = self.accounts.profile(user).await?;
         let kind = message.kind();
         let text = message.text();
+        let link = message.link();
 
         let mut tx = self.db.pool.begin().await?;
         if !claim(&mut tx, SCHEMA, self.name(), event.id).await? {
@@ -313,8 +352,8 @@ impl NotifyConsumer {
         }
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO notifications.notifications (id, user_id, kind, title, body, source_event_id)
-            VALUES ($1, $2, $3, $4, $5, $6)
+            INSERT INTO notifications.notifications (id, user_id, kind, title, body, source_event_id, link)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
             ON CONFLICT (source_event_id, user_id) DO NOTHING
             RETURNING id
             "#,
@@ -323,7 +362,8 @@ impl NotifyConsumer {
             kind.as_str(),
             text.title,
             text.body,
-            event.id
+            event.id,
+            link
         )
         .fetch_optional(&mut *tx)
         .await?;
@@ -367,6 +407,9 @@ impl EventHandler for NotifyConsumer {
             PaymentSucceeded::TYPE,
             PaymentRefunded::TYPE,
             ThreadReplied::TYPE,
+            AssignmentCreated::TYPE,
+            AnnouncementPosted::TYPE,
+            DeadlineSoon::TYPE,
         ]
     }
 
