@@ -1,0 +1,28 @@
+# Solutions of lab sec-rbac-deployer, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: a Role for deployments, imperatively
+    run: |
+      kubectl -n apps create role deployer --verb=get,list,watch,create,update,patch --resource=deployments.apps
+      kubectl -n apps create rolebinding ci-deployer --role=deployer --serviceaccount=apps:ci
+  - name: a ClusterRole bound in apps by a RoleBinding
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: ClusterRole
+      metadata: {name: deployment-writer}
+      rules:
+        - apiGroups: [apps]
+          resources: [deployments, deployments/scale]
+          verbs: ["*"]
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata: {name: ci-deployment-writer, namespace: apps}
+      roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: deployment-writer}
+      subjects: [{kind: ServiceAccount, name: ci, namespace: apps}]
+      YAML
+wrong:
+  name: the built-in edit ClusterRole, bound in apps
+  run: |
+    kubectl -n apps create rolebinding ci-edit --clusterrole=edit --serviceaccount=apps:ci
+  fails: no-secrets

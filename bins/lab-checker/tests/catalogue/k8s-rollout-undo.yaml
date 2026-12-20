@@ -1,0 +1,20 @@
+# Solutions of lab k8s-rollout-undo, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: kubectl rollout undo
+    run: |
+      kubectl -n shop rollout undo deployment web
+      kubectl -n shop rollout status deployment web --timeout=180s
+  - name: the template of revision 1's ReplicaSet patched back in
+    run: |
+      rs=$(kubectl -n shop get rs -l app=web -o json \
+        | jq -r '.items[] | select(.metadata.annotations["deployment.kubernetes.io/revision"]=="1") | .metadata.name')
+      template=$(kubectl -n shop get rs "$rs" -o json \
+        | jq -c '.spec.template | del(.metadata.labels["pod-template-hash"])')
+      kubectl -n shop patch deployment web --type json \
+        -p "[{\"op\":\"replace\",\"path\":\"/spec/template\",\"value\":$template}]"
+      kubectl -n shop rollout status deployment web --timeout=180s
+wrong:
+  name: scaled to zero to stop the crashes
+  run: |
+    kubectl -n shop scale deployment web --replicas=0
+  fails: answers

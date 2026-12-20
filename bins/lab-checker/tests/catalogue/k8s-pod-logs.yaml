@@ -1,0 +1,21 @@
+# Solutions of lab k8s-pod-logs, for its end-to-end test only: never shown to learners. Each `run`
+# is a bash script that runs in the learner's shell as the learner; a line `ANSWER <check> <value>`
+# on its output is the learner's answer to that check.
+solutions:
+  - name: logs by the pod's name, kubectl label
+    run: |
+      code=$(kubectl -n post logs courier | sed -n 's/^yetkazish kodi: //p')
+      kubectl -n post label pod courier checked=yes
+      echo "ANSWER code $code"
+  - name: logs by label selector, a merge patch
+    run: |
+      code=$(kubectl logs -n post -l app=courier --tail=-1 | grep -o 'PK-[A-Z0-9]*')
+      kubectl patch pod courier -n post --type merge -p '{"metadata":{"labels":{"checked":"yes"}}}'
+      echo "ANSWER code $code"
+wrong:
+  name: the label's value is true, not yes
+  run: |
+    code=$(kubectl -n post logs courier | sed -n 's/^yetkazish kodi: //p')
+    kubectl -n post label pod courier checked=true
+    echo "ANSWER code $code"
+  fails: labelled

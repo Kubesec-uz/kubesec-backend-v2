@@ -1,0 +1,135 @@
+# Track 7, medium. shop already denies all ingress. The learner lets the frontend pods, and only
+# them, reach the api pods on their port. Graded by the platform from probe pods with the labels of
+# the frontend and of an intruder pod: the API answers the one and not the other, and the
+# default-deny stays. End-to-end test: bins/lab-checker/tests/catalogue/sec-netpol-allow-frontend.yaml.
+id: sec-netpol-allow-frontend
+version: 1
+title: "NetworkPolicy: faqat frontend'dan"
+description: "shop namespace'ida default-deny NetworkPolicy'si bor, shuning uchun frontend api'ga ulana olmayapti. api podlariga faqat frontend podlaridan (app=frontend) 8080-portga kirishga ruxsat bering. default-deny qolsin."
+kind: k8s
+category: Tarmoq
+catalogue:
+  track: k8s-security
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [networkpolicy]
+  prerequisites: [netpol-default-deny]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: networking.k8s.io/v1
+        kind: NetworkPolicy
+        metadata:
+          name: default-deny
+          namespace: shop
+        spec:
+          podSelector: {}
+          policyTypes: [Ingress]
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: api
+          namespace: shop
+          labels: { app: api }
+        spec:
+          containers:
+            - name: api
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sh", "-c", "mkdir -p /tmp/www && echo api > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+              ports:
+                - { name: http, containerPort: 8080 }
+              resources:
+                requests: { cpu: 20m, memory: 16Mi }
+                limits: { cpu: 100m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: api
+          namespace: shop
+        spec:
+          selector: { app: api }
+          ports:
+            - { port: 80, targetPort: http }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: frontend
+          namespace: shop
+          labels: { app: frontend }
+        spec:
+          containers:
+            - name: frontend
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: intruder
+          namespace: shop
+          labels: { app: intruder }
+        spec:
+          containers:
+            - name: intruder
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "frontend podlari api Service'i orqali api'ga ulana olsin."
+    checks: [frontend-allowed]
+  - id: t2
+    text: "Boshqa podlar (masalan, intruder) api'ga ulana olmasin, default-deny o'z joyida qolsin."
+    checks: [intruder-blocked, deny-kept]
+checks:
+  - id: frontend-allowed
+    type: behaviour_probe
+    title: "frontend api'ga ulanadi"
+    fail_message: "frontend podidan api'ga ulanib bo'lmadi."
+    action: connect
+    from: shop/frontend
+    target: "api.shop.svc.cluster.local:80"
+    expect: allowed
+    points: 40
+  - id: intruder-blocked
+    type: behaviour_probe
+    title: "intruder api'ga ulana olmaydi"
+    fail_message: "intruder podi ham api'ga ulana oladi: ruxsat faqat frontend uchun bo'lsin."
+    action: connect
+    from: shop/intruder
+    target: "api.shop.svc.cluster.local:80"
+    expect: denied
+    points: 40
+  - id: deny-kept
+    type: k8s_resource
+    title: "default-deny o'z joyida"
+    fail_message: "shop'dagi default-deny NetworkPolicy'si o'chirilgan yoki o'zgartirilgan."
+    api_version: networking.k8s.io/v1
+    kind: NetworkPolicy
+    namespace: shop
+    name: default-deny
+    expect:
+      fields:
+        - { path: "$.spec.podSelector", equals: {} }
+        - { path: "$.spec.policyTypes[*]", equals: "Ingress" }
+    points: 20
+hints:
+  - "NetworkPolicy'lar qo'shiladi: bitta podga bir nechta siyosat ta'sir qilsa, ruxsatlar birlashadi."
+  - "podSelector qaysi podlarni himoya qilishini, ingress.from esa kimga ruxsat berilishini aytadi."
+pass_points: 100

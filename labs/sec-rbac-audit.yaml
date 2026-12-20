@@ -1,0 +1,146 @@
+# Track 7, hard. Of several ServiceAccounts, one (seeded per session) can read Secrets in every
+# namespace through a ClusterRoleBinding whose name gives nothing away. The learner finds it, names
+# it, and takes the right away without breaking the others' legitimate access. Graded by the
+# platform: the seeded answer, and the API server's own authorizer as each ServiceAccount
+# (`kubectl auth can-i`). Deleting the ServiceAccount is not enough: the binding stays and a new
+# account of the same name gets the right back. End-to-end test:
+# bins/lab-checker/tests/catalogue/sec-rbac-audit.yaml.
+id: sec-rbac-audit
+version: 1
+title: "RBAC auditi: ortiqcha huquqni toping"
+description: "Klasterdagi ServiceAccount'lardan biri barcha namespace'lardagi Secret'larni o'qiy oladi. Uni toping, nomini javob sifatida yuboring va bu huquqni olib tashlang. Boshqa ServiceAccount'larning ishiga kerakli huquqlarini buzmang."
+kind: k8s
+category: Xavfsizlik
+catalogue:
+  track: k8s-security
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [rbac, audit]
+  prerequisites: [sec-rbac-deployer]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  culprit: "agent-{hex:4}"
+  other: "agent-{hex:4}x"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: tools
+        ---
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: {culprit}
+          namespace: tools
+        ---
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: {other}
+          namespace: tools
+        ---
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: backup
+          namespace: tools
+        ---
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: ClusterRole
+        metadata:
+          name: metrics-reader
+        rules:
+          - apiGroups: [""]
+            resources: [pods, nodes, secrets]
+            verbs: [get, list, watch]
+        ---
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: ClusterRoleBinding
+        metadata:
+          name: metrics-reader-binding
+        roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: metrics-reader }
+        subjects:
+          - { kind: ServiceAccount, name: {culprit}, namespace: tools }
+        ---
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: ClusterRoleBinding
+        metadata:
+          name: tools-view
+        roleRef: { apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view }
+        subjects:
+          - { kind: ServiceAccount, name: {other}, namespace: tools }
+        ---
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: Role
+        metadata:
+          name: backup-config
+          namespace: tools
+        rules:
+          - apiGroups: [""]
+            resources: [configmaps]
+            verbs: [get, list]
+        ---
+        apiVersion: rbac.authorization.k8s.io/v1
+        kind: RoleBinding
+        metadata:
+          name: backup-config
+          namespace: tools
+        roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: backup-config }
+        subjects:
+          - { kind: ServiceAccount, name: backup, namespace: tools }
+tasks:
+  - id: t1
+    text: "Barcha Secret'larni o'qiy oladigan ServiceAccount nomini yuboring."
+    checks: [culprit]
+  - id: t2
+    text: "Uning Secret'larni o'qish huquqini olib tashlang, podlarni ko'rish huquqi esa qolsin."
+    checks: [revoked, pods-kept]
+  - id: t3
+    text: "Boshqa ServiceAccount'larning huquqlari o'zgarmasin."
+    checks: [others-kept]
+checks:
+  - id: culprit
+    type: answer
+    title: "Ortiqcha huquqli ServiceAccount topildi"
+    fail_message: "Bu ServiceAccount emas: barcha Secret'larni o'qiy oladiganini qidiring."
+    prompt: "ServiceAccount nomi"
+    expect: "{culprit}"
+    points: 30
+  - id: revoked
+    type: behaviour_probe
+    title: "Secret'larni o'qish huquqi olib tashlandi"
+    fail_message: "Bu ServiceAccount hali ham Secret'larni o'qiy oladi."
+    action: access
+    subject: "system:serviceaccount:tools:{culprit}"
+    target: "list secrets"
+    namespace: kube-system
+    expect: denied
+    points: 30
+  - id: pods-kept
+    type: behaviour_probe
+    title: "Podlarni ko'rish huquqi qoldi"
+    fail_message: "Bu ServiceAccount endi podlarni ko'ra olmaydi: faqat Secret huquqini olib tashlash kerak edi."
+    action: access
+    subject: "system:serviceaccount:tools:{culprit}"
+    target: "list pods"
+    namespace: default
+    expect: allowed
+    points: 20
+  - id: others-kept
+    type: behaviour_probe
+    title: "Boshqalarning huquqlari joyida"
+    fail_message: "Boshqa ServiceAccount'ning kerakli huquqi buzildi."
+    action: access
+    subject: "system:serviceaccount:tools:{other}"
+    target: "list pods"
+    namespace: default
+    expect: allowed
+    points: 20
+hints:
+  - "kubectl auth can-i --list --as=system:serviceaccount:<namespace>:<nomi> har bir hisobning huquqlarini ko'rsatadi."
+  - "ServiceAccount'ni o'chirish yetmaydi: binding qoladi va shu nomli yangi hisob huquqni qayta oladi."
+pass_points: 100

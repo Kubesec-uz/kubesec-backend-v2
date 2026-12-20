@@ -1,0 +1,16 @@
+# Solutions of lab pss-fix-privileged, for its end-to-end test only: never shown to learners.
+# The same as the frontend's real-stack test (kubesec-frontend e2e/stack/labs-real.spec.ts).
+solutions:
+  - name: the securityContext taken out
+    run: |
+      grep -v -e securityContext -e privileged privileged-pod.yaml | kubectl apply -f -
+      kubectl -n team-a wait pod/debug --for=condition=Ready --timeout=180s
+  - name: privileged set to false
+    run: |
+      sed 's/privileged: true/privileged: false/' privileged-pod.yaml | kubectl apply -f -
+      kubectl -n team-a wait pod/debug --for=condition=Ready --timeout=180s
+wrong:
+  name: the manifest as given (refused, so no debug pod)
+  run: |
+    kubectl apply -f privileged-pod.yaml || true
+  fails: debug-running

@@ -1,0 +1,28 @@
+# Solutions of lab k8s-cronjob-schedule, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: one strategic merge patch
+    run: |
+      kubectl -n ops patch cronjob report -p '{"spec":{"schedule":"* * * * *","suspend":false,
+        "jobTemplate":{"spec":{"template":{"spec":{"containers":[{"name":"report","image":"busybox:1.37"}]}}}}}}'
+      for i in $(seq 1 36); do
+        kubectl -n ops get cronjob report -o jsonpath='{.status.lastSuccessfulTime}' | grep -q . && exit 0
+        sleep 5
+      done
+      exit 1
+  - name: kubectl set image, then a JSON patch
+    run: |
+      kubectl -n ops set image cronjob/report report=busybox:1.37
+      kubectl -n ops patch cronjob report --type json -p '[
+        {"op":"replace","path":"/spec/schedule","value":"*/1 * * * *"},
+        {"op":"replace","path":"/spec/suspend","value":false}]'
+      for i in $(seq 1 36); do
+        kubectl -n ops get cronjob report -o jsonpath='{.status.lastSuccessfulTime}' | grep -q . && exit 0
+        sleep 5
+      done
+      exit 1
+wrong:
+  name: scheduled and resumed, the image left broken
+  run: |
+    kubectl -n ops patch cronjob report -p '{"spec":{"schedule":"* * * * *","suspend":false}}'
+    sleep 80
+  fails: succeeded

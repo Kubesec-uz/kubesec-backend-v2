@@ -1,0 +1,24 @@
+# Solutions of lab k8s-service-expose, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: kubectl expose
+    run: |
+      kubectl -n shop expose deployment api --name api --port 80 --target-port 8080
+  - name: a Service manifest with a named target port
+    run: |
+      kubectl -n shop patch deployment api --type json \
+        -p '[{"op":"add","path":"/spec/template/spec/containers/0/ports/0/name","value":"http"}]'
+      kubectl -n shop rollout status deployment api --timeout=180s
+      kubectl apply -f - <<'YAML'
+      apiVersion: v1
+      kind: Service
+      metadata: { name: api, namespace: shop }
+      spec:
+        selector: { app: api }
+        ports:
+          - { port: 80, targetPort: http }
+      YAML
+wrong:
+  name: the target port is 80
+  run: |
+    kubectl -n shop expose deployment api --name api --port 80 --target-port 80
+  fails: reachable

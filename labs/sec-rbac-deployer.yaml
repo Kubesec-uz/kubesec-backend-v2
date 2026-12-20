@@ -1,0 +1,94 @@
+# Track 7, medium. The ci ServiceAccount of apps deploys: it must create and update Deployments in
+# apps, and must not read Secrets or act outside apps. Graded with the API server's own authorizer
+# (`kubectl auth can-i` as the ServiceAccount), so any correct set of RBAC objects passes. End-to-end
+# test: bins/lab-checker/tests/catalogue/sec-rbac-deployer.yaml.
+id: sec-rbac-deployer
+version: 1
+title: "RBAC: CI uchun eng kam huquq"
+description: "apps namespace'idagi ci ServiceAccount'i CI tizimi nomidan ishlaydi: u apps'da Deploymentlarni yaratishi, ko'rishi va yangilashi kerak. Unga Secret'larni o'qish va apps'dan tashqarida ishlash huquqini bermang."
+kind: k8s
+category: Xavfsizlik
+catalogue:
+  track: k8s-security
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [rbac, least-privilege]
+  prerequisites: [sec-rbac-read-pods]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: apps
+        ---
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: ci
+          namespace: apps
+tasks:
+  - id: t1
+    text: "ci apps namespace'ida Deploymentlarni yarata, ko'ra va yangilay olsin."
+    checks: [creates, updates, lists]
+  - id: t2
+    text: "ci Secret'larni o'qiy olmasin va apps'dan tashqarida Deployment yarata olmasin."
+    checks: [no-secrets, only-apps]
+checks:
+  - id: creates
+    type: behaviour_probe
+    title: "ci Deployment yarata oladi"
+    fail_message: "ci apps'da Deployment yarata olmayapti."
+    action: access
+    subject: "system:serviceaccount:apps:ci"
+    target: "create deployments.apps"
+    namespace: apps
+    expect: allowed
+    points: 20
+  - id: updates
+    type: behaviour_probe
+    title: "ci Deploymentni yangilay oladi"
+    fail_message: "ci apps'dagi Deploymentni yangilay (patch) olmayapti."
+    action: access
+    subject: "system:serviceaccount:apps:ci"
+    target: "patch deployments.apps"
+    namespace: apps
+    expect: allowed
+    points: 20
+  - id: lists
+    type: behaviour_probe
+    title: "ci Deploymentlar ro'yxatini ko'radi"
+    fail_message: "ci apps'dagi Deploymentlar ro'yxatini ko'ra olmayapti."
+    action: access
+    subject: "system:serviceaccount:apps:ci"
+    target: "list deployments.apps"
+    namespace: apps
+    expect: allowed
+    points: 10
+  - id: no-secrets
+    type: behaviour_probe
+    title: "ci Secret'larni o'qiy olmaydi"
+    fail_message: "ci apps'dagi Secret'larni o'qiy oladi: bu huquq ortiqcha."
+    action: access
+    subject: "system:serviceaccount:apps:ci"
+    target: "get secrets"
+    namespace: apps
+    expect: denied
+    points: 30
+  - id: only-apps
+    type: behaviour_probe
+    title: "ci faqat apps'da ishlaydi"
+    fail_message: "ci apps'dan tashqarida ham Deployment yarata oladi."
+    action: access
+    subject: "system:serviceaccount:apps:ci"
+    target: "create deployments.apps"
+    namespace: default
+    expect: denied
+    points: 20
+hints:
+  - "Tayyor edit ClusterRole'i Secret'larni ham o'qishga ruxsat beradi."
+  - "Deploymentlar apps API guruhida: Role qoidasida apiGroups: [\"apps\"] bo'lishi kerak."
+pass_points: 100

@@ -3099,3 +3099,57 @@ session's limits bounded; the allowance only counts the platform's own pods corr
 — Reverse: drop `PROBE_START` and set the allowance back; then keep probe pods per `from` across a
 run instead (one start per run), or give them explicit small resources in a full container
 override.
+
+### D-181
+DECISION (2026-12-21, step 14 part 2) — The lab catalogue lives in `labs/`, one file per lab, and
+each lab states its place and its readiness in a `catalogue` block.
+- `catalogue`: `track` (ten tracks; the track fixes the environment kind: `k8s-basics`,
+  `k8s-security` and `opentofu` run in `k8s`, the other seven in `linux`), `difficulty`
+  (`easy`, `medium`, `hard`), `estimated_minutes`, `tags`, `prerequisites` (lab ids), and `status`:
+  `ready` or `draft` with a `draft_reason`. The schema states the fields and that a draft has a
+  reason and a ready lab none; the validator states that the track fits the kind, that a lab is not
+  its own prerequisite, and that a playground is no catalogue lab.
+- Every `labs/*.yaml` is a seed lab: a build script embeds them all (`SEED_LABS`), sorted by file
+  name, and `crates/labs/tests/catalogue.rs` checks that each has a `catalogue` block, that its
+  prerequisites exist, and that a `ready` lab has an end-to-end spec
+  (`bins/lab-checker/tests/catalogue/<id>.yaml`: two solutions and one wrong, with the check the
+  wrong one fails).
+- `ready` means that spec passed on the real lab host (`make test-labs-catalogue`): each run a fresh
+  session, set up by the orchestrator's own code, the learner's script in the learner's shell as
+  the learner, graded by the checker's own code; both solutions pass, the wrong one stays below
+  `pass_points` and its check fails with the template's own message. Solutions live only in the
+  specs.
+- Publishing is unchanged (D-127): production imports every seed lab as `draft` and an
+  administrator publishes; only the dev stack's `KUBESEC_DEV_AUTOPUBLISH_LABS` publishes, and it
+  still publishes every seed lab, ready or not, because the fake-driver tests and the dev stack use
+  the linux seed lab, which is a draft on this host (D-176). The catalogue's `status` is the
+  author's record of the end-to-end test, kept honest by the test above.
+- The three step-13 seed labs got their block and a new version each (a changed template is a new
+  version), and their images are now pinned by digest. So is the checker's default probe image
+  in vcluster sessions (`busybox:1.37` through the registry mirror, `PROBE_IMAGE` in
+  `crates/lab-drivers/src/vcluster/mod.rs`): a tag the mirror re-pulls could change what grades.
+
+— Why: authors add a lab by adding a file, and nobody can mark a lab ready without a spec that
+proves it; the kind of a track never varies, so a mismatch is an authoring error. Publishing stays
+a human decision in production.
+— Reverse: drop the `catalogue` block (optional in the schema, so templates without it stay
+valid), and list the seed labs by hand again in `adapters/templates.rs`.
+
+### D-182
+DECISION (2026-12-21, step 14 part 2) — An `access` behaviour probe grades RBAC by asking the API
+server: `kubectl auth can-i <verb> <resource> [-n <namespace>] --as=<subject> --quiet` with the
+checker's credentials (cluster-admin of the session's virtual cluster, which may impersonate).
+Exit 0 is allowed, 1 denied, anything else the checker's own problem (`error`).
+- Fields: `target` (a verb and a resource, as `can-i` takes them: `list pods`,
+  `get secrets/db-password`, `create deployments.apps`), `subject`
+  (`system:serviceaccount:<ns>:<name>` or a user), `namespace` (cluster scope without it). `k8s`
+  labs only.
+- RBAC labs grade the authorizer's answer, never the Role and binding objects: a Role, a
+  ClusterRole bound by a RoleBinding, or an aggregated role all pass when the access is right.
+  ([kubectl auth can-i](https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/):
+  "Check whether an action is allowed", with `--as` and `--quiet`, "just return the exit code".)
+
+— Why: "grade the result, never the commands". The authorizer's decision is the result an RBAC
+task asks for, and it cannot be faked from the learner's shell.
+— Reverse: grade RBAC objects with `policy` checks (Rego over Roles and bindings), which must then
+know every way to grant the same access.

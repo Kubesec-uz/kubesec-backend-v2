@@ -1,0 +1,28 @@
+# Solutions of lab k8s-resource-quota, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: resources on the Deployment
+    run: |
+      kubectl -n team set resources deployment worker \
+        --limits=cpu=200m,memory=64Mi --requests=cpu=50m,memory=32Mi
+      kubectl -n team rollout status deployment worker --timeout=180s
+  - name: a LimitRange with defaults, then a restart
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: v1
+      kind: LimitRange
+      metadata: {name: defaults, namespace: team}
+      spec:
+        limits:
+          - type: Container
+            default: {cpu: 200m, memory: 64Mi}
+            defaultRequest: {cpu: 50m, memory: 32Mi}
+      YAML
+      kubectl -n team rollout restart deployment worker
+      kubectl -n team rollout status deployment worker --timeout=180s
+wrong:
+  name: the quota deleted
+  run: |
+    kubectl -n team delete resourcequota team-quota
+    kubectl -n team rollout restart deployment worker
+    kubectl -n team rollout status deployment worker --timeout=180s
+  fails: quota-kept

@@ -1,0 +1,90 @@
+# Track 6, hard. The report CronJob of ops has never run: it is suspended, its schedule names a day
+# that never comes, and its image tag does not exist. The learner makes it run every minute and
+# succeed. Graded by the platform: the CronJob's own status (a successful run, recorded by the
+# CronJob controller) and its spec. End-to-end test:
+# bins/lab-checker/tests/catalogue/k8s-cronjob-schedule.yaml.
+id: k8s-cronjob-schedule
+version: 1
+title: "Hech qachon ishlamagan CronJob"
+description: "ops namespace'idagi report CronJob'i hech qachon muvaffaqiyatli ishlamagan. Uni har daqiqada ishga tushadigan qiling va ishlari muvaffaqiyatli tugasin. CronJob'ni o'chirib, boshqa nom bilan yaratmang."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [cronjobs, jobs, troubleshooting]
+  prerequisites: [k8s-pod-logs]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  token: "RPT-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ops
+        ---
+        apiVersion: batch/v1
+        kind: CronJob
+        metadata:
+          name: report
+          namespace: ops
+        spec:
+          schedule: "0 0 30 2 *"
+          suspend: true
+          successfulJobsHistoryLimit: 3
+          failedJobsHistoryLimit: 1
+          jobTemplate:
+            spec:
+              backoffLimit: 1
+              template:
+                spec:
+                  restartPolicy: Never
+                  containers:
+                    - name: report
+                      image: {registry}/library/busybox:1.37-reports
+                      command: ["sh", "-c", "echo hisobot {token} tayyor"]
+                      resources:
+                        requests: { cpu: 10m, memory: 16Mi }
+                        limits: { cpu: 50m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "report CronJob'i har daqiqada ishga tushsin."
+    checks: [schedule]
+  - id: t2
+    text: "report CronJob'ining kamida bitta ishi muvaffaqiyatli tugasin."
+    checks: [succeeded]
+checks:
+  - id: schedule
+    type: k8s_resource
+    title: "report har daqiqada ishlaydi"
+    fail_message: "report CronJob'i har daqiqada ishga tushadigan qilinmagan yoki to'xtatib qo'yilgan."
+    api_version: batch/v1
+    kind: CronJob
+    namespace: ops
+    name: report
+    expect:
+      fields:
+        - { path: "$.spec.schedule", matches: "^\\s*((\\*|\\*/1|0-59)\\s+\\*\\s+\\*\\s+\\*\\s+\\*|@every\\s+(1m|60s))\\s*$" }
+        - { path: "$.spec.suspend", equals: false }
+    points: 40
+  - id: succeeded
+    type: k8s_resource
+    title: "report muvaffaqiyatli ishlagan"
+    fail_message: "report CronJob'ining birorta ham ishi muvaffaqiyatli tugamagan."
+    api_version: batch/v1
+    kind: CronJob
+    namespace: ops
+    name: report
+    expect:
+      fields:
+        - { path: "$.status.lastSuccessfulTime", present: true }
+    points: 60
+hints:
+  - "CronJob'ning spec.suspend va spec.schedule maydonlariga qarang: 30-fevral bormi?"
+  - "Ish podi ishga tushmasa, kubectl describe pod nima deyotganini o'qing."
+pass_points: 100

@@ -1,0 +1,116 @@
+# Track 6, medium. The greeter Deployment reads GREETING from a ConfigMap that does not exist yet,
+# so its pods cannot start. The learner creates the ConfigMap from a file whose text is drawn per
+# session. Graded by the platform: the ConfigMap's data, and what the app answers through its
+# Service to a probe pod. End-to-end test: bins/lab-checker/tests/catalogue/k8s-configmap-env.yaml.
+id: k8s-configmap-env
+version: 1
+title: "ConfigMap orqali sozlang"
+description: "shop namespace'idagi greeter ilovasi ishga tushmayapti: u kutayotgan ConfigMap yo'q. ConfigMapni yarating va ilova ~/salom.txt dagi matnni qaytarsin."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [configmaps, env, troubleshooting]
+  prerequisites: [k8s-service-expose]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  greeting: "Salom-{rand:6}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: greeter
+          namespace: shop
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: greeter }
+          template:
+            metadata:
+              labels: { app: greeter }
+            spec:
+              containers:
+                - name: greeter
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sh", "-c", "mkdir -p /tmp/www && echo \"$GREETING\" > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+                  env:
+                    - name: GREETING
+                      valueFrom:
+                        configMapKeyRef: { name: greeter-config, key: greeting }
+                  ports:
+                    - containerPort: 8080
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: greeter
+          namespace: shop
+        spec:
+          selector: { app: greeter }
+          ports:
+            - { port: 80, targetPort: 8080 }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: shop
+          labels: { app: client }
+        spec:
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+  - write_file:
+      path: /home/student/salom.txt
+      content: "{greeting}"
+tasks:
+  - id: t1
+    text: "shop namespace'ida greeter-config nomli ConfigMap yarating: greeting kalitining qiymati ~/salom.txt dagi matn bo'lsin."
+    checks: [configmap]
+  - id: t2
+    text: "greeter ilovasi ishga tushsin va greeter Service'i orqali shu matnni qaytarsin."
+    checks: [answers]
+checks:
+  - id: configmap
+    type: k8s_resource
+    title: "greeter-config da greeting kaliti to'g'ri"
+    fail_message: "greeter-config ConfigMapida greeting kaliti yo'q yoki qiymati ~/salom.txt dagi matnga mos emas."
+    api_version: v1
+    kind: ConfigMap
+    namespace: shop
+    name: greeter-config
+    expect:
+      fields:
+        - { path: "$.data.greeting", matches: "^\\s*{greeting}\\s*$" }
+    points: 40
+  - id: answers
+    type: http
+    title: "greeter ilovasi matnni qaytaradi"
+    fail_message: "greeter Service'i orqali ilova kutilgan matnni qaytarmadi."
+    from: shop/client
+    url: "http://greeter.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{greeting}" }
+    points: 60
+hints:
+  - "kubectl describe pod greeter podi nega ishga tushmayotganini ko'rsatadi."
+  - "ConfigMap'ni literal qiymatdan ham, fayldan ham yaratish mumkin; kalit nomi muhim."
+  - "Pod qayta urinishlar orasida kutishi mumkin; ConfigMap paydo bo'lgach bir oz kuting."
+pass_points: 100

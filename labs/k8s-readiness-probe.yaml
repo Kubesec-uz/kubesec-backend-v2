@@ -1,0 +1,130 @@
+# Track 6, medium. The api Deployment's readiness probe asks a path the app does not serve, so no pod
+# is ever Ready and the Service has no endpoints. The learner fixes the probe and keeps one. Graded
+# by the platform: the Deployment's status, an HTTP request through the Service from a probe pod, and
+# a policy that every container still has a readiness probe. End-to-end test:
+# bins/lab-checker/tests/catalogue/k8s-readiness-probe.yaml.
+id: k8s-readiness-probe
+version: 1
+title: "Readiness probeni tuzating"
+description: "shop namespace'idagi api podlari ishlayapti, lekin hech qachon tayyor (Ready) bo'lmayapti va api Service'i javob bermayapti. Readiness probeni tuzating, uni olib tashlamang."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [probes, deployments, troubleshooting]
+  prerequisites: [k8s-service-expose]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  token: "OK-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: api
+          namespace: shop
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: { app: api }
+          template:
+            metadata:
+              labels: { app: api }
+            spec:
+              containers:
+                - name: api
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sh", "-c", "mkdir -p /tmp/www && echo {token} > /tmp/www/index.html && echo ok > /tmp/www/healthz && exec httpd -f -p 8080 -h /tmp/www"]
+                  ports:
+                    - { name: http, containerPort: 8080 }
+                  readinessProbe:
+                    httpGet: { path: /ready, port: 8080 }
+                    periodSeconds: 3
+                    failureThreshold: 2
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: api
+          namespace: shop
+        spec:
+          selector: { app: api }
+          ports:
+            - { port: 80, targetPort: http }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: shop
+          labels: { app: client }
+        spec:
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "api podlarining readiness probe'ini ilova haqiqatda javob beradigan tekshiruvga moslang: ikkala pod tayyor bo'lsin."
+    checks: [ready, probe-kept]
+  - id: t2
+    text: "api Service'i orqali ilova javob bersin."
+    checks: [answers]
+checks:
+  - id: ready
+    type: k8s_resource
+    title: "api ning ikkala podi tayyor"
+    fail_message: "api Deploymentida 2 ta tayyor pod yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: api
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 30
+  - id: probe-kept
+    type: policy
+    title: "Har bir api konteynerida readiness probe bor"
+    fail_message: "api Deploymentidagi konteynerlardan birida readiness probe yo'q."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: shop }
+    rego: |
+      package lab
+
+      deny contains msg if {
+        some deployment in input.objects
+        deployment.metadata.name == "api"
+        some container in deployment.spec.template.spec.containers
+        not container.readinessProbe
+        msg := container.name
+      }
+    points: 30
+  - id: answers
+    type: http
+    title: "api Service'i orqali javob keladi"
+    fail_message: "api Service'i orqali ilova javob bermadi."
+    from: shop/client
+    url: "http://api.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{token}" }
+    points: 40
+hints:
+  - "kubectl describe pod readiness probe nega muvaffaqiyatsiz bo'layotganini ko'rsatadi."
+  - "Ilova qaysi yo'llarga javob berishini konteyner ichida ko'rish mumkin."
+pass_points: 100

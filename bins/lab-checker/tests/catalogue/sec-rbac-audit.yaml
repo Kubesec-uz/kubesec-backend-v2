@@ -1,0 +1,28 @@
+# Solutions of lab sec-rbac-audit, for its end-to-end test only: never shown to learners.
+# Each script finds the account itself and prints it as `ANSWER culprit <name>`.
+solutions:
+  - name: found with auth can-i, secrets taken out of the ClusterRole
+    run: |
+      for sa in $(kubectl -n tools get serviceaccounts -o jsonpath='{.items[*].metadata.name}'); do
+        if kubectl auth can-i list secrets -n kube-system --as="system:serviceaccount:tools:$sa" >/dev/null; then
+          found=$sa
+        fi
+      done
+      echo "ANSWER culprit $found"
+      kubectl patch clusterrole metrics-reader --type json \
+        -p '[{"op":"replace","path":"/rules/0/resources","value":["pods","nodes"]}]'
+  - name: found in the bindings, the binding replaced by one to a narrower ClusterRole
+    run: |
+      found=$(kubectl get clusterrolebinding metrics-reader-binding -o jsonpath='{.subjects[0].name}')
+      echo "ANSWER culprit $found"
+      kubectl delete clusterrolebinding metrics-reader-binding
+      kubectl create clusterrole pod-node-reader --verb=get,list,watch --resource=pods,nodes
+      kubectl create clusterrolebinding pod-node-reader --clusterrole=pod-node-reader \
+        --serviceaccount="tools:$found"
+wrong:
+  name: the account deleted, its binding left
+  run: |
+    found=$(kubectl get clusterrolebinding metrics-reader-binding -o jsonpath='{.subjects[0].name}')
+    echo "ANSWER culprit $found"
+    kubectl -n tools delete serviceaccount "$found"
+  fails: revoked

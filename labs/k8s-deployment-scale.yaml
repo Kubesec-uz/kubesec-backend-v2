@@ -1,0 +1,82 @@
+# Track 6, easy. A Deployment runs one replica; the learner scales it to three and every replica
+# must be ready. Graded on the Deployment's spec and status in the API server. End-to-end test:
+# bins/lab-checker/tests/catalogue/k8s-deployment-scale.yaml.
+id: k8s-deployment-scale
+version: 1
+title: "Deploymentni kengaytiring"
+description: "shop namespace'idagi web Deployment bitta replika bilan ishlayapti. Uni uchta replikaga kengaytiring."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: easy
+  estimated_minutes: 10
+  tags: [deployments, replicas, scaling]
+  prerequisites: [k8s-pod-logs]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: web
+          namespace: shop
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: web }
+          template:
+            metadata:
+              labels: { app: web }
+            spec:
+              containers:
+                - name: web
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sh", "-c", "mkdir -p /tmp/www && echo shop > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+                  ports:
+                    - containerPort: 8080
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+  - wait: { target: deployment/web, namespace: shop, for: condition=Available, timeout_seconds: 180 }
+tasks:
+  - id: t1
+    text: "web Deploymentini 3 ta replikaga kengaytiring va uchala pod ham tayyor (Ready) bo'lsin."
+    checks: [desired, ready]
+checks:
+  - id: desired
+    type: k8s_resource
+    title: "web Deploymentida 3 ta replika so'ralgan"
+    fail_message: "web Deploymentida so'ralgan replikalar soni 3 emas."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: web
+    expect:
+      fields:
+        - { path: "$.spec.replicas", equals: 3 }
+    points: 40
+  - id: ready
+    type: k8s_resource
+    title: "Uchala replika tayyor"
+    fail_message: "web Deploymentida 3 ta tayyor replika yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: web
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 3 }
+    points: 60
+hints:
+  - "Replikalar soni Deployment'ning spec.replicas maydonida."
+  - "kubectl scale buyrug'i yoki manifestni tahrirlash — ikkalasi ham bo'ladi."
+pass_points: 100

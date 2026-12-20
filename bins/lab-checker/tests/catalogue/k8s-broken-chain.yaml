@@ -1,0 +1,25 @@
+# Solutions of lab k8s-broken-chain, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: patch the Service, add index.html to the ConfigMap, restart
+    run: |
+      kubectl -n shop patch service api --type merge \
+        -p '{"spec":{"selector":{"app":"api"},"ports":[{"port":80,"targetPort":"http"}]}}'
+      page=$(kubectl -n shop get configmap api-page -o jsonpath='{.data.index\.htm}')
+      kubectl -n shop patch configmap api-page --type merge \
+        -p "{\"data\":{\"index.html\":\"$page\"}}"
+      kubectl -n shop rollout restart deployment api
+      kubectl -n shop rollout status deployment api --timeout=180s
+  - name: a new Service from kubectl expose, the volume's item renamed
+    run: |
+      kubectl -n shop delete service api
+      kubectl -n shop expose deployment api --name api --port 80 --target-port 8080
+      kubectl -n shop patch deployment api --type json -p '[{"op":"add",
+        "path":"/spec/template/spec/volumes/0/configMap/items",
+        "value":[{"key":"index.htm","path":"index.html"}]}]'
+      kubectl -n shop rollout status deployment api --timeout=180s
+wrong:
+  name: the Service fixed, the page left as it is
+  run: |
+    kubectl -n shop patch service api --type merge \
+      -p '{"spec":{"selector":{"app":"api"},"ports":[{"port":80,"targetPort":8080}]}}'
+  fails: answers

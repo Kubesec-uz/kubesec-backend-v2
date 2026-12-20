@@ -8,11 +8,19 @@
 # answering on the network, checked from outside the machine (50). The unit's state, read in the
 # machine, only supports them (10): faked, it cannot make up for either.
 id: logs-find-crash
-version: 2
+version: 3
 title: "Xizmat nega qulagan?"
 description: "payment-api xizmati to'xtab qolgan. Sababini toping va xizmatni qayta ishga tushiring."
 kind: linux
 category: Linux
+catalogue:
+  track: observability
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [journald, systemd, logs]
+  prerequisites: []
+  status: draft
+  draft_reason: "linux labs cannot run on the step 14 lab host (a VirtualBox VM cannot run KubeVirt VMs, backend D-176); its e2e test passed with the podman driver only"
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 2 }
 seed:
   error_id: "ERR-{rand:5}"

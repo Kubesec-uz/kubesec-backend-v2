@@ -12,21 +12,8 @@ use crate::app::{
 };
 use crate::validate::{self, Validated};
 
-/// The seed labs, embedded in the binary: `(file name, YAML)`.
-pub const SEED_LABS: [(&str, &str); 3] = [
-    (
-        "logs-find-crash.yaml",
-        include_str!("../../../../labs/logs-find-crash.yaml"),
-    ),
-    (
-        "netpol-default-deny.yaml",
-        include_str!("../../../../labs/netpol-default-deny.yaml"),
-    ),
-    (
-        "pss-fix-privileged.yaml",
-        include_str!("../../../../labs/pss-fix-privileged.yaml"),
-    ),
-];
+// Every `labs/*.yaml`, by the build script (D-181).
+include!(concat!(env!("OUT_DIR"), "/seed_labs.rs"));
 
 /// Why a template change was refused (the admin routes map it to 404 or 409).
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -339,7 +326,7 @@ impl LabTemplates for PgLabTemplates {
 /// were inserted.
 pub async fn import_seed_labs(pool: &PgPool, publish: bool) -> anyhow::Result<u32> {
     let mut inserted = 0;
-    for (file, source) in SEED_LABS {
+    for &(file, source) in SEED_LABS {
         let valid = validate::validate(source).map_err(|errors| {
             anyhow::anyhow!("seed lab {file} is invalid: {}", errors[0].message)
         })?;

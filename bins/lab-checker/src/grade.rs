@@ -221,14 +221,20 @@ async fn decide(
             from,
             manifest,
             target,
+            subject,
+            namespace,
             expect,
             message_matches,
         } => {
             run.probe(
                 *action,
-                from.as_deref(),
-                manifest.as_deref(),
-                target.as_deref(),
+                Probe {
+                    from: from.as_deref(),
+                    manifest: manifest.as_deref(),
+                    target: target.as_deref(),
+                    subject: subject.as_deref(),
+                    namespace: namespace.as_deref(),
+                },
                 *expect,
                 message_matches.as_deref(),
             )
@@ -246,6 +252,16 @@ async fn decide(
 struct Runner<'a> {
     driver: &'a dyn EnvironmentDriver,
     ctx: &'a Context<'a>,
+}
+
+/// A behaviour probe's fields besides its action and outcome.
+#[derive(Debug, Clone, Copy)]
+struct Probe<'a> {
+    from: Option<&'a str>,
+    manifest: Option<&'a str>,
+    target: Option<&'a str>,
+    subject: Option<&'a str>,
+    namespace: Option<&'a str>,
 }
 
 fn argv(parts: &[&str]) -> Vec<String> {
@@ -735,12 +751,17 @@ impl Runner<'_> {
     async fn probe(
         &self,
         action: ProbeAction,
-        from: Option<&str>,
-        manifest: Option<&str>,
-        target: Option<&str>,
+        probe: Probe<'_>,
         expect: ProbeOutcome,
         message_matches: Option<&str>,
     ) -> Result<Verdict, Undecided> {
+        let Probe {
+            from,
+            manifest,
+            target,
+            subject,
+            namespace,
+        } = probe;
         let missing = || Undecided::Broken(format!("{action} probe without its field"));
         let allowed = match action {
             ProbeAction::Create => {
@@ -799,6 +820,11 @@ impl Runner<'_> {
                 .resolve(target.ok_or_else(missing)?, from)
                 .await?
                 .is_empty(),
+            ProbeAction::Access => {
+                let target = self.fill(target.ok_or_else(missing)?)?;
+                let subject = self.fill(subject.ok_or_else(missing)?)?;
+                self.can(&target, &subject, namespace).await?
+            }
         };
         let shown = target.unwrap_or_default();
         Ok(match (action, expect, allowed) {
@@ -821,7 +847,41 @@ impl Runner<'_> {
             (ProbeAction::Resolve, ProbeOutcome::Allowed, false) => {
                 Err(format!("{shown} nomi aniqlanmadi."))
             }
+            (ProbeAction::Access, ProbeOutcome::Denied, true) => Err(format!(
+                "{} hali ham `{shown}` amalini bajara oladi.",
+                subject.unwrap_or_default()
+            )),
+            (ProbeAction::Access, ProbeOutcome::Allowed, false) => Err(format!(
+                "{} `{shown}` amalini bajara olmayapti.",
+                subject.unwrap_or_default()
+            )),
         })
+    }
+
+    /// `kubectl auth can-i` as `subject`, with the checker's credentials (which may impersonate):
+    /// exit 0 is yes, 1 is no, anything else the checker's own problem (D-182).
+    async fn can(
+        &self,
+        target: &str,
+        subject: &str,
+        namespace: Option<&str>,
+    ) -> Result<bool, Undecided> {
+        let mut parts = vec!["kubectl".to_owned(), "auth".to_owned(), "can-i".to_owned()];
+        parts.extend(target.split_whitespace().map(str::to_owned));
+        if let Some(namespace) = namespace {
+            parts.extend(argv(&["-n", &self.fill(namespace)?]));
+        }
+        parts.push(format!("--as={subject}"));
+        parts.push("--quiet".to_owned());
+        let out = self.checker(parts).await?;
+        match out.exit_code {
+            0 => Ok(true),
+            1 => Ok(false),
+            code => Err(Undecided::Broken(format!(
+                "kubectl auth can-i {target} (exit {code}): {}",
+                text(&out.stderr).trim()
+            ))),
+        }
     }
 
     async fn script(

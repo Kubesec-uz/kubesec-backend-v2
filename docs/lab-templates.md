@@ -134,3 +134,83 @@ version they started on. A seed lab in `labs/` gets a new `version:` in its file
 content changes. core-api inserts that version as a draft at start (D-127). With
 `KUBESEC_DEV_AUTOPUBLISH_LABS=true`, it is published only when the template has no published
 version yet. In a database that already has one, publish the new version in the admin.
+
+## The catalogue: `labs/` and the `catalogue` block
+
+Every file in `labs/` is a lab of the catalogue and a seed lab: a build script embeds all of them
+(D-181). The file is named after the lab's `id`. Each one has a `catalogue` block:
+
+```yaml
+catalogue:
+  track: k8s-security        # one of the ten tracks, below
+  difficulty: medium         # easy, medium or hard
+  estimated_minutes: 20      # 5 to 240
+  tags: [rbac, least-privilege]
+  prerequisites: [sec-rbac-read-pods]   # ids of labs in labs/
+  status: draft              # ready or draft
+  draft_reason: "e2e test not yet run on the lab host"   # drafts only
+```
+
+| Track | `track` | Kind |
+| --- | --- | --- |
+| 1. Linux basics | `linux-basics` | `linux` |
+| 2. Bash scripting | `bash-scripting` | `linux` |
+| 3. Git | `git` | `linux` |
+| 4. Docker and Podman | `containers` | `linux` |
+| 5. Networking | `networking` | `linux` |
+| 6. Kubernetes basics | `k8s-basics` | `k8s` |
+| 7. Kubernetes security | `k8s-security` | `k8s` |
+| 8. Ansible | `ansible` | `linux` |
+| 9. OpenTofu | `opentofu` | `k8s` |
+| 10. Observability and troubleshooting | `observability` | `linux` |
+
+A lab is `ready` only when its end-to-end test passed on the real lab host. The test is a spec in
+`bins/lab-checker/tests/catalogue/<id>.yaml`, kept next to the checker and never shown to learners:
+
+```yaml
+solutions:          # two different ways; both must reach pass_points
+  - name: …
+    run: |          # bash, run in the learner's shell as the learner, from ~
+      …
+  - name: …
+    run: |
+      …
+wrong:              # one plausible mistake
+  name: …
+  run: |
+    …
+  fails: <check id> # must fail, with the template's own fail_message
+```
+
+A script may print `ANSWER <check id> <value>` lines; those are the learner's answers to `answer`
+checks. Run the specs with `make test-labs-catalogue LAB_KUBECONFIG=… LAB_SHELL_IMAGE=…`
+(`CATALOGUE=id,id` picks labs, `CATALOGUE_SESSIONS` sets how many sessions run at once). Stop any
+lab-orchestrator that uses the same host first: its reaper removes environments it does not hold.
+`cargo test -p labs --test catalogue` refuses a `ready` lab without a spec.
+
+Rules for every catalogue lab:
+
+- What the learner must find is seeded per session (`seed:`), so answers cannot be shared.
+- `pass_points` is reached only with checks the learner cannot fake: probes from probe pods,
+  `access` probes (the API server's authorizer, D-182), seeded answers, and objects the platform
+  reads with its own credentials. A file in the learner's shell is supporting evidence at most.
+- Grade the result, not the commands: write the task as an outcome, and make sure a second,
+  different solution passes (the spec's two solutions are there to prove it).
+- Images are pinned by digest. Labs pull through `{registry}`; the learner's shell is the track
+  image from `kubesec-deploy/lab-images/` (docs/lab-images.md there).
+
+### RBAC tasks: the `access` probe
+
+```yaml
+- id: no-secrets
+  type: behaviour_probe
+  action: access
+  subject: "system:serviceaccount:apps:ci"
+  target: "get secrets"          # a verb and a resource, as kubectl auth can-i takes them
+  namespace: apps                # cluster scope without it
+  expect: denied
+  points: 30
+```
+
+The checker asks the API server (`kubectl auth can-i … --as=<subject>`), so a Role, a ClusterRole
+bound in one namespace, or an aggregated role all pass when the access is right.

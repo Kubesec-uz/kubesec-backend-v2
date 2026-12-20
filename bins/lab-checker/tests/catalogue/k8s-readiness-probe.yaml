@@ -1,0 +1,18 @@
+# Solutions of lab k8s-readiness-probe, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: the probe's path set to /healthz
+    run: |
+      kubectl -n shop patch deployment api --type json \
+        -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/healthz"}]'
+      kubectl -n shop rollout status deployment api --timeout=180s
+  - name: a tcpSocket probe instead
+    run: |
+      kubectl -n shop patch deployment api --type strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"api","readinessProbe":{"httpGet":null,"tcpSocket":{"port":8080}}}]}}}}'
+      kubectl -n shop rollout status deployment api --timeout=180s
+wrong:
+  name: the probe removed
+  run: |
+    kubectl -n shop patch deployment api --type json \
+      -p '[{"op":"remove","path":"/spec/template/spec/containers/0/readinessProbe"}]'
+    kubectl -n shop rollout status deployment api --timeout=180s
+  fails: probe-kept

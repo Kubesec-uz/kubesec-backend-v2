@@ -1,0 +1,16 @@
+# Solutions of lab k8s-deployment-scale, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: kubectl scale
+    run: |
+      kubectl -n shop scale deployment web --replicas=3
+      kubectl -n shop rollout status deployment web --timeout=180s
+  - name: a merge patch of spec.replicas
+    run: |
+      kubectl -n shop patch deployment web --type merge -p '{"spec":{"replicas":3}}'
+      kubectl -n shop wait deployment web --for=jsonpath='{.status.readyReplicas}'=3 --timeout=180s
+wrong:
+  name: scaled to two
+  run: |
+    kubectl -n shop scale deployment web --replicas=2
+    kubectl -n shop rollout status deployment web --timeout=180s
+  fails: desired

@@ -170,6 +170,12 @@ fn short(message: &str) -> String {
 
 // --- YAML -----------------------------------------------------------------------------------------
 
+/// One YAML document as JSON, read by the same rules as a template (YAML 1.2, no duplicate keys):
+/// for other YAML files of `labs/`, such as the catalogue's end-to-end test specs.
+pub fn yaml(source: &str) -> Result<Value, Vec<TemplateError>> {
+    parse(source).map(|(json, _)| json)
+}
+
 /// The YAML as JSON, with the position of every node.
 fn parse(source: &str) -> Result<(Value, Positions), Vec<TemplateError>> {
     let documents = MarkedYaml::load_from_str(source).map_err(|error| {
@@ -316,7 +322,44 @@ fn rules(
     kinds(template, positions, errors);
     outside(template, positions, errors);
     resources(template, positions, errors);
+    catalogue(template, positions, errors);
     manifests(template, positions, errors)
+}
+
+/// The catalogue block's rules a schema cannot state (D-181): the track fixes the kind, a lab is
+/// not its own prerequisite, and a playground has no place in the catalogue. Whether the
+/// prerequisites exist is a property of `labs/` as a whole (`tests/catalogue.rs`).
+fn catalogue(template: &LabTemplate, positions: &Positions, errors: &mut Vec<TemplateError>) {
+    let Some(catalogue) = &template.catalogue else {
+        return;
+    };
+    if catalogue.track.kind() != template.kind {
+        errors.push(positions.error(
+            "/catalogue/track",
+            format!(
+                "track `{}` runs in `{}` environments, not `{}`",
+                catalogue.track,
+                catalogue.track.kind(),
+                template.kind
+            ),
+        ));
+    }
+    if let Some(i) = catalogue
+        .prerequisites
+        .iter()
+        .position(|id| *id == template.id)
+    {
+        errors.push(positions.error(
+            &format!("/catalogue/prerequisites/{i}"),
+            "a lab is not its own prerequisite",
+        ));
+    }
+    if template.playground {
+        errors.push(positions.error(
+            "/catalogue",
+            "a playground is not a catalogue lab: remove `catalogue` or `playground`",
+        ));
+    }
 }
 
 fn ids(template: &LabTemplate, positions: &Positions, errors: &mut Vec<TemplateError>) {
@@ -517,7 +560,7 @@ fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templat
         let only = match &check.spec {
             CheckSpec::K8sResource { .. } | CheckSpec::Policy { .. } => Some(EnvironmentKind::K8s),
             CheckSpec::BehaviourProbe {
-                action: ProbeAction::Create,
+                action: ProbeAction::Create | ProbeAction::Access,
                 ..
             } => Some(EnvironmentKind::K8s),
             CheckSpec::Service { .. } => Some(EnvironmentKind::Linux),
@@ -545,6 +588,19 @@ fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templat
             errors.push(positions.error(
                 &format!("/checks/{i}/target"),
                 "a connect probe's target is `host:port`",
+            ));
+        }
+        if let CheckSpec::BehaviourProbe {
+            action: ProbeAction::Access,
+            target: Some(target),
+            ..
+        } = &check.spec
+            && target.split_whitespace().count() != 2
+        {
+            errors.push(positions.error(
+                &format!("/checks/{i}/target"),
+                "an access probe's target is a verb and a resource, as `kubectl auth can-i` takes \
+                 them (`list pods`, `get secrets/db-password`)",
             ));
         }
         let from = match &check.spec {
@@ -772,6 +828,83 @@ mod tests {
 
     fn errors(source: &str) -> Vec<TemplateError> {
         validate(source).expect_err("invalid")
+    }
+
+    /// A valid `k8s` lab with one answer check, and `extra` before `tasks`.
+    fn k8s_lab(extra: &str) -> String {
+        format!(
+            "id: k-lab\nversion: 1\ntitle: K\nkind: k8s\n\
+             resources: {{ cpu: \"1\", memory: 1Gi, ttl_minutes: 30 }}\n{extra}\
+             tasks:\n  - {{ id: t1, text: x, checks: [a] }}\n\
+             checks:\n  - {{ id: a, type: answer, prompt: P, expect: x, points: 10 }}\n\
+             pass_points: 10\n"
+        )
+    }
+
+    #[test]
+    fn the_catalogue_block_is_checked() {
+        let ready = "catalogue:\n  track: k8s-basics\n  difficulty: easy\n  estimated_minutes: 10\n  \
+                     tags: [pods]\n  prerequisites: [other-lab]\n  status: ready\n";
+        let valid = validate(&k8s_lab(ready)).unwrap();
+        let catalogue = valid.template.catalogue.unwrap();
+        assert_eq!(catalogue.track, crate::template::Track::K8sBasics);
+        assert_eq!(catalogue.prerequisites, ["other-lab"]);
+
+        let messages = |source: &str| -> Vec<String> {
+            errors(source).into_iter().map(|e| e.message).collect()
+        };
+        // A draft says why; a ready lab has no reason.
+        let draft = ready.replace("status: ready", "status: draft");
+        assert!(!messages(&k8s_lab(&draft)).is_empty());
+        assert!(validate(&k8s_lab(&format!("{draft}  draft_reason: not tested\n"))).is_ok());
+        assert!(!messages(&k8s_lab(&format!("{ready}  draft_reason: x\n"))).is_empty());
+        // The track fixes the kind.
+        let found = messages(&k8s_lab(&ready.replace("k8s-basics", "linux-basics")));
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("runs in `linux` environments")),
+            "{found:?}"
+        );
+        // Not its own prerequisite.
+        let found = messages(&k8s_lab(&ready.replace("other-lab", "k-lab")));
+        assert!(
+            found.iter().any(|m| m.contains("its own prerequisite")),
+            "{found:?}"
+        );
+        // Unknown tracks and fields are refused by the schema.
+        assert!(!messages(&k8s_lab(&ready.replace("k8s-basics", "cooking"))).is_empty());
+        assert!(!messages(&k8s_lab(&format!("{ready}  colour: red\n"))).is_empty());
+    }
+
+    #[test]
+    fn an_access_probe_names_a_subject_and_a_verb_and_resource() {
+        let probe = |fields: &str| {
+            k8s_lab("").replace(
+                "  - { id: a, type: answer, prompt: P, expect: x, points: 10 }",
+                &format!("  - {{ id: a, type: behaviour_probe, action: access, expect: denied, points: 10, {fields} }}"),
+            )
+        };
+        assert!(
+            validate(&probe(
+                "target: list secrets, subject: \"system:serviceaccount:app:reader\", namespace: app"
+            ))
+            .is_ok()
+        );
+        assert!(
+            validate(&probe("target: list secrets")).is_err(),
+            "no subject"
+        );
+        let found = errors(&probe("target: secrets, subject: alice"));
+        assert!(
+            found
+                .iter()
+                .any(|e| e.message.contains("a verb and a resource")),
+            "{found:?}"
+        );
+        let linux =
+            probe("target: list secrets, subject: alice").replace("kind: k8s", "kind: linux");
+        assert!(validate(&linux).is_err(), "k8s only");
     }
 
     const BASE: &str = "id: x-lab\nversion: 1\ntitle: X\nkind: linux\n\

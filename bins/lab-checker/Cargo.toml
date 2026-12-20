@@ -42,3 +42,5 @@ async-trait.workspace = true
 # tests/real_kubevirt.rs: the seed lab's setup exactly as lab-orchestrator runs it.
 lab-orchestrator = { path = "../lab-orchestrator" }
 tokio = { workspace = true, features = ["process"] }
+# tests/catalogue_real.rs: the catalogue's end-to-end test specs.
+serde.workspace = true

@@ -1,0 +1,107 @@
+# Track 7, medium. secure enforces Pod Security "restricted", and the web Deployment's pods are
+# refused. The learner makes the pod spec meet the restricted profile (non-root, no privilege
+# escalation, all capabilities dropped, a seccomp profile) and keeps the namespace's enforcement.
+# Graded by the platform: the Deployment's status, the namespace's labels, and a probe that a
+# non-compliant pod is still refused there. End-to-end test:
+# bins/lab-checker/tests/catalogue/sec-pss-restricted.yaml.
+id: sec-pss-restricted
+version: 1
+title: "Pod Security: restricted profiliga moslash"
+description: "secure namespace'i Pod Security restricted rejimida, shuning uchun web Deploymentining podlari rad etilyapti. Deploymentni restricted talablariga moslang. Namespace sozlamasini o'zgartirmang."
+kind: k8s
+category: Xavfsizlik
+catalogue:
+  track: k8s-security
+  difficulty: medium
+  estimated_minutes: 25
+  tags: [pod-security, securitycontext]
+  prerequisites: [pss-fix-privileged]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: secure
+          labels:
+            pod-security.kubernetes.io/enforce: restricted
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: web
+          namespace: secure
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: web }
+          template:
+            metadata:
+              labels: { app: web }
+            spec:
+              containers:
+                - name: web
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sh", "-c", "mkdir -p /tmp/www && echo secure > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+                  ports:
+                    - { containerPort: 8080 }
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "web Deploymentining podi secure namespace'ida ishga tushsin."
+    checks: [ready]
+  - id: t2
+    text: "secure namespace'i restricted rejimida qolsin."
+    checks: [still-restricted, root-refused]
+checks:
+  - id: ready
+    type: k8s_resource
+    title: "web podi tayyor"
+    fail_message: "web Deploymentida tayyor pod yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: secure
+    name: web
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 1 }
+    points: 50
+  - id: still-restricted
+    type: k8s_resource
+    title: "secure restricted rejimida"
+    fail_message: "secure namespace'ining Pod Security rejimi o'zgartirilgan."
+    api_version: v1
+    kind: Namespace
+    name: secure
+    expect:
+      fields:
+        - { path: "$.metadata.labels['pod-security.kubernetes.io/enforce']", equals: "restricted" }
+    points: 20
+  - id: root-refused
+    type: behaviour_probe
+    title: "Talabga zid pod hali ham rad etiladi"
+    fail_message: "secure'da restricted talablariga zid pod yaratildi."
+    action: create
+    manifest: |
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: kubesec-probe-{session}
+        namespace: secure
+      spec:
+        containers:
+          - name: c
+            image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+            command: ["sleep", "1"]
+    expect: denied
+    message_matches: "violates PodSecurity"
+    points: 30
+hints:
+  - "kubectl -n secure describe replicaset xabari qaysi maydonlar yetishmayotganini aytadi."
+  - "restricted: runAsNonRoot, allowPrivilegeEscalation: false, capabilities.drop: [ALL], seccompProfile.type: RuntimeDefault."
+pass_points: 100

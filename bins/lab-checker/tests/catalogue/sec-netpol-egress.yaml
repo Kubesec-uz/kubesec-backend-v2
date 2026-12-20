@@ -1,0 +1,81 @@
+# Solutions of lab sec-netpol-egress, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: one egress policy for api, one ingress policy for db
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: api-egress, namespace: payments}
+      spec:
+        podSelector: {matchLabels: {app: api}}
+        policyTypes: [Egress]
+        egress:
+          - to: [{podSelector: {matchLabels: {app: db}}}]
+            ports: [{protocol: TCP, port: 5432}]
+          - to:
+              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+                podSelector: {matchLabels: {k8s-app: kube-dns}}
+            ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: db-ingress, namespace: payments}
+      spec:
+        podSelector: {matchLabels: {app: db}}
+        policyTypes: [Ingress]
+        ingress:
+          - from: [{podSelector: {matchLabels: {app: api}}}]
+            ports: [{protocol: TCP, port: 5432}]
+      YAML
+  - name: default-deny for the namespace, then the allowed paths
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: default-deny, namespace: payments}
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress, Egress]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: dns, namespace: payments}
+      spec:
+        podSelector: {}
+        policyTypes: [Egress]
+        egress:
+          - to: [{namespaceSelector: {}}]
+            ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: api-to-db, namespace: payments}
+      spec:
+        podSelector: {matchLabels: {app: api}}
+        policyTypes: [Egress]
+        egress: [{to: [{podSelector: {matchLabels: {app: db}}}], ports: [{port: 5432}]}]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: db-from-api, namespace: payments}
+      spec:
+        podSelector: {matchLabels: {app: db}}
+        policyTypes: [Ingress]
+        ingress: [{from: [{podSelector: {matchLabels: {app: api}}}], ports: [{port: 5432}]}]
+      YAML
+wrong:
+  name: api's egress locked, db left open
+  run: |
+    kubectl apply -f - <<'YAML'
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: api-egress, namespace: payments}
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      policyTypes: [Egress]
+      egress:
+        - to: [{podSelector: {matchLabels: {app: db}}}]
+          ports: [{protocol: TCP, port: 5432}]
+        - ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    YAML
+  fails: worker-no-db

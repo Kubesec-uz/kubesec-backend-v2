@@ -1,0 +1,92 @@
+# Solutions of lab k8s-statefulset-headless, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: one manifest, ConfigMap as a volume
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: v1
+      kind: Service
+      metadata: {name: db, namespace: data}
+      spec:
+        clusterIP: None
+        selector: {app: db}
+        ports: [{name: http, port: 8080}]
+      ---
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: {name: db, namespace: data}
+      spec:
+        serviceName: db
+        replicas: 2
+        selector: {matchLabels: {app: db}}
+        template:
+          metadata: {labels: {app: db}}
+          spec:
+            containers:
+              - name: db
+                image: busybox:1.37
+                command: [httpd, -f, -p, "8080", -h, /www]
+                ports: [{containerPort: 8080}]
+                volumeMounts: [{name: page, mountPath: /www}]
+            volumes: [{name: page, configMap: {name: db-page}}]
+      YAML
+      kubectl -n data rollout status statefulset db --timeout=240s
+  - name: create the Service imperatively, the page copied by an init container
+    run: |
+      kubectl -n data create service clusterip db --clusterip=None --tcp=8080:8080
+      kubectl apply -f - <<'YAML'
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: {name: db, namespace: data}
+      spec:
+        serviceName: db
+        replicas: 2
+        podManagementPolicy: Parallel
+        selector: {matchLabels: {app: db}}
+        template:
+          metadata: {labels: {app: db}}
+          spec:
+            initContainers:
+              - name: copy
+                image: busybox:1.37
+                command: [sh, -c, "cp /page/index.html /www/index.html"]
+                volumeMounts: [{name: page, mountPath: /page}, {name: www, mountPath: /www}]
+            containers:
+              - name: db
+                image: busybox:1.37
+                command: [httpd, -f, -p, "8080", -h, /www]
+                volumeMounts: [{name: www, mountPath: /www}]
+            volumes:
+              - {name: page, configMap: {name: db-page}}
+              - {name: www, emptyDir: {}}
+      YAML
+      kubectl -n data rollout status statefulset db --timeout=240s
+wrong:
+  name: a normal ClusterIP Service instead of a headless one
+  run: |
+    kubectl apply -f - <<'YAML'
+    apiVersion: v1
+    kind: Service
+    metadata: {name: db, namespace: data}
+    spec:
+      selector: {app: db}
+      ports: [{port: 8080}]
+    ---
+    apiVersion: apps/v1
+    kind: StatefulSet
+    metadata: {name: db, namespace: data}
+    spec:
+      serviceName: db
+      replicas: 2
+      selector: {matchLabels: {app: db}}
+      template:
+        metadata: {labels: {app: db}}
+        spec:
+          containers:
+            - name: db
+              image: busybox:1.37
+              command: [httpd, -f, -p, "8080", -h, /www]
+              volumeMounts: [{name: page, mountPath: /www}]
+          volumes: [{name: page, configMap: {name: db-page}}]
+    YAML
+    kubectl -n data rollout status statefulset db --timeout=240s
+  fails: headless

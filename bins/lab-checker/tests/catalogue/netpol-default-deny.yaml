@@ -1,0 +1,50 @@
+# Solutions of lab netpol-default-deny, for its end-to-end test only: never shown to learners.
+# The same as the frontend's real-stack test (kubesec-frontend e2e/stack/labs-real.spec.ts).
+solutions:
+  - name: default-deny, then DNS allowed to kube-dns
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: default-deny, namespace: team-a}
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress, Egress]
+      ---
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: allow-dns, namespace: team-a}
+      spec:
+        podSelector: {}
+        policyTypes: [Egress]
+        egress:
+          - to:
+              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+                podSelector: {matchLabels: {k8s-app: kube-dns}}
+            ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+      YAML
+  - name: one policy, egress only to port 53 anywhere in the cluster
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: deny-all-but-dns, namespace: team-a}
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress, Egress]
+        egress:
+          - to: [{namespaceSelector: {}}]
+            ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+      YAML
+wrong:
+  name: default-deny alone cuts DNS too
+  run: |
+    kubectl apply -f - <<'YAML'
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: default-deny, namespace: team-a}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress, Egress]
+    YAML
+  fails: dns-allowed

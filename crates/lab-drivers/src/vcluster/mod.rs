@@ -50,6 +50,10 @@ pub const RUNTIME_BACKOFF: Duration = Duration::from_secs(600);
 const SANDBOX_GRACE: Duration = Duration::from_secs(90);
 /// The RuntimeClass learner pods run under (lab-cluster, W3).
 const RUNTIME_CLASS: &str = "gvisor";
+/// Probe pods' image under the registry mirror, by its index digest (Docker Hub, 2026-12-21), so a
+/// moved tag cannot change what probes run (D-181).
+const PROBE_IMAGE: &str =
+    "library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
 /// How long applying the learner's objects inside the virtual cluster may take.
 const INNER_APPLY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The namespace annotation recording when the learner's objects were applied.
@@ -110,7 +114,7 @@ impl VclusterConfig {
             toolbox_image: var("KUBESEC_LABS_TOOLBOX_IMAGE").unwrap_or_else(|| shell_image.clone()),
             shell_image,
             probe_image: var("KUBESEC_LABS_PROBE_IMAGE")
-                .unwrap_or_else(|| format!("{registry}/library/busybox:1.37")),
+                .unwrap_or_else(|| format!("{registry}/{PROBE_IMAGE}")),
         })
     }
 
@@ -583,7 +587,7 @@ mod tests {
         assert_eq!(config.pool, "lab-pool-01");
         assert_eq!(config.shell_image, "10.0.0.1:5000/alpine/k8s:1.36.8");
         assert_eq!(config.toolbox_image, config.shell_image);
-        assert_eq!(config.probe_image, "10.0.0.1:5000/library/busybox:1.37");
+        assert_eq!(config.probe_image, format!("10.0.0.1:5000/{PROBE_IMAGE}"));
     }
 
     #[test]

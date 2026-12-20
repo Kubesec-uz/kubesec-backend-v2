@@ -1,0 +1,133 @@
+# Track 6, medium. The web Deployment's second revision crashes, and with the Recreate strategy the
+# working pods are gone. The learner brings back the working revision, which serves a token drawn
+# per session that only revision 1 knows. Graded by the platform: the Deployment's status and what
+# the Service answers a probe pod. End-to-end test:
+# bins/lab-checker/tests/catalogue/k8s-rollout-undo.yaml.
+id: k8s-rollout-undo
+version: 1
+title: "Muvaffaqiyatsiz yangilanishni qaytaring"
+description: "shop namespace'idagi web Deploymentining so'nggi yangilanishi buzilgan: podlar qayta-qayta qulayapti va sayt javob bermayapti. Ishlaydigan versiyani qaytaring."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [deployments, rollouts, troubleshooting]
+  prerequisites: [k8s-deployment-scale]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  token: "REV1-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: web
+          namespace: shop
+        spec:
+          replicas: 2
+          strategy: { type: Recreate }
+          selector:
+            matchLabels: { app: web }
+          template:
+            metadata:
+              labels: { app: web }
+            spec:
+              containers:
+                - name: web
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sh", "-c", "mkdir -p /tmp/www && echo {token} > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+                  ports:
+                    - containerPort: 8080
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: web
+          namespace: shop
+        spec:
+          selector: { app: web }
+          ports:
+            - { port: 80, targetPort: 8080 }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: shop
+          labels: { app: client }
+        spec:
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+  - wait: { target: deployment/web, namespace: shop, for: condition=Available, timeout_seconds: 180 }
+  - apply:
+      manifest: |
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: web
+          namespace: shop
+        spec:
+          replicas: 2
+          strategy: { type: Recreate }
+          selector:
+            matchLabels: { app: web }
+          template:
+            metadata:
+              labels: { app: web }
+            spec:
+              containers:
+                - name: web
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sh", "-c", "echo 'xato: /etc/web/config.yaml topilmadi' >&2; exit 1"]
+                  ports:
+                    - containerPort: 8080
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "web Deploymentini oxirgi ishlagan versiyasiga qaytaring: ikkala pod tayyor bo'lsin va web Service'i orqali sayt yana javob bersin."
+    checks: [ready, answers]
+checks:
+  - id: ready
+    type: k8s_resource
+    title: "web ning ikkala podi tayyor"
+    fail_message: "web Deploymentida 2 ta tayyor pod yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: web
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 40
+  - id: answers
+    type: http
+    title: "Sayt ishlagan versiya javobini qaytaradi"
+    fail_message: "web Service'i orqali ishlagan versiyaning javobi kelmadi."
+    from: shop/client
+    url: "http://web.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{token}" }
+    points: 60
+hints:
+  - "kubectl rollout history Deployment'ning avvalgi versiyalarini ko'rsatadi."
+  - "Har bir versiya o'z ReplicaSet'ida saqlanadi."
+pass_points: 100

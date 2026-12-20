@@ -48,6 +48,10 @@ pub struct LabTemplate {
     /// Filter group on `/play` ("Kubernetes", "Xavfsizlik", "Linux", …).
     #[serde(default)]
     pub category: Option<String>,
+    /// Where it sits in the lab catalogue (track, difficulty, time, tags, prerequisites) and whether
+    /// it is ready (D-181). Every lab in `labs/` has one; the admin editor's templates may omit it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catalogue: Option<Catalogue>,
     /// Who may start it and how fast it starts.
     #[serde(default)]
     pub access: Access,
@@ -74,6 +78,95 @@ pub struct LabTemplate {
     /// Points needed to pass; at most the sum of the checks' points. 0 for playgrounds.
     #[serde(default)]
     pub pass_points: u32,
+}
+
+platform::string_enum! {
+    /// The ten tracks of the lab catalogue (D-181). A track fixes the environment kind
+    /// ([`Track::kind`]).
+    pub enum Track {
+        /// Files, users, permissions, processes.
+        LinuxBasics = "linux-basics",
+        /// Bash scripts, graded with `script_test`.
+        BashScripting = "bash-scripting",
+        /// Branches, merge conflicts, history repair.
+        Git = "git",
+        /// Docker and Podman: images, Containerfiles, volumes, networks.
+        Containers = "containers",
+        /// DNS, nftables and firewalld, routing, curl.
+        Networking = "networking",
+        /// Kubernetes basics.
+        K8sBasics = "k8s-basics",
+        /// Kubernetes security: Pod Security, RBAC, NetworkPolicy, Secrets.
+        K8sSecurity = "k8s-security",
+        /// Ansible: inventory, playbooks, roles, idempotency.
+        Ansible = "ansible",
+        /// OpenTofu with offline providers, against the lab's own virtual cluster.
+        Opentofu = "opentofu",
+        /// journald, logs, systemd failures, Prometheus metrics.
+        Observability = "observability",
+    }
+}
+
+impl Track {
+    /// The environment kind every lab of the track runs in.
+    pub fn kind(self) -> EnvironmentKind {
+        match self {
+            Self::K8sBasics | Self::K8sSecurity | Self::Opentofu => EnvironmentKind::K8s,
+            Self::LinuxBasics
+            | Self::BashScripting
+            | Self::Git
+            | Self::Containers
+            | Self::Networking
+            | Self::Ansible
+            | Self::Observability => EnvironmentKind::Linux,
+        }
+    }
+}
+
+platform::string_enum! {
+    /// How hard a lab is, for ordering and filtering the catalogue.
+    pub enum Difficulty {
+        /// One idea, guided.
+        Easy = "easy",
+        /// Several steps or a diagnosis.
+        Medium = "medium",
+        /// Several faults or a design from scratch.
+        Hard = "hard",
+    }
+}
+
+platform::string_enum! {
+    /// Whether a catalogue lab may be offered (D-181).
+    pub enum CatalogueStatus {
+        /// Its end-to-end test (two solutions pass, a wrong one fails with its message) passed on
+        /// the real lab host.
+        Ready = "ready",
+        /// Not yet: `draft_reason` says why.
+        Draft = "draft",
+    }
+}
+
+/// A lab's place in the catalogue (D-181).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Catalogue {
+    /// The track.
+    pub track: Track,
+    /// Easy, medium or hard.
+    pub difficulty: Difficulty,
+    /// About how long a learner needs, in minutes.
+    pub estimated_minutes: u32,
+    /// Topic tags (lower-case slugs).
+    #[serde(default)]
+    pub tags: Vec<String>,
+    /// Ids of labs best done first.
+    #[serde(default)]
+    pub prerequisites: Vec<String>,
+    /// Ready or draft.
+    pub status: CatalogueStatus,
+    /// Why a draft is not ready; only for drafts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draft_reason: Option<String>,
 }
 
 /// Who may start a template.

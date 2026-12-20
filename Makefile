@@ -139,6 +139,20 @@ test-labs-capacity: ## How many labs the lab host runs at once before provisioni
 	KUBESEC_LABS_K8S_CAPACITY=99 KUBESEC_LABS_LINUX_CAPACITY=99 \
 	  $(CARGO) test -p lab-drivers --test capacity_real -- --ignored --nocapture --test-threads 1 $(CAPACITY_TEST)
 
+# The lab catalogue end to end (D-181): every lab with a spec in bins/lab-checker/tests/catalogue/,
+# solved two ways and once wrongly, each in a fresh session. CATALOGUE=id,id picks labs;
+# CATALOGUE_SESSIONS (default 3) sessions run at once; CATALOGUE_REPORT=<file> writes a TSV.
+# LAB_SHELL_IMAGE: the track image by digest (default: kubesec-deploy's lab-images/images.lock). Stop any
+# lab-orchestrator using the same host first: its reaper removes environments it does not hold.
+LAB_SHELL_IMAGE ?= $(shell awk '$$1 == "k8s" {print $$2}' ../kubesec-deploy/lab-images/images.lock 2>/dev/null)
+.PHONY: test-labs-catalogue
+test-labs-catalogue: ## The catalogue's labs end to end on the lab host (LAB_KUBECONFIG=... LAB_SHELL_IMAGE=...)
+	@test -n "$(LAB_KUBECONFIG)" || { echo "LAB_KUBECONFIG=<the lab host's admin kubeconfig> is required"; exit 2; }
+	@test -n "$(LAB_SHELL_IMAGE)" || { echo "LAB_SHELL_IMAGE=<the k8s track image by digest> is required"; exit 2; }
+	$(LAB_REMOTE_ENV) KUBESEC_LAB_KUBECONFIG=$(LAB_ADMIN_KUBECONFIG) KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	KUBESEC_LABS_SHELL_IMAGE=$(LAB_SHELL_IMAGE) KUBESEC_LABS_K8S_CAPACITY=99 \
+	  $(CARGO) test -p lab-checker --test catalogue_real -- --ignored --nocapture --test-threads 1
+
 .PHONY: test-clean
 test-clean: ## Remove the test containers and their volumes (after a plain `cargo test`)
 	-$(DOCKER) rm --force --volumes kubesec-test-postgres kubesec-test-redis

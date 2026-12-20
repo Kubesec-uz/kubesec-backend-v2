@@ -7,9 +7,10 @@ use serde_json::{Value, json};
 use crate::common::{audit_outcomes, setup};
 
 const TEMPLATES: &str = "/api/v1/admin/labs/templates";
-/// The seed lab as a new template: the file is its version 2 (D-168), and a new template starts at 1.
+/// The seed lab as a new template: the file is its version 3 (D-168, D-181), and a new template
+/// starts at 1.
 static LOGS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    include_str!("../../../../labs/logs-find-crash.yaml").replace("version: 2", "version: 1")
+    include_str!("../../../../labs/logs-find-crash.yaml").replace("version: 3", "version: 1")
 });
 
 fn source(yaml: &str) -> Option<Value> {
@@ -191,7 +192,8 @@ async fn versions_are_numbered_by_the_save_and_published_one_at_a_time() {
 async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development() {
     let ctx = setup().await;
     let pool = &ctx.db.pool;
-    assert_eq!(labs::import_seed_labs(pool, false).await.unwrap(), 3);
+    let seeds = u32::try_from(labs::SEED_LABS.len()).unwrap();
+    assert_eq!(labs::import_seed_labs(pool, false).await.unwrap(), seeds);
     assert_eq!(
         labs::import_seed_labs(pool, true).await.unwrap(),
         0,
@@ -204,17 +206,24 @@ async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development()
         .iter()
         .map(|t| (t["id"].as_str().unwrap(), t["status"].as_str().unwrap()))
         .collect();
-    assert_eq!(
-        statuses,
-        [
-            ("logs-find-crash", "draft"),
-            ("netpol-default-deny", "draft"),
-            ("pss-fix-privileged", "draft")
-        ]
+    assert_eq!(statuses.len(), labs::SEED_LABS.len());
+    assert!(
+        statuses.iter().all(|(_, status)| *status == "draft"),
+        "{statuses:?}"
     );
+    for id in [
+        "logs-find-crash",
+        "netpol-default-deny",
+        "pss-fix-privileged",
+    ] {
+        assert!(statuses.iter().any(|(seed, _)| *seed == id), "{id}");
+    }
 
     let dev = setup().await;
-    assert_eq!(labs::import_seed_labs(&dev.db.pool, true).await.unwrap(), 3);
+    assert_eq!(
+        labs::import_seed_labs(&dev.db.pool, true).await.unwrap(),
+        seeds
+    );
     let listed = dev.get(TEMPLATES).await.json;
     let published: Vec<(&str, &str, u64)> = listed
         .as_array()
@@ -228,12 +237,17 @@ async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development()
             )
         })
         .collect();
-    assert_eq!(
-        published,
-        [
-            ("logs-find-crash", "published", 2),
-            ("netpol-default-deny", "published", 1),
-            ("pss-fix-privileged", "published", 1)
-        ]
+    assert_eq!(published.len(), labs::SEED_LABS.len());
+    assert!(
+        published
+            .iter()
+            .all(|(_, status, _)| *status == "published")
     );
+    for seed in [
+        ("logs-find-crash", "published", 3),
+        ("netpol-default-deny", "published", 2),
+        ("pss-fix-privileged", "published", 2),
+    ] {
+        assert!(published.contains(&seed), "{seed:?}");
+    }
 }

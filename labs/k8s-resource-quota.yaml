@@ -1,0 +1,94 @@
+# Track 6, medium. A ResourceQuota on limits makes the API server refuse pods that state no limits,
+# so the worker Deployment never gets a pod. The learner makes the pods fit the quota, by giving the
+# Deployment resources or by giving the namespace defaults (a LimitRange), and keeps the quota.
+# Graded by the platform: the Deployment's status and the quota's own spec. End-to-end test:
+# bins/lab-checker/tests/catalogue/k8s-resource-quota.yaml.
+id: k8s-resource-quota
+version: 1
+title: "ResourceQuota ostida ishlash"
+description: "team namespace'ida ResourceQuota bor, va worker Deploymentining birorta ham podi yaratilmayapti. Sababini toping va podlar kvota ichida ishlasin. Kvotani o'chirmang va o'zgartirmang."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [resourcequota, limitrange, resources]
+  prerequisites: [k8s-deployment-scale]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: team
+        ---
+        apiVersion: v1
+        kind: ResourceQuota
+        metadata:
+          name: team-quota
+          namespace: team
+        spec:
+          hard:
+            limits.cpu: "1"
+            limits.memory: 512Mi
+            pods: "4"
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: worker
+          namespace: team
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: { app: worker }
+          template:
+            metadata:
+              labels: { app: worker }
+            spec:
+              containers:
+                - name: worker
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["sleep", "86400"]
+tasks:
+  - id: t1
+    text: "worker Deploymentining ikkala podi ishga tushsin va tayyor bo'lsin."
+    checks: [ready]
+  - id: t2
+    text: "team-quota kvotasi o'z holicha qolsin."
+    checks: [quota-kept]
+checks:
+  - id: ready
+    type: k8s_resource
+    title: "worker ning ikkala podi tayyor"
+    fail_message: "worker Deploymentida 2 ta tayyor pod yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: team
+    name: worker
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 60
+  - id: quota-kept
+    type: k8s_resource
+    title: "team-quota o'zgarmagan"
+    fail_message: "team-quota kvotasi o'chirilgan yoki uning chegaralari o'zgartirilgan."
+    api_version: v1
+    kind: ResourceQuota
+    namespace: team
+    name: team-quota
+    expect:
+      fields:
+        - { path: "$.spec.hard['limits.cpu']", equals: "1" }
+        - { path: "$.spec.hard['limits.memory']", equals: "512Mi" }
+        - { path: "$.spec.hard.pods", equals: "4" }
+    points: 40
+hints:
+  - "Pod yaratilmasa, sababini ReplicaSet hodisalari (events) aytadi."
+  - "Kvota limitlarni sanasa, har bir konteyner o'z limitini aytishi kerak: yoki Deploymentda, yoki namespace uchun standart qiymatlar orqali."
+pass_points: 100

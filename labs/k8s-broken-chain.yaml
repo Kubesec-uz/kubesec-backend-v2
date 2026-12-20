@@ -1,0 +1,123 @@
+# Track 6, hard. The api Service of shop answers nothing, for three separate reasons: its selector
+# matches no pod, its targetPort is not the container's port, and the page the pods serve is mounted
+# under the wrong file name. The learner finds and fixes all three, by any means. Graded by the
+# platform: an HTTP request through the Service from a probe pod must return the seeded page, and
+# the Deployment stays ready. End-to-end test: bins/lab-checker/tests/catalogue/k8s-broken-chain.yaml.
+id: k8s-broken-chain
+version: 1
+title: "Uzilgan zanjir: Service orqali javob yo'q"
+description: "shop namespace'idagi api Service'iga so'rov yuborilsa, javob kelmayapti. Deployment, Service va ConfigMap'ni tekshiring, barcha nosozliklarni toping va tuzating: api Service'i ilovaning sahifasini qaytarsin."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: hard
+  estimated_minutes: 35
+  tags: [services, endpoints, configmaps, troubleshooting]
+  prerequisites: [k8s-service-expose, k8s-configmap-env]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 50, extend_minutes: 15, max_extends: 1 }
+seed:
+  token: "CHAIN-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: api-page
+          namespace: shop
+        data:
+          index.htm: "{token}"
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: api
+          namespace: shop
+        spec:
+          replicas: 2
+          selector:
+            matchLabels: { app: api }
+          template:
+            metadata:
+              labels: { app: api, tier: backend }
+            spec:
+              containers:
+                - name: api
+                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  command: ["httpd", "-f", "-p", "8080", "-h", "/srv"]
+                  ports:
+                    - { name: http, containerPort: 8080 }
+                  volumeMounts:
+                    - { name: page, mountPath: /srv }
+                  resources:
+                    requests: { cpu: 20m, memory: 16Mi }
+                    limits: { cpu: 100m, memory: 32Mi }
+              volumes:
+                - name: page
+                  configMap: { name: api-page }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: api
+          namespace: shop
+        spec:
+          selector: { app: api-server }
+          ports:
+            - { port: 80, targetPort: 80 }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: shop
+          labels: { app: client }
+        spec:
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "http://api.shop.svc.cluster.local/ manzili ilovaning bosh sahifasini qaytarsin."
+    checks: [answers]
+  - id: t2
+    text: "api Deploymentining ikkala podi tayyor holda qolsin."
+    checks: [ready]
+checks:
+  - id: answers
+    type: http
+    title: "api Service'i bosh sahifani qaytaradi"
+    fail_message: "http://api.shop.svc.cluster.local/ ilovaning bosh sahifasini qaytarmadi."
+    from: shop/client
+    url: "http://api.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{token}" }
+    points: 70
+  - id: ready
+    type: k8s_resource
+    title: "api ning ikkala podi tayyor"
+    fail_message: "api Deploymentida 2 ta tayyor pod yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: api
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 30
+hints:
+  - "Service'ning endpointlari bormi? kubectl get endpointslices -n shop"
+  - "Konteyner qaysi portda tinglayotganini va Service qaysi portga yuborayotganini solishtiring."
+  - "Pod ichida /srv katalogida qanday fayllar borligini ko'ring: httpd bosh sahifa uchun qaysi faylni qidiradi?"
+pass_points: 100

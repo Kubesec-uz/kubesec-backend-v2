@@ -1,0 +1,167 @@
+# Track 7, hard. payments must be locked down both ways: the api pods may reach only the db pods on
+# 5432 and the cluster's DNS, and the db pods accept only the api pods. Graded by the platform from
+# probe pods with the labels of api and of another pod: connections that must open, connections
+# that must not, and a name lookup that must still work. End-to-end test:
+# bins/lab-checker/tests/catalogue/sec-netpol-egress.yaml.
+id: sec-netpol-egress
+version: 1
+title: "NetworkPolicy: chiquvchi trafikni cheklash"
+description: "payments namespace'ini himoyalang: api podlari faqat db podlariga 5432-port orqali va klaster DNS'iga chiqa olsin, boshqa hech qayerga emas. db podlariga esa faqat api podlari ulana olsin."
+kind: k8s
+category: Tarmoq
+catalogue:
+  track: k8s-security
+  difficulty: hard
+  estimated_minutes: 35
+  tags: [networkpolicy, egress, dns]
+  prerequisites: [sec-netpol-allow-frontend]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 50, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: payments
+        ---
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: public
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: db
+          namespace: payments
+          labels: { app: db }
+        spec:
+          containers:
+            - name: db
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sh", "-c", "mkdir -p /tmp/www && exec httpd -f -p 5432 -h /tmp/www"]
+              ports:
+                - { containerPort: 5432 }
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: db
+          namespace: payments
+        spec:
+          selector: { app: db }
+          ports:
+            - { port: 5432 }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: api
+          namespace: payments
+          labels: { app: api }
+        spec:
+          containers:
+            - name: api
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: worker
+          namespace: payments
+          labels: { app: worker }
+        spec:
+          containers:
+            - name: worker
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: web
+          namespace: public
+          labels: { app: web }
+        spec:
+          containers:
+            - name: web
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sh", "-c", "mkdir -p /tmp/www && echo public > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+              ports:
+                - { containerPort: 8080 }
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: web
+          namespace: public
+        spec:
+          selector: { app: web }
+          ports:
+            - { port: 80, targetPort: 8080 }
+tasks:
+  - id: t1
+    text: "api podlari db'ga 5432-port orqali ulana olsin va nomlarni DNS orqali aniqlay olsin."
+    checks: [api-to-db, api-dns]
+  - id: t2
+    text: "api podlaridan boshqa hech qayerga (masalan, public/web) ulanish bo'lmasin."
+    checks: [api-no-web]
+  - id: t3
+    text: "db'ga faqat api podlari ulana olsin."
+    checks: [worker-no-db]
+checks:
+  - id: api-to-db
+    type: behaviour_probe
+    title: "api db'ga ulanadi"
+    fail_message: "api podidan db:5432 ga ulanib bo'lmadi."
+    action: connect
+    from: payments/api
+    target: "db.payments.svc.cluster.local:5432"
+    expect: allowed
+    points: 25
+  - id: api-dns
+    type: behaviour_probe
+    title: "api'da DNS ishlaydi"
+    fail_message: "api podidan DNS so'rovlari javobsiz qolyapti."
+    action: resolve
+    from: payments/api
+    target: "web.public.svc.cluster.local"
+    expect: allowed
+    points: 15
+  - id: api-no-web
+    type: behaviour_probe
+    title: "api public/web'ga chiqa olmaydi"
+    fail_message: "api podi hali ham public/web'ga ulana oladi: chiquvchi trafik cheklanmagan."
+    action: connect
+    from: payments/api
+    target: "web.public.svc.cluster.local:80"
+    expect: denied
+    points: 30
+  - id: worker-no-db
+    type: behaviour_probe
+    title: "worker db'ga ulana olmaydi"
+    fail_message: "worker podi db'ga ulana oladi: db'ga faqat api podlari kirsin."
+    action: connect
+    from: payments/worker
+    target: "db.payments.svc.cluster.local:5432"
+    expect: denied
+    points: 30
+hints:
+  - "Egress siyosati DNS'ni ham to'sadi: kube-system'dagi DNS podlariga 53-port (UDP va TCP) ochiq bo'lsin."
+  - "Ikki yo'nalish ikki xil siyosat: api uchun Egress, db uchun Ingress."
+pass_points: 100

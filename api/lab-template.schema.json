@@ -45,6 +45,95 @@
       "minLength": 1,
       "maxLength": 40
     },
+    "catalogue": {
+      "description": "The lab's place in the catalogue, and whether it is ready (D-181).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "track",
+        "difficulty",
+        "estimated_minutes",
+        "status"
+      ],
+      "properties": {
+        "track": {
+          "enum": [
+            "linux-basics",
+            "bash-scripting",
+            "git",
+            "containers",
+            "networking",
+            "k8s-basics",
+            "k8s-security",
+            "ansible",
+            "opentofu",
+            "observability"
+          ]
+        },
+        "difficulty": {
+          "enum": [
+            "easy",
+            "medium",
+            "hard"
+          ]
+        },
+        "estimated_minutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 240
+        },
+        "tags": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9][a-z0-9-]{0,39}$"
+          }
+        },
+        "prerequisites": {
+          "type": "array",
+          "maxItems": 10,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+            "minLength": 3,
+            "maxLength": 64
+          }
+        },
+        "status": {
+          "enum": [
+            "ready",
+            "draft"
+          ]
+        },
+        "draft_reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        }
+      },
+      "if": {
+        "properties": {
+          "status": {
+            "const": "draft"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "draft_reason"
+        ]
+      },
+      "else": {
+        "not": {
+          "required": [
+            "draft_reason"
+          ]
+        }
+      }
+    },
     "access": {
       "type": "object",
       "additionalProperties": false,
@@ -337,7 +426,8 @@
           "enum": [
             "create",
             "connect",
-            "resolve"
+            "resolve",
+            "access"
           ]
         },
         "from": {
@@ -354,6 +444,18 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 300
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253,
+          "description": "access: who asks, impersonated by the checker (system:serviceaccount:<namespace>:<name>, or a user name)"
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 63,
+          "description": "access: the namespace of the request; cluster scope without it"
         },
         "expect": {
           "enum": [
@@ -404,6 +506,21 @@
           "then": {
             "required": [
               "target"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "access"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "target",
+              "subject"
             ]
           }
         }

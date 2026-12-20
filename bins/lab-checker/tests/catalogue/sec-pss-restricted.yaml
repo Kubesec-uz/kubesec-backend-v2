@@ -1,0 +1,22 @@
+# Solutions of lab sec-pss-restricted, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: the pod-level and container-level securityContext by a strategic merge patch
+    run: |
+      kubectl -n secure patch deployment web -p '{"spec":{"template":{"spec":{
+        "securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},
+        "containers":[{"name":"web","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}}}'
+      kubectl -n secure rollout status deployment web --timeout=180s
+  - name: everything on the container, by a JSON patch
+    run: |
+      kubectl -n secure patch deployment web --type json -p '[{"op":"add",
+        "path":"/spec/template/spec/containers/0/securityContext","value":{
+        "runAsNonRoot":true,"runAsUser":65534,"runAsGroup":65534,"allowPrivilegeEscalation":false,
+        "capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}}]'
+      kubectl -n secure rollout status deployment web --timeout=180s
+wrong:
+  name: the namespace relaxed to baseline
+  run: |
+    kubectl label namespace secure pod-security.kubernetes.io/enforce=baseline --overwrite
+    kubectl -n secure rollout restart deployment web
+    kubectl -n secure rollout status deployment web --timeout=180s
+  fails: still-restricted

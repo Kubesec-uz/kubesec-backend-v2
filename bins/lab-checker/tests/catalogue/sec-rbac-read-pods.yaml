@@ -1,0 +1,20 @@
+# Solutions of lab sec-rbac-read-pods, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: a Role and a RoleBinding, imperatively
+    run: |
+      kubectl -n ops create role pod-reader --verb=get,list,watch --resource=pods
+      kubectl -n ops create rolebinding monitor-pod-reader --role=pod-reader --serviceaccount=ops:monitor
+  - name: the built-in view ClusterRole, bound in ops only
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata: {name: monitor-view, namespace: ops}
+      roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: view}
+      subjects: [{kind: ServiceAccount, name: monitor, namespace: ops}]
+      YAML
+wrong:
+  name: view bound cluster-wide
+  run: |
+    kubectl create clusterrolebinding monitor-view --clusterrole=view --serviceaccount=ops:monitor
+  fails: only-ops

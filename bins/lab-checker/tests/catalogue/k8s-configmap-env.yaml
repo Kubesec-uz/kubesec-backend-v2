@@ -1,0 +1,17 @@
+# Solutions of lab k8s-configmap-env, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: from the file, waiting for the rollout
+    run: |
+      kubectl -n shop create configmap greeter-config --from-file=greeting=salom.txt
+      kubectl -n shop rollout status deployment greeter --timeout=180s
+  - name: from a literal through apply, pod restarted
+    run: |
+      kubectl -n shop create configmap greeter-config --from-literal=greeting="$(cat ~/salom.txt)" \
+        --dry-run=client -o yaml | kubectl apply -f -
+      kubectl -n shop delete pod -l app=greeter --wait=false
+      kubectl -n shop rollout status deployment greeter --timeout=180s
+wrong:
+  name: the key is the file's name
+  run: |
+    kubectl -n shop create configmap greeter-config --from-file=salom.txt
+  fails: configmap

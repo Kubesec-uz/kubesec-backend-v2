@@ -1,0 +1,41 @@
+# Solutions of lab sec-netpol-allow-frontend, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: ingress to api from app=frontend on the named port
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: api-from-frontend, namespace: shop}
+      spec:
+        podSelector: {matchLabels: {app: api}}
+        policyTypes: [Ingress]
+        ingress:
+          - from: [{podSelector: {matchLabels: {app: frontend}}}]
+            ports: [{protocol: TCP, port: http}]
+      YAML
+  - name: a namespace and pod selector together, the numeric port
+    run: |
+      kubectl apply -f - <<'YAML'
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: allow-frontend, namespace: shop}
+      spec:
+        podSelector: {matchExpressions: [{key: app, operator: In, values: [api]}]}
+        ingress:
+          - from:
+              - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: shop}}
+                podSelector: {matchLabels: {app: frontend}}
+            ports: [{port: 8080}]
+      YAML
+wrong:
+  name: all ingress to api allowed
+  run: |
+    kubectl apply -f - <<'YAML'
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: api-open, namespace: shop}
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      ingress: [{}]
+    YAML
+  fails: intruder-blocked

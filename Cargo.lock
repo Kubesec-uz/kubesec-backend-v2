@@ -3503,6 +3503,7 @@ dependencies = [
  "redis",
  "regorus",
  "secrecy",
+ "serde",
  "serde_json",
  "serde_json_path",
  "sqlx",

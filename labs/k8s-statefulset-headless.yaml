@@ -1,0 +1,107 @@
+# Track 6, hard. The learner writes a StatefulSet and its headless Service from scratch, so that each
+# replica has a stable DNS name (db-0.db.data.svc.cluster.local) and serves the seeded page from the
+# ConfigMap the platform made. Graded by the platform: DNS and HTTP from a probe pod to a named
+# replica, the Service's clusterIP, and the StatefulSet's status. End-to-end test:
+# bins/lab-checker/tests/catalogue/k8s-statefulset-headless.yaml.
+id: k8s-statefulset-headless
+version: 1
+title: "StatefulSet va headless Service"
+description: "data namespace'ida db nomli StatefulSet (2 ta replika) va unga tegishli db nomli headless Service yarating. Har bir replika barqaror DNS nomiga ega bo'lsin va 8080-portda db-page ConfigMap'idagi index.html sahifasini bersin. Obraz sifatida busybox:1.37 dan foydalaning: unda `httpd -f -p 8080 -h <katalog>` buyrug'i bor."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: hard
+  estimated_minutes: 40
+  tags: [statefulsets, headless-services, dns]
+  prerequisites: [k8s-service-expose, k8s-configmap-env]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
+seed:
+  token: "DB-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: data
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: db-page
+          namespace: data
+        data:
+          index.html: "{token}"
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: data
+          labels: { app: client }
+        spec:
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+tasks:
+  - id: t1
+    text: "db StatefulSet'ining ikkala replikasi tayyor bo'lsin."
+    checks: [ready]
+  - id: t2
+    text: "db nomli headless Service yarating: db-0.db.data.svc.cluster.local va db-1.db.data.svc.cluster.local nomlari podlarga olib borsin."
+    checks: [headless, named]
+  - id: t3
+    text: "db-1 replikasi 8080-portda db-page sahifasini bersin."
+    checks: [serves]
+checks:
+  - id: ready
+    type: k8s_resource
+    title: "db ning ikkala replikasi tayyor"
+    fail_message: "data namespace'ida 2 ta tayyor replikali db StatefulSet'i yo'q."
+    api_version: apps/v1
+    kind: StatefulSet
+    namespace: data
+    name: db
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 20
+  - id: headless
+    type: k8s_resource
+    title: "db Service'i headless"
+    fail_message: "data namespace'idagi db Service'i headless emas (clusterIP: None bo'lishi kerak) yoki yo'q."
+    api_version: v1
+    kind: Service
+    namespace: data
+    name: db
+    expect:
+      fields:
+        - { path: "$.spec.clusterIP", equals: "None" }
+    points: 20
+  - id: named
+    type: dns
+    title: "db-0 ning DNS nomi bor"
+    fail_message: "db-0.db.data.svc.cluster.local nomi topilmadi."
+    from: data/client
+    name: "db-0.db.data.svc.cluster.local"
+    expect: { resolves: true }
+    points: 20
+  - id: serves
+    type: http
+    title: "db-1 sahifani beradi"
+    fail_message: "http://db-1.db.data.svc.cluster.local:8080/ db-page sahifasini qaytarmadi."
+    from: data/client
+    url: "http://db-1.db.data.svc.cluster.local:8080/"
+    expect: { status: 200, body_matches: "{token}" }
+    points: 40
+hints:
+  - "StatefulSet'ning spec.serviceName maydoni headless Service nomiga teng bo'lishi kerak."
+  - "ConfigMap'ni hajm (volume) sifatida ulab, httpd'ga o'sha katalogni ko'rsating."
+pass_points: 100

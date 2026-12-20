@@ -1,0 +1,84 @@
+# Track 7, easy. The monitor ServiceAccount of ops must read pods in ops, and nothing more. Graded
+# by the platform with the API server's own authorizer (`kubectl auth can-i` as the
+# ServiceAccount): allowed where it should be, refused elsewhere, however the RBAC objects are
+# written. End-to-end test: bins/lab-checker/tests/catalogue/sec-rbac-read-pods.yaml.
+id: sec-rbac-read-pods
+version: 1
+title: "RBAC: faqat podlarni o'qish"
+description: "ops namespace'idagi monitor ServiceAccount'i shu namespace'dagi podlar ro'yxatini ko'ra olsin. Boshqa namespace'larda va boshqa amallarda unga ruxsat bermang."
+kind: k8s
+category: Xavfsizlik
+catalogue:
+  track: k8s-security
+  difficulty: easy
+  estimated_minutes: 15
+  tags: [rbac, serviceaccounts]
+  prerequisites: []
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ops
+        ---
+        apiVersion: v1
+        kind: ServiceAccount
+        metadata:
+          name: monitor
+          namespace: ops
+tasks:
+  - id: t1
+    text: "monitor ServiceAccount'i ops namespace'idagi podlarni ko'ra olsin (get, list)."
+    checks: [lists-pods, gets-pods]
+  - id: t2
+    text: "Ruxsat faqat ops namespace'ida va faqat o'qish uchun bo'lsin."
+    checks: [only-ops, read-only]
+checks:
+  - id: lists-pods
+    type: behaviour_probe
+    title: "monitor ops'dagi podlar ro'yxatini ko'radi"
+    fail_message: "monitor ops namespace'idagi podlar ro'yxatini ko'ra olmayapti."
+    action: access
+    subject: "system:serviceaccount:ops:monitor"
+    target: "list pods"
+    namespace: ops
+    expect: allowed
+    points: 40
+  - id: gets-pods
+    type: behaviour_probe
+    title: "monitor ops'dagi podni o'qiy oladi"
+    fail_message: "monitor ops namespace'idagi podni o'qiy olmayapti."
+    action: access
+    subject: "system:serviceaccount:ops:monitor"
+    target: "get pods"
+    namespace: ops
+    expect: allowed
+    points: 20
+  - id: only-ops
+    type: behaviour_probe
+    title: "Boshqa namespace'da ruxsat yo'q"
+    fail_message: "monitor ops'dan tashqarida ham podlarni ko'ra oladi: ruxsat juda keng."
+    action: access
+    subject: "system:serviceaccount:ops:monitor"
+    target: "list pods"
+    namespace: default
+    expect: denied
+    points: 20
+  - id: read-only
+    type: behaviour_probe
+    title: "Podlarni o'chira olmaydi"
+    fail_message: "monitor podlarni o'chira oladi: faqat o'qish ruxsati bering."
+    action: access
+    subject: "system:serviceaccount:ops:monitor"
+    target: "delete pods"
+    namespace: ops
+    expect: denied
+    points: 20
+hints:
+  - "Role va RoleBinding bitta namespace ichida ishlaydi; ClusterRoleBinding esa butun klasterda."
+  - "Tekshirish uchun: kubectl auth can-i list pods -n ops --as=system:serviceaccount:ops:monitor"
+pass_points: 100

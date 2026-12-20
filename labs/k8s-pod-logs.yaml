@@ -1,0 +1,71 @@
+# Track 6, easy. A pod prints a delivery code drawn per session; the learner reads the pod's logs,
+# submits the code and labels the pod. Graded by the platform: the answer against the seed, the
+# label in the API server. End-to-end test: bins/lab-checker/tests/catalogue/k8s-pod-logs.yaml.
+id: k8s-pod-logs
+version: 1
+title: "Pod loglarini o'qing"
+description: "post namespace'idagi courier podi ishga tushganda yetkazish kodini logga yozadi. Kodni toping va podni tekshirilgan deb belgilang."
+kind: k8s
+category: Kubernetes
+catalogue:
+  track: k8s-basics
+  difficulty: easy
+  estimated_minutes: 10
+  tags: [pods, logs, labels]
+  prerequisites: []
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  code: "PK-{rand:6}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: post
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: courier
+          namespace: post
+          labels: { app: courier }
+        spec:
+          containers:
+            - name: courier
+              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              command: ["sh", "-c", "echo 'kuryer ishga tushdi'; echo 'yetkazish kodi: {code}'; echo 'navbat tayyor'; exec sleep 86400"]
+  - wait: { target: pod/courier, namespace: post, for: condition=Ready, timeout_seconds: 180 }
+tasks:
+  - id: t1
+    text: "courier podining loglaridan yetkazish kodini toping va javob sifatida yuboring."
+    checks: [code]
+  - id: t2
+    text: "courier podiga checked=yes yorlig'ini (label) qo'shing."
+    checks: [labelled]
+checks:
+  - id: code
+    type: answer
+    title: "Yetkazish kodi topildi"
+    fail_message: "Yuborilgan kod courier podi yozgan kodga mos kelmadi."
+    prompt: "Yetkazish kodi"
+    expect: "{code}"
+    points: 60
+  - id: labelled
+    type: k8s_resource
+    title: "courier podida checked=yes yorlig'i bor"
+    fail_message: "courier podida checked=yes yorlig'i topilmadi."
+    api_version: v1
+    kind: Pod
+    namespace: post
+    name: courier
+    expect:
+      fields:
+        - { path: "$.metadata.labels.checked", equals: "yes" }
+    points: 40
+hints:
+  - "Podning standart chiqishi kubectl logs buyrug'i bilan ko'rinadi; namespace'ni ko'rsatishni unutmang."
+  - "Yorliq qo'shish uchun kubectl label buyrug'i bor."
+pass_points: 100

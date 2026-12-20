@@ -58,9 +58,18 @@ pub enum CheckSpec {
         /// `create`: the object(s) to create, as the learner would (impersonated by the checker).
         #[serde(default)]
         manifest: Option<String>,
-        /// `connect`: `host:port`; `resolve`: a DNS name.
+        /// `connect`: `host:port`; `resolve`: a DNS name; `access`: the verb and resource as
+        /// `kubectl auth can-i` takes them (`list pods`, `get secrets/db-password`,
+        /// `create deployments.apps`).
         #[serde(default)]
         target: Option<String>,
+        /// `access`: who asks (`system:serviceaccount:app:reader`, or a user name); the checker
+        /// impersonates them.
+        #[serde(default)]
+        subject: Option<String>,
+        /// `access`: the namespace of the request; without it, cluster scope.
+        #[serde(default)]
+        namespace: Option<String>,
         /// The expected outcome.
         expect: ProbeOutcome,
         /// `create` denied: a regex the refusal message must match (`privileged`).
@@ -236,6 +245,9 @@ platform::string_enum! {
         Connect = "connect",
         /// Resolves `target`.
         Resolve = "resolve",
+        /// Asks the API server whether `subject` may do `target` (`kubectl auth can-i`, D-182):
+        /// the answer of the authorizer itself, however the RBAC objects are written.
+        Access = "access",
     }
 }
 
