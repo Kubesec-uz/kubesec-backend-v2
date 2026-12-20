@@ -28,6 +28,24 @@ fn document_is_openapi_3_1_with_bearer_auth() {
     assert!(doc["components"]["schemas"]["Problem"].is_object());
 }
 
+/// A Rust variant name is UpperCamelCase (`LabRuntime`, `Running`). Serialized values are kebab or
+/// snake case, or, like the session's `errorCode` values (`LAB-RUNTIME`, D-165), upper-case words
+/// joined by hyphens.
+fn looks_like_variant(value: &str) -> bool {
+    value.starts_with(|c: char| c.is_ascii_uppercase())
+        && value.chars().all(|c| c.is_ascii_alphanumeric())
+        && value.chars().any(|c| c.is_ascii_lowercase())
+}
+
+#[test]
+fn a_variant_name_is_told_from_a_wire_code() {
+    assert!(looks_like_variant("LabRuntime"));
+    assert!(looks_like_variant("Running"));
+    assert!(!looks_like_variant("LAB-RUNTIME"));
+    assert!(!looks_like_variant("lab-daily-limit"));
+    assert!(!looks_like_variant("email_unverified"));
+}
+
 /// Generated clients use these values, so they must be the serialized ones, not Rust names.
 #[test]
 fn enum_values_are_machine_keys() {
@@ -37,7 +55,7 @@ fn enum_values_are_machine_keys() {
                 if let Some(serde_json::Value::Array(values)) = map.get("enum") {
                     for v in values.iter().filter_map(|v| v.as_str()) {
                         assert!(
-                            !v.starts_with(|c: char| c.is_ascii_uppercase()),
+                            !looks_like_variant(v),
                             "{path}: enum value {v:?} looks like a Rust variant name"
                         );
                     }
