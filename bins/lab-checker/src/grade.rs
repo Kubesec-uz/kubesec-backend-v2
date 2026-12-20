@@ -28,6 +28,11 @@ pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
 /// Time a command inside the environment gives itself (`curl --max-time`, `nc -w`), under the
 /// check's own limit so that a blocked connection reads as blocked, not as a timeout.
 const PROBE_SECONDS: u64 = 5;
+/// `timeout` around a network command, a second after its own limit: name lookups are not bounded
+/// by `nc -w`, `wget -T` or `getent`, and a lookup that a NetworkPolicy blocks would otherwise
+/// outlast the check and read as the environment's fault (measured on the lab cluster,
+/// 2026-12-20). busybox and coreutils `timeout` both take `timeout SECS PROG ARGS`.
+const GUARD_SECONDS: u64 = PROBE_SECONDS + 1;
 /// Body bytes an `http` check reads.
 const BODY_LIMIT: usize = 64 * 1024;
 
@@ -213,6 +218,13 @@ fn argv(parts: &[&str]) -> Vec<String> {
     parts.iter().map(|part| (*part).to_owned()).collect()
 }
 
+/// `parts` under `timeout GUARD_SECONDS`.
+fn guarded(parts: &[&str]) -> Vec<String> {
+    let mut all = argv(&["timeout", &GUARD_SECONDS.to_string()]);
+    all.extend(argv(parts));
+    all
+}
+
 fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).into_owned()
 }
@@ -396,7 +408,7 @@ impl Runner<'_> {
                     .exec(
                         target,
                         ExecPrincipal::Checker,
-                        argv(&["wget", "-S", "-O", "-", "-T", &seconds, &url]),
+                        guarded(&["wget", "-S", "-O", "-", "-T", &seconds, &url]),
                         None,
                     )
                     .await?;
@@ -452,7 +464,7 @@ impl Runner<'_> {
                 &host,
                 &port,
             ]),
-            EnvironmentKind::K8s => argv(&["nc", "-z", "-w", &seconds, &host, &port]),
+            EnvironmentKind::K8s => guarded(&["nc", "-z", "-w", &seconds, &host, &port]),
         };
         let out = self
             .exec(target, ExecPrincipal::Checker, parts, None)
@@ -465,8 +477,8 @@ impl Runner<'_> {
         let name = self.fill(name)?;
         let target = self.vantage(from).await?;
         let parts = match self.ctx.kind {
-            EnvironmentKind::Linux => argv(&["getent", "ahosts", &name]),
-            EnvironmentKind::K8s => argv(&["nslookup", &name]),
+            EnvironmentKind::Linux => guarded(&["getent", "ahosts", &name]),
+            EnvironmentKind::K8s => guarded(&["nslookup", &name]),
         };
         let out = self
             .exec(target, ExecPrincipal::Checker, parts, None)

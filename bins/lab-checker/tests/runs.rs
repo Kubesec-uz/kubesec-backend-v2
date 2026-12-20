@@ -492,9 +492,12 @@ fn team_a(driver: &FakeDriver, policies: usize, traffic_open: bool, dns_works: b
         &["kubectl", "get", "pod", "test"],
         ok(&json!({"metadata": {"labels": {"app": "test"}}}).to_string()),
     );
-    driver.answer(&["nc"], if traffic_open { ok("") } else { failed(1, "") });
     driver.answer(
-        &["nslookup"],
+        &["timeout", "6", "nc"],
+        if traffic_open { ok("") } else { failed(1, "") },
+    );
+    driver.answer(
+        &["timeout", "6", "nslookup"],
         if dns_works {
             ok("Server:\t\t10.96.0.10\nAddress:\t10.96.0.10:53\n\nName:\tkubernetes.default.svc.cluster.local\nAddress: 10.96.0.1\n")
         } else {
@@ -537,6 +540,14 @@ async fn netpol_default_deny_passes_two_ways_and_fails_without_dns() {
         message(&run, "dns-allowed"),
         "team-a podlaridan DNS so'rovlari javobsiz qolyapti."
     );
-    let probe = w.k8s.commands().into_iter().find(|c| c[0] == "nc").unwrap();
-    assert_eq!(probe, ["nc", "-z", "-w", "5", "web.team-a", "80"]);
+    let probe = w
+        .k8s
+        .commands()
+        .into_iter()
+        .find(|c| c.get(2).is_some_and(|p| p == "nc"))
+        .unwrap();
+    assert_eq!(
+        probe,
+        ["timeout", "6", "nc", "-z", "-w", "5", "web.team-a", "80"]
+    );
 }

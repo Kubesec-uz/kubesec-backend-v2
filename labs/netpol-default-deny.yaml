@@ -31,7 +31,7 @@ setup:
             spec:
               containers:
                 - name: web
-                  image: {registry}/nginx:stable
+                  image: {registry}/library/nginx:stable
                   ports:
                     - containerPort: 80
         ---
@@ -54,7 +54,7 @@ setup:
         spec:
           containers:
             - name: test
-              image: {registry}/busybox:stable
+              image: {registry}/library/busybox:stable
               command: ["sleep", "infinity"]
   - wait: { target: deployment/web, namespace: team-a, for: condition=Available, timeout_seconds: 180 }
 tasks:

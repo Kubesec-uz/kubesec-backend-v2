@@ -1584,6 +1584,9 @@ machine:
 2. virt-handler's init container cannot `chmod o+rw /dev/kvm` inside the rootless kind node: the
    device belongs to the host's root, outside the user namespace. Podman documents that a
    rootless container "cannot have more privileges than the user that launched" it.
+   Checked again on the rebuilt cluster without KubeVirt: a privileged pod with `/dev/kvm` as a
+   hostPath sees it owned by 65534 (unmapped), and `chmod o+rw /dev/kvm` gives "Operation not
+   permitted".
 
 install.sh now detects both and skips with exit 0, so `make lab-cluster` does not fail.
 `LAB_KUBEVIRT_FORCE=1` tries anyway.
@@ -1623,3 +1626,25 @@ instead of a VM would weaken the isolation D-127 chose. The rules forbid sudo he
 — Reverse: once KubeVirt is Available on a rootful cluster, write the driver in
 `crates/lab-drivers/src/linux/` and its `build` arm, measure boot time, and set `warm_pool` from
 it.
+
+### D-148
+DECISION (2026-12-20, step 13 W2) — Three changes after running the `k8s` seed labs' checks
+against the real lab cluster (`bins/lab-checker/tests/real.rs`, `#[ignore]`):
+- Network commands run under `timeout 6` (one second over their own 5 s): `nc`, `nslookup`,
+  `wget` and `getent`. Without it, a correct policy that also blocks DNS scored the check
+  `error`: the name lookup outlasted the check's 10 s.
+- Seed lab images are `{registry}/library/<name>:<tag>`. The mirror does not serve
+  `{registry}/busybox:stable` (ImagePullBackOff).
+- A probe pod waits 3 s after Ready. kindnet began enforcing NetworkPolicy on a new pod about
+  1.7 s after it was Ready; until then its traffic was open. This is a note for the vcluster
+  driver's probe pods (W1); the test's stand-in driver does it.
+
+Until W1's driver is merged, the stand-in plays the session on the lab cluster: the lab's
+namespace becomes `w2-<n>-team-a`, commands run with the host's `kubectl`, and probes are busybox
+pods.
+- Results: both labs pass, a right solution and a wrong one each.
+- Timing: a `kubectl get` check takes about 60 ms; a probe check takes 3.7 s, and 9.7 s when the
+  connection is blocked, under the 20 s stop.
+— Why: each change fixes a result that was wrong on the real cluster: an `error`, a failed pull,
+or a false pass.
+— Reverse: `GUARD_SECONDS` in `bins/lab-checker/src/grade.rs`; the image paths in `labs/*.yaml`.

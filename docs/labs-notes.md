@@ -143,14 +143,23 @@ Every check becomes commands through `EnvironmentDriver::exec_for_checker`
 
 - `linux`, as root on the machine (`ExecTarget::Checker`): `systemctl is-active|is-enabled <unit>`;
   `curl -sS -o - -w "\n%{http_code}" --max-time 5 -X <method> <url>`;
-  `timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1"' <host> <port>`; `getent ahosts <name>`;
+  `timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1"' <host> <port>`; `timeout 6 getent ahosts <name>`;
   `stat -c "%a %U %G" <path>`; `head -c 1048576 <path>`; scripts as `ExecPrincipal::Sandbox`.
 - `k8s`, in the checker's pod with the virtual cluster's admin kubeconfig: `kubectl get
   <kind>[.<version>.<group>] [-n <ns> | -A] [<name>] [-l <selector>] -o json --ignore-not-found`;
   `kubectl create -f -` as `ExecPrincipal::Learner` (impersonated), then `kubectl delete -f -
   --ignore-not-found --wait=false` as the checker; `kubectl exec -n <ns> <pod> -- stat|head` for
-  files. In a probe pod (`ExecTarget::Probe` with the labels of `from`): busybox `nc -z -w 5 <host>
-  <port>`, `nslookup <name>`, `wget -S -O - -T 5 <url>` (GET only).
+  files. In a probe pod (`ExecTarget::Probe` with the labels of `from`): busybox `timeout 6 nc -z
+  -w 5 <host> <port>`, `timeout 6 nslookup <name>`, `timeout 6 wget -S -O - -T 5 <url>` (GET
+  only). Images come from the mirror as `{registry}/library/<name>:<tag>`; without `library/`
+  the pull fails (measured on the lab cluster, 2026-12-20).
+- `timeout 6` is there because a name lookup is not bounded by `nc -w`, `wget -T` or `getent`.
+  When a NetworkPolicy blocks DNS, the lookup outlasted the check's 10 s on the lab cluster, so a
+  correct block was scored as the environment's error. Measured 2026-12-20.
+- Probe pods must wait about 3 s after Ready before use. kindnet (the lab cluster's CNI) began
+  enforcing NetworkPolicy on a new pod about 1.7 s after it was Ready. Until then its traffic was
+  open: a DNS query that a policy denies was answered. Measured twice, 2026-12-20. This applies
+  to the vcluster driver's probe pods; `bins/lab-checker/tests/real.rs` waits 3 s.
 
 ## Terminal: WebSocket, pods/exec and attach, the linux console (W3)
 

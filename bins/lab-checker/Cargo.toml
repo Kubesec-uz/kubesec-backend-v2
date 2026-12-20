@@ -33,3 +33,6 @@ uuid.workspace = true
 [dev-dependencies]
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
+# tests/real.rs: a stand-in driver that runs the host's kubectl against the lab cluster.
+async-trait.workspace = true
+tokio = { workspace = true, features = ["process"] }

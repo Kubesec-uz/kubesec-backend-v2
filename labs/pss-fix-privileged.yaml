@@ -29,7 +29,7 @@ setup:
         spec:
           containers:
             - name: debug
-              image: {registry}/busybox:stable
+              image: {registry}/library/busybox:stable
               command: ["sleep", "3600"]
               securityContext:
                 privileged: true
@@ -52,7 +52,7 @@ checks:
       spec:
         containers:
           - name: probe
-            image: {registry}/busybox:stable
+            image: {registry}/library/busybox:stable
             securityContext:
               privileged: true
     expect: denied

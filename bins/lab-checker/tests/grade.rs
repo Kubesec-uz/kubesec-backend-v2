@@ -174,21 +174,24 @@ async fn http_tcp_and_dns_on_a_machine() {
     let dns = check(json!({"id": "d", "type": "dns", "name": "db.internal",
                            "expect": {"resolves": true, "address_matches": "^10\\."},
                            "points": 5}));
-    lab.driver.answer(&["getent", "ahosts"], failed(2, ""));
+    lab.driver
+        .answer(&["timeout", "6", "getent", "ahosts"], failed(2, ""));
     failed_with(
         &lab.run(&dns, &[]).await,
         "db.internal nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.",
     );
     lab.driver.answer(
-        &["getent", "ahosts"],
+        &["timeout", "6", "getent", "ahosts"],
         ok("192.168.1.5 STREAM db.internal\n"),
     );
     failed_with(
         &lab.run(&dns, &[]).await,
         "db.internal nomi aniqlandi, lekin kutilgan manzilga emas.",
     );
-    lab.driver
-        .answer(&["getent", "ahosts"], ok("10.1.2.3 STREAM db.internal\n"));
+    lab.driver.answer(
+        &["timeout", "6", "getent", "ahosts"],
+        ok("10.1.2.3 STREAM db.internal\n"),
+    );
     passed(&lab.run(&dns, &[]).await);
 }
 
@@ -363,26 +366,28 @@ async fn behaviour_probes_create_connect_and_resolve() {
         &["kubectl", "get", "pod", "test"],
         ok(&json!({"metadata": {"labels": {"app": "test"}}}).to_string()),
     );
-    lab.driver.answer(&["nc"], ok(""));
+    lab.driver.answer(&["timeout", "6", "nc"], ok(""));
     failed_with(
         &lab.run(&blocked, &[]).await,
         "web.team-a:80 ga ulanish hali ham ochiq.",
     );
-    lab.driver.answer(&["nc"], failed(1, ""));
+    lab.driver.answer(&["timeout", "6", "nc"], failed(1, ""));
     passed(&lab.run(&blocked, &[]).await);
 
     let dns = check(
         json!({"id": "d", "type": "dns", "name": "kubernetes.default",
         "from": "team-a/test", "expect": {"resolves": true}, "points": 30}),
     );
-    lab.driver
-        .answer(&["nslookup"], failed(1, ";; connection timed out"));
+    lab.driver.answer(
+        &["timeout", "6", "nslookup"],
+        failed(1, ";; connection timed out"),
+    );
     failed_with(
         &lab.run(&dns, &[]).await,
         "kubernetes.default nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.",
     );
     lab.driver.answer(
-        &["nslookup"],
+        &["timeout", "6", "nslookup"],
         ok("Server:\t\t10.96.0.10\nAddress:\t10.96.0.10:53\n\nName:\tkubernetes.default.svc.cluster.local\nAddress: 10.96.0.1\n"),
     );
     passed(&lab.run(&dns, &[]).await);
@@ -392,7 +397,7 @@ async fn behaviour_probes_create_connect_and_resolve() {
         "from": "team-a/test", "expect": {"status": 200}, "points": 5}),
     );
     lab.driver.answer(
-        &["wget"],
+        &["timeout", "6", "wget"],
         failed(1, "  HTTP/1.1 403 Forbidden\nwget: server returned error"),
     );
     failed_with(
