@@ -34,6 +34,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
 | 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `b9a671c`, `2c6a7ba`, (this file); deploy `79debba`, `bb9f698` |
+| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2) | part 1 **done** on `wip/step-14` (not merged); part 2 in progress | backend `5517b63`…`8265f9d`, (this file); frontend `d81c1de`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f` |
 
 ## Step 10 (done)
 
@@ -561,6 +562,42 @@ in the repos it touches.
      the new token in a running container and a mounted file did not.
    - A lab host set up before this change needs `make lab-cluster LAB_KUBECONFIG=…` once for the
      new layout.
+
+## Step 14: the lab host on k3s, real lab tests
+
+Brief: turn the VirtualBox VM "kuber" (Rocky Linux 10.3, 8 vCPU, 19 GiB, nested VT-x, 192.168.100.189)
+into the lab host with k3s, adapt `docs/lab-host.md` for k3s (kubeadm path kept), log every host
+command, run the real lab tests from the laptop, measure capacity, and write the in-cluster
+credentials fallback. Branch `wip/step-14` in all three repos.
+
+| Item | Status | Commits |
+| --- | --- | --- |
+| Read-only survey, then the k3s path of `docs/lab-host.md` and the install (D-171, D-172) | done; every host command in deploy `docs/lab-host-install-log.md` | backend `5517b63`; deploy `47eb38e`, `3cc5f9f` |
+| gVisor under SELinux (D-173), KubeVirt's launcher seccomp (D-175) | done | backend `5517b63`, `4954df5`; deploy `8dd4b4b` |
+| In-cluster credentials fallback (D-174) | done; tested in a pod on the lab host | backend `8e8d1a9` |
+| `make lab-cluster`, `make lab-cluster-verify` | done: 7 PASS (hostfw, kubevirt, mirror, gvisor, netpol, tenants, rbac); `kvm` FAIL by design on VirtualBox (D-176) | deploy `8dd4b4b`, `3cc5f9f` |
+| `make test-labs` (k8s, linux, vcluster) | done: k8s 4/4, linux 1/1 (podman), vcluster 3/3 | backend `5517b63`, `9bacd47` |
+| `make test-labs-kubevirt`, VM boot time | **not possible on this host**: a lab VM's boot stopped the whole VirtualBox VM, BIOS and UEFI (D-176) | backend `4954df5` |
+| The k8s shell's home and files (D-177), learners' NetworkPolicies behind a Calico tier (D-178), probe time (D-180) | done; found by the real runs | backend `dc759ad`, `403046c`, `8265f9d`; deploy `3cc5f9f` |
+| Real-stack lab tests (`make up LAB_KUBECONFIG=…`) | done: lab-02 and lab-03 each solved two ways and once wrongly, with the lab's own message; an expired session ended and its environment left the cluster (58 s); lab-01 skipped, linux simulated here (D-176) | frontend `d81c1de` |
+| Capacity, "8 vCPU / 19 GiB nested-virt test VM" (D-179) | done: 6 k8s sessions at once, warm pools 2 in all; linux not measurable (D-176) | backend `9bacd47` |
+
+Versions on the host: Rocky Linux 10.3 (kernel 6.12.0-264.28.1.el10_3), k3s v1.37.4+k3s1
+(containerd 2.3.8-k3s1, runc 1.6.0, local-path v0.0.38), container-selinux 2.250.0, k3s-selinux
+1.7-5.el10, gVisor release-20261214.0, Calico v3.33.1 (operator v1.44.1), KubeVirt v1.10.0. SELinux
+enforcing, firewalld on until Calico's host endpoints take over at boot, IPv6 off.
+
+- **Linux labs on this host:** none. VirtualBox 7.2.22's nested VT-x could not run a KubeVirt VM: two
+  Guru Meditations with BIOS, a guest panic with UEFI and the default CPU, and an oops in the host's
+  KVM with UEFI and Nehalem (kdump kept the log). The stack runs linux labs with
+  `KUBESEC_LABS_LINUX_DRIVER=fake` there; `make lab-cluster-verify` reports `kvm` FAIL on purpose.
+- **Capacity:** Ready 37.6 s alone, 37.7–39.7 s for 6 at once, one to four of 8–10 at 69.7–73.5 s;
+  about 0.44 GiB per idle session. Production is measured again (D-179).
+- **Found by the real-stack runs, fixed:** the checker's probe pods did not fit in a session's
+  quota and time (D-180); the web app's expiry warning toast covered a passed lab's
+  "Labni toʻxtatish" (a passed session ends 10 minutes after the pass); the test's skipped lab-01
+  left its simulated session live, which blocked the next test (one live session per learner).
+- **The owner:** remove `/etc/sudoers.d/90-kubesec-setup` on the lab host.
 
 ## Step 11 in parts (motion)
 
