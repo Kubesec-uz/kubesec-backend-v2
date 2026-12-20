@@ -1,5 +1,6 @@
-//! What other modules use (step 13 contract): the admin crate's lab routes call [`LabsAdmin`];
-//! core-api builds [`LabsConfig`] from the environment. The views here are the admin API's bodies.
+//! What other modules use (step 13 contract): the admin crate's lab routes call [`LabsAdmin`] and
+//! [`LabTemplates`]; core-api builds [`LabsConfig`] from the environment. The views here are the
+//! admin API's bodies.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -207,14 +208,34 @@ pub struct StateCount {
     pub count: u32,
 }
 
-/// Lab administration as the admin crate calls it (its routes write the audit rows).
+/// Lab administration of sessions, pools and limits, as the admin crate calls it (its routes write
+/// the audit rows). Implemented by W1 (D-128).
 #[async_trait::async_trait]
 pub trait LabsAdmin: Send + Sync + 'static {
     /// The overview.
     async fn overview(&self) -> anyhow::Result<LabsOverview>;
+    /// Starts a test run of a version for an administrator.
+    async fn test_run(&self, id: &str, version: u32, by: Uuid) -> anyhow::Result<LabSession>;
+    /// Sessions, newest first, optionally of one state.
+    async fn sessions(&self, state: Option<SessionState>) -> anyhow::Result<Vec<AdminSessionItem>>;
+    /// Stops a live session (reason `admin`); `None` when there is no such live session.
+    async fn stop(&self, session: Uuid) -> anyhow::Result<Option<LabSession>>;
+    /// The limits and the kill switch in effect.
+    async fn settings(&self) -> anyhow::Result<LabSettings>;
+    /// Replaces the settings; `paused` stops the queued sessions.
+    async fn update_settings(&self, settings: LabSettings) -> anyhow::Result<LabSettings>;
+}
+
+/// Lab template administration, as the admin crate calls it (its routes write the audit rows).
+/// Implemented by W2 (D-128).
+#[async_trait::async_trait]
+pub trait LabTemplates: Send + Sync + 'static {
+    /// Every template (its newest version, and the published one's figures).
+    async fn list(&self) -> anyhow::Result<Vec<TemplateSummary>>;
     /// Validates YAML without saving.
     async fn validate(&self, source: &str) -> anyhow::Result<TemplateValidation>;
-    /// Saves a new draft version; `Err` carries no validation errors (those are in `Ok(Err)`).
+    /// Saves YAML: `id` `None` creates the template (version 1), `Some` adds its next version;
+    /// both as `draft`. Invalid YAML comes back as `Ok(Err(validation))`.
     async fn save(
         &self,
         id: Option<&str>,
@@ -227,21 +248,13 @@ pub trait LabsAdmin: Send + Sync + 'static {
         id: &str,
         version: Option<u32>,
     ) -> anyhow::Result<Option<AdminTemplate>>;
-    /// Changes a version's status (publishing unpublishes the previous published version).
+    /// Changes a version's status (publishing disables the previous published version).
     async fn set_status(
         &self,
         id: &str,
         version: u32,
         status: TemplateStatus,
     ) -> anyhow::Result<Option<AdminTemplate>>;
-    /// Starts a test run of a version for an administrator.
-    async fn test_run(&self, id: &str, version: u32, by: Uuid) -> anyhow::Result<LabSession>;
-    /// Sessions, newest first, optionally of one state.
-    async fn sessions(&self, state: Option<SessionState>) -> anyhow::Result<Vec<AdminSessionItem>>;
-    /// Stops a live session (reason `admin`); `None` when there is no such live session.
-    async fn stop(&self, session: Uuid) -> anyhow::Result<Option<LabSession>>;
-    /// Replaces the settings; `paused` stops the queued sessions.
-    async fn update_settings(&self, settings: LabSettings) -> anyhow::Result<LabSettings>;
 }
 
 /// Configuration (environment variables) and the defaults the admin settings start from. The

@@ -17,7 +17,7 @@ says where it is, who owns what, and the rules that the code alone does not show
 | Redis names | `crates/labs/src/keys.rs`: `RedisKeys` (session channel, wake-ups, terminal tickets). |
 | Terminal socket | `crates/labs/src/terminal.rs`: ticket flow, `TerminalClientMessage`, `TerminalServerMessage`, close codes; also in `api/openapi.json`. |
 | Environment drivers | `crates/labs/src/driver.rs`: `EnvironmentDriver`; `crates/labs/src/fake.rs`: `FakeDriver`; `crates/lab-drivers` (skeleton): `build(driver, role)`, `client(kubeconfig)`. |
-| Admin interface and settings | `crates/labs/src/app.rs`: `LabsAdmin`, `LabSettings`, `LabsConfig`. |
+| Admin interface and settings | `crates/labs/src/app.rs`: `LabsAdmin` (W1), `LabTemplates` (W2), `LabSettings`, `LabsConfig`. |
 | Tables | the migrations below. |
 | Frontend types | kubesec-frontend `packages/api-client/src/generated/schema.ts` (from a copy of `api/openapi.json`). |
 
