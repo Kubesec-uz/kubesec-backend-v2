@@ -1527,3 +1527,60 @@ and the last notice in the row makes the orchestrator restartable without memory
 subscription per instance instead of one per browser keeps Redis connections flat.
 — Reverse: drop `0004_orchestrator.sql`'s columns and keep the cleanup state in memory (lost on
 restart); subscribe per stream to `RedisKeys::session(id)` instead of the pattern.
+
+### D-132
+DECISION (2026-12-20, step 13 W1) — lab-orchestrator works in rounds: woken on
+`<prefix>:labs:wake:orchestrator`, else every `KUBESEC_LABS_POLL_SECONDS` (5). One round: store
+each driver's pools in `labs.pools`; end usable sessions past `expiresAt` (reason `expired`);
+announce 10, 5 and 1 minutes left (the smallest notice that applies, each once, kept in
+`expiring_sent`); remove the environments of ended sessions (`destroyed_at`); resume
+`provisioning` sessions that have no task (restart, or a pool that answered `NoCapacity`); take
+queued sessions oldest first per kind with `FOR UPDATE SKIP LOCKED` while the kind has room (the
+healthy pools' capacity less their environments and the sessions about to create one) or a warm
+environment of the session's version is ready; keep the warm pools filled.
+- **Provisioning** runs in a task per session: `provision` with the session id as the environment
+  id (so a retry finds the same environment), `status` until ready (steps from the driver), seeds
+  drawn once into `labs.session_seeds` (a resumed session reads them back), `setup`, then `ready`
+  with `expiresAt` = now + `ttl_minutes`, cut to the minutes the user has left today (never under
+  one minute; test runs get the whole TTL). A failure ends the session in `error` with a code
+  (`LAB-PROVISION`, `LAB-SETUP`, `LAB-TIMEOUT`, …), marks the step `failed` and removes the
+  environment; logs name the program of a failed setup command, never its arguments or output
+  (they may hold seeds).
+- **Warm pool:** for each published version with `access.warm_pool` > 0, environments without
+  setup (seeds are per session) are made while the kind has room and nobody of that kind is
+  queued (learners first). A session that takes one skips the environment and network steps and
+  runs its setup on it. Versions no longer published lose theirs.
+- **Reaper:** at start and every `KUBESEC_LABS_REAP_SECONDS` (60): every environment a driver
+  lists whose id is neither a live session's id, a live session's handle nor a warm environment
+  being made or ready is destroyed.
+- **Metrics** (`/metrics`, text format 0.0.4 by hand): `kubesec_lab_sessions{state}`,
+  `kubesec_lab_queue_length`, `kubesec_lab_provisioning_seconds{kind}` (histogram, 1 s to 600 s),
+  `kubesec_lab_environments{pool}`, `kubesec_lab_capacity{pool}`.
+- **Configuration:** `KUBESEC_LAB_ORCHESTRATOR_HEALTH_ADDR` (127.0.0.1:8091),
+  `KUBESEC_LABS_REGISTRY` (required with `real`; `registry.invalid` on the fake),
+  `KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG` (its own credentials, `real` only),
+  `KUBESEC_LABS_POLL_SECONDS`, `KUBESEC_LABS_REAP_SECONDS`.
+
+— Why: the brief's orchestrator (queue, warm pool, reaper also at start, capacity per host)
+with the database as the only memory, so a crash or a second instance loses nothing: claims are
+row locks, notices and cleanup are columns, the environment id is the session id. Learners waiting
+in the queue come before warm environments, which only speed up the next start.
+— Reverse: each part is one method of `lab_orchestrator::Orchestrator::tick`.
+
+### D-133
+DECISION (2026-12-20, step 13 W1) — Setup steps become these commands (D-128), each run with
+`exec_for_checker(ExecTarget::Checker, ExecPrincipal::Checker)` after filling placeholders:
+`apply` → `kubectl apply -f - [--namespace N]` (manifest on stdin); `wait` → `kubectl wait
+<target> --for=<for> --timeout=<s>s [--namespace N]` (120 s by default, 15 s more for the command);
+`write_file` → `sh -c 'mkdir -p …; cat > "$1"; chmod "$2" "$1"; chown "$3" "$1"' sh <path> <mode>
+<owner>` with the content on stdin (on `k8s` inside `kubectl exec -i --namespace default shell --`,
+the learner's shell pod of the vcluster driver); `write_log` → `systemd-cat -t <unit>` and/or an
+append to the file, the line on stdin; the service steps → `systemctl <verb> -- <unit>`; `run` →
+its argv (60 s by default). Other steps get 60 s.
+
+— Why: seeded values reach the environment only on stdin or as positional arguments, never inside
+a shell script's text, so a seed cannot change what a command does; `--` stops a unit name from
+being read as an option. `systemd-cat -t` sets the journal's `SYSLOG_IDENTIFIER`, so the entry is
+found with `journalctl -t <unit>` (and with `grep` in the file); `journalctl -u` matches the unit
+that logged, which is the transient unit of the command — authors should hint at `-t` or the file.
+— Reverse: `bins/lab-orchestrator/src/setup.rs` is the only mapping.

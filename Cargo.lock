@@ -3148,6 +3148,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "lab-orchestrator"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures",
+ "lab-drivers",
+ "labs",
+ "platform",
+ "redis",
+ "secrecy",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
 name = "labs"
 version = "0.1.0"
 dependencies = [
