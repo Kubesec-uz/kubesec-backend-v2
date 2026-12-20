@@ -8951,7 +8951,7 @@
         "tags": [
           "labs"
         ],
-        "summary": "Adds the template's `extend_minutes` to the expiry (up to `max_extends` times and the caller's\ndaily minutes).",
+        "summary": "Adds the template's `extend_minutes` to the expiry (up to `max_extends` times and the caller's\ndaily minutes). A passed session cannot be extended (D-127).",
         "operationId": "extend_lab_session",
         "parameters": [
           {
@@ -8997,7 +8997,7 @@
             }
           },
           "409": {
-            "description": "No extensions left, or the session is not usable",
+            "description": "No extensions left, the session passed, or it is not usable",
             "content": {
               "application/problem+json": {
                 "schema": {

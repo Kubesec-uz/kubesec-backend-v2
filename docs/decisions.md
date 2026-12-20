@@ -1421,3 +1421,24 @@ measured before it is raised: `docs/labs-notes.md` gets the method.
 — Why: the brief, "don't invent numbers: ship conservative defaults". These keep one learner from
 holding more than one environment or a day's worth of host time, and are easy to raise.
 — Reverse: set the variables, or change the settings in the admin app.
+
+### D-127
+DECISION (2026-12-20, the owner's answers to the step 13 contract questions)
+- **`linux` driver: KubeVirt preferred** (a full VM with systemd and journald and its own kernel).
+  W2 reads the KubeVirt docs; only a real blocker found there changes the choice, recorded here
+  with the pages. VM boot time is measured, and the warm pool (`access.warm_pool`) is sized for it.
+- **A passed lab is kept, briefly:** on the pass, `expiresAt` becomes the earlier of itself and now
+  plus `PASSED_GRACE_MINUTES` (10). A passed session cannot be extended (409). The page says "Lab
+  bajarildi — 10 daqiqadan so'ng yopiladi" and offers the stop button.
+- **Seed labs are imported as drafts:** at core-api start, each `labs/*.yaml` whose `(id, version)`
+  is missing is inserted as `draft`; an administrator publishes it. An existing row is never
+  changed. The dev stack sets `KUBESEC_DEV_AUTOPUBLISH_LABS=true` (default `false`), which imports
+  them as `published` instead.
+- The brief's "admin override from D-22" is D-47's single-lesson override (with a reason and an
+  audit row); it stays as it is.
+
+— Why: the owner's answers. KubeVirt isolates with a separate kernel, which a hardened systemd
+container cannot; the short grace frees capacity without cutting the learner off at the moment
+of success; publishing stays an administrator's decision outside development.
+— Reverse: the grace is one constant (`labs::session::PASSED_GRACE_MINUTES`); the import status
+is `LabsConfig::dev_autopublish_labs`; the driver choice is W2's decision entry.

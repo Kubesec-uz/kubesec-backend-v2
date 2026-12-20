@@ -239,7 +239,7 @@ async fn lab_session_events(
 }
 
 /// Adds the template's `extend_minutes` to the expiry (up to `max_extends` times and the caller's
-/// daily minutes).
+/// daily minutes). A passed session cannot be extended (D-127).
 #[utoipa::path(
     post, path = "/api/v1/labs/sessions/{id}/extend", tag = "labs",
     security(("bearer" = [])),
@@ -248,7 +248,7 @@ async fn lab_session_events(
         (status = 200, description = "Session with the new expiry", body = LabSession),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such session of the caller", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "No extensions left, or the session is not usable", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "No extensions left, the session passed, or it is not usable", body = Problem, content_type = PROBLEM),
         (status = 429, description = "The caller's lab minutes for today are used up", body = Problem, content_type = PROBLEM),
     )
 )]

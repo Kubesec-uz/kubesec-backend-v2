@@ -27,7 +27,8 @@ platform::string_enum! {
         /// A check run is in progress; extend, stop and the terminal still work.
         Checking = "checking",
         /// The last check run reached `passPoints`; the lesson is verified. The environment stays
-        /// until stop or expiry.
+        /// for at most [`PASSED_GRACE_MINUTES`] more (`expiresAt` is cut, never extended; the page
+        /// says "Lab bajarildi — 10 daqiqadan so'ng yopiladi" with a stop button).
         Passed = "passed",
         /// The last check run did not reach `passPoints`; the learner may fix and check again.
         Failed = "failed",
@@ -39,6 +40,10 @@ platform::string_enum! {
         Error = "error",
     }
 }
+
+/// Minutes a session stays after it passed, at most: on the pass, `expiresAt` becomes the earlier of
+/// itself and now plus this (D-127). A passed session cannot be extended.
+pub const PASSED_GRACE_MINUTES: u32 = 10;
 
 impl SessionState {
     /// The session holds or waits for an environment: it counts as the user's active lab.

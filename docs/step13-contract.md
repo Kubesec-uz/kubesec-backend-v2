@@ -1,6 +1,7 @@
 # Step 13 contract: labs
 
-The contract is the code committed as "step 13 contract" (decisions D-119 to D-126). This page
+The contract is the code committed as "step 13 contract" (decisions D-119 to D-126) with the
+owner's answers (D-127). This page
 says where it is, who owns what, and the rules that the code alone does not show.
 
 ## Where the contract is
@@ -27,8 +28,8 @@ Changing any of these is a contract change: ask the lead. Check before every com
 | Worker | Branch | Owns (may edit) |
 | --- | --- | --- |
 | W1 orchestrator | `wip/13-orchestrator` | `bins/lab-orchestrator/**` (new); `crates/lab-drivers/src/lib.rs` and `crates/lab-drivers/src/vcluster/**`; in `crates/labs/src/adapters/http.rs` the session stubs (`lesson_labs`, `lab_playgrounds`, `start_lab_session`, `my_lab_sessions`, `lab_session`, `lab_session_events`, `extend_lab_session`, `stop_lab_session`) and `LabsState`; new files under `crates/labs/src/adapters/` for sessions, limits and events; in `crates/admin/src/adapters/labs.rs` the overview, sessions, stop, settings and test-run stubs; `bins/core-api/src/app.rs` (labs state); kubesec-deploy `make lab-cluster` and its files (same branch name there) |
-| W2 checker and templates | `wip/13-checker` | `bins/lab-checker/**` (new); `crates/lab-drivers/src/linux/**` (and its one `mod` line in `lib.rs`); new files under `crates/labs/src/` for the validator, seeds and check types; in `crates/labs/src/adapters/http.rs` the stubs `run_lab_checks`, `lab_check_history`; in `crates/admin/src/adapters/labs.rs` the template stubs (list, create, validate, schema, get, save, status); `labs/*.yaml` and their end-to-end tests; `seed/dev.sql` (lab lesson templates); `docs/labs-notes.md` sections for its docs |
-| W3 terminal-gateway | `wip/13-terminal` | `bins/terminal-gateway/**` (new); in `crates/labs/src/adapters/http.rs` the stub `lab_terminal_ticket`; attach code in `crates/lab-drivers/src/{vcluster,linux}/terminal.rs` (new files, agreed with W1 and W2) |
+| W2 checker and templates | `wip/13-checker` | `bins/lab-checker/**` (new); `crates/lab-drivers/src/linux/**` (and its one `mod` line in `lib.rs`), including its terminal attach; kubesec-deploy `lab-cluster/kubevirt/**` (same branch name there); new files under `crates/labs/src/` for the validator, seeds and check types; in `crates/labs/src/adapters/http.rs` the stubs `run_lab_checks`, `lab_check_history`; in `crates/admin/src/adapters/labs.rs` the template stubs (list, create, validate, schema, get, save, status); `labs/*.yaml` and their end-to-end tests; `seed/dev.sql` (lab lesson templates); `docs/labs-notes.md` sections for its docs |
+| W3 terminal-gateway | `wip/13-terminal` | `bins/terminal-gateway/**` (new); in `crates/labs/src/adapters/http.rs` the stub `lab_terminal_ticket` (and the Redis it needs in `LabsState`); tests of the socket against `FakeDriver`, and against the real drivers after the merge. Each driver's `attach_terminal` is its owner's (W1 `vcluster`, W2 `linux`) |
 | W4 frontend | `wip/13-frontend` | kubesec-frontend only |
 
 Files several workers touch (`crates/labs/src/adapters/http.rs`, `crates/admin/src/adapters/labs.rs`,
@@ -78,8 +79,9 @@ Status: `draft → testing | published`, `testing → draft | published`, `publi
 `disabled → published`; publishing a version disables the template's previous published one.
 Live sessions keep their version; a disabled version starts no new session.
 
-Seed labs: `labs/*.yaml` are embedded in the binary and inserted as `published` at core-api start
-when their `(id, version)` is absent; an existing row is never overwritten. The dev seed lesson
+Seed labs: `labs/*.yaml` are embedded in the binary and inserted as `draft` at core-api start when
+their `(id, version)` is absent (as `published` with `KUBESEC_DEV_AUTOPUBLISH_LABS=true`, the dev
+stack only); an existing row is never changed (D-127). The dev seed lesson
 `lab-01` gets `lab_template: logs-find-crash` in `seed/dev.sql` (W2).
 
 A lesson's lab is `catalog.lessons.lab_template` (set in the course editor). `GET
@@ -94,6 +96,9 @@ Access to start: signed in, e-mail verified, enrolled in the course with a plan 
 
 Queue: `queuePosition` is 1 for the oldest queued session; it changes only by events, never by
 polling. Sessions leave the queue oldest first when a pool has room.
+
+Passed: `expiresAt` becomes the earlier of itself and now plus `PASSED_GRACE_MINUTES` (10); extend
+answers 409; the page says "Lab bajarildi — 10 daqiqadan so'ng yopiladi" with the stop button.
 
 Expiry and reaper: the orchestrator ends sessions at `expiresAt` (reason `expired`) and destroys
 their environments; on start it compares `driver.list()` with the live sessions and destroys
@@ -139,9 +144,24 @@ tickets or credentials. Admin actions write audit rows (`lab.template_*`, `lab.s
 | `KUBESEC_LAB_ORCHESTRATOR_HEALTH_ADDR` | orchestrator | health and metrics (default `127.0.0.1:8091`) |
 | `KUBESEC_LAB_CHECKER_HEALTH_ADDR` | checker | health and metrics (default `127.0.0.1:8092`) |
 | `KUBESEC_LABS_REGISTRY` | orchestrator, checker | host of the internal registry mirror, for `{registry}` |
+| `KUBESEC_DEV_AUTOPUBLISH_LABS` | core-api | `true` imports the seed labs as published (dev stack only; default `false`) |
 
 Each service gets its own lab-cluster credentials (W1 names the variables from the kube-rs docs).
 Placeholders only in `.env.example`; never a real value anywhere.
+
+## The lab cluster (development)
+
+One shared cluster, made by W1's `make lab-cluster` in kubesec-deploy: kind or k3s on the lead's
+rootless Podman (never the default Podman storage, which holds the owner's stack), gVisor
+installed, a CNI that enforces NetworkPolicy, `/dev/kvm` passed to the node when present (this
+machine has it) for KubeVirt, which W2's `lab-cluster/kubevirt/` installs and `make lab-cluster`
+calls when present. Its kubeconfig is `~/code/Kubesec/.work/lab-cluster/kubeconfig`. Only W1
+changes the cluster itself; W2 and W3 create objects only in namespaces starting with `w2-` or
+`w3-` (or through the drivers) and delete them. Until the kubeconfig exists, work against the fake
+driver and look again later.
+
+The `linux` driver is KubeVirt unless its docs show a real blocker (D-127); W2 measures VM boot
+time and sizes the warm pool for it.
 
 ## Web routes (for links)
 

@@ -260,6 +260,9 @@ pub struct LabsConfig {
     /// `KUBESEC_TERMINAL_PUBLIC_URL`: base of the terminal socket address in tickets
     /// (`ws://terminal.<domain>:<port>`).
     pub terminal_public_url: String,
+    /// `KUBESEC_DEV_AUTOPUBLISH_LABS` (default `false`; the dev stack only): the seed labs
+    /// (`labs/*.yaml`) are imported as `published` instead of `draft` (D-127).
+    pub dev_autopublish_labs: bool,
 }
 
 impl LabSettings {
@@ -319,6 +322,7 @@ impl LabsConfig {
                 .unwrap_or_else(|| "ws://127.0.0.1:8090".to_owned())
                 .trim_end_matches('/')
                 .to_owned(),
+            dev_autopublish_labs: parse_or("KUBESEC_DEV_AUTOPUBLISH_LABS", false)?,
         })
     }
 }
@@ -330,6 +334,7 @@ impl Default for LabsConfig {
             driver: "fake".to_owned(),
             defaults: LabSettings::conservative(),
             terminal_public_url: "ws://127.0.0.1:8090".to_owned(),
+            dev_autopublish_labs: false,
         }
     }
 }
