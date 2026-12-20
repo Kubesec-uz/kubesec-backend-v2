@@ -188,7 +188,9 @@ fn app_with_live(
         live: Arc::new(live::PgLive::new(pool.clone(), providers)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
-    let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings).with_youtube(youtube);
+    let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings)
+        .with_youtube(youtube)
+        .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())));
     let issuer = TestIssuer::default();
     let (router, _) = admin::router().with_state(state).split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
@@ -211,6 +213,7 @@ pub async fn setup_with_youtube(youtube: impl FnOnce(&PgPool) -> Option<YoutubeA
         &community::MIGRATOR,
         &classroom::MIGRATOR,
         &live::MIGRATOR,
+        &labs::MIGRATOR,
         &admin::MIGRATOR,
     ])
     .await;

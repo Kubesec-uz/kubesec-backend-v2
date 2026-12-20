@@ -66,6 +66,11 @@ time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"
 utoipa = { version = "6", features = ["axum_extras", "uuid", "time"] }
 utoipa-axum = "0.3"
 validator = { version = "0.21", features = ["derive"] }
+# Lab templates and checks (step 13, W2, D-140): YAML with positions, the template JSON Schema,
+# regular expressions, JSONPath (RFC 9535) and Rego for policy checks.
+saphyr = "0.4"
+jsonschema = { version = "0.66", default-features = false }
+regex = "1"
 
 # Errors, auth, crypto
 thiserror = "2"

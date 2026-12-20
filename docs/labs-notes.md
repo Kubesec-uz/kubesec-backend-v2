@@ -21,6 +21,25 @@ Format per entry: the fact, then the link and the date it was read.
 
 ## Template parsing: YAML with positions, JSON Schema, regex (W2)
 
+- saphyr 0.4.1 (YAML 1.2): `MarkedYaml::load_from_str(&str) -> Result<Vec<MarkedYaml>, ScanError>`
+  (trait `LoadableYamlNode`), one node per document; each node has `span.start: Marker` with
+  `line()` 1-based and `col()` 0-based (in characters); `data: YamlData` (`Value(Scalar)`,
+  `Sequence`, `Mapping` as an insertion-ordered `LinkedHashMap`, `Tagged`, `Alias`, `BadValue`,
+  `Representation`). `ScanError::marker()`, `info()`. Duplicate keys are an error by default.
+  Aliases are expanded by cloning the anchor's subtree, bounded by an alias budget of 100 000 nodes
+  (the "billion laughs" guard). https://docs.rs/saphyr/0.4.1/saphyr/struct.MarkedYaml.html and
+  the crate source (`loader.rs`, saphyr-parser `scanner.rs`), read 2026-12-20.
+- jsonschema 0.66.1: `jsonschema::draft7::new(&Value) -> Result<Validator, _>`;
+  `validator.iter_errors(&instance)` yields every error; `error.instance_path().as_str()` is a JSON
+  Pointer (`/checks/2/expect`); `Display` is the message. Default features resolve remote `$ref`
+  over HTTP and files; `default-features = false` (what we use: the schema is embedded and has
+  only local `#/definitions` refs) turns that off. https://docs.rs/jsonschema/0.66.1/jsonschema/,
+  read 2026-12-20.
+- regex 1: no look-around and no backreferences (linear time); `RegexBuilder::size_limit` bounds
+  a compiled program (we use 1 MiB). https://docs.rs/regex/1/regex/#syntax, read 2026-12-20.
+- serde_json_path 0.7.2: JSONPath per RFC 9535; `JsonPath::parse("$.a")?.query(&value).all()`.
+  https://docs.rs/serde_json_path/0.7.2/serde_json_path/, read 2026-12-20.
+
 ## Rego / OPA (W2)
 
 ## Terminal: WebSocket, pods/exec and attach, the linux console (W3)

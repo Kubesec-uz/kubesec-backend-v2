@@ -1,28 +1,110 @@
 //! Lab administration (step 13 contract; the AdminLabs and AdminLabTemplateNew boards). Stubs
 //! that answer 501 until W1 (overview, sessions, settings, kill switch) and W2 (templates,
-//! validation, test runs) build them through `labs::app::LabsAdmin`; every change writes an audit
-//! row (`lab.template.save`, `lab.template.status`, `lab.template.test_run`, `lab.session.stop`,
-//! `lab.settings.update`).
+//! validation, test runs) build them through `labs::app::LabsAdmin` and `labs::app::LabTemplates`;
+//! every change writes an audit row (`lab.template_save`, `lab.template_status`, and W1's; the
+//! audit log's actions are `<module>.<word>`).
 
+use std::sync::Arc;
+
+use ::labs::TemplateRefusal;
 use ::labs::app::{
-    AdminSessionItem, AdminTemplate, LabSettings, LabsOverview, TemplateSource, TemplateStatus,
-    TemplateSummary, TemplateValidation,
+    AdminSessionItem, AdminTemplate, LabSettings, LabTemplates, LabsOverview, TemplateSource,
+    TemplateStatus, TemplateSummary, TemplateValidation,
 };
 use ::labs::session::{LabSession, SessionState};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use platform::auth::AdminUser;
-use platform::error::{ApiError, ApiResult, Problem};
+use platform::error::{ApiError, ApiResult, FieldError, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::db::Outcome;
 use super::http::{AdminState, PROBLEM};
 
 fn not_built(what: &str) -> ApiError {
     ApiError::NotImplemented(format!("{what}: step 13 (labs) is being built"))
+}
+
+/// The lab templates, or 503 when core-api did not wire them.
+fn templates(state: &AdminState) -> ApiResult<&Arc<dyn LabTemplates>> {
+    state
+        .lab_templates
+        .as_ref()
+        .ok_or_else(|| ApiError::Unavailable("lab templates are not configured".to_owned()))
+}
+
+/// An invalid template as a 422: one field error per template error, with its position.
+fn invalid(validation: TemplateValidation) -> ApiError {
+    ApiError::Validation(
+        validation
+            .errors
+            .into_iter()
+            .map(|error| FieldError {
+                field: error.path.unwrap_or_default(),
+                code: "template".to_owned(),
+                message: match (error.line, error.column) {
+                    (Some(line), Some(column)) => {
+                        format!("line {line}, column {column}: {}", error.message)
+                    }
+                    _ => error.message,
+                },
+            })
+            .collect(),
+    )
+}
+
+/// The template module's refusals as answers.
+fn refused(error: anyhow::Error) -> ApiError {
+    match error.downcast_ref::<TemplateRefusal>() {
+        Some(TemplateRefusal::NotFound) => ApiError::not_found("lab template"),
+        Some(refusal @ TemplateRefusal::Exists)
+        | Some(refusal @ TemplateRefusal::Transition { .. }) => {
+            ApiError::Conflict(refusal.to_string())
+        }
+        None => ApiError::Internal(error),
+    }
+}
+
+/// Saves through the template module with a `lab.template_save` audit entry, written before the
+/// change and settled after it (the module stores the version in its own transaction).
+async fn save(
+    state: &AdminState,
+    admin: Uuid,
+    id: Option<&str>,
+    source: &str,
+) -> ApiResult<AdminTemplate> {
+    let templates = templates(state)?;
+    let target = format!("lab-template:{}", id.unwrap_or("new"));
+    let intent = state
+        .db
+        .intent(
+            admin,
+            "lab.template_save",
+            target,
+            json!({ "created": id.is_none() }),
+        )
+        .await?;
+    let result = templates.save(id, source, admin).await;
+    let outcome = match &result {
+        Ok(Ok(_)) => Outcome::Done,
+        _ => Outcome::Failed,
+    };
+    if let Ok(Ok(saved)) = &result {
+        intent
+            .retarget(format!("lab-template:{}@{}", saved.id, saved.version))
+            .await?;
+    }
+    intent.settle(outcome).await?;
+    match result {
+        Ok(Ok(saved)) => Ok(saved),
+        Ok(Err(validation)) => Err(invalid(validation)),
+        Err(error) => Err(refused(error)),
+    }
 }
 
 /// Which version to read.
@@ -30,7 +112,6 @@ fn not_built(what: &str) -> ApiError {
 #[into_params(parameter_in = Query)]
 pub(crate) struct VersionQuery {
     /// Version; the newest when absent.
-    #[expect(dead_code, reason = "read once the handler is built (step 13, W1/W2)")]
     pub version: Option<u32>,
 }
 
@@ -79,10 +160,10 @@ pub(crate) async fn lab_overview(
     )
 )]
 pub(crate) async fn list_lab_templates(
-    State(_state): State<AdminState>,
+    State(state): State<AdminState>,
     _admin: AdminUser,
 ) -> ApiResult<Json<Vec<TemplateSummary>>> {
-    Err(not_built("templates"))
+    Ok(Json(templates(&state)?.list().await?))
 }
 
 /// Creates a template (version 1, draft) from YAML whose `id` is new.
@@ -99,11 +180,12 @@ pub(crate) async fn list_lab_templates(
     )
 )]
 pub(crate) async fn create_lab_template(
-    State(_state): State<AdminState>,
-    _admin: AdminUser,
-    ApiJson(_body): ApiJson<TemplateSource>,
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiJson(body): ApiJson<TemplateSource>,
 ) -> ApiResult<(StatusCode, Json<AdminTemplate>)> {
-    Err(not_built("create a template"))
+    let saved = save(&state, admin.id, None, &body.source).await?;
+    Ok((StatusCode::CREATED, Json(saved)))
 }
 
 /// Validates YAML without saving: every error with its line and column.
@@ -118,11 +200,11 @@ pub(crate) async fn create_lab_template(
     )
 )]
 pub(crate) async fn validate_lab_template(
-    State(_state): State<AdminState>,
+    State(state): State<AdminState>,
     _admin: AdminUser,
-    ApiJson(_body): ApiJson<TemplateSource>,
+    ApiJson(body): ApiJson<TemplateSource>,
 ) -> ApiResult<Json<TemplateValidation>> {
-    Err(not_built("validate a template"))
+    Ok(Json(templates(&state)?.validate(&body.source).await?))
 }
 
 /// The template format as JSON Schema (`api/lab-template.schema.json`), for the editor.
@@ -139,7 +221,7 @@ pub(crate) async fn lab_template_schema(
     State(_state): State<AdminState>,
     _admin: AdminUser,
 ) -> ApiResult<Json<serde_json::Value>> {
-    Err(not_built("template schema"))
+    Ok(Json(::labs::validate::schema().clone()))
 }
 
 /// A template version with its history.
@@ -155,12 +237,15 @@ pub(crate) async fn lab_template_schema(
     )
 )]
 pub(crate) async fn lab_template(
-    State(_state): State<AdminState>,
+    State(state): State<AdminState>,
     _admin: AdminUser,
-    ApiPath(_id): ApiPath<String>,
-    ApiQuery(_query): ApiQuery<VersionQuery>,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(query): ApiQuery<VersionQuery>,
 ) -> ApiResult<Json<AdminTemplate>> {
-    Err(not_built("a template"))
+    let found = templates(&state)?.template(&id, query.version).await?;
+    found
+        .map(Json)
+        .ok_or_else(|| ApiError::not_found("lab template"))
 }
 
 /// Saves YAML as the template's next version (draft).
@@ -178,12 +263,13 @@ pub(crate) async fn lab_template(
     )
 )]
 pub(crate) async fn save_lab_template(
-    State(_state): State<AdminState>,
-    _admin: AdminUser,
-    ApiPath(_id): ApiPath<String>,
-    ApiJson(_body): ApiJson<TemplateSource>,
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<String>,
+    ApiJson(body): ApiJson<TemplateSource>,
 ) -> ApiResult<(StatusCode, Json<AdminTemplate>)> {
-    Err(not_built("save a template"))
+    let saved = save(&state, admin.id, Some(&id), &body.source).await?;
+    Ok((StatusCode::CREATED, Json(saved)))
 }
 
 /// Changes a version's status. Publishing a version unpublishes the template's previous one.
@@ -204,12 +290,32 @@ pub(crate) async fn save_lab_template(
     )
 )]
 pub(crate) async fn set_lab_template_status(
-    State(_state): State<AdminState>,
-    _admin: AdminUser,
-    ApiPath(_path): ApiPath<(String, u32)>,
-    ApiJson(_body): ApiJson<StatusChange>,
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath((id, version)): ApiPath<(String, u32)>,
+    ApiJson(body): ApiJson<StatusChange>,
 ) -> ApiResult<Json<AdminTemplate>> {
-    Err(not_built("template status"))
+    let templates = templates(&state)?;
+    let intent = state
+        .db
+        .intent(
+            admin.id,
+            "lab.template_status",
+            format!("lab-template:{id}@{version}"),
+            json!({ "status": body.status }),
+        )
+        .await?;
+    let result = templates.set_status(&id, version, body.status).await;
+    let outcome = match &result {
+        Ok(Some(_)) => Outcome::Done,
+        _ => Outcome::Failed,
+    };
+    intent.settle(outcome).await?;
+    match result {
+        Ok(Some(template)) => Ok(Json(template)),
+        Ok(None) => Err(ApiError::not_found("lab template version")),
+        Err(error) => Err(refused(error)),
+    }
 }
 
 /// Starts a test run of a version for the calling administrator (purpose `test_run`: it never

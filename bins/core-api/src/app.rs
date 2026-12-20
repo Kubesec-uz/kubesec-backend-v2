@@ -259,8 +259,19 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     );
     Ok(
         admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
-            .with_youtube(deps.live.youtube_account().cloned()),
+            .with_youtube(deps.live.youtube_account().cloned())
+            .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone()))),
     )
+}
+
+/// Imports the seed labs (`labs/*.yaml`) whose version is missing: as drafts, or as published on
+/// the dev stack (`KUBESEC_DEV_AUTOPUBLISH_LABS`, D-127). Existing rows are never changed. A
+/// failure (such as migrations not run yet) is logged and core-api serves anyway.
+pub async fn import_seed_labs(deps: &Deps) {
+    match labs::import_seed_labs(&deps.pool, deps.labs.dev_autopublish_labs).await {
+        Ok(inserted) => tracing::info!(inserted, "seed labs checked"),
+        Err(error) => tracing::error!(error = %format!("{error:#}"), "seed labs: import failed"),
+    }
 }
 
 /// Without billing, checkout and the provider webhooks are not routed: they answer 404 like any

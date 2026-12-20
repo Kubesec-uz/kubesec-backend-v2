@@ -14,10 +14,14 @@ pub mod seed;
 pub mod session;
 pub mod template;
 pub mod terminal;
+pub mod validate;
 
 mod adapters;
 
 pub use adapters::http::{LabCard, LabsState, MySessionsQuery, PlaygroundCard, router};
+pub use adapters::templates::{
+    PgLabTemplates, SEED_LABS, TemplateRefusal, can_become as template_can_become, import_seed_labs,
+};
 
 /// The terminal socket's control messages. The socket is terminal-gateway's, not core-api's, so no
 /// route carries them; they are added to the API document for the browser's types.

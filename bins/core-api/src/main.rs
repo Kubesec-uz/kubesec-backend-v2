@@ -79,6 +79,7 @@ async fn serve() -> anyhow::Result<()> {
     if let Some(wanted) = admin::BootstrapAdmin::from_env()? {
         tokio::spawn(app::bootstrap_admin(app::bootstrap(&deps)?, wanted));
     }
+    app::import_seed_labs(&deps).await;
     let router = app::router(&deps)?;
     let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
     tracing::info!(addr = %config.http_addr, "core-api listening");

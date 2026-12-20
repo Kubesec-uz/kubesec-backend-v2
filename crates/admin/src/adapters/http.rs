@@ -93,6 +93,8 @@ pub struct AdminState {
     pub(crate) settings: Arc<AdminSettings>,
     /// The platform's YouTube channel; `None` when YouTube is not configured.
     pub(crate) youtube: Option<::live::providers::youtube::YoutubeAccount>,
+    /// Lab templates (step 13, W2); `None` until wired (those routes then answer 503).
+    pub(crate) lab_templates: Option<Arc<dyn ::labs::app::LabTemplates>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -109,7 +111,15 @@ impl AdminState {
             ports,
             settings: Arc::new(settings),
             youtube: None,
+            lab_templates: None,
         }
+    }
+
+    /// Adds the lab templates (`labs::PgLabTemplates`).
+    #[must_use]
+    pub fn with_lab_templates(mut self, templates: Arc<dyn ::labs::app::LabTemplates>) -> Self {
+        self.lab_templates = Some(templates);
+        self
     }
 
     /// Adds the administration of the YouTube channel (`LiveProviders::youtube_account`).

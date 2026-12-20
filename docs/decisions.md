@@ -1474,3 +1474,65 @@ dependencies between workers running in parallel, and one change of owners.
 
 — Why: three workers start at once; without these, each would wait for another or write its own
 copy. — Reverse: each is one module or one row of `docs/step13-contract.md`.
+
+### D-140
+DECISION (2026-12-20, step 13 W2) — Crates for templates and checks: `saphyr` 0.4 (YAML 1.2 with
+a position on every node), `jsonschema` 0.66 without default features (draft-07, every error with
+its JSON Pointer, no remote `$ref`), `regex` 1, and for lab-checker only `serde_json_path` 0.7
+(RFC 9535 JSONPath) and `regorus` 0.15 (Rego). Facts in `docs/labs-notes.md` ("Template parsing",
+"Rego").
+— Why: errors need line and column per node, which `serde_yaml` (deprecated) cannot give for
+values; saphyr's `MarkedYaml` gives a span per node and rejects duplicate keys. The `jsonschema`
+crate reports every error with an instance pointer, which maps back to the node's position. The
+check crates stay out of core-api.
+— Reverse: the validator is one module (`labs::validate`); another YAML or schema crate replaces
+`parse` or `VALIDATOR` there.
+
+### D-141
+DECISION (2026-12-20, step 13 W2) — How a template is validated and saved.
+- YAML → JSON with a position per JSON Pointer → the schema (embedded at build time,
+  `labs::validate::SCHEMA_JSON`) → `LabTemplate` → the contract's rules. Schema errors stop there
+  (the rules need a well-formed template); all rule errors come together, sorted by line.
+- One YAML document per template; aliases expand within saphyr's 100 000-node budget.
+- The version rule of D-120 is enforced on save, not ignored: the YAML's `version` must be the next
+  number (1 when created), else 422 at `/version` ("version must be 2"), so the stored text and the
+  row always agree. (`TemplateSource` says the version is "ignored and assigned"; D-120 is the
+  stricter rule, and the editor bumps it.)
+- Placeholders in regular expressions and manifests are filled with sample values before they are
+  compiled or parsed, so `{registry}/busybox` in a manifest is checked as YAML once filled.
+- Refusals come back from `LabTemplates` as `labs::TemplateRefusal` (not found → 404, id taken or a
+  status change the contract forbids → 409); setting the status a version already has is a no-op.
+— Why: the editor needs every error at once with its place; the version rule keeps a saved text
+honest. — Reverse: drop the `/version` check in `PgLabTemplates::save` and rewrite the YAML's
+version instead.
+
+### D-142
+DECISION (2026-12-20, step 13 W2) — Resource bounds of a template until pools state their own:
+cpu 100m–4, memory 128Mi–8Gi per session (`labs::validate::{MAX_CPU_MILLIS, MIN_MEMORY_MIB,
+MAX_MEMORY_MIB}`).
+— Why: the contract says "within the pool's limits (W1 gives the limits)", which W1 had not
+given when the validator was written; these bounds fit both kinds on the dev machine and the
+Ryzen host and refuse obvious mistakes (`cpu: "16"`). — Reverse: change the constants, or read
+the pool limits once W1's configuration has them.
+
+### D-143
+DECISION (2026-12-20, step 13 W2) — Audit of template changes: `lab.template_save` (target
+`lab-template:<id>@<version>`, or `…:new` for a refused create) and `lab.template_status`
+(`lab-template:<id>@<version>`), written as a `pending` entry before the change and settled `done`
+or `failed` after it. The audit log requires actions of the form `<module>.<word>`, so the
+stub's `lab.template.save` could not be stored.
+— Why: `LabTemplates` writes in its own transaction (its methods take no connection), so the
+entry cannot share the change's transaction; written first and settled after, a crash leaves a
+`pending` entry rather than an unaudited change (the pattern of the Keycloak actions).
+— Reverse: give `LabTemplates` methods a `&mut PgConnection` (contract request) and commit the
+entry with the change through `AuditTx`.
+
+### D-144
+DECISION (2026-12-20, step 13 W2) — Wiring: the admin state gets the templates with
+`AdminState::with_lab_templates` (absent → 503), not a new `AdminPorts` field, and the seed import
+is `app::import_seed_labs(&deps)`, called once in `main.rs` before serving (its failure is logged;
+core-api serves anyway). The dev seed lesson `lab-01` gets `logs-find-crash`, also for databases
+seeded before (an `UPDATE` of the old placeholder).
+— Why: a builder keeps W1's and W2's additions apart in `AdminPorts` and in every test harness;
+the import runs before the router so that tests building the router never race with it.
+— Reverse: move the field into `AdminPorts`; call the import from `app::router`.
