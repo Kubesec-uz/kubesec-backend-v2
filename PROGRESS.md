@@ -262,6 +262,45 @@ Checks on the final trees:
 
 **Next action:** none. Nothing is pushed; CI has not run on these commits.
 
+## Follow-ups after 12d (12e)
+
+The product owner's two items of 2026-12-20. All on `main` (backend and frontend fast-forwarded
+from `wip/12e`).
+
+| Item | Commits |
+| --- | --- |
+| 1. D-115 narrowed (D-117): realm role `moderator` (staff, so a one-time code); moderators and administrators hide any thread, reply or comment; a teacher hides only comments on lessons their own (not archived) classes have, by a lesson or by its whole course. Lesson comments are new (`lesson:{id}`), because without them the teacher rule had nothing to act on. Permission matrix 13 callers × 7 kinds, rights read, audit `as`/`on`, admin role editor, runbook section 8 | backend `8e4ec39`; frontend `7cafe4d`; deploy `9f36860` |
+| 2. Real-stack run of the community screens: question, reply, notification opening the thread, moderator hiding a reply and the question, what the author sees, a teacher on lesson comments, the role editor | frontend `78957fd` (the bug it found), `c3d4e47` (stack specs) |
+
+What the run found: in the admin app, saving roles never said "Saqlandi". The form was keyed by
+the roles, so the save's revalidation mounted a new form (frontend `78957fd`). Everything else that
+failed at first was in the new stack test itself (selectors, state the stack keeps between runs).
+
+Checks:
+
+- backend:
+  - `make lint`;
+  - `scripts/test.sh --workspace --all-features`: 366 passed, 0 failed, 8 ignored; test databases
+    left 0;
+  - mutations 8 of 8 caught: archived classes, any class member, a lesson assignment covering its
+    course, teachers forum-wide, no `teacher` role needed, a rights read without classes, comments
+    and the thread ignoring the viewer;
+  - runbook section 8 on the backend compose Keycloak, whose realm was imported before the
+    change: `moderator` missing; after the two kcadm lines as written, present with `staff`;
+  - `make test-keycloak` against that Keycloak (26.8) and Mailpit: all four pass, among them
+    `e2e::admin_routes_work_without_view_realm`, where an account given only `moderator` has
+    `staff`;
+  - not run: `cargo deny` and `cargo audit` (no dependency change).
+- frontend:
+  - turbo typecheck, lint and test 23/23; prettier;
+  - full fixture e2e 413 passed (2.9 min);
+  - mutations 4 of 4 caught (teachers forum-wide, a teacher on every lesson, own hidden comments
+    unmarked, a hidden thread keeping its reply form); the roles form fix failed its test before;
+  - stack suite on a fresh kubesec-deploy stack (Podman, 8100/8101, images rebuilt from these
+    trees): 11 passed (3.6 min), with `community.spec.ts` (3 tests).
+
+**Next action:** none. Nothing is pushed; CI has not run on these commits.
+
 ## Step 11 in parts (motion)
 
 Brief: motion foundation (tokens, primitives), component states, overlays, navigation and data,
