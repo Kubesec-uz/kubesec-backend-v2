@@ -8,6 +8,12 @@
 //! pod it syncs. Where gVisor cannot start a sandbox (a host without the cpuset cgroup controller),
 //! the shell pod never starts; the environment fails with `LAB-RUNTIME` and the pool reports
 //! unhealthy for [`RUNTIME_BACKOFF`], so sessions wait in the queue instead of failing one by one.
+//!
+//! Each service builds the driver with its own credentials (D-136). The orchestrator's may do
+//! everything; the checker's and the gateway's (kubesec-deploy `lab-cluster/rbac/checker.yaml`,
+//! `gateway.yaml`) only read pods and exec into them in session namespaces, which is all that
+//! [`EnvironmentDriver::exec_for_checker`] and [`EnvironmentDriver::attach_terminal`] need; the
+//! other methods are the orchestrator's.
 
 pub mod objects;
 mod remote;
@@ -87,11 +93,13 @@ impl VclusterConfig {
         let kubeconfig = var(kubeconfig_var)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| anyhow::anyhow!("{kubeconfig_var} is required for the real drivers"))?;
-        let registry = var("KUBESEC_LABS_REGISTRY")
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| {
-                anyhow::anyhow!("KUBESEC_LABS_REGISTRY is required for the real drivers")
-            })?;
+        // The gateway only attaches terminals and never names an image (the contract gives it
+        // no registry setting).
+        let registry = match var("KUBESEC_LABS_REGISTRY").filter(|v| !v.is_empty()) {
+            Some(registry) => registry,
+            None if role == Role::Gateway => "registry.invalid".to_owned(),
+            None => anyhow::bail!("KUBESEC_LABS_REGISTRY is required for the real drivers"),
+        };
         let shell_image = var("KUBESEC_LABS_SHELL_IMAGE")
             .unwrap_or_else(|| format!("{registry}/alpine/k8s:1.36.8"));
         let capacity = match var("KUBESEC_LABS_K8S_CAPACITY") {
@@ -578,6 +586,8 @@ mod tests {
     fn configuration_needs_the_role_kubeconfig_and_the_registry() {
         let err = VclusterConfig::from_lookup(Role::Gateway, lookup(&[])).unwrap_err();
         assert!(err.to_string().contains("KUBESEC_LAB_GATEWAY_KUBECONFIG"));
+        let gateway = lookup(&[("KUBESEC_LAB_GATEWAY_KUBECONFIG", "/k")]);
+        assert!(VclusterConfig::from_lookup(Role::Gateway, gateway).is_ok());
         let err = VclusterConfig::from_lookup(
             Role::Orchestrator,
             lookup(&[("KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG", "/k")]),

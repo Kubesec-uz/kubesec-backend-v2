@@ -174,6 +174,9 @@ Measured 2026-12-20 on this machine (kind, one node: 22 CPU, 62 GiB allocatable,
 - Warm: objects applied 0.1 s; control plane ready 19.4 s; toolbox answering 33.4–34.5 s
   (waits for the exported kubeconfig Secret); namespace gone 11.1 s after the delete (42.9 s
   with a running CoreDNS).
+- Whole flow through lab-orchestrator (`KUBESEC_LABS_DRIVER=real`, capacity 1, two queued
+  sessions): the first left the queue at once, failed with `LAB-RUNTIME` 125 s later (gVisor) and
+  its namespace was gone; the pool turned unhealthy and the second stayed queued.
 - Idle use: control plane 281–286 MiB working set, 25–73 mCPU; 446 MiB ephemeral storage (the
   Kubernetes binaries copied into `emptyDir`); toolbox under 1 MiB.
 - Not measured here: the shell, CoreDNS and learner pods under gVisor (runsc cannot start on this
