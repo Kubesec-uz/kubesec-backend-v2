@@ -83,11 +83,19 @@ test-keycloak: .env ## Staff sign-in, real tokens, core-api's Admin API calls wi
 LAB_CLUSTER ?= $(abspath ../.work/lab-cluster)
 LABS_REGISTRY ?= 10.96.100.100:5000
 
-.PHONY: test-labs
-test-labs: ## The labs on the development lab cluster (kubesec-deploy: make lab-cluster; podman for the linux lab)
+# One target per suite, so that `make -k test-labs` runs all three even when one fails.
+.PHONY: test-labs test-labs-k8s test-labs-linux test-labs-vcluster
+test-labs: test-labs-k8s test-labs-linux test-labs-vcluster ## The labs on the development lab cluster (kubesec-deploy: make lab-cluster; podman for the linux lab)
+
+test-labs-k8s:
 	KUBESEC_LAB_KUBECONFIG=$(LAB_CLUSTER)/kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
 	  $(CARGO) test -p lab-checker --test real -- --ignored --nocapture --test-threads 1
+
+test-labs-linux:
 	$(CARGO) test -p lab-checker --test real_linux -- --ignored --nocapture
+
+test-labs-vcluster:
+	KUBESEC_LAB_KUBECONFIG=$(LAB_CLUSTER)/kubeconfig \
 	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_CLUSTER)/lab-orchestrator.kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
 	  $(CARGO) test -p lab-drivers --test vcluster_real -- --ignored --nocapture --test-threads 1
 
