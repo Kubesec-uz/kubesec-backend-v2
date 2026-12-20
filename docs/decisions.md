@@ -2779,3 +2779,36 @@ The wrapper keeps both where each works. gVisor's pods lose a label that runsc n
 — Reverse: remove `binary_name` from `runsc.toml` and set k3s `selinux: false` (or drop
 `enable_selinux`): gVisor works without the wrapper, and no container is labelled. Revisit when
 runsc accepts labels, or with a policy module for its sandbox (open question).
+
+### D-174
+DECISION (2026-12-21, step 14) — A lab service given no kubeconfig uses its pod's ServiceAccount.
+`lab_drivers::Credentials` is either `Kubeconfig(path)`, from the role's variable as before, or
+`InCluster`, which is `kube::Config::incluster()`. Both drivers' configurations carry it.
+
+**Which one.** The role's variable wins whenever it is set, also in a pod. With none, a process in a
+pod is recognised by `KUBERNETES_SERVICE_HOST`. The kubelet sets it in every container "even if
+enableServiceLinks is false" (Kubernetes v1.37.4 `pkg/kubelet/kubelet_pods.go`), and
+`Config::incluster` reads it first. Anywhere else the service still refuses to start, with an error
+that names the variable. So a laptop or compose stack that forgets the variable fails as before, and
+never falls back to whatever cluster the process happens to sit in.
+
+**The token.** kube-client 5.3's in-cluster configuration reads
+`/var/run/secrets/kubernetes.io/serviceaccount/token` as a token file, re-read as D-170 describes. The
+kubelet renews that projected token. The services' ServiceAccounts keep
+`automountServiceAccountToken: false`; a service's own pod sets it to true, and then "the Pod spec
+takes precedence" (Kubernetes, *Configure Service Accounts for Pods*). So only the pods that run a lab
+service get a token.
+
+**Measured on 2026-12-21:**
+- Unit tests (`cargo test -p lab-drivers --lib`, 55 passed): the variable, the variable in a pod, the
+  pod without it, an empty variable in a pod, neither (error naming the variable), and outside a pod
+  kube-client's "failed to read an incluster environment variable".
+- On the lab host: `tests/incluster_real.rs`, built on the laptop and run in three pods in
+  `kubesec-lab-system` (Debian trixie through the mirror, Pod Security `restricted`, no kubeconfig
+  variable). Each authenticated as its own ServiceAccount (`lab-orchestrator`, `lab-checker`,
+  `terminal-gateway`), and the vcluster driver read its pool with those credentials. Only the
+  orchestrator sees the pool healthy, because only it may read RuntimeClass `gvisor`.
+
+— Why: the brief's item 7, and the production layout of kubesec-deploy `docs/lab-host.md` ("The
+services' tokens"): no kubeconfig file and no 7-day token on the cluster.
+— Reverse: drop `Credentials::InCluster`; a service then needs its kubeconfig variable everywhere.

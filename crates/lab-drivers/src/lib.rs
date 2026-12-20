@@ -4,6 +4,7 @@
 //! build their drivers here, each with its own credentials.
 #![forbid(unsafe_code)]
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use labs::driver::EnvironmentDriver;
@@ -20,16 +21,59 @@ pub use k8s_openapi;
 /// Fake environments one orchestrator holds per kind before sessions queue (development only).
 const FAKE_CAPACITY: u32 = 10;
 
-/// A client for the lab cluster from the kubeconfig file a service is given; each service has its
-/// own file, with its own least-privilege identity (D-119).
-pub async fn client(kubeconfig: &std::path::Path) -> anyhow::Result<kube::Client> {
+/// Where a service's credentials for the lab cluster come from. Each service has its own
+/// least-privilege identity either way (D-119).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Credentials {
+    /// The service's own kubeconfig file, which names its token file (D-170): a service that runs
+    /// outside the lab cluster.
+    Kubeconfig(PathBuf),
+    /// The pod's ServiceAccount, through `kube::Config::incluster`: a service that runs as a pod on
+    /// the lab cluster and is given no kubeconfig (D-174).
+    InCluster,
+}
+
+impl Credentials {
+    /// From the role's kubeconfig variable, read through `var`: the file it names. Without one,
+    /// the pod's ServiceAccount when the process runs in a pod, recognised by
+    /// `KUBERNETES_SERVICE_HOST`. The kubelet sets it in every container, "even if
+    /// enableServiceLinks is false" (Kubernetes v1.37.4, `pkg/kubelet/kubelet_pods.go`), and
+    /// `Config::incluster` reads it first. Anywhere else, an error that names the variable.
+    pub fn from_lookup(role: Role, var: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
+        let name = vcluster::kubeconfig_variable(role);
+        if let Some(path) = var(name).filter(|v| !v.is_empty()) {
+            return Ok(Self::Kubeconfig(PathBuf::from(path)));
+        }
+        if var("KUBERNETES_SERVICE_HOST").is_some_and(|v| !v.is_empty()) {
+            return Ok(Self::InCluster);
+        }
+        anyhow::bail!(
+            "{name} is required outside the lab cluster (in a pod there, the pod's ServiceAccount \
+             is used)"
+        )
+    }
+
+    /// From the process environment.
+    pub fn from_env(role: Role) -> anyhow::Result<Self> {
+        Self::from_lookup(role, &|name| std::env::var(name).ok())
+    }
+}
+
+/// A client for the lab cluster with the service's credentials.
+pub async fn client(credentials: &Credentials) -> anyhow::Result<kube::Client> {
     // The workspace links rustls with both aws-lc-rs (sqlx, lettre) and ring (kube), so rustls
     // cannot choose a process-wide provider by itself; aws-lc-rs, as elsewhere (D-136). An error
     // only means a provider is already installed.
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
-    let file = kube::config::Kubeconfig::read_from(kubeconfig)?;
-    let options = kube::config::KubeConfigOptions::default();
-    let config = kube::Config::from_custom_kubeconfig(file, &options).await?;
+    let config = match credentials {
+        Credentials::Kubeconfig(path) => {
+            let file = kube::config::Kubeconfig::read_from(path)?;
+            let options = kube::config::KubeConfigOptions::default();
+            kube::Config::from_custom_kubeconfig(file, &options).await?
+        }
+        // The token file of the pod's ServiceAccount, re-read as the kubelet renews it.
+        Credentials::InCluster => kube::Config::incluster()?,
+    };
     Ok(kube::Client::try_from(config)?)
 }
 
@@ -84,8 +128,58 @@ mod tests {
 
     #[tokio::test]
     async fn a_missing_kubeconfig_is_an_error() {
-        let missing = std::path::Path::new("/nonexistent/kubeconfig");
-        assert!(client(missing).await.is_err());
+        let missing = Credentials::Kubeconfig("/nonexistent/kubeconfig".into());
+        assert!(client(&missing).await.is_err());
+    }
+
+    fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
+        let pairs: Vec<(String, String)> = pairs
+            .iter()
+            .map(|(k, v)| ((*k).to_owned(), (*v).to_owned()))
+            .collect();
+        move |name| {
+            pairs
+                .iter()
+                .find(|(k, _)| k == name)
+                .map(|(_, v)| v.clone())
+        }
+    }
+
+    /// D-174: the role's variable when it is set, also in a pod; the pod's ServiceAccount when it
+    /// is not; an error that names the variable anywhere else.
+    #[test]
+    fn credentials_come_from_the_variable_or_from_the_pod() {
+        let file = Credentials::Kubeconfig("/k".into());
+        let checker = ("KUBESEC_LAB_CHECKER_KUBECONFIG", "/k");
+        let in_pod = ("KUBERNETES_SERVICE_HOST", "10.96.0.1");
+        let from = |pairs: &[(&str, &str)]| Credentials::from_lookup(Role::Checker, &lookup(pairs));
+        assert_eq!(from(&[checker]).unwrap(), file);
+        assert_eq!(from(&[checker, in_pod]).unwrap(), file);
+        assert_eq!(from(&[in_pod]).unwrap(), Credentials::InCluster);
+        assert_eq!(
+            from(&[("KUBESEC_LAB_CHECKER_KUBECONFIG", ""), in_pod]).unwrap(),
+            Credentials::InCluster
+        );
+        assert!(from(&[("KUBERNETES_SERVICE_HOST", "")]).is_err());
+        let error = Credentials::from_lookup(Role::Gateway, &lookup(&[]))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("KUBESEC_LAB_GATEWAY_KUBECONFIG"), "{error}");
+        assert!(error.contains("ServiceAccount"), "{error}");
+    }
+
+    /// Outside a pod, the in-cluster configuration finds no API server; kube-client says which
+    /// variable is missing. (Inside a pod this test has nothing to show.)
+    #[tokio::test]
+    async fn in_cluster_credentials_need_a_pod() {
+        if std::env::var_os("KUBERNETES_SERVICE_HOST").is_some() {
+            return;
+        }
+        let Err(error) = client(&Credentials::InCluster).await else {
+            panic!("an in-cluster client outside a pod");
+        };
+        let error = error.to_string();
+        assert!(error.contains("incluster environment variable"), "{error}");
     }
 
     /// A kubeconfig as kubesec-deploy's `sa_kubeconfig` writes it (D-170): the token in `token`
@@ -153,7 +247,9 @@ mod tests {
     async fn the_token_is_read_from_the_file_beside_the_kubeconfig() {
         let (server, mut headers) = api_server().await;
         let kubeconfig = service_files(&server, "token-one");
-        let client = client(&kubeconfig).await.unwrap();
+        let client = client(&Credentials::Kubeconfig(kubeconfig.clone()))
+            .await
+            .unwrap();
         assert_eq!(livez(&client).await.unwrap(), "ok");
         assert_eq!(headers.recv().await.unwrap(), "Bearer token-one");
         std::fs::remove_dir_all(kubeconfig.parent().unwrap()).unwrap();
@@ -165,7 +261,7 @@ mod tests {
     async fn a_token_file_ending_in_a_newline_is_refused() {
         let (server, _headers) = api_server().await;
         let kubeconfig = service_files(&server, "token-one\n");
-        let error = match client(&kubeconfig).await {
+        let error = match client(&Credentials::Kubeconfig(kubeconfig.clone())).await {
             Ok(client) => livez(&client).await.unwrap_err().to_string(),
             Err(error) => error.to_string(),
         };
@@ -182,7 +278,9 @@ mod tests {
         let (server, mut headers) = api_server().await;
         let kubeconfig = service_files(&server, "token-one");
         let dir = kubeconfig.parent().unwrap().to_owned();
-        let client = client(&kubeconfig).await.unwrap();
+        let client = client(&Credentials::Kubeconfig(kubeconfig.clone()))
+            .await
+            .unwrap();
         livez(&client).await.unwrap();
         assert_eq!(headers.recv().await.unwrap(), "Bearer token-one");
 

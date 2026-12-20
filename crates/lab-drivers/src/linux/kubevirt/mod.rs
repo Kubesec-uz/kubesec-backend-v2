@@ -78,8 +78,9 @@ fn port_refused(status: http::StatusCode, message: &str) -> bool {
 /// Configuration, from the environment ([`KubevirtConfig::from_env`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct KubevirtConfig {
-    /// The service's own kubeconfig for the lab cluster (the vcluster driver's variable).
-    pub kubeconfig: PathBuf,
+    /// The service's credentials for the lab cluster (the vcluster driver's variable, or the
+    /// pod's ServiceAccount: [`crate::Credentials`]).
+    pub credentials: crate::Credentials,
     /// The pool's name.
     pub pool: String,
     /// Most machines at once.
@@ -109,10 +110,7 @@ impl KubevirtConfig {
     /// platform's private key, the gateway the learner's private key.
     pub fn from_lookup(role: Role, var: &dyn Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
         let get = |name: &str| var(name).filter(|v| !v.is_empty());
-        let kubeconfig_var = crate::vcluster::kubeconfig_variable(role);
-        let kubeconfig = get(kubeconfig_var).ok_or_else(|| {
-            anyhow::anyhow!("{kubeconfig_var} is required for the KubeVirt driver")
-        })?;
+        let credentials = crate::Credentials::from_lookup(role, var)?;
         let path = |name: &str, needed: bool| -> anyhow::Result<Option<PathBuf>> {
             match get(name) {
                 Some(value) => Ok(Some(PathBuf::from(value))),
@@ -127,7 +125,7 @@ impl KubevirtConfig {
             None => 4,
         };
         Ok(Self {
-            kubeconfig: PathBuf::from(kubeconfig),
+            credentials,
             pool: get("KUBESEC_LABS_LINUX_POOL").unwrap_or_else(|| "lab-vm-pool-01".into()),
             capacity,
             image_prefix: get("KUBESEC_LABS_LINUX_IMAGE_PREFIX")
@@ -296,7 +294,7 @@ impl KubevirtDriver {
 
     async fn client(&self) -> Result<kube::Client, DriverError> {
         self.client
-            .get_or_try_init(|| crate::client(&self.config.kubeconfig))
+            .get_or_try_init(|| crate::client(&self.config.credentials))
             .await
             .cloned()
             .map_err(DriverError::Other)

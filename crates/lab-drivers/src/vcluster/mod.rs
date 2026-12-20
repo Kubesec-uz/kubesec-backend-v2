@@ -18,7 +18,6 @@
 pub mod objects;
 mod remote;
 
-use std::path::PathBuf;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -59,8 +58,9 @@ const INNER_RETRY: Duration = Duration::from_secs(30);
 /// Configuration, from the environment ([`VclusterConfig::from_env`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct VclusterConfig {
-    /// The service's own kubeconfig for the lab cluster.
-    pub kubeconfig: PathBuf,
+    /// The service's credentials for the lab cluster: its own kubeconfig, or the pod's
+    /// ServiceAccount ([`crate::Credentials`]).
+    pub credentials: crate::Credentials,
     /// The pool's name.
     pub pool: String,
     /// Most environments at once (docs/labs-notes.md, "Capacity: how to measure a host").
@@ -85,10 +85,7 @@ pub fn kubeconfig_variable(role: Role) -> &'static str {
 impl VclusterConfig {
     /// Reads the configuration through `var` (`std::env::var` in [`Self::from_env`]).
     pub fn from_lookup(role: Role, var: impl Fn(&str) -> Option<String>) -> anyhow::Result<Self> {
-        let kubeconfig_var = kubeconfig_variable(role);
-        let kubeconfig = var(kubeconfig_var)
-            .filter(|v| !v.is_empty())
-            .ok_or_else(|| anyhow::anyhow!("{kubeconfig_var} is required for the real drivers"))?;
+        let credentials = crate::Credentials::from_lookup(role, &var)?;
         // The gateway only attaches terminals and never names an image (the contract gives it
         // no registry setting).
         let registry = match var("KUBESEC_LABS_REGISTRY").filter(|v| !v.is_empty()) {
@@ -105,7 +102,7 @@ impl VclusterConfig {
             None => 4,
         };
         Ok(Self {
-            kubeconfig: PathBuf::from(kubeconfig),
+            credentials,
             pool: var("KUBESEC_LABS_K8S_POOL").unwrap_or_else(|| "lab-pool-01".into()),
             capacity,
             toolbox_image: var("KUBESEC_LABS_TOOLBOX_IMAGE").unwrap_or_else(|| shell_image.clone()),
@@ -167,7 +164,7 @@ impl VclusterDriver {
 
     async fn client(&self) -> Result<kube::Client, DriverError> {
         self.client
-            .get_or_try_init(|| crate::client(&self.config.kubeconfig))
+            .get_or_try_init(|| crate::client(&self.config.credentials))
             .await
             .cloned()
             .map_err(DriverError::Other)
@@ -558,7 +555,7 @@ mod tests {
     #[test]
     fn the_runtime_backoff_marks_the_pool_unhealthy() {
         let driver = VclusterDriver::new(VclusterConfig {
-            kubeconfig: "/nonexistent".into(),
+            credentials: crate::Credentials::Kubeconfig("/nonexistent".into()),
             pool: "p".into(),
             capacity: 1,
             shell_image: "s".into(),
