@@ -447,6 +447,9 @@ Every check becomes commands through `EnvironmentDriver::exec_for_checker`
 - `timeout 6` is there because a name lookup is not bounded by `nc -w`, `wget -T` or `getent`.
   When a NetworkPolicy blocks DNS, the lookup outlasted the check's 10 s on the lab cluster, so a
   correct block was scored as the environment's error. Measured 2026-12-20.
+- On the vcluster driver a probe command gets 18 s, not 10 (D-180): `kubectl run --rm -i` starts a
+  pod in the virtual cluster, synced and run under gVisor (1.1 s on an idle lab host). With the
+  3 s wait and a 6 s blocked lookup, the whole took 11.1–11.8 s. Measured 2026-12-21.
 - Probe pods must wait about 3 s after Ready before use. kindnet (the lab cluster's CNI) began
   enforcing NetworkPolicy on a new pod about 1.7 s after it was Ready. Until then its traffic was
   open: a DNS query that a policy denies was answered. Measured twice, 2026-12-20. So every
@@ -515,7 +518,7 @@ Method (k8s pool):
    (used 2026-12-20 on the lab cluster).
 3. Read the node's allocatable (`kubectl get node -o jsonpath='{.status.allocatable}'`).
 4. Per session = control plane + toolbox + CoreDNS + shell + the template's own workloads (its
-   `resources` are the quota on top of the platform's 3 CPU / 2 GiB allowance). Capacity is the
+   `resources` are the quota on top of the platform's allowance, 4 CPU / 2.5 GiB of limits since D-180). Capacity is the
    smallest of: allocatable memory / per-session memory, allocatable CPU / per-session CPU under
    load, `pods` (110 per node by default) / pods per session; keep 20 % free. Set it with
    `KUBESEC_LABS_K8S_CAPACITY`.

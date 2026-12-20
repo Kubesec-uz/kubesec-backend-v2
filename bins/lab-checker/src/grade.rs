@@ -46,6 +46,11 @@ const GUARD_SECONDS: u64 = PROBE_SECONDS + 1;
 /// was open (measured on the lab cluster, 2026-12-20; D-148). Probe pods are new for each command,
 /// so they wait first.
 pub const PROBE_WAIT: &str = r#"sleep 3; exec "$@""#;
+/// Time a probe command gets on top of [`CHECK_TIMEOUT`]: for its pod to start (`kubectl run` in
+/// the virtual cluster, vcluster syncs it, gVisor starts it: 1.1 s on an idle lab host) and for
+/// [`PROBE_WAIT`]. Without it, a probe whose name lookup a learner's NetworkPolicy blocks took
+/// 11.1–11.8 s and a correct block ended in `error` (D-180).
+const PROBE_START: Duration = Duration::from_secs(8);
 /// Body characters an `http` check reads.
 const BODY_LIMIT: usize = 64 * 1024;
 /// The checker's `User-Agent` on outside `http` checks.
@@ -136,9 +141,10 @@ pub async fn grade(
 }
 
 /// The most a check may take before it ends in `error`: twice [`CHECK_TIMEOUT`] (each command has
-/// its own [`CHECK_TIMEOUT`]); a script test also gets its cases' own limits.
+/// its own [`CHECK_TIMEOUT`]) and a probe pod's [`PROBE_START`]; a script test also gets its cases'
+/// own limits.
 fn hard_stop(check: &Check) -> Duration {
-    let base = CHECK_TIMEOUT * 2;
+    let base = CHECK_TIMEOUT * 2 + PROBE_START;
     match &check.spec {
         CheckSpec::ScriptTest { cases, limits, .. } => {
             let cases = u64::try_from(cases.len()).unwrap_or(u64::MAX);
@@ -270,21 +276,21 @@ impl Runner<'_> {
         argv: Vec<String>,
         stdin: Option<Vec<u8>>,
     ) -> Result<ExecOutput, Undecided> {
-        let argv = match target {
+        let (argv, timeout) = match target {
             ExecTarget::Probe { .. } => {
                 let mut waited: Vec<String> =
                     ["sh", "-c", PROBE_WAIT, "sh"].map(str::to_owned).into();
                 waited.extend(argv);
-                waited
+                (waited, CHECK_TIMEOUT + PROBE_START)
             }
-            ExecTarget::Checker => argv,
+            ExecTarget::Checker => (argv, CHECK_TIMEOUT),
         };
         let request = ExecRequest {
             target,
             principal,
             argv,
             stdin,
-            timeout: CHECK_TIMEOUT,
+            timeout,
             memory_limit_mib: None,
         };
         let output = self.driver.exec_for_checker(self.ctx.env, &request).await?;

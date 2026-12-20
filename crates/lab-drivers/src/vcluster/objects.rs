@@ -45,13 +45,17 @@ pub use crate::apply::MANAGER;
 /// This driver's value of [`DRIVER_LABEL`].
 pub const DRIVER: &str = "vcluster";
 
-/// CPU the platform's own pods may use per environment besides the learner's share: the control
-/// plane (limit 1 CPU, `values.yaml`), the toolbox (0.5) and the virtual cluster's CoreDNS.
-const PLATFORM_MILLICORES: u64 = 3000;
-/// Memory likewise: control plane 1 GiB, toolbox 256 MiB, CoreDNS and headroom.
-const PLATFORM_MEBIBYTES: u64 = 2048;
-/// Pods the platform runs per environment (control plane, toolbox, CoreDNS).
-const PLATFORM_PODS: u64 = 3;
+/// CPU limits the platform's own pods take per environment besides the learner's share: the
+/// control plane and the virtual cluster's CoreDNS (1 CPU each, `values.yaml`), the toolbox and the
+/// learner's shell (0.5 each), and two of the checker's probe pods at the [`limit_range`] default
+/// (one running, one being removed). Without the shell and the probes in it, a lab's own two pods
+/// filled the quota and every probe pod stayed Pending (D-180).
+const PLATFORM_MILLICORES: u64 = 4000;
+/// Memory limits likewise: control plane 1024 MiB, CoreDNS 170, toolbox 256, shell 512, two probe
+/// pods 256 each (2474 MiB), rounded up.
+const PLATFORM_MEBIBYTES: u64 = 2560;
+/// Pods the platform runs per environment: control plane, CoreDNS, toolbox, shell, two probes.
+const PLATFORM_PODS: u64 = 6;
 
 /// The rendered chart (`render.sh`); its namespace is this placeholder.
 const CHART: &str = include_str!("chart.json");
@@ -525,8 +529,9 @@ mod tests {
     fn the_quota_is_the_template_plus_the_platform() {
         let q = quota("lab-x", &resources("1", "1Gi")).unwrap();
         let hard = &q["spec"]["hard"];
-        assert_eq!(hard["limits.cpu"], "4000m");
-        assert_eq!(hard["limits.memory"], "3072Mi");
+        assert_eq!(hard["limits.cpu"], "5000m");
+        assert_eq!(hard["limits.memory"], "3584Mi");
+        assert_eq!(hard["pods"], "26");
         assert_eq!(hard["services.nodeports"], "0");
         assert_eq!(hard["services.loadbalancers"], "0");
         assert!(quota("lab-x", &resources("one", "1Gi")).is_none());

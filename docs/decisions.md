@@ -3061,3 +3061,41 @@ the first lab of each Kubernetes track is the obvious pair.
 — Reverse: set `KUBESEC_LABS_K8S_CAPACITY` and the templates' `access.warm_pool` back. On another
 host, run the same test and redo the sums: the slowdown point, then memory at the template's limit
 with 20 % free.
+
+### D-180
+DECISION (2026-12-21, step 14) — The checker's probe pods fit in a session, in room and in time.
+- **Room:** the platform's allowance in a session's ResourceQuota counts what the namespace runs:
+  control plane and CoreDNS (1 CPU each), toolbox and the learner's shell (0.5 each), and two probe
+  pods at the LimitRange default (500m, 256 MiB), 4 CPU / 2.5 GiB of limits and 6 pods. It was
+  3 CPU / 2 GiB and 3 pods. The template's `resources` stay the learner's share on top.
+- **Time:** a `k8s` probe command gets 8 s (`PROBE_START`) on top of its 10 s, for its pod to start
+  and wait first. A check's hard stop grows by the same 8 s, to 28 s.
+
+**What happened.** The first real-stack run of lab-03 after D-178 graded the learner's default-deny
+as `error` ("Tekshiruvni bajarib bo'lmadi: muhit javob bermadi") for both network checks. The
+checker's log said "`sh` timed out" after 10.5 and 10.6 s. A probe is `kubectl run --rm -i` in the
+session's virtual cluster. vcluster syncs the pod and gVisor starts it. The pod sleeps 3 s
+(`PROBE_WAIT`, D-148), then runs `timeout 6 nc …` or `timeout 6 nslookup …`. Two causes, measured
+on the lab host:
+- In a scratch session without a quota, the pod started and answered in 1.1 s with no policy.
+  Under the learner's default-deny, where the name lookup goes unanswered, `nc` took 11.8 s and
+  `nslookup` 11.1 s. Before D-178 learners' policies changed nothing on the host, so no probe's
+  lookup was ever blocked there.
+- With 8 s more, the rerun still timed out, after 18 s. In the real session the probe pods stayed
+  Pending in the virtual cluster with no node: the quota's `limits.cpu` was 4/4. The control
+  plane, CoreDNS, toolbox and shell held 3 CPU, and lab-03's two pods (`web`, `test`) took the
+  learner's 1 CPU at the LimitRange default. The old allowance left out the shell (added in step
+  13) and the probes. lab-03 was the first lab with probe pods to run on the vcluster driver; the
+  earlier real tests used a namespace on the host without that quota
+  (`bins/lab-checker/tests/real.rs`).
+- `kubectl run --overrides` cannot give the probe container small resources alone: it replaced
+  the whole containers array (the image and command were gone in a client dry run). So probes take
+  the default, and the allowance counts them.
+
+— Why: a blocked lookup is what a correct default-deny produces, and the checker must read it as
+blocked. The probe pod's start and wait are the vantage point's cost, not the command's, so the
+contract's "10 s unless the check says otherwise" still holds for the command. The quota keeps a
+session's limits bounded; the allowance only counts the platform's own pods correctly.
+— Reverse: drop `PROBE_START` and set the allowance back; then keep probe pods per `from` across a
+run instead (one start per run), or give them explicit small resources in a full container
+override.
