@@ -222,6 +222,46 @@ Checks on the final trees:
 
 **Next action:** none. Nothing is pushed; CI has not run on these commits.
 
+## Follow-ups after 12c (12d)
+
+The product owner's three items of 2026-12-20. All on `main`.
+
+| Item | Commits |
+| --- | --- |
+| 1. Segmented tab control: one shared component (padding, gaps, pill sized to its label, no wrapping, focus ring, scrolling track), every page uses it; browser test at 1440 and 390 on a demo with short and long labels and on 12 routes | frontend `a38180b` |
+| 2. Community and CTF gaps: thread page, "Savol berish", moderation for teachers and admins (D-115), tag filter and paging, tabs in the address, per-tab error and empty states, comment paging and errors, notification links; the gap list is in kubesec-frontend `docs/decisions.md` | backend `a589dba`; frontend `17241d5` |
+| 3. Bootstrap admin, no default password (D-116, runbook section 7) | backend `83ef530`; deploy `af7ffef`; frontend `f3b55d6` |
+
+Not buildable without an API (item 2):
+- CTF competitions and "Mening bayroqlarim" (Phase 3 ctf-service);
+- the "Yechilgan" column and the board's BAYROQLAR/LABLAR columns;
+- event sign-up.
+
+The Telegram button is hidden until its address is known.
+
+Checks on the final trees:
+
+- backend:
+  - `make lint`;
+  - `scripts/test.sh --workspace --all-features`: 364 passed, 0 failed, 8 ignored; test databases
+    left 0;
+  - `cargo deny check` ok; `cargo audit`: 7 allowed warnings, as before;
+  - `make test-keycloak` against the compose Keycloak 26.8 and Mailpit: all four pass (staff
+    sign-in with a one-time code, Admin API calls, admin routes, the bootstrap admin).
+- frontend:
+  - turbo typecheck, lint and test 23/23; prettier;
+  - full e2e with fixtures: 411 passed (3.2 min), after the community work;
+  - segmented project 78/78 with `--repeat-each=3`.
+- mutations, each caught:
+  - segmented: the old look;
+  - moderation: the teacher branch, the reply link;
+  - community UI: five breaks, 6 tests fail;
+  - bootstrap: lock, resume, blocked admins, existence check.
+- Not done: a real-stack run (Podman, 8100/8101) of the community screens. The fixture API is typed
+  against core-api's OpenAPI, and the moderation routes are tested in the admin module.
+
+**Next action:** none. Nothing is pushed; CI has not run on these commits.
+
 ## Step 11 in parts (motion)
 
 Brief: motion foundation (tokens, primitives), component states, overlays, navigation and data,
