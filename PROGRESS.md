@@ -370,6 +370,34 @@ wraps Podman for that storage. Worker rules: the session scratchpad `w13-rules.m
 Next (lead): merge W1 → W2 → W3 → W4 into `main`, full checks, the three services in
 kubesec-deploy, real-stack run, cleanup (`target/`, Podman storage), report.
 
+## Step 13 Phase 2: merging the workers
+
+All four workers finished (W1 82 min, W2 75 min, W3 49 min, W4 55 min). The lead merges into
+`wip/step-13` in each repo; `main` moves only when everything there is green.
+
+| Merge (backend `wip/step-13`) | Commit | Tests after it |
+| --- | --- | --- |
+| W1 sessions, lab-orchestrator, vcluster driver (D-130–D-136) | `2663f16` | 410 passed, 10 ignored |
+| W2 templates, lab-checker, seed labs, linux driver (D-140–D-149) | `f43ef4c` | 439 passed, 13 ignored |
+| W3 terminal tickets, terminal-gateway, lab cluster (D-150–D-158) | `fdaa8ac` | 457 passed, 0 failed, 13 ignored; `make lint` clean; OpenAPI unchanged |
+
+Conflicts were in the shared seams (`LabsState`, `labs::lib` re-exports, the admin labs module,
+core-api's router, `labs-notes.md`); each worker's part is kept and the tests use W1's
+`LabsState::new` with local ports.
+
+Blocked on this host without sudo (isolation not weakened; the report lists the owner's commands):
+
+- gVisor: `runsc` needs the `cpuset` cgroup controller, which systemd does not delegate to users.
+  The vcluster driver reports `LAB-RUNTIME` and marks the pool unhealthy (D-135); k8s labs never
+  fall back to runc.
+- KubeVirt (the chosen linux driver, D-127): virt-controller crashes at the inotify limit (128)
+  and virt-handler cannot chmod `/dev/kvm` in a rootless node (D-147). Linux labs run on the fake
+  driver locally.
+
+Next: deploy (merge the three worker branches; compose services `lab-orchestrator`,
+`lab-checker`, `terminal-gateway`; Caddy host for the terminal), frontend merge (W4), full checks,
+real-stack run, `main`, cleanup, report.
+
 ## Step 11 in parts (motion)
 
 Brief: motion foundation (tokens, primitives), component states, overlays, navigation and data,
