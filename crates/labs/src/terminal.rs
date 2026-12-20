@@ -2,7 +2,8 @@
 //!
 //! 1. The browser asks core-api for a ticket: `POST /api/v1/labs/sessions/{id}/terminal`. core-api
 //!    checks that the caller owns the session (or administers it) and that it `isUsable`, then
-//!    stores [`TicketClaims`] in Redis under `labs:terminal-ticket:{sha256(ticket)}` for 60 s.
+//!    stores [`TicketClaims`] in Redis for 60 s under [`crate::keys::RedisKeys::terminal_ticket`]
+//!    (`<prefix>:labs:terminal-ticket:<sha256 of the ticket>`).
 //! 2. The browser opens `GET /terminal/v1/sessions/{id}?ticket=…` (WebSocket) on the gateway. The
 //!    gateway takes the claims with `GETDEL` (single use), checks the session id and expiry,
 //!    checks the session is still usable, and attaches through `EnvironmentDriver::attach_terminal`.

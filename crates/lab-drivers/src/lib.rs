@@ -10,8 +10,20 @@ use labs::driver::EnvironmentDriver;
 use labs::fake::FakeDriver;
 use labs::template::EnvironmentKind;
 
+/// The Kubernetes API types, at the level the workspace pins (D-128).
+pub use k8s_openapi;
+
 /// Fake environments one orchestrator holds per kind before sessions queue (development only).
 const FAKE_CAPACITY: u32 = 10;
+
+/// A client for the lab cluster from the kubeconfig file a service is given; each service has its
+/// own file, with its own least-privilege identity (D-119).
+pub async fn client(kubeconfig: &std::path::Path) -> anyhow::Result<kube::Client> {
+    let file = kube::config::Kubeconfig::read_from(kubeconfig)?;
+    let options = kube::config::KubeConfigOptions::default();
+    let config = kube::Config::from_custom_kubeconfig(file, &options).await?;
+    Ok(kube::Client::try_from(config)?)
+}
 
 /// The service a driver works for; each has its own credentials on the lab cluster (D-119).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,5 +62,11 @@ mod tests {
         let kinds: Vec<_> = drivers.iter().map(|d| d.kind()).collect();
         assert_eq!(kinds, [EnvironmentKind::K8s, EnvironmentKind::Linux]);
         assert!(build("real", Role::Checker).is_err());
+    }
+
+    #[tokio::test]
+    async fn a_missing_kubeconfig_is_an_error() {
+        let missing = std::path::Path::new("/nonexistent/kubeconfig");
+        assert!(client(missing).await.is_err());
     }
 }

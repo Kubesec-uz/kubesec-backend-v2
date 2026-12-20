@@ -1285,9 +1285,10 @@ DECISION (2026-12-20, step 13 contract) — Where the labs live and how their pa
   runs) and `bins/terminal-gateway` (W3: the terminal socket). core-api and the worker hold no
   lab-cluster credentials; core-api only reads and writes rows and issues terminal tickets.
 - **Handoff through the database.** core-api inserts a `queued` session or a `queued` check run and
-  publishes a wake-up on Redis (`labs:wake:orchestrator`, `labs:wake:checker`); the services claim
-  rows with `SELECT … FOR UPDATE SKIP LOCKED` and also poll, so a lost wake-up only delays. Whoever
-  changes a session publishes its `LabEvent` on `labs:session:{id}` after the commit (D-123).
+  publishes a wake-up on Redis (`<prefix>:labs:wake:orchestrator`, `…:wake:checker`; names in
+  `labs::keys`); the services claim rows with `SELECT … FOR UPDATE SKIP LOCKED` and also poll, so a
+  lost wake-up only delays. Whoever changes a session publishes a `LabNudge` after the commit
+  (D-123, D-128).
 - **Completion.** When a check run of a `lesson` session reaches `pass_points`, lab-checker calls
   `learning::app::LessonVerification::verify(…, Verifier::Lab)` in the transaction that stores the
   run (D-47, as quizzes do); learning then emits `lesson.completed` and points and certificates
@@ -1313,7 +1314,9 @@ unknown fields are errors) for shape, then rules the schema cannot state (listed
   `write_file` works for both kinds (for `k8s` it writes into the learner's shell container).
 - Placeholders `{name}` in `setup` and `checks` take the seeded values; the platform adds
   `{registry}` (the internal registry mirror, the only one a lab can pull from) and `{session}`
-  (8 characters of the session id). Seed generators: `{rand:N}`, `{hex:N}`, `{int:A-B}`.
+  (8 hex digits of the session id). A placeholder is a bare lower-case name in braces; `{{name}}`
+  writes `{name}`; other braces are text (D-128). Seed generators: `{rand:N}`, `{hex:N}`,
+  `{int:A-B}`.
 - Versions: a row per `(id, version)`. The YAML's `version` must be the number the save gives it
   (1 when created, newest + 1 when saved again), so the stored text and the row agree; the editor
   bumps it. A published version is never edited. Sessions keep the version they started with.
@@ -1373,7 +1376,8 @@ DECISION (2026-12-20, step 13 contract) — Session updates reach the browser as
 (`LabEvent`), so a client renders the newest one and never merges; a reconnect gets a `snapshot`.
 Kinds: `snapshot`, `state`, `queue`, `provisioning`, `check_progress`, `check_done`, `extended`,
 `expiring` (at 10, 5 and 1 minutes left), `ended` (the stream closes after it). Keep-alive comment
-every 15 s. core-api instances learn of changes from Redis `labs:session:{id}`.
+every 15 s. core-api instances learn of changes from a `LabNudge` on the session's Redis channel
+and read the session from the database (D-128).
 
 — Why: the updates flow one way; SSE goes through the web server's proxy as plain HTTP with the
 bearer token, reconnects by itself, and needs no ticket. The terminal is the only two-way channel.
@@ -1383,7 +1387,7 @@ bearer token, reconnects by itself, and needs no ticket. The terminal is the onl
 DECISION (2026-12-20, step 13 contract) — The terminal is a WebSocket on terminal-gateway,
 opened with a ticket. `POST /api/v1/labs/sessions/{id}/terminal` (core-api, after the access
 check) returns `{url, expiresAt}`; the ticket is single use and valid for 60 s, stored in Redis
-under `labs:terminal-ticket:{sha256(ticket)}` with the session, the user and `readOnly`, and taken
+under `<prefix>:labs:terminal-ticket:<sha256>` with the session, the user and `readOnly`, and taken
 with `GETDEL`. Binary frames carry terminal bytes both ways; text frames carry JSON
 (`TerminalClientMessage`: `resize`, `ping`; `TerminalServerMessage`: `ready`, `pong`, `closing`).
 Close codes: 4401 bad ticket, 4403 not allowed, 4404 no session, 4408 idle timeout, 4409 replaced
@@ -1442,3 +1446,31 @@ container cannot; the short grace frees capacity without cutting the learner off
 of success; publishing stays an administrator's decision outside development.
 — Reverse: the grace is one constant (`labs::session::PASSED_GRACE_MINUTES`); the import status
 is `LabsConfig::dev_autopublish_labs`; the driver choice is W2's decision entry.
+
+### D-128
+DECISION (2026-12-20, step 13, before the workers start) — Additions to the contract that remove
+dependencies between workers running in parallel, and one change of owners.
+- **`labs::seed`** (draw seeds, fill placeholders, list them): the orchestrator, the checker and
+  the validator need the same rules. A placeholder is `{name}` with a bare lower-case name;
+  `{{name}}` writes `{name}`; every other brace is text. Manifests (YAML flow maps), Rego and JSON
+  are full of braces; a rule that escapes every brace (`{{`, `}}`) would silently turn `}}` in
+  nested JSON into `}`.
+- **`labs::keys::RedisKeys`**: every Redis name under `KUBESEC_REDIS_PREFIX`, as live does.
+- **`labs::events::LabNudge`**: services publish what happened, not the session; core-api reads
+  the session from the database and sends the whole `LabEvent`. Only core-api builds the
+  browser's view, so the orchestrator and the checker need none of that code.
+- **Setup steps**: the orchestrator turns each step into a command and runs it with
+  `exec_for_checker` (`ExecTarget::Checker`, `ExecPrincipal::Checker`) under its own credentials:
+  as root on the machine (`linux`, W2's driver), in a toolbox with kubectl against the session's
+  virtual cluster (`k8s`, W1's driver).
+- **Pinned crates**: `kube` 5.3 (`ws`, `runtime`) and `k8s-openapi` 0.29 (`v1_33`, its oldest
+  API level, so the client works with any cluster from 1.33), used only by `crates/lab-drivers`
+  (`lab_drivers::client(kubeconfig)`). Metrics are written in the Prometheus text format by hand
+  (https://prometheus.io/docs/instrumenting/exposition_formats/), so no exporter crate is shared.
+- **Owners**: the lab cluster (`make lab-cluster`: kind or k3s, gVisor, a CNI that enforces
+  NetworkPolicy, the registry mirror) moves from W1 to W3. It is a prerequisite for W1 and W2, and
+  the gateway is the smallest part, so W3 builds the cluster first. Each service's RBAC manifest
+  is its owner's.
+
+— Why: three workers start at once; without these, each would wait for another or write its own
+copy. — Reverse: each is one module or one row of `docs/step13-contract.md`.

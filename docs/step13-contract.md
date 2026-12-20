@@ -12,9 +12,11 @@ says where it is, who owns what, and the rules that the code alone does not show
 | Template format | `api/lab-template.schema.json` (JSON Schema draft-07, also served by `GET /api/v1/admin/labs/template-schema`) and `crates/labs/src/template.rs` (the types it reads into). Seed labs: `labs/*.yaml`. |
 | Check types and results | `crates/labs/src/check.rs`: `CheckSpec`, `CheckResult`, `CheckRun`, `CheckRequest`. |
 | Sessions and the state machine | `crates/labs/src/session.rs`: `SessionState::can_become`, `LabSession`. |
-| Session events (SSE) | `crates/labs/src/events.rs`: `LabEvent`, `LabEventKind`; wire format in the module comment. |
+| Session events (SSE) | `crates/labs/src/events.rs`: `LabEvent`, `LabEventKind`; wire format in the module comment; `LabNudge` and `publish` (what services send on Redis). |
+| Seeds and placeholders | `crates/labs/src/seed.rs`: `draw`, `fill`, `placeholders`, `check`, `Builtins`. |
+| Redis names | `crates/labs/src/keys.rs`: `RedisKeys` (session channel, wake-ups, terminal tickets). |
 | Terminal socket | `crates/labs/src/terminal.rs`: ticket flow, `TerminalClientMessage`, `TerminalServerMessage`, close codes; also in `api/openapi.json`. |
-| Environment drivers | `crates/labs/src/driver.rs`: `EnvironmentDriver`; `crates/labs/src/fake.rs`: `FakeDriver`; `crates/lab-drivers` (skeleton): `build(driver, role)`. |
+| Environment drivers | `crates/labs/src/driver.rs`: `EnvironmentDriver`; `crates/labs/src/fake.rs`: `FakeDriver`; `crates/lab-drivers` (skeleton): `build(driver, role)`, `client(kubeconfig)`. |
 | Admin interface and settings | `crates/labs/src/app.rs`: `LabsAdmin`, `LabSettings`, `LabsConfig`. |
 | Tables | the migrations below. |
 | Frontend types | kubesec-frontend `packages/api-client/src/generated/schema.ts` (from a copy of `api/openapi.json`). |
@@ -27,23 +29,26 @@ Changing any of these is a contract change: ask the lead. Check before every com
 
 | Worker | Branch | Owns (may edit) |
 | --- | --- | --- |
-| W1 orchestrator | `wip/13-orchestrator` | `bins/lab-orchestrator/**` (new); `crates/lab-drivers/src/lib.rs` and `crates/lab-drivers/src/vcluster/**`; in `crates/labs/src/adapters/http.rs` the session stubs (`lesson_labs`, `lab_playgrounds`, `start_lab_session`, `my_lab_sessions`, `lab_session`, `lab_session_events`, `extend_lab_session`, `stop_lab_session`) and `LabsState`; new files under `crates/labs/src/adapters/` for sessions, limits and events; in `crates/admin/src/adapters/labs.rs` the overview, sessions, stop, settings and test-run stubs; `bins/core-api/src/app.rs` (labs state); kubesec-deploy `make lab-cluster` and its files (same branch name there) |
-| W2 checker and templates | `wip/13-checker` | `bins/lab-checker/**` (new); `crates/lab-drivers/src/linux/**` (and its one `mod` line in `lib.rs`), including its terminal attach; kubesec-deploy `lab-cluster/kubevirt/**` (same branch name there); new files under `crates/labs/src/` for the validator, seeds and check types; in `crates/labs/src/adapters/http.rs` the stubs `run_lab_checks`, `lab_check_history`; in `crates/admin/src/adapters/labs.rs` the template stubs (list, create, validate, schema, get, save, status); `labs/*.yaml` and their end-to-end tests; `seed/dev.sql` (lab lesson templates); `docs/labs-notes.md` sections for its docs |
-| W3 terminal-gateway | `wip/13-terminal` | `bins/terminal-gateway/**` (new); in `crates/labs/src/adapters/http.rs` the stub `lab_terminal_ticket` (and the Redis it needs in `LabsState`); tests of the socket against `FakeDriver`, and against the real drivers after the merge. Each driver's `attach_terminal` is its owner's (W1 `vcluster`, W2 `linux`) |
+| W1 orchestrator | `wip/13-orchestrator` | `bins/lab-orchestrator/**` (new); `crates/lab-drivers/src/vcluster/**` (and its `mod` line and `build` arm in `lib.rs`), including its terminal attach; new files under `crates/labs/src/adapters/` for sessions, limits, the session view and the SSE stream; in `crates/labs/src/adapters/http.rs` the session stubs (`lesson_labs`, `lab_playgrounds`, `start_lab_session`, `my_lab_sessions`, `lab_session`, `lab_session_events`, `extend_lab_session`, `stop_lab_session`) and `LabsState`; in `crates/admin/src/adapters/labs.rs` the overview, sessions, stop, settings and test-run stubs; `bins/core-api/src/app.rs` (labs state and ports); kubesec-deploy `lab-cluster/rbac/orchestrator.yaml` and what the vcluster driver needs on the host (branch `wip/13-orchestrator` there) |
+| W2 checker and templates | `wip/13-checker` | `bins/lab-checker/**` (new); `crates/lab-drivers/src/linux/**` (and its `mod` line and `build` arm in `lib.rs`), including its terminal attach; new files under `crates/labs/src/` for the validator and the check types; in `crates/labs/src/adapters/http.rs` the stubs `run_lab_checks`, `lab_check_history`; in `crates/admin/src/adapters/labs.rs` the template stubs (list, create, validate, schema, get, save, status); the seed import at core-api start (one call in `bins/core-api/src/app.rs`); `labs/*.yaml` and their end-to-end tests; `seed/dev.sql` (lab lesson templates); kubesec-deploy `lab-cluster/kubevirt/**` and `lab-cluster/rbac/checker.yaml` (branch `wip/13-checker` there) |
+| W3 terminal-gateway and the lab cluster | `wip/13-terminal` | kubesec-deploy `make lab-cluster`, `make lab-cluster-down` and `lab-cluster/**` except the files of W1 and W2 (branch `wip/13-terminal` there), built first; `bins/terminal-gateway/**` (new); in `crates/labs/src/adapters/http.rs` the stub `lab_terminal_ticket` (and the Redis it needs in `LabsState`); `lab-cluster/rbac/gateway.yaml`; tests of the socket against `FakeDriver`, and against the real drivers after the merge |
 | W4 frontend | `wip/13-frontend` | kubesec-frontend only |
 
 Files several workers touch (`crates/labs/src/adapters/http.rs`, `crates/admin/src/adapters/labs.rs`,
 `crates/labs/src/lib.rs`, `crates/lab-drivers/src/lib.rs`, `bins/core-api/src/app.rs`,
-`Cargo.toml`, `Cargo.lock`, `docs/labs-notes.md`): replace only your own stubs, keep the change
-small and local; the lead merges W1 → W2 → W3 → W4 and resolves them. The first service to use
-`lab-drivers` adds `lab-drivers = { path = "crates/lab-drivers" }` to the workspace dependencies. The lead adds the three
-services to kubesec-deploy `compose.yaml` and the Dockerfile builds at the merge.
+`Cargo.toml`, `Cargo.lock`, `.sqlx/`, `docs/labs-notes.md`, `docs/decisions.md`): replace only your
+own stubs, keep the change small and local; the lead merges W1 → W2 → W3 → W4 and resolves them.
+A service that uses `lab-drivers` adds exactly `lab-drivers = { path = "crates/lab-drivers" }` to
+the workspace dependencies, right after the `labs` line. The lead adds the three services to
+kubesec-deploy `compose.yaml` and the Dockerfile builds at the merge.
 
-Crates: the brief names kube-rs. A worker may add, after reading its docs and noting them in
-`docs/labs-notes.md`: kube and k8s-openapi (W1; W2 and W3 use them through `lab-drivers`), a YAML
-parser that reports line and column, a JSON Schema validator and `regex` (W2), a Rego evaluator
-or the OPA binary (W2), a Prometheus exporter (W1 picks it; the others use the same). Anything
-else: ask the lead.
+Decision numbers: W1 D-130 to D-139, W2 D-140 to D-149, W3 D-150 to D-159, appended at the end
+of `docs/decisions.md`. W4 writes to kubesec-frontend `docs/decisions.md`.
+
+Crates: `kube` and `k8s-openapi` are pinned (D-128); W2 may add, after reading their docs and
+noting them in `docs/labs-notes.md`, a YAML parser that reports line and column, a JSON Schema
+validator, `regex` and a Rego evaluator (or use the OPA binary). Metrics are Prometheus text
+written by hand. Any other crate: record a decision with the reason, and list it in the report.
 
 ## Migrations
 
@@ -151,14 +156,15 @@ Placeholders only in `.env.example`; never a real value anywhere.
 
 ## The lab cluster (development)
 
-One shared cluster, made by W1's `make lab-cluster` in kubesec-deploy: kind or k3s on the lead's
+One shared cluster, made by W3's `make lab-cluster` in kubesec-deploy: kind or k3s on the lead's
 rootless Podman (never the default Podman storage, which holds the owner's stack), gVisor
 installed, a CNI that enforces NetworkPolicy, `/dev/kvm` passed to the node when present (this
 machine has it) for KubeVirt, which W2's `lab-cluster/kubevirt/` installs and `make lab-cluster`
-calls when present. Its kubeconfig is `~/code/Kubesec/.work/lab-cluster/kubeconfig`. Only W1
-changes the cluster itself; W2 and W3 create objects only in namespaces starting with `w2-` or
-`w3-` (or through the drivers) and delete them. Until the kubeconfig exists, work against the fake
-driver and look again later.
+calls when present. Its admin kubeconfig is `~/code/Kubesec/.work/lab-cluster/kubeconfig`, written
+last, when the cluster is ready. Only W3 changes the cluster itself; W1 and W2 create objects only
+in namespaces starting with `w1-` or `w2-` (or through their drivers) and delete them. Until the
+kubeconfig exists, work against the fake driver and look again later. The cluster stays up when
+W3 is done; the lead stops it.
 
 The `linux` driver is KubeVirt unless its docs show a real blocker (D-127); W2 measures VM boot
 time and sizes the warm pool for it.

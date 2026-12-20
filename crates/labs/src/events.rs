@@ -8,8 +8,12 @@
 //! whose session `isEnded`. Browsers reach it through the web app's server (core-api needs the
 //! bearer token, which only the web server has).
 //!
-//! Instances of core-api learn of changes through Redis pub/sub, channel `labs:session:{id}`
-//! (payload: the event JSON); the database stays the source of truth.
+//! How a change reaches the stream: the service that changed a session (core-api, lab-orchestrator,
+//! lab-checker) commits, then publishes a [`LabNudge`] with [`publish`] on the session's channel
+//! ([`crate::keys::RedisKeys::session`]). The core-api instance holding the stream reads the
+//! session (and the check run) from the database and sends the whole [`LabEvent`]. The database
+//! stays the source of truth: a lost nudge only delays an event, and only core-api builds the
+//! browser's view.
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -53,4 +57,36 @@ pub struct LabEvent {
     pub check_run: Option<CheckRun>,
     /// `expiring`: minutes left.
     pub minutes_left: Option<u32>,
+}
+
+/// What a service publishes after committing a change to a session: what happened, never the
+/// session itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LabNudge {
+    /// What happened (`snapshot` is never published).
+    pub kind: LabEventKind,
+    /// The session.
+    pub session_id: uuid::Uuid,
+    /// `check_progress`, `check_done`: the run to read.
+    pub check_run_id: Option<uuid::Uuid>,
+    /// `expiring`: minutes left.
+    pub minutes_left: Option<u32>,
+}
+
+/// Publishes a nudge on the session's channel. Call it after the change has committed; a failure
+/// only delays the browser's update, so callers log it and go on.
+pub async fn publish(
+    redis: &mut redis::aio::ConnectionManager,
+    keys: &crate::keys::RedisKeys,
+    nudge: &LabNudge,
+) -> anyhow::Result<()> {
+    use redis::AsyncCommands as _;
+    let _receivers: i64 = redis
+        .publish(
+            keys.session(nudge.session_id),
+            serde_json::to_string(nudge)?,
+        )
+        .await?;
+    Ok(())
 }

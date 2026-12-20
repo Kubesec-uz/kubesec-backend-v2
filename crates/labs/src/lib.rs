@@ -9,6 +9,8 @@ pub mod check;
 pub mod driver;
 pub mod events;
 pub mod fake;
+pub mod keys;
+pub mod seed;
 pub mod session;
 pub mod template;
 pub mod terminal;

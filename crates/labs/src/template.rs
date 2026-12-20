@@ -2,11 +2,12 @@
 //! editor or in `labs/*.yaml`. `api/lab-template.schema.json` validates the YAML first (strictly,
 //! with line-level errors); these types then read it. Field names are the YAML's (snake_case).
 //!
-//! Placeholders: any `{name}` in a string of `setup` or `checks` is replaced with the session's
-//! seeded value `name` (see [`SeedSpec`]), or with a value the platform gives every session:
-//! `{registry}` (the internal registry mirror, the only registry a lab can pull from) and
-//! `{session}` (8 characters of the session id, for unique names). `{{` and `}}` write literal
-//! braces.
+//! Placeholders: a `{name}` (a bare lower-case identifier) in a string of `setup` or `checks` is
+//! replaced with the session's seeded value `name` (see [`SeedSpec`]), or with a value the
+//! platform gives every session: `{registry}` (the internal registry mirror, the only registry a
+//! lab can pull from) and `{session}` (8 hex digits of the session id, for unique names).
+//! `{{name}}` writes `{name}`; any other brace is text, so manifests and Rego need no escaping.
+//! [`crate::seed`] implements the rules.
 
 use std::collections::BTreeMap;
 
