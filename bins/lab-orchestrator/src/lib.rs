@@ -181,11 +181,13 @@ impl Orchestrator {
             .ok_or_else(|| anyhow::anyhow!("no driver for {kind} labs"))
     }
 
-    fn driver_named(&self, name: &str) -> Option<Arc<dyn EnvironmentDriver>> {
+    /// The driver that made a handle: its kind and its name (the fake has one driver per kind,
+    /// both named "fake"; the checker and the gateway choose the same way).
+    fn driver_of(&self, kind: EnvironmentKind, name: &str) -> Option<Arc<dyn EnvironmentDriver>> {
         self.inner
             .drivers
             .iter()
-            .find(|d| d.name() == name)
+            .find(|d| d.kind() == kind && d.name() == name)
             .cloned()
     }
 
@@ -788,14 +790,14 @@ impl Orchestrator {
 
     /// Removes the environments of ended sessions and of withdrawn warm environments.
     async fn destroy_ended(&self) -> anyhow::Result<()> {
-        let ended: Vec<(Uuid, serde_json::Value)> = sqlx::query_as(
-            "SELECT id, environment FROM labs.sessions WHERE environment IS NOT NULL \
+        let ended: Vec<(Uuid, String, serde_json::Value)> = sqlx::query_as(
+            "SELECT id, kind, environment FROM labs.sessions WHERE environment IS NOT NULL \
              AND destroyed_at IS NULL AND state IN ('expired', 'stopped', 'error')",
         )
         .fetch_all(&self.inner.pool)
         .await?;
-        for (id, environment) in ended {
-            if self.destroy(&environment).await {
+        for (id, kind, environment) in ended {
+            if self.destroy(&kind, &environment).await {
                 sqlx::query("UPDATE labs.sessions SET destroyed_at = now() WHERE id = $1")
                     .bind(id)
                     .execute(&self.inner.pool)
@@ -807,17 +809,19 @@ impl Orchestrator {
                 tracing::info!(session = %id, "environment removed");
             }
         }
-        let warm: Vec<(Uuid, Option<serde_json::Value>)> = sqlx::query_as(
-            "SELECT id, environment FROM labs.warm_environments WHERE state = 'destroying'",
+        let warm: Vec<(Uuid, String, Option<serde_json::Value>)> = sqlx::query_as(
+            "SELECT w.id, t.kind, w.environment FROM labs.warm_environments w \
+             JOIN labs.templates t ON t.id = w.template_id AND t.version = w.template_version \
+             WHERE w.state = 'destroying'",
         )
         .fetch_all(&self.inner.pool)
         .await?;
-        for (id, environment) in warm {
+        for (id, kind, environment) in warm {
             let removed = match &environment {
                 // It never got an environment: nothing to remove.
                 None => true,
                 Some(env) if env.is_null() => true,
-                Some(env) => self.destroy(env).await,
+                Some(env) => self.destroy(&kind, env).await,
             };
             if removed {
                 sqlx::query("DELETE FROM labs.warm_environments WHERE id = $1")
@@ -829,8 +833,9 @@ impl Orchestrator {
         Ok(())
     }
 
-    /// Destroys through the driver that made the handle; `false` when it must be tried again.
-    async fn destroy(&self, environment: &serde_json::Value) -> bool {
+    /// Destroys through the driver that made the handle (`kind` is the session's or the warm
+    /// environment's template kind); `false` when it must be tried again.
+    async fn destroy(&self, kind: &str, environment: &serde_json::Value) -> bool {
         let handle: EnvironmentHandle = match serde_json::from_value(environment.clone()) {
             Ok(handle) => handle,
             Err(error) => {
@@ -838,7 +843,11 @@ impl Orchestrator {
                 return true;
             }
         };
-        let Some(driver) = self.driver_named(&handle.driver) else {
+        let Ok(kind) = kind.parse::<EnvironmentKind>() else {
+            tracing::warn!(kind, "unknown environment kind; environment left");
+            return false;
+        };
+        let Some(driver) = self.driver_of(kind, &handle.driver) else {
             tracing::warn!(driver = %handle.driver, "no such driver here; environment left");
             return false;
         };

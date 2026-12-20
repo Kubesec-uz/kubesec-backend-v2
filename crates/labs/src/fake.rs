@@ -18,8 +18,16 @@ use crate::driver::{
 };
 use crate::template::EnvironmentKind;
 
-const POOL: &str = "fake-pool";
 const NAME: &str = "fake";
+
+/// One pool per kind: both fakes are named "fake", and a shared pool name made them overwrite
+/// each other's row in `labs.pools` (and its metrics).
+fn pool(kind: EnvironmentKind) -> &'static str {
+    match kind {
+        EnvironmentKind::K8s => "fake-k8s",
+        EnvironmentKind::Linux => "fake-linux",
+    }
+}
 
 #[derive(Debug, Default)]
 struct World {
@@ -127,7 +135,7 @@ impl EnvironmentDriver for FakeDriver {
         let handle = EnvironmentHandle {
             driver: self.name().to_owned(),
             environment_id: request.environment_id,
-            pool: POOL.to_owned(),
+            pool: pool(self.kind).to_owned(),
             data: serde_json::Value::Null,
         };
         world
@@ -202,7 +210,7 @@ impl EnvironmentDriver for FakeDriver {
     async fn pools(&self) -> Result<Vec<PoolStatus>, DriverError> {
         let environments = u32::try_from(self.world().environments.len()).unwrap_or(u32::MAX);
         Ok(vec![PoolStatus {
-            name: POOL.to_owned(),
+            name: pool(self.kind).to_owned(),
             kind: self.kind,
             healthy: true,
             environments,

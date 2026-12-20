@@ -59,12 +59,18 @@ async fn setup(capacity: u32, warm_pool: u32) -> Ctx {
     .await
     .unwrap();
     let fake = FakeDriver::new(EnvironmentKind::Linux, capacity);
+    // As `lab_drivers::build("fake")` gives them: a k8s fake first, then the linux one. Both are
+    // named "fake", so the orchestrator must tell them apart by kind.
+    let k8s = FakeDriver::new(EnvironmentKind::K8s, capacity);
     let keys = RedisKeys::new(format!("t{}", Uuid::new_v4().simple()));
     let orchestrator = Orchestrator::new(
         db.pool.clone(),
         platform::testing::redis().await,
         keys.clone(),
-        vec![Arc::new(fake.clone()) as Arc<dyn EnvironmentDriver>],
+        vec![
+            Arc::new(k8s) as Arc<dyn EnvironmentDriver>,
+            Arc::new(fake.clone()) as Arc<dyn EnvironmentDriver>,
+        ],
         LabSettings::conservative(),
         Settings {
             registry: "registry.invalid:5000".to_owned(),
@@ -182,7 +188,8 @@ async fn a_session_goes_from_queued_to_ready_to_expired_and_leaves_nothing() {
         metrics.contains("kubesec_lab_provisioning_seconds_count{kind=\"linux\"} 1"),
         "{metrics}"
     );
-    assert!(metrics.contains("kubesec_lab_capacity{pool=\"fake-pool\"} 4"));
+    assert!(metrics.contains("kubesec_lab_capacity{pool=\"fake-linux\"} 4"));
+    assert!(metrics.contains("kubesec_lab_capacity{pool=\"fake-k8s\"} 4"));
 }
 
 #[tokio::test]
