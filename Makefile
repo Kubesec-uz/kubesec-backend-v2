@@ -96,7 +96,7 @@ test-labs-linux:
 
 test-labs-vcluster:
 	KUBESEC_LAB_KUBECONFIG=$(LAB_CLUSTER)/kubeconfig \
-	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_CLUSTER)/lab-orchestrator.kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_CLUSTER)/lab-orchestrator/kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
 	  $(CARGO) test -p lab-drivers --test vcluster_real -- --ignored --nocapture --test-threads 1
 
 # The KubeVirt driver on a separate lab host (D-166; kubesec-deploy docs/lab-host.md): there,
@@ -104,9 +104,9 @@ test-labs-vcluster:
 # and the SSH keys here. Each driver uses its own service's identity, as in production.
 LAB_REMOTE ?= $(abspath ../.work/lab-remote)
 LAB_REMOTE_ENV = \
-	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_REMOTE)/lab-orchestrator.kubeconfig \
-	KUBESEC_LAB_CHECKER_KUBECONFIG=$(LAB_REMOTE)/lab-checker.kubeconfig \
-	KUBESEC_LAB_GATEWAY_KUBECONFIG=$(LAB_REMOTE)/terminal-gateway.kubeconfig \
+	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_REMOTE)/lab-orchestrator/kubeconfig \
+	KUBESEC_LAB_CHECKER_KUBECONFIG=$(LAB_REMOTE)/lab-checker/kubeconfig \
+	KUBESEC_LAB_GATEWAY_KUBECONFIG=$(LAB_REMOTE)/terminal-gateway/kubeconfig \
 	KUBESEC_LABS_LINUX_CHECKER_KEY=$(LAB_REMOTE)/keys/lab-checker \
 	KUBESEC_LABS_LINUX_LEARNER_KEY=$(LAB_REMOTE)/keys/lab-learner \
 	KUBESEC_LABS_LINUX_LEARNER_PUBLIC_KEY=$(LAB_REMOTE)/keys/lab-learner.pub

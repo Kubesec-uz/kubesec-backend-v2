@@ -33,7 +33,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
-| 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | in progress on `wip/step-13c` | see below |
+| 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `b9a671c`, `2c6a7ba`, (this file); deploy `79debba`, `bb9f698` |
 
 ## Step 10 (done)
 
@@ -516,9 +516,9 @@ in the repos it touches.
 
 | Item | Status | Commits |
 | --- | --- | --- |
-| 1. A firewall that stays on (D-169) | done | deploy `79debba`; backend (this commit) |
+| 1. A firewall that stays on (D-169) | done | deploy `79debba`; backend `2c6a7ba` |
 | 2. Linux points root cannot fake (D-168) | done | backend `b9a671c` |
-| 3. Token renewal | to do | |
+| 3. Token renewal (D-170) | done | deploy `bb9f698`; backend (this commit) |
 
 1. **A firewall that stays on.**
    - `docs/lab-host.md` has three layers. Step 0 (new) puts the host on a segment of its own:
@@ -546,6 +546,21 @@ in the repos it touches.
      points, no pass. With the real service, 100.
    - An existing dev database keeps its published version 1 of the lab until an administrator
      publishes version 2.
+3. **Token renewal.**
+   - Each lab service has a directory with `kubeconfig` and `token`; the kubeconfig names the token
+     by a relative `tokenFile`. kube-client re-reads the file once its copy is 50 s old, so a
+     renewed token reaches a running service within a minute, without a restart. The stack mounts
+     the directories, because a mounted file would keep showing the old token.
+   - `make lab-tokens [LAB_KUBECONFIG=…]` renews the tokens. `make lab-tokens-timer` installs a
+     daily systemd user timer (`Persistent=true`) that runs it; `make lab-tokens-timer-remove`
+     removes it. The owner installs it: `~/.config` is outside the workspace.
+   - In production the services run as pods on the lab cluster, with tokens the kubelet rotates,
+     on a node with no learners' workloads (kubesec-deploy `docs/lab-host.md`). `lab_drivers::client`
+     then needs an in-cluster fallback, which is not written yet.
+   - Measured: a 51 s test shows kube-client picking up a renamed token; a mounted directory showed
+     the new token in a running container and a mounted file did not.
+   - A lab host set up before this change needs `make lab-cluster LAB_KUBECONFIG=…` once for the
+     new layout.
 
 ## Step 11 in parts (motion)
 

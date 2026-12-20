@@ -2564,3 +2564,77 @@ its own.
 — Reverse: drop the check from `remote.sh` and `verify.sh`, and delete the three objects. Re-apply
 FelixConfiguration `default` without the failsafe list. Only do this with another host firewall in
 place.
+
+### D-170
+DECISION (2026-12-20, step 13c follow-up 3) — The lab services' tokens are renewed in place, on a
+timer, without restarting the services. This replaces the one-file kubeconfigs of D-153 and D-167
+(`<service>.kubeconfig`, with the token inside).
+
+**Layout.** kubesec-deploy's `sa_kubeconfig` (`lab-cluster/lib.sh`) gives each lab service a
+directory of its own: `.work/lab-cluster/<service>/` on the laptop (mode 700, files 600), or
+`.work/lab-remote/<service>/` for a lab host (755 and 644, read by the containers' user). The
+directory holds two files:
+- `token`, a TokenRequest token (`kubectl create token --duration=${LAB_TOKEN_HOURS:-168}h`). It is
+  written without a newline, then renamed into place.
+- `kubeconfig`, which names the token with `user: { tokenFile: token }`.
+
+The parts this rests on:
+- **A relative `tokenFile`.** "File and path references in a kubeconfig file are relative to the
+  location of the kubeconfig file" (Kubernetes, *Organizing Cluster Access Using kubeconfig
+  Files*). kube-client 5.3 does the same in `Kubeconfig::read_from`.
+- **Re-reading the file.** kube-client's `TokenFile` keeps the token it read for 60 s and counts it
+  as expired 10 s early, so it reads the file again once its copy is 50 s old.
+- **No newline.** kube-client sends the file's content as it is, and a header value cannot hold a
+  newline.
+- **Directory mounts.** `compose.lab.yaml` mounts the directory at `/run/kubesec-lab/kube`. A
+  bind-mounted file keeps showing the file it was mounted from; the renamed token is a new file.
+
+**Renewal.** `make lab-tokens [LAB_KUBECONFIG=…]` (`lab-cluster/tokens.sh`) writes a new `token` for
+each service that has a directory and leaves the kubeconfigs alone. `make lab-tokens-timer` installs
+two units in the user's systemd manager (`~/.config/systemd/user/`):
+- `kubesec-lab-tokens.service`: `Type=oneshot`, runs that make target with the same `LAB_KUBECONFIG`.
+- `kubesec-lab-tokens.timer`: `OnCalendar=daily`, `Persistent=true`, so a day missed while the
+  laptop was off runs when the user manager next starts (systemd.timer(5)).
+
+The install renews once. `make lab-tokens-timer-remove` runs `systemctl --user clean --what=state`
+before deleting the units, as systemd.timer(5) asks for `Persistent=` timers. A 7-day token renewed
+daily leaves 6 days to spare.
+
+**In production** (kubesec-deploy `docs/lab-host.md`, "The services' tokens"):
+- **Pods on the lab cluster.** The services run as pods in `kubesec-lab-system` under the rbac
+  ServiceAccounts. The kubelet mounts a projected token and refreshes it ("refresh the token as it
+  approaches expiration"; older than 80% of its lifetime, or 24 h). The token is "automatically
+  invalidated when the Pod they are mounted into is deleted" (*Configure Service Accounts for
+  Pods*).
+- **kube-client reloads it already.** `Config::incluster` reads
+  `/var/run/secrets/kubernetes.io/serviceaccount/token` through the same `TokenFile`. The code change
+  that remains is for `lab_drivers::client` to fall back to it when no kubeconfig is given.
+- **SSH keys become Secrets,** each mounted only where it is used.
+- **A node of their own.** The services hold the platform's database and Redis credentials, so their
+  pods go on a node that runs no learners' workloads (a taint only they tolerate), and only that
+  node may reach the database and Redis.
+
+**Measured on 2026-12-20:**
+- **kube-client** (`cargo test -p lab-drivers --lib -- token --include-ignored`, 6 passed). Against a
+  stand-in API server it sent `Bearer token-one` from the file beside the kubeconfig. A file ending
+  in a newline was refused with an invalid bearer token error. After `token-two` was renamed into
+  place, the next request still sent `token-one`; one sent 51 s later sent `token-two`.
+- **Rootless Podman** (user 65532, `:ro,z`). With the directory mounted, a running container read
+  the renamed token, labelled `container_file_t`. With the file itself mounted, it kept reading the
+  old token.
+- **Local `make lab-cluster`** moved the three services to directories. kubectl with each
+  kubeconfig, run from another directory, authenticated as
+  `system:serviceaccount:kubesec-lab-system:<service>`.
+- **`make lab-tokens`** changed all three tokens and no kubeconfig. The timer's command, run under
+  `env -i` with systemd's PATH, did the same.
+- **The units:** `systemd-analyze --user verify` on both found nothing to report. The timer was not
+  installed here, because `~/.config` is outside the workspace.
+- **Not tested:** the remote layout, which needs a lab host.
+
+— Why: the owner's follow-up 3. The tokens last 7 days, and the services must not stop working on
+the eighth. Renewing only the token file keeps the services running and their kubeconfigs unchanged.
+`kubectl create token` still caps how long a token lives, so a leaked one still expires. A user
+timer needs no root and fits the "nothing outside the workspace" rule: the owner installs it.
+— Reverse: `make lab-tokens-timer-remove`. Put the token back inside each kubeconfig
+(`user: { token: … }`), and mount the files instead of the directories. A service then needs a new
+kubeconfig, and a restart, every 7 days.
