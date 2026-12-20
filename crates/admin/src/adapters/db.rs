@@ -42,6 +42,10 @@ pub(crate) struct ExportJob {
     attempt: i32,
 }
 
+/// The key of the advisory lock that lets one core-api instance at a time create the first
+/// administrator (`bootstrap`): "ks-boot" in ASCII.
+const BOOTSTRAP_LOCK: i64 = 0x006b_732d_626f_6f74;
+
 /// Attempts before an export is given up.
 const EXPORT_ATTEMPTS: i32 = 3;
 
@@ -112,6 +116,18 @@ impl AuditIntent {
         settle(&mut conn, self.id, outcome, None).await
     }
 
+    /// Names what the action created, while the entry stays `pending`.
+    pub(crate) async fn retarget(&self, target: String) -> anyhow::Result<()> {
+        sqlx::query!(
+            "UPDATE admin.audit_log SET target = $2 WHERE id = $1 AND outcome = 'pending'",
+            self.id,
+            target
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     /// Opens the transaction of the change in our database that follows the action. Committing it
     /// also settles the entry as done.
     pub(crate) async fn follow_up(self) -> anyhow::Result<FollowUpTx> {
@@ -166,7 +182,51 @@ async fn settle(
     Ok(())
 }
 
+/// The bootstrap's advisory lock, held by an open transaction; dropping it releases the lock too.
+#[derive(Debug)]
+#[must_use = "the lock is released when this is dropped"]
+pub(crate) struct BootstrapLock(Transaction<'static, Postgres>);
+
+impl BootstrapLock {
+    /// Releases the lock.
+    pub(crate) async fn release(self) -> anyhow::Result<()> {
+        self.0.commit().await?;
+        Ok(())
+    }
+}
+
 impl PgAdmin {
+    /// Waits until no other instance creates the first administrator, then holds the lock.
+    pub(crate) async fn bootstrap_lock(&self) -> anyhow::Result<BootstrapLock> {
+        let mut tx = self.pool.begin().await?;
+        // `pg_advisory_xact_lock` returns void, which the `query!` macro cannot describe.
+        sqlx::query("SELECT pg_advisory_xact_lock($1)")
+            .bind(BOOTSTRAP_LOCK)
+            .execute(&mut *tx)
+            .await?;
+        Ok(BootstrapLock(tx))
+    }
+
+    /// The newest `pending` bootstrap entry that names an account: a start stopped after
+    /// Keycloak created it.
+    pub(crate) async fn unfinished_bootstrap(&self) -> anyhow::Result<Option<(AuditIntent, Uuid)>> {
+        let rows = sqlx::query!(
+            "SELECT id, target FROM admin.audit_log
+             WHERE action = 'admin.bootstrap' AND outcome = 'pending' AND target LIKE 'user:%'
+             ORDER BY id DESC"
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows.into_iter().find_map(|row| {
+            let account = row.target.strip_prefix("user:")?.parse().ok()?;
+            let intent = AuditIntent {
+                id: row.id,
+                pool: self.pool.clone(),
+            };
+            Some((intent, account))
+        }))
+    }
+
     /// Storage over a pool.
     pub fn new(pool: PgPool) -> Self {
         Self { pool }

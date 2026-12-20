@@ -1120,3 +1120,67 @@ Tests: `teachers_hide_threads_and_comments_too`:
 or without the link fail them.
 — To reverse: `AdminUser` back in the two handlers. The web app (kubesec-frontend `lib/moderation.ts`)
 then shows the controls to administrators only.
+
+### D-116
+DECISION (2026-12-20, follow-up "Bootstrap admin, no default password") — A new installation gets
+its first administrator from core-api, not from a default password. When
+`KUBESEC_BOOTSTRAP_ADMIN_EMAIL` is set (and optionally `KUBESEC_BOOTSTRAP_ADMIN_NAME`), core-api
+starts `admin::Bootstrap` in the background. It creates one account in Keycloak:
+- the realm role `kubesec-admin`, so also `staff`, and the sign-in flow makes it set up a one-time
+  code at the first sign-in (D-62);
+- no password;
+- the invitation e-mail (`VERIFY_EMAIL` + `UPDATE_PASSWORD`, valid 3 days, as `POST /admin/users`);
+- the invited profile with the role, so the admin app lists it at once.
+
+It does nothing when the variable is empty, or when an account that is not blocked has
+`kubesec-admin` in `accounts.profiles` (D-114; an invited administrator counts). It never changes
+an existing account: if Keycloak has the address already, it logs a warning and stops. Taking such
+an account over would give the role to whoever registered the address first.
+- **Race safety.** A transaction-scoped PostgreSQL advisory lock (key "ks-boot") is held for the
+  whole attempt. A second instance waits, then finds the administrator.
+- **Crash safety.** The `admin.bootstrap` audit entry is committed `pending` before the Keycloak
+  call (D-50) and names the account as soon as Keycloak answers. A later start finds a `pending`
+  entry whose account exists and finishes it: role, profile, invitation. An entry whose account is
+  gone is settled `failed`. The one window left: Keycloak created the account but its answer was
+  lost. That start's entry stays `user:new`, and the next start finds the address taken and stops
+  with the warning.
+- **Retries.** An attempt that fails (Keycloak or the database unreachable) is retried 14 times,
+  2 s apart and doubling up to a minute (about 10 minutes), because Keycloak may start after
+  core-api. A wrong address in the variable stops core-api's start.
+- **Audit.** The audit actor is the nil UUID: core-api itself (`admin::bootstrap::SYSTEM_ACTOR`).
+  Each outcome writes one log line with the account id; no address, password or token is logged.
+- **A failed invitation** is logged as an error and audited `failed`. It is not repeated, because
+  the administrator exists now. After Keycloak's SMTP is fixed, "forgot password" on the sign-in page
+  sends a link.
+— The owner's brief: "no default password … idempotent and race-safe … never changes existing
+accounts". The admin module already has the Keycloak port, the accounts admin trait and the audit
+intents, so the bootstrap lives there and core-api only wires it.
+— Limits:
+- An administrator made in the Keycloak console who has never called the API has no profile, so
+  it does not count.
+- A blocked administrator does not count either: with the variable set, the next start makes a new
+  one. That is the way back in when every administrator is blocked.
+- The development realm keeps its seeded logins; the variable stays empty there.
+
+Tests (`crates/admin/tests/it/bootstrap.rs`, 11):
+- the first start creates one account and one mail;
+- a second start, and four parallel starts each with their own pool, create nothing more;
+- five instances that start together create one;
+- an existing administrator, or an empty variable, means no action;
+- a blocked administrator does not count;
+- an existing account with the address is left alone;
+- Keycloak down, then up;
+- a stopped start is finished;
+- a failed mail is not repeated;
+- without Keycloak nothing is created.
+
+Live (`make test-keycloak`, `e2e::bootstrap_admin_against_keycloak`): the real account has
+`kubesec-admin` and `staff`, no credentials, and one mail in Mailpit, and a second start does
+nothing. Mutations caught:
+- no lock: the together-start test fails 3 of 3;
+- no resume: the stopped-start test fails;
+- blocked administrators counted: the blocked test fails;
+- no existence check: four tests fail.
+
+— To reverse: remove the `BootstrapAdmin::from_env` block in `bins/core-api/src/main.rs`; the
+variables then do nothing.

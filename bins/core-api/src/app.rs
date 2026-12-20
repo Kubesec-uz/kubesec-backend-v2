@@ -180,6 +180,40 @@ fn identity(deps: &Deps) -> anyhow::Result<Option<Arc<dyn accounts::identity::Id
     })
 }
 
+/// The first administrator (admin module, D-116), over the Keycloak and accounts of the admin
+/// routes.
+pub fn bootstrap(deps: &Deps) -> anyhow::Result<admin::Bootstrap> {
+    let accounts = accounts::PgAccounts::new(deps.pool.clone());
+    Ok(admin::Bootstrap::new(
+        deps.pool.clone(),
+        Arc::new(accounts),
+        identity(deps)?,
+    ))
+}
+
+/// Attempts of [`bootstrap_admin`], 2 s apart at first, then up to a minute: about ten minutes in
+/// all, for a Keycloak that starts after core-api.
+const BOOTSTRAP_ATTEMPTS: u32 = 14;
+
+/// Creates the first administrator in the background while core-api serves, trying again while
+/// Keycloak or the database do not answer.
+pub async fn bootstrap_admin(bootstrap: admin::Bootstrap, wanted: admin::BootstrapAdmin) {
+    let mut delay = std::time::Duration::from_secs(2);
+    for attempt in 1..=BOOTSTRAP_ATTEMPTS {
+        match bootstrap.run(Some(&wanted)).await {
+            Ok(_) => return,
+            Err(error) => tracing::warn!(
+                attempt,
+                error = %format!("{error:#}"),
+                "bootstrap administrator: attempt failed"
+            ),
+        }
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(std::time::Duration::from_secs(60));
+    }
+    tracing::error!("bootstrap administrator: gave up; core-api tries again at its next start");
+}
+
 /// The admin module over the other modules' admin traits.
 fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     let pool = &deps.pool;

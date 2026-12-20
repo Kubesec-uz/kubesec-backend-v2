@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE admin.audit_log SET target = $2 WHERE id = $1 AND outcome = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0d28d5bb3cd272703b38ee7b39102d1b12d55001870ab0f880f3eff2b17e6867"
+}

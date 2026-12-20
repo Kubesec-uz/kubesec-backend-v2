@@ -1,7 +1,7 @@
 # Runbook
 
-How to run, test and migrate kubesec-backend, how to handle parked events and e-mails, and how to
-rotate keys. Commands run from the repository root. `make help` lists every target.
+How to run, test and migrate kubesec-backend, how to handle parked events and e-mails, how to
+rotate keys, and how a new installation gets its first administrator. Commands run from the repository root. `make help` lists every target.
 
 ## 1. Run locally
 
@@ -261,3 +261,40 @@ core-api. Requests signed with the old key get error `-1` ("SIGN CHECK FAILED!")
 
 E-mails that fail in between with a temporary error are retried. Rows marked failed by a
 permanent auth error can be requeued (section 5).
+
+## 7. The first administrator
+
+A new installation has no administrator, and there is no default password. core-api creates the
+first one at start (D-116):
+
+1. Make sure core-api can use Keycloak's Admin API (`KUBESEC_KEYCLOAK_URL`,
+   `KUBESEC_KEYCLOAK_CLIENT_SECRET`), and that the realm can send e-mail (its SMTP settings).
+2. Set `KUBESEC_BOOTSTRAP_ADMIN_EMAIL` on core-api to the person's address, and optionally
+   `KUBESEC_BOOTSTRAP_ADMIN_NAME` ("First Last").
+3. Deploy or restart core-api. Within a few seconds of the start it logs one of these lines:
+   - `bootstrap administrator created; the set-password invitation was sent`. The audit log has
+     `admin.bootstrap` and `user.invite`, with the nil UUID as the actor.
+   - `an administrator exists, nothing to do`.
+   - `an account with the e-mail … exists and is not changed`: see below.
+4. The person opens the e-mail within 3 days, confirms the address and chooses a password. At the
+   first sign-in they set up a one-time-code app, as all staff do.
+5. You can remove the variable afterwards. It does nothing while an administrator exists.
+
+Several core-api replicas can start at the same time: only one creates the account. If Keycloak
+is not up yet, core-api tries again for about 10 minutes, while it serves requests. A value that is
+not an e-mail address stops the start.
+
+When something goes wrong:
+
+- **The address belongs to an account already** (somebody registered it). core-api never changes
+  existing accounts. Give that account the `kubesec-admin` role in the Keycloak console, or use
+  another address.
+- **The invitation failed** (an error in the log, `user.invite` audited `failed`). Fix the realm's
+  SMTP settings. Then use "forgot password" on the sign-in page with that address. core-api does
+  not send the invitation again, because the administrator exists.
+- **The link expired.** Use "forgot password" on the sign-in page.
+- **The last line is `gave up`.** Keycloak or the database did not answer for 10 minutes.
+  Restart core-api.
+- **An `admin.bootstrap` entry stays `pending` with the target `user:new`.** A start stopped while
+  it waited for Keycloak. If Keycloak has an account with that address, delete it in the console
+  and restart core-api.

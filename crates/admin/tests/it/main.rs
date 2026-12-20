@@ -4,6 +4,7 @@
 mod api;
 mod articles;
 mod atomicity;
+mod bootstrap;
 mod common;
 mod courses;
 mod exams;

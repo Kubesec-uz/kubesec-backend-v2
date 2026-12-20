@@ -73,6 +73,11 @@ async fn serve() -> anyhow::Result<()> {
         support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
         smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
     };
+    // The first administrator, if KUBESEC_BOOTSTRAP_ADMIN_EMAIL asks for one (admin D-116). A
+    // wrong address stops the start; Keycloak may still be starting, so it runs alongside.
+    if let Some(wanted) = admin::BootstrapAdmin::from_env()? {
+        tokio::spawn(app::bootstrap_admin(app::bootstrap(&deps)?, wanted));
+    }
     let router = app::router(&deps)?;
     let listener = tokio::net::TcpListener::bind(config.http_addr).await?;
     tracing::info!(addr = %config.http_addr, "core-api listening");

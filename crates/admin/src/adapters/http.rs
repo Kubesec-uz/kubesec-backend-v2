@@ -430,7 +430,8 @@ async fn settings(
 pub struct AuditEntry {
     /// Id.
     pub id: Uuid,
-    /// Administrator who acted.
+    /// Administrator who acted; the nil UUID when core-api acted by itself (the first
+    /// administrator, D-116).
     pub actor_id: Uuid,
     /// Action, e.g. `user.block`.
     pub action: String,

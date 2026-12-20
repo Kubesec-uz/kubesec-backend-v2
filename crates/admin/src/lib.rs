@@ -4,6 +4,7 @@
 //! `admin.audit_log`. CSV exports are made by the worker through [`Exporter`].
 #![forbid(unsafe_code)]
 
+pub mod bootstrap;
 pub mod settings;
 
 mod adapters;
@@ -11,6 +12,7 @@ mod adapters;
 pub use adapters::db::{AuditRow, PgAdmin};
 pub use adapters::exports::Exporter;
 pub use adapters::http::{AdminPorts, AdminState, router};
+pub use bootstrap::{Bootstrap, BootstrapAdmin, BootstrapOutcome};
 pub use settings::{AdminSettings, Toggle};
 
 /// Schema of this module.

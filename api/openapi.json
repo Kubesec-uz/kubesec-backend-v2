@@ -13637,7 +13637,7 @@
           "actorId": {
             "type": "string",
             "format": "uuid",
-            "description": "Administrator who acted."
+            "description": "Administrator who acted; the nil UUID when core-api acted by itself (the first\nadministrator, D-116)."
           },
           "at": {
             "type": "string",
@@ -18373,7 +18373,7 @@
                 "actorId": {
                   "type": "string",
                   "format": "uuid",
-                  "description": "Administrator who acted."
+                  "description": "Administrator who acted; the nil UUID when core-api acted by itself (the first\nadministrator, D-116)."
                 },
                 "at": {
                   "type": "string",

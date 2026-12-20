@@ -15,6 +15,7 @@ struct App {
     db: TestDb,
     issuer: TestIssuer,
     client: TestClient,
+    deps: Deps,
 }
 
 async fn app() -> App {
@@ -58,7 +59,12 @@ async fn app_full(
         smtp_configured: false,
     };
     let client = TestClient::new(router(&deps).unwrap());
-    App { db, issuer, client }
+    App {
+        db,
+        issuer,
+        client,
+        deps,
+    }
 }
 
 #[tokio::test]
@@ -487,6 +493,24 @@ async fn as_service_account(
     method: reqwest::Method,
     path: &str,
 ) -> reqwest::StatusCode {
+    service_account_call(config, method, path).await.status()
+}
+
+/// A read of Keycloak's Admin API as core-api's service account.
+async fn service_account_json(
+    config: &accounts::identity::KeycloakConfig,
+    path: &str,
+) -> serde_json::Value {
+    let res = service_account_call(config, reqwest::Method::GET, path).await;
+    assert!(res.status().is_success(), "GET {path}: {}", res.status());
+    res.json().await.unwrap()
+}
+
+async fn service_account_call(
+    config: &accounts::identity::KeycloakConfig,
+    method: reqwest::Method,
+    path: &str,
+) -> reqwest::Response {
     use secrecy::ExposeSecret as _;
     let http = reqwest::Client::new();
     let token: serde_json::Value = http
@@ -513,7 +537,6 @@ async fn as_service_account(
     .send()
     .await
     .unwrap()
-    .status()
 }
 
 /// core-api with the compose Keycloak, whose realm gives the service account only `manage-users`
@@ -625,6 +648,89 @@ async fn admin_routes_work_without_view_realm() {
     let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(checks)).await;
     let user = format!("/users/{id}");
     let deleted = as_service_account(&keycloak, reqwest::Method::DELETE, &user).await;
+    assert!(
+        deleted.is_success(),
+        "deleting the test user {id}: {deleted}"
+    );
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// The first administrator (admin D-116) through core-api's wiring, against the compose Keycloak
+/// and Mailpit: one account with `kubesec-admin` (and so `staff`, for which the sign-in flow asks
+/// for a one-time code, D-62), no password, one invitation e-mail; a second start does nothing.
+#[tokio::test]
+#[ignore = "needs the compose Keycloak, Mailpit and .env: make up && make test-keycloak"]
+async fn bootstrap_admin_against_keycloak() {
+    let keycloak = accounts::identity::KeycloakConfig::from_env()
+        .unwrap()
+        .expect("KUBESEC_KEYCLOAK_CLIENT_SECRET in .env");
+    let app = app_full(Default::default(), Some(keycloak.clone())).await;
+    let email = format!("bootstrap-live-{}@example.test", Uuid::now_v7().simple());
+    let wanted = admin::BootstrapAdmin::from_values(Some(&email), Some("Bosh Admin"))
+        .unwrap()
+        .unwrap();
+    let bootstrap = core_api::app::bootstrap(&app.deps).unwrap();
+
+    let outcome = bootstrap.run(Some(&wanted)).await.unwrap();
+    let admin::BootstrapOutcome::Created { id, invited } = outcome else {
+        panic!("not created: {outcome:?}");
+    };
+
+    let checks = async {
+        assert!(invited, "Keycloak sent the invitation");
+        let user = service_account_json(&keycloak, &format!("/users/{id}")).await;
+        assert_eq!(user["email"], email);
+        assert_eq!(user["enabled"], true);
+        let roles = service_account_json(
+            &keycloak,
+            &format!("/users/{id}/role-mappings/realm/composite"),
+        )
+        .await;
+        let names: Vec<&str> = roles
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["name"].as_str())
+            .collect();
+        assert!(names.contains(&"kubesec-admin"), "{names:?}");
+        assert!(
+            names.contains(&"staff"),
+            "a one-time code at sign-in: {names:?}"
+        );
+        let credentials =
+            service_account_json(&keycloak, &format!("/users/{id}/credentials")).await;
+        assert_eq!(credentials, json!([]), "no password");
+
+        // The invitation arrived in Mailpit.
+        let mailpit = std::env::var("KUBESEC_MAILPIT_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8025".to_owned());
+        let search = format!("{mailpit}/api/v1/search?query=to:{email}");
+        let mails: serde_json::Value = reqwest::get(&search).await.unwrap().json().await.unwrap();
+        assert_eq!(
+            mails["messages"].as_array().map(Vec::len),
+            Some(1),
+            "{mails}"
+        );
+
+        // A second start finds the administrator and does nothing.
+        assert_eq!(
+            bootstrap.run(Some(&wanted)).await.unwrap(),
+            admin::BootstrapOutcome::AdminExists
+        );
+        let outcomes: Vec<(String, String)> =
+            sqlx::query_as("SELECT action, outcome FROM admin.audit_log ORDER BY id")
+                .fetch_all(&app.db.pool)
+                .await
+                .unwrap();
+        let expected = [("admin.bootstrap", "done"), ("user.invite", "done")]
+            .map(|(a, o)| (a.to_owned(), o.to_owned()));
+        assert_eq!(outcomes, expected);
+    };
+    let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(checks)).await;
+    let deleted =
+        as_service_account(&keycloak, reqwest::Method::DELETE, &format!("/users/{id}")).await;
     assert!(
         deleted.is_success(),
         "deleting the test user {id}: {deleted}"
