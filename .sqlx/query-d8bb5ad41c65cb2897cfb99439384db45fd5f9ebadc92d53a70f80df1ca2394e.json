@@ -1,0 +1,124 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT s.user_id, s.kind, s.purpose, s.lesson_id, s.course_id, s.environment,\n                   s.state, t.spec, k.seed AS \"seed?\"\n            FROM labs.sessions s\n            JOIN labs.templates t ON t.id = s.template_id AND t.version = s.template_version\n            LEFT JOIN labs.session_seeds k ON k.session_id = s.id\n            WHERE s.id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "purpose",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "purpose"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "lesson_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "lesson_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "course_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "course_id"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "environment",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "environment"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "labs.sessions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "spec",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "labs.templates",
+            "name": "spec"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "seed?",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "labs.session_seeds",
+            "name": "seed"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "d8bb5ad41c65cb2897cfb99439384db45fd5f9ebadc92d53a70f80df1ca2394e"
+}

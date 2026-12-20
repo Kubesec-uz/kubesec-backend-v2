@@ -1643,3 +1643,209 @@ both ring and aws-lc-rs and rustls then refuses to choose (the first connection 
 Docs: https://kubernetes.io/docs/reference/access-authn-authz/rbac/,
 https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/ (2026-12-20).
 — Reverse: the driver's configuration and orchestrator.yaml.
+### D-140
+DECISION (2026-12-20, step 13 W2) — Crates for templates and checks: `saphyr` 0.4 (YAML 1.2 with
+a position on every node), `jsonschema` 0.66 without default features (draft-07, every error with
+its JSON Pointer, no remote `$ref`), `regex` 1, and for lab-checker only `serde_json_path` 0.7
+(RFC 9535 JSONPath) and `regorus` 0.15 (Rego). Facts in `docs/labs-notes.md` ("Template parsing",
+"Rego").
+— Why: errors need line and column per node, which `serde_yaml` (deprecated) cannot give for
+values; saphyr's `MarkedYaml` gives a span per node and rejects duplicate keys. The `jsonschema`
+crate reports every error with an instance pointer, which maps back to the node's position. The
+check crates stay out of core-api.
+— Reverse: the validator is one module (`labs::validate`); another YAML or schema crate replaces
+`parse` or `VALIDATOR` there.
+
+### D-141
+DECISION (2026-12-20, step 13 W2) — How a template is validated and saved.
+- YAML → JSON with a position per JSON Pointer → the schema (embedded at build time,
+  `labs::validate::SCHEMA_JSON`) → `LabTemplate` → the contract's rules. Schema errors stop there
+  (the rules need a well-formed template); all rule errors come together, sorted by line.
+- One YAML document per template; aliases expand within saphyr's 100 000-node budget.
+- The version rule of D-120 is enforced on save, not ignored: the YAML's `version` must be the next
+  number (1 when created), else 422 at `/version` ("version must be 2"), so the stored text and the
+  row always agree. (`TemplateSource` says the version is "ignored and assigned"; D-120 is the
+  stricter rule, and the editor bumps it.)
+- Placeholders in regular expressions and manifests are filled with sample values before they are
+  compiled or parsed, so `{registry}/busybox` in a manifest is checked as YAML once filled.
+- Refusals come back from `LabTemplates` as `labs::TemplateRefusal` (not found → 404, id taken or a
+  status change the contract forbids → 409); setting the status a version already has is a no-op.
+— Why: the editor needs every error at once with its place; the version rule keeps a saved text
+honest. — Reverse: drop the `/version` check in `PgLabTemplates::save` and rewrite the YAML's
+version instead.
+
+### D-142
+DECISION (2026-12-20, step 13 W2) — Resource bounds of a template until pools state their own:
+cpu 100m–4, memory 128Mi–8Gi per session (`labs::validate::{MAX_CPU_MILLIS, MIN_MEMORY_MIB,
+MAX_MEMORY_MIB}`).
+— Why: the contract says "within the pool's limits (W1 gives the limits)", which W1 had not
+given when the validator was written; these bounds fit both kinds on the dev machine and the
+Ryzen host and refuse obvious mistakes (`cpu: "16"`). — Reverse: change the constants, or read
+the pool limits once W1's configuration has them.
+
+### D-143
+DECISION (2026-12-20, step 13 W2) — Audit of template changes: `lab.template_save` (target
+`lab-template:<id>@<version>`, or `…:new` for a refused create) and `lab.template_status`
+(`lab-template:<id>@<version>`), written as a `pending` entry before the change and settled `done`
+or `failed` after it. The audit log requires actions of the form `<module>.<word>`, so the
+stub's `lab.template.save` could not be stored.
+— Why: `LabTemplates` writes in its own transaction (its methods take no connection), so the
+entry cannot share the change's transaction; written first and settled after, a crash leaves a
+`pending` entry rather than an unaudited change (the pattern of the Keycloak actions).
+— Reverse: give `LabTemplates` methods a `&mut PgConnection` (contract request) and commit the
+entry with the change through `AuditTx`.
+
+### D-144
+DECISION (2026-12-20, step 13 W2) — Wiring: the admin state gets the templates with
+`AdminState::with_lab_templates` (absent → 503), not a new `AdminPorts` field, and the seed import
+is `app::import_seed_labs(&deps)`, called once in `main.rs` before serving (its failure is logged;
+core-api serves anyway). The dev seed lesson `lab-01` gets `logs-find-crash`, also for databases
+seeded before (an `UPDATE` of the old placeholder).
+— Why: a builder keeps W1's and W2's additions apart in `AdminPorts` and in every test harness;
+the import runs before the router so that tests building the router never race with it.
+— Reverse: move the field into `AdminPorts`; call the import from `app::router`.
+
+### D-145
+DECISION (2026-12-20, step 13 W2) — lab-checker and the check route.
+- `POST /labs/sessions/{id}/checks` (core-api, `labs::CheckRuns`): the caller's session only (else
+  404); playgrounds and states other than `ready`/`failed` 409; answers only for `answer` checks of
+  the template and 1–500 characters (422); runs per session in the last minute against
+  `labs.settings.check_runs_per_minute` (NULL: the configured default; 429); then the run is
+  inserted `queued` and the session becomes `checking` in one transaction (the session row is
+  locked), the checker is woken and a `state` nudge sent after the commit.
+- `bins/lab-checker` claims runs with `FOR UPDATE SKIP LOCKED`, woken on Redis and polling every
+  5 s; grades the checks in template order, each within 10 s (20 s hard stop), stores the results
+  after each (`check_progress`), then points, `passed` (points ≥ `pass_points`; an `error` check
+  gives no points but does not fail the run by itself) and the session's state with `check_done`.
+  A pass of a lesson session verifies the lesson (`Verifier::Lab`, `Actor::User`, as quizzes do)
+  and cuts `expiresAt` to now + 10 min in the same transaction. A gone environment ends the run
+  `error` with no points and returns the session to `ready` (or `failed` after a failed run);
+  runs left `running` for 30 minutes by a dead checker end the same way.
+- Check code lives in the binary, not in `labs`: core-api never compiles regorus or JSONPath.
+  Messages are Uzbek, name what is wrong (the unit, the URL, the field's path, the actual status
+  code) and never an expected value; an author's `fail_message` replaces them.
+- Commands per kind are listed in `docs/labs-notes.md` ("Commands the checker runs").
+— Why: the contract's rules; the database stays the queue (D-119). Keeping the run's state
+machine in one place (the checker) means core-api only ever moves `ready|failed → checking`.
+— Reverse: the checks module can move into `labs` behind a feature if another service needs it.
+
+### D-146
+DECISION (2026-12-20, step 13 W2) — Rego through the regorus crate, not the OPA binary: Rego v1
+syntax by default, an evaluation time limit of 2 s, minimal features. A module without a `deny`
+rule, or one that does not compile, makes the check `error` (the author's fault, not the
+learner's); the learner sees only how many violations were found, never the rule's messages.
+— Why: no process to ship and start per check, no download to verify, and the evaluation is
+bounded in time; the policies of the seed labs are a few lines of Rego v1. Rule messages can
+name what the author expected, so they are not shown.
+— Reverse: `bins/lab-checker/src/rego.rs` is the only caller; `opa eval` with `--format json`
+can replace `deny()`.
+
+### D-147
+DECISION (2026-12-20, step 13 W2) — The `linux` driver is KubeVirt (D-127). It cannot run on the
+development lab cluster, so linux labs stay on the fake driver here: their sessions are
+`simulated`, and `crates/lab-drivers/src/linux/` is not written yet. KubeVirt v1.10.0 was
+installed on the cluster (kubesec-deploy `lab-cluster/kubevirt/install.sh`, digests pinned), did
+not come up, and was uninstalled in the documented order. Two causes, both measured on this
+machine:
+1. virt-controller and virt-exportproxy exit with "too many open files" (inotify). The host has
+   `fs.inotify.max_user_instances=128`; kind's known-issues page advises 512.
+2. virt-handler's init container cannot `chmod o+rw /dev/kvm` inside the rootless kind node: the
+   device belongs to the host's root, outside the user namespace. Podman documents that a
+   rootless container "cannot have more privileges than the user that launched" it.
+   Checked again on the rebuilt cluster without KubeVirt: a privileged pod with `/dev/kvm` as a
+   hostPath sees it owned by 65534 (unmapped), and `chmod o+rw /dev/kvm` gives "Operation not
+   permitted".
+
+install.sh now detects both and skips with exit 0, so `make lab-cluster` does not fail.
+`LAB_KUBEVIRT_FORCE=1` tries anyway.
+
+The design the docs allow, for when the cluster is rootful:
+- Machine: a VMI per session from a containerDisk (`quay.io/containerdisks/fedora`, ephemeral)
+  with cloud-init NoCloud, the masquerade binding, a NetworkPolicy that denies by default, and
+  resources from the template.
+- Commands: setup and the checker's commands run as SSH root sessions through the VMI
+  `portforward` subresource, with a key only the platform holds (`accessCredentials`), because
+  KubeVirt has no exec subresource.
+- Terminal: the `console` subresource.
+- Warm pool: a `VirtualMachinePool` whose VMs are taken out of it by removing their
+  ownerReferences.
+
+VM boot time could not be measured, and no KubeVirt page gives one. The warm pool proposal is
+therefore provisional:
+- `access.warm_pool: 2` for each published linux template, and 0 for drafts.
+- Size it from the measured time to "SSH answers": `ceil(starts per minute at peak × boot
+  minutes)`, at least 1.
+
+The checker's rights on the lab cluster are kubesec-deploy `lab-cluster/rbac/checker.yaml`, bound
+per session namespace:
+- VMIs: `get`, `list`, `watch`; `virtualmachineinstances/portforward`: `get`.
+- Pods: `get`, `list`; `pods/exec`: `get`, `create`.
+- No writes.
+
+Owner commands to enable it:
+- `sudo sysctl -w fs.inotify.max_user_instances=512`, made permanent with a file in
+  `/etc/sysctl.d/`.
+- Then either a rootful lab cluster (kind with rootful Podman, `sudo` needed), or a host where
+  the node runs as real root. After that run `make lab-cluster`, which installs KubeVirt.
+- An untested alternative to a rootful node: the host's `/dev/kvm` is already mode 666, so a
+  `spec.customizeComponents` JSON patch could drop the `chmod` from virt-handler's init
+  container. DaemonSets are patchable
+  (https://kubevirt.io/user-guide/cluster_admin/customize_components/). The page warns that the
+  feature is "intended for special use cases". This cannot be tried before the inotify limit is
+  raised.
+— Why: the owner prefers KubeVirt, and the docs show no blocker in KubeVirt itself; the blockers
+are the rootless development host. Emulation (`useEmulation`) is documented only for hosts
+without hardware virtualization, which this one has, so it was not tried. A systemd container
+instead of a VM would weaken the isolation D-127 chose. The rules forbid sudo here.
+— Reverse: once KubeVirt is Available on a rootful cluster, write the driver in
+`crates/lab-drivers/src/linux/` and its `build` arm, measure boot time, and set `warm_pool` from
+it.
+
+### D-148
+DECISION (2026-12-20, step 13 W2) — Three changes after running the `k8s` seed labs' checks
+against the real lab cluster (`bins/lab-checker/tests/real.rs`, `#[ignore]`):
+- Network commands run under `timeout 6` (one second over their own 5 s): `nc`, `nslookup`,
+  `wget` and `getent`. Without it, a correct policy that also blocks DNS scored the check
+  `error`: the name lookup outlasted the check's 10 s.
+- Seed lab images are `{registry}/library/<name>:<tag>`. The mirror does not serve
+  `{registry}/busybox:stable` (ImagePullBackOff).
+- A probe pod waits 3 s after Ready. kindnet began enforcing NetworkPolicy on a new pod about
+  1.7 s after it was Ready; until then its traffic was open. The checker does the wait
+  (`sh -c 'sleep 3; exec "$@"' sh <command>`, `PROBE_WAIT`), because the vcluster driver runs a
+  probe's command at once (`kubectl run --rm -i`). So no driver needs to handle it.
+- logs-find-crash runs its service as `User=nobody` instead of `DynamicUser=yes`. In a systemd
+  container (ubi9-init under rootless Podman), `DynamicUser` failed with status 217/USER, and
+  `nobody` exists on every distribution the containerdisks project publishes.
+  `bins/lab-checker/tests/real_linux.rs` (`#[ignore]`) runs the lab's setup and checks on that
+  container, since KubeVirt cannot run here (D-147). It covers the journal entry the learner
+  reads, a wrong solution (40), and two right ones (100); each check takes about 0.1 s.
+  It needs free inotify instances: once, with 121 of the host's 128 in use, systemd could not
+  start and the container exited with status 255.
+
+Until W1's driver is merged, the stand-in plays the session on the lab cluster: the lab's
+namespace becomes `w2-<n>-team-a`, commands run with the host's `kubectl`, and probes are busybox
+pods.
+- Results: both labs pass, a right solution and a wrong one each.
+- Timing: a `kubectl get` check takes about 60 ms; a probe check takes 3.7 s, and 9.7 s when the
+  connection is blocked, under the 20 s stop.
+— Why: each change fixes a result that was wrong on the real cluster: an `error`, a failed pull,
+or a false pass.
+— Reverse: `GUARD_SECONDS` in `bins/lab-checker/src/grade.rs`; the image paths and the unit's
+user in `labs/*.yaml`.
+
+### D-149
+DECISION (2026-12-20, step 13 W2) — Ending a check run is guarded by its state, after a review of
+`bins/lab-checker/src/run.rs`:
+- `finish`, `fail` and storing a result change the run only while it is `running` (or, for
+  `fail`, `queued`). When the run was already ended elsewhere, nothing else changes: not the
+  session, the lesson, the metrics or the nudges.
+- `recover` ends stale runs in one `UPDATE … RETURNING`, so two checkers never both end one.
+- Stored answers are decoded inside the run, so a bad value ends the run (`LAB-CHK-FAILED`)
+  instead of leaving it `running` for 30 minutes. A failed `fail` is tried once more.
+- The route maps a breach of `check_runs_one_open_idx` to 409.
+- A script test's hard stop includes its cases' own time limits.
+- The per-minute limit stays per session (`LabsConfig::check_runs_per_minute`, "per session per
+  minute").
+— Why: with two checkers, a slow run could otherwise be ended by `recover`, and then finished
+later onto a newer run's session. That would apply the old verdict, and verify a lesson on a pass.
+— Reverse: the `state` conditions in `run.rs`.

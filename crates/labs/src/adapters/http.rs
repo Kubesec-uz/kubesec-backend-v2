@@ -26,6 +26,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+use super::checks::CheckRuns;
 use super::db::{ExtendRefusal, NewSession, PgLabs, SessionRow, StartRefusal, TemplateRow};
 use super::stream::{Notifier, SessionEvents};
 use super::view;
@@ -109,6 +110,8 @@ pub struct LabsState {
     pub(crate) notifier: Notifier,
     pub(crate) events: SessionEvents,
     pub(crate) admin_role: String,
+    /// Check runs (W2); `None` until wired (those routes then answer 503).
+    pub checks: Option<CheckRuns>,
 }
 
 impl LabsState {
@@ -129,7 +132,27 @@ impl LabsState {
             config: Arc::new(config),
             ports,
             admin_role: admin_role.into(),
+            checks: None,
         }
+    }
+
+    /// Adds the check runs over the database and Redis (`KUBESEC_REDIS_PREFIX`).
+    #[must_use]
+    pub fn with_checks(
+        mut self,
+        pool: sqlx::PgPool,
+        redis: redis::aio::ConnectionManager,
+        redis_prefix: &str,
+    ) -> Self {
+        let per_minute = self.config.defaults.check_runs_per_minute;
+        self.checks = Some(CheckRuns::new(pool, redis, redis_prefix, per_minute));
+        self
+    }
+
+    fn checks(&self) -> ApiResult<&CheckRuns> {
+        self.checks
+            .as_ref()
+            .ok_or_else(|| ApiError::Unavailable("lab checks are not configured".to_owned()))
     }
 
     fn is_admin(&self, user: &AuthUser) -> bool {
@@ -754,12 +777,13 @@ pub(crate) async fn stop_session(
     )
 )]
 async fn run_lab_checks(
-    State(_state): State<LabsState>,
-    _user: AuthUser,
-    ApiPath(_id): ApiPath<Uuid>,
-    ApiJson(_body): ApiJson<CheckRequest>,
+    State(state): State<LabsState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<CheckRequest>,
 ) -> ApiResult<(StatusCode, Json<CheckRun>)> {
-    Err(not_built("run checks"))
+    let run = state.checks()?.queue(user.id, id, body.answers).await?;
+    Ok((StatusCode::ACCEPTED, Json(run)))
 }
 
 /// The session's check runs, newest first.
@@ -774,11 +798,13 @@ async fn run_lab_checks(
     )
 )]
 async fn lab_check_history(
-    State(_state): State<LabsState>,
-    _user: AuthUser,
-    ApiPath(_id): ApiPath<Uuid>,
+    State(state): State<LabsState>,
+    user: AuthUser,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<CheckRun>>> {
-    Err(not_built("check history"))
+    let runs = state.checks()?.history(user.id, id).await?;
+    runs.map(Json)
+        .ok_or_else(|| ApiError::not_found("lab session"))
 }
 
 /// A single-use ticket for the terminal socket (60 s; `crate::terminal` has the protocol).

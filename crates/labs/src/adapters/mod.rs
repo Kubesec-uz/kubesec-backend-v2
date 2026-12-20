@@ -1,9 +1,11 @@
 //! HTTP adapters.
 
+pub mod checks;
 pub mod http;
 
 // Sessions, limits, the session view and the event stream (W1).
 pub(crate) mod admin;
 pub mod db;
 pub(crate) mod stream;
+pub mod templates;
 pub(crate) mod view;

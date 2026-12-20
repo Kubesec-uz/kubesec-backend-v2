@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE labs.sessions SET state = 'checking' WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b5460d9c92b2fe98ca55263e32c5677a59616e66829e7cdc8b1c94937620c2d2"
+}

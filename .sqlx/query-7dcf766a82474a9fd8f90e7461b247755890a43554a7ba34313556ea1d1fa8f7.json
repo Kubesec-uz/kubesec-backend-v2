@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE labs.check_runs\n             SET state = 'done', points = $2, passed = $3, finished_at = now()\n             WHERE id = $1 AND state = 'running'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7dcf766a82474a9fd8f90e7461b247755890a43554a7ba34313556ea1d1fa8f7"
+}

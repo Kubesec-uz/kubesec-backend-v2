@@ -1,6 +1,7 @@
-# Seed lab (step 13 contract draft; W2 makes it real and tests it end to end). The example of the
-# brief, unchanged except for the description: the learner finds the error id in the journal or the
-# log file (any method works, the id is seeded per session) and brings the service back.
+# Seed lab (step 13). The example of the brief, plus the steps that install the service it is
+# about: the learner finds the error id in the journal or the log file (any method works, the id
+# is seeded per session, so answers cannot be shared) and brings the service back. Tested end to
+# end in bins/lab-checker/tests/runs.rs (two solutions and a wrong one).
 id: logs-find-crash
 version: 1
 title: "Xizmat nega qulagan?"
@@ -11,6 +12,23 @@ resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_e
 seed:
   error_id: "ERR-{rand:5}"
 setup:
+  # payment-api: a small HTTP service on port 8080 whose /health answers 200 while it runs.
+  - write_file:
+      path: /opt/payment-api/health
+      content: "ok\n"
+  - write_file:
+      path: /etc/systemd/system/payment-api.service
+      content: |
+        [Unit]
+        Description=payment-api (KubeSec lab)
+
+        [Service]
+        ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /opt/payment-api
+        User=nobody
+
+        [Install]
+        WantedBy=multi-user.target
+  - run: { command: [systemctl, daemon-reload] }
   - write_log: { unit: payment-api, journald: true, file: /var/log/payment/app.log,
                  line: "FATAL db connection refused id={error_id}" }
   - stop_service: payment-api

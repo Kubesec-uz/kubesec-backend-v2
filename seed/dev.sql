@@ -40,7 +40,7 @@ VALUES
    '{"blocks": [{"type": "h2", "id": "bolim", "text": "[SARLAVHA]"}, {"type": "p", "content": ["[MATN] ", {"code": "kubectl get pods"}]}]}'),
   ('01900000-0000-7000-8002-000000000121', '01900000-0000-7000-8000-000000000001',
    '01900000-0000-7000-8001-000000000012', 'lab-01', 'lab', 0, '[LAB VAZIFASI]', 'Lab 01', NULL, NULL,
-   '[SHABLON]',
+   'logs-find-crash',
    '{"name": "Lab 01 · [NOMI]", "description": "[VAZIFA]", "steps": [{"text": "[QADAM]", "command": "kubectl get pods"}], "hint": "[MASLAHAT]", "files": [{"name": "pod.yaml", "content": "apiVersion: v1\nkind: Pod\n"}]}'),
   ('01900000-0000-7000-8002-000000000122', '01900000-0000-7000-8000-000000000001',
    '01900000-0000-7000-8001-000000000012', 'test-01', 'quiz', 1, '[TEST]', NULL, NULL, 3, NULL, NULL),
@@ -49,6 +49,11 @@ VALUES
   ('01900000-0000-7000-8002-000000000311', '01900000-0000-7000-8000-000000000003',
    '01900000-0000-7000-8001-000000000031', 'kirish', 'video', 0, '[DARS] Kirish', NULL, 360, NULL, NULL, NULL)
 ON CONFLICT (id) DO NOTHING;
+
+-- Lesson lab-01 runs the seed lab logs-find-crash (step 13, D-127); databases seeded before it
+-- had a placeholder template.
+UPDATE catalog.lessons SET lab_template = 'logs-find-crash'
+WHERE id = '01900000-0000-7000-8002-000000000121' AND lab_template = '[SHABLON]';
 
 -- The quiz of lesson test-01, graded by the server: three placeholder questions, the first option
 -- of each is right.

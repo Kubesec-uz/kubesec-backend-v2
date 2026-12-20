@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE labs.sessions SET state = CASE\n                WHEN EXISTS (SELECT 1 FROM labs.check_runs\n                             WHERE session_id = $1 AND state = 'done' AND NOT passed)\n                THEN 'failed' ELSE 'ready' END\n            WHERE id = $1 AND state = 'checking'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "01dcb13b6526f909f284bbec735563396a89fc68b9bed5c093c2d878fff535e2"
+}

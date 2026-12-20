@@ -1,0 +1,50 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE labs.check_runs SET state = 'running', started_at = now()\n            WHERE id = (SELECT id FROM labs.check_runs WHERE state = 'queued'\n                        ORDER BY requested_at, id FOR UPDATE SKIP LOCKED LIMIT 1)\n            RETURNING id, session_id, answers\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "labs.check_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "session_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "labs.check_runs",
+            "name": "session_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "answers",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "labs.check_runs",
+            "name": "answers"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "5f8d3741dfc5eececc5d6061264ff0672ef734ab90bc36534e3762fded925d1c"
+}

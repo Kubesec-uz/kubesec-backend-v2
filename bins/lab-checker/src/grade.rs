@@ -1,0 +1,930 @@
+//! One check, graded from outside the learner's reach (step 13, D-122, D-145): every type of
+//! [`CheckSpec`] becomes commands the driver runs with the checker's credentials
+//! ([`EnvironmentDriver::exec_for_checker`]), never through the learner's shell. Messages are
+//! Uzbek, say what is wrong and never reveal an expected value.
+//!
+//! Commands per kind (what the drivers' machines and probe pods must have, docs/labs-notes.md):
+//! `linux` runs `systemctl`, `curl`, `bash` (`/dev/tcp`), `getent`, `stat` and `head` as root on the
+//! machine; `k8s` runs `kubectl` in the checker's pod and `nc`, `nslookup`, `wget` (busybox) in
+//! probe pods.
+
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+use labs::check::{
+    AnswerMatch, CheckResult, CheckSpec, CheckStatus, Collect, DnsExpect, FieldExpect, FileExpect,
+    HttpExpect, ProbeAction, ProbeOutcome, ResourceExpect, ScriptCase, ScriptLimits, ServiceExpect,
+};
+use labs::driver::{
+    DriverError, EnvironmentDriver, EnvironmentHandle, ExecOutput, ExecPrincipal, ExecRequest,
+    ExecTarget,
+};
+use labs::seed::{self, Builtins};
+use labs::template::{Check, EnvironmentKind};
+use serde_json::Value;
+
+/// Time one check may take unless it says otherwise (docs/step13-contract.md, "Checks").
+pub const CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+/// Time a command inside the environment gives itself (`curl --max-time`, `nc -w`), under the
+/// check's own limit so that a blocked connection reads as blocked, not as a timeout.
+const PROBE_SECONDS: u64 = 5;
+/// `timeout` around a network command, a second after its own limit: name lookups are not bounded
+/// by `nc -w`, `wget -T` or `getent`, and a lookup that a NetworkPolicy blocks would otherwise
+/// outlast the check and read as the environment's fault (measured on the lab cluster,
+/// 2026-12-20). busybox and coreutils `timeout` both take `timeout SECS PROG ARGS`.
+const GUARD_SECONDS: u64 = PROBE_SECONDS + 1;
+/// What a probe pod runs before the check's command (`sh -c PROBE_WAIT sh <argv>`): kindnet
+/// enforced NetworkPolicy on a new pod about 1.7 s after it was Ready, and until then its traffic
+/// was open (measured on the lab cluster, 2026-12-20; D-148). Probe pods are new for each command,
+/// so they wait first.
+pub const PROBE_WAIT: &str = r#"sleep 3; exec "$@""#;
+/// Body bytes an `http` check reads.
+const BODY_LIMIT: usize = 64 * 1024;
+
+/// What a check needs besides its spec.
+#[derive(Debug, Clone)]
+pub struct Context<'a> {
+    /// The environment.
+    pub env: &'a EnvironmentHandle,
+    /// Its kind.
+    pub kind: EnvironmentKind,
+    /// The session's seeds.
+    pub seeds: &'a BTreeMap<String, String>,
+    /// `{registry}`, `{session}`.
+    pub builtins: &'a Builtins,
+    /// The learner's answers, by check id.
+    pub answers: &'a BTreeMap<String, String>,
+}
+
+/// The environment cannot be reached: the run ends `error` (docs/step13-contract.md).
+#[derive(Debug, thiserror::Error)]
+#[error("the environment is gone")]
+pub struct Unreachable;
+
+/// Why a check could not decide (an `error` result).
+#[derive(Debug)]
+enum Undecided {
+    /// The environment is gone: the whole run is an error.
+    Gone,
+    /// This check could not run (timeout, a broken command); for the logs, never for browsers.
+    Broken(String),
+}
+
+impl From<DriverError> for Undecided {
+    fn from(error: DriverError) -> Self {
+        match error {
+            DriverError::Gone => Self::Gone,
+            other => Self::Broken(other.to_string()),
+        }
+    }
+}
+
+/// Pass, or fail with the learner's message.
+type Verdict = Result<(), String>;
+
+/// Runs one check.
+pub async fn grade(
+    driver: &dyn EnvironmentDriver,
+    check: &Check,
+    ctx: &Context<'_>,
+) -> Result<CheckResult, Unreachable> {
+    let started = Instant::now();
+    let outcome = match tokio::time::timeout(hard_stop(check), decide(driver, check, ctx)).await {
+        Ok(outcome) => outcome,
+        Err(_) => Err(Undecided::Broken("the check took too long".to_owned())),
+    };
+    let duration_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+    let (status, message) = match outcome {
+        Ok(Ok(())) => (CheckStatus::Passed, String::new()),
+        Ok(Err(message)) => (
+            CheckStatus::Failed,
+            check.fail_message.clone().unwrap_or(message),
+        ),
+        Err(Undecided::Gone) => return Err(Unreachable),
+        Err(Undecided::Broken(reason)) => {
+            tracing::warn!(check = %check.id, %reason, "lab check could not run");
+            (
+                CheckStatus::Error,
+                "Tekshiruvni bajarib bo'lmadi: muhit javob bermadi. Bu sizning xatoingiz emas, \
+                 birozdan so'ng qayta tekshiring."
+                    .to_owned(),
+            )
+        }
+    };
+    Ok(CheckResult {
+        check_id: check.id.clone(),
+        points: if status == CheckStatus::Passed {
+            check.points
+        } else {
+            0
+        },
+        status,
+        max_points: check.points,
+        message,
+        duration_ms,
+    })
+}
+
+/// The most a check may take before it ends in `error`: twice [`CHECK_TIMEOUT`] (each command has
+/// its own [`CHECK_TIMEOUT`]); a script test also gets its cases' own limits.
+fn hard_stop(check: &Check) -> Duration {
+    let base = CHECK_TIMEOUT * 2;
+    match &check.spec {
+        CheckSpec::ScriptTest { cases, limits, .. } => {
+            let cases = u64::try_from(cases.len()).unwrap_or(u64::MAX);
+            base + Duration::from_secs(cases.saturating_mul(u64::from(limits.seconds)))
+        }
+        _ => base,
+    }
+}
+
+async fn decide(
+    driver: &dyn EnvironmentDriver,
+    check: &Check,
+    ctx: &Context<'_>,
+) -> Result<Verdict, Undecided> {
+    let run = Runner { driver, ctx };
+    match &check.spec {
+        CheckSpec::Answer {
+            prompt,
+            expect,
+            compare,
+        } => run.answer(&check.id, prompt, expect, *compare),
+        CheckSpec::Service { unit, expect } => run.service(unit, expect).await,
+        CheckSpec::Http {
+            url,
+            from,
+            method,
+            expect,
+        } => {
+            run.http(url, from.as_deref(), method.as_deref(), expect)
+                .await
+        }
+        CheckSpec::Tcp {
+            host,
+            port,
+            from,
+            expect,
+        } => {
+            let open = run.connects(host, *port, from.as_deref()).await?;
+            Ok(match (open, expect.open) {
+                (true, true) | (false, false) => Ok(()),
+                (false, true) => Err(format!("{host}:{port} ga ulanib bo'lmadi.")),
+                (true, false) => Err(format!("{host}:{port} ga ulanish hali ham ochiq.")),
+            })
+        }
+        CheckSpec::Dns { name, from, expect } => run.dns(name, from.as_deref(), expect).await,
+        CheckSpec::File { path, expect } => run.file(path, expect).await,
+        CheckSpec::K8sResource {
+            api_version,
+            kind,
+            namespace,
+            name,
+            label_selector,
+            expect,
+        } => {
+            let objects = run
+                .objects(
+                    api_version,
+                    kind,
+                    namespace.as_deref(),
+                    name.as_deref(),
+                    label_selector.as_deref(),
+                )
+                .await?;
+            Ok(resource_verdict(
+                kind,
+                name.as_deref(),
+                &objects,
+                expect,
+                ctx,
+            ))
+        }
+        CheckSpec::BehaviourProbe {
+            action,
+            from,
+            manifest,
+            target,
+            expect,
+            message_matches,
+        } => {
+            run.probe(
+                *action,
+                from.as_deref(),
+                manifest.as_deref(),
+                target.as_deref(),
+                *expect,
+                message_matches.as_deref(),
+            )
+            .await
+        }
+        CheckSpec::ScriptTest {
+            path,
+            cases,
+            limits,
+        } => run.script(path, cases, limits).await,
+        CheckSpec::Policy { collect, rego } => run.policy(collect, rego).await,
+    }
+}
+
+struct Runner<'a> {
+    driver: &'a dyn EnvironmentDriver,
+    ctx: &'a Context<'a>,
+}
+
+fn argv(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|part| (*part).to_owned()).collect()
+}
+
+/// `parts` under `timeout GUARD_SECONDS`.
+fn guarded(parts: &[&str]) -> Vec<String> {
+    let mut all = argv(&["timeout", &GUARD_SECONDS.to_string()]);
+    all.extend(argv(parts));
+    all
+}
+
+fn text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes).into_owned()
+}
+
+impl Runner<'_> {
+    fn fill(&self, text: &str) -> Result<String, Undecided> {
+        seed::fill(text, self.ctx.seeds, self.ctx.builtins)
+            .map_err(|error| Undecided::Broken(format!("placeholder: {error}")))
+    }
+
+    async fn exec(
+        &self,
+        target: ExecTarget,
+        principal: ExecPrincipal,
+        argv: Vec<String>,
+        stdin: Option<Vec<u8>>,
+    ) -> Result<ExecOutput, Undecided> {
+        let argv = match target {
+            ExecTarget::Probe { .. } => {
+                let mut waited: Vec<String> =
+                    ["sh", "-c", PROBE_WAIT, "sh"].map(str::to_owned).into();
+                waited.extend(argv);
+                waited
+            }
+            ExecTarget::Checker => argv,
+        };
+        let request = ExecRequest {
+            target,
+            principal,
+            argv,
+            stdin,
+            timeout: CHECK_TIMEOUT,
+            memory_limit_mib: None,
+        };
+        let output = self.driver.exec_for_checker(self.ctx.env, &request).await?;
+        if output.timed_out {
+            return Err(Undecided::Broken(format!(
+                "`{}` timed out",
+                request.argv.first().map_or("", String::as_str)
+            )));
+        }
+        Ok(output)
+    }
+
+    /// As the checker, at its own vantage point.
+    async fn checker(&self, parts: Vec<String>) -> Result<ExecOutput, Undecided> {
+        self.exec(ExecTarget::Checker, ExecPrincipal::Checker, parts, None)
+            .await
+    }
+
+    /// Where a network check starts: `k8s` with `from` is a probe pod with that pod's labels.
+    async fn vantage(&self, from: Option<&str>) -> Result<ExecTarget, Undecided> {
+        let (EnvironmentKind::K8s, Some(from)) = (self.ctx.kind, from) else {
+            return Ok(ExecTarget::Checker);
+        };
+        let (namespace, pod) = from
+            .split_once('/')
+            .ok_or_else(|| Undecided::Broken(format!("`from` {from} is not namespace/pod")))?;
+        let found = self
+            .checker(argv(&[
+                "kubectl", "get", "pod", pod, "-n", namespace, "-o", "json",
+            ]))
+            .await?;
+        if found.exit_code != 0 {
+            return Err(Undecided::Broken(format!("the pod {from} is not there")));
+        }
+        let pod: Value = serde_json::from_slice(&found.stdout)
+            .map_err(|error| Undecided::Broken(format!("pod {from}: {error}")))?;
+        let labels = pod["metadata"]["labels"]
+            .as_object()
+            .map(|labels| {
+                labels
+                    .iter()
+                    .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                    .collect()
+            })
+            .unwrap_or_default();
+        Ok(ExecTarget::Probe {
+            namespace: namespace.to_owned(),
+            labels,
+        })
+    }
+
+    fn answer(
+        &self,
+        id: &str,
+        prompt: &str,
+        expect: &str,
+        compare: AnswerMatch,
+    ) -> Result<Verdict, Undecided> {
+        let Some(given) = self.ctx.answers.get(id) else {
+            return Ok(Err(format!(
+                "Javob kiritilmagan: «{prompt}» maydonini to'ldiring."
+            )));
+        };
+        let given = given.trim();
+        let expected = self.fill(expect)?;
+        let expected = expected.trim();
+        let right = match compare {
+            AnswerMatch::Exact => given == expected,
+            AnswerMatch::CaseInsensitive => given.to_lowercase() == expected.to_lowercase(),
+            AnswerMatch::Regex => labs::validate::compile(&format!("^(?:{expected})$"))
+                .map_err(|error| Undecided::Broken(format!("answer regex: {error}")))?
+                .is_match(given),
+        };
+        Ok(if right {
+            Ok(())
+        } else {
+            Err(format!(
+                "«{prompt}» uchun javob noto'g'ri. Qayta tekshirib ko'ring."
+            ))
+        })
+    }
+
+    async fn service(&self, unit: &str, expect: &ServiceExpect) -> Result<Verdict, Undecided> {
+        if let Some(active) = expect.active {
+            let out = self
+                .checker(argv(&["systemctl", "is-active", unit]))
+                .await?;
+            let is = text(&out.stdout).trim() == "active";
+            if is != active {
+                return Ok(Err(if active {
+                    format!("{unit} xizmati ishlamayapti.")
+                } else {
+                    format!("{unit} xizmati hali ham ishlayapti.")
+                }));
+            }
+        }
+        if let Some(enabled) = expect.enabled {
+            let out = self
+                .checker(argv(&["systemctl", "is-enabled", unit]))
+                .await?;
+            let is = text(&out.stdout).trim() == "enabled";
+            if is != enabled {
+                return Ok(Err(if enabled {
+                    format!("{unit} xizmati tizim yuklanganda avtomatik ishga tushmaydi.")
+                } else {
+                    format!("{unit} xizmati hali ham avtomatik ishga tushadi.")
+                }));
+            }
+        }
+        Ok(Ok(()))
+    }
+
+    async fn http(
+        &self,
+        url: &str,
+        from: Option<&str>,
+        method: Option<&str>,
+        expect: &HttpExpect,
+    ) -> Result<Verdict, Undecided> {
+        let url = self.fill(url)?;
+        let method = method.unwrap_or("GET").to_uppercase();
+        let target = self.vantage(from).await?;
+        let seconds = PROBE_SECONDS.to_string();
+        let (status, body) = match self.ctx.kind {
+            EnvironmentKind::Linux => {
+                let out = self
+                    .exec(
+                        target,
+                        ExecPrincipal::Checker,
+                        argv(&[
+                            "curl",
+                            "-sS",
+                            "-o",
+                            "-",
+                            "-w",
+                            "\n%{http_code}",
+                            "--max-time",
+                            &seconds,
+                            "-X",
+                            &method,
+                            &url,
+                        ]),
+                        None,
+                    )
+                    .await?;
+                let stdout = text(&out.stdout);
+                let (body, code) = stdout.rsplit_once('\n').unwrap_or(("", &stdout));
+                let status = code.trim().parse::<u16>().ok().filter(|code| *code != 0);
+                (status, body.to_owned())
+            }
+            EnvironmentKind::K8s => {
+                if method != "GET" {
+                    return Err(Undecided::Broken(
+                        "k8s http checks support GET only".to_owned(),
+                    ));
+                }
+                let out = self
+                    .exec(
+                        target,
+                        ExecPrincipal::Checker,
+                        guarded(&["wget", "-S", "-O", "-", "-T", &seconds, &url]),
+                        None,
+                    )
+                    .await?;
+                let status = labs::validate::compile(r"HTTP/[0-9.]+ ([0-9]{3})")
+                    .ok()
+                    .and_then(|re| {
+                        re.captures_iter(&text(&out.stderr))
+                            .last()
+                            .and_then(|c| c[1].parse::<u16>().ok())
+                    });
+                (status, text(&out.stdout))
+            }
+        };
+        let Some(status) = status else {
+            return Ok(Err(format!("{url} manzili javob bermadi.")));
+        };
+        if let Some(wanted) = expect.status
+            && wanted != status
+        {
+            return Ok(Err(format!(
+                "{url} so'roviga kutilgan javob kelmadi (holat kodi {status})."
+            )));
+        }
+        if let Some(pattern) = &expect.body_matches {
+            let re = labs::validate::compile(&self.fill(pattern)?)
+                .map_err(|error| Undecided::Broken(format!("body regex: {error}")))?;
+            let cut = body
+                .char_indices()
+                .nth(BODY_LIMIT)
+                .map_or(body.len(), |(i, _)| i);
+            if !re.is_match(&body[..cut]) {
+                return Ok(Err(format!(
+                    "{url} javob berdi, lekin javob mazmuni talabga mos emas."
+                )));
+            }
+        }
+        Ok(Ok(()))
+    }
+
+    /// Whether a TCP connection to `host:port` opens from the vantage point.
+    async fn connects(&self, host: &str, port: u16, from: Option<&str>) -> Result<bool, Undecided> {
+        let host = self.fill(host)?;
+        let target = self.vantage(from).await?;
+        let seconds = PROBE_SECONDS.to_string();
+        let port = port.to_string();
+        let parts = match self.ctx.kind {
+            EnvironmentKind::Linux => argv(&[
+                "timeout",
+                &seconds,
+                "bash",
+                "-c",
+                "exec 3<>\"/dev/tcp/$0/$1\"",
+                &host,
+                &port,
+            ]),
+            EnvironmentKind::K8s => guarded(&["nc", "-z", "-w", &seconds, &host, &port]),
+        };
+        let out = self
+            .exec(target, ExecPrincipal::Checker, parts, None)
+            .await?;
+        Ok(out.exit_code == 0)
+    }
+
+    /// The addresses `name` resolves to from the vantage point (empty when it does not).
+    async fn resolve(&self, name: &str, from: Option<&str>) -> Result<Vec<String>, Undecided> {
+        let name = self.fill(name)?;
+        let target = self.vantage(from).await?;
+        let parts = match self.ctx.kind {
+            EnvironmentKind::Linux => guarded(&["getent", "ahosts", &name]),
+            EnvironmentKind::K8s => guarded(&["nslookup", &name]),
+        };
+        let out = self
+            .exec(target, ExecPrincipal::Checker, parts, None)
+            .await?;
+        if out.exit_code != 0 {
+            return Ok(Vec::new());
+        }
+        let stdout = text(&out.stdout);
+        let mut addresses: Vec<String> = match self.ctx.kind {
+            EnvironmentKind::Linux => stdout
+                .lines()
+                .filter_map(|line| line.split_whitespace().next().map(str::to_owned))
+                .collect(),
+            // busybox: the server's lines, then `Name:` and the answer's `Address: …` lines.
+            EnvironmentKind::K8s => stdout
+                .lines()
+                .skip_while(|line| !line.trim_start().starts_with("Name:"))
+                .filter(|line| line.trim_start().starts_with("Address"))
+                .filter_map(|line| {
+                    let (_, rest) = line.split_once(':')?;
+                    rest.split_whitespace().next().map(str::to_owned)
+                })
+                .collect(),
+        };
+        addresses.dedup();
+        Ok(addresses)
+    }
+
+    async fn dns(
+        &self,
+        name: &str,
+        from: Option<&str>,
+        expect: &DnsExpect,
+    ) -> Result<Verdict, Undecided> {
+        let addresses = self.resolve(name, from).await?;
+        let resolves = !addresses.is_empty();
+        if resolves != expect.resolves {
+            return Ok(Err(if expect.resolves {
+                format!("{name} nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.")
+            } else {
+                format!("{name} nomi hali ham aniqlanyapti.")
+            }));
+        }
+        if let Some(pattern) = &expect.address_matches {
+            let re = labs::validate::compile(&self.fill(pattern)?)
+                .map_err(|error| Undecided::Broken(format!("address regex: {error}")))?;
+            if !addresses.iter().any(|address| re.is_match(address)) {
+                return Ok(Err(format!(
+                    "{name} nomi aniqlandi, lekin kutilgan manzilga emas."
+                )));
+            }
+        }
+        Ok(Ok(()))
+    }
+
+    async fn file(&self, path: &str, expect: &FileExpect) -> Result<Verdict, Undecided> {
+        let path = self.fill(path)?;
+        let (prefix, file): (Vec<String>, String) = match self.ctx.kind {
+            EnvironmentKind::Linux => (Vec::new(), path.clone()),
+            EnvironmentKind::K8s => {
+                let (pod, file) = path
+                    .split_once(':')
+                    .ok_or_else(|| Undecided::Broken(format!("{path} is not ns/pod:path")))?;
+                let (namespace, pod) = pod
+                    .split_once('/')
+                    .ok_or_else(|| Undecided::Broken(format!("{path} is not ns/pod:path")))?;
+                (
+                    argv(&["kubectl", "exec", "-n", namespace, pod, "--"]),
+                    file.to_owned(),
+                )
+            }
+        };
+        let with = |rest: &[&str]| -> Vec<String> {
+            let mut parts = prefix.clone();
+            parts.extend(argv(rest));
+            parts
+        };
+        let stat = self
+            .checker(with(&["stat", "-c", "%a %U %G", &file]))
+            .await?;
+        let exists = stat.exit_code == 0;
+        if exists != expect.exists {
+            return Ok(Err(if expect.exists {
+                format!("{file} fayli topilmadi.")
+            } else {
+                format!("{file} fayli hali ham mavjud.")
+            }));
+        }
+        if !exists {
+            return Ok(Ok(()));
+        }
+        let stat = text(&stat.stdout);
+        let mut fields = stat.split_whitespace();
+        let (mode, owner, group) = (
+            fields.next().unwrap_or(""),
+            fields.next().unwrap_or(""),
+            fields.next().unwrap_or(""),
+        );
+        if let Some(wanted) = &expect.mode
+            && wanted.trim_start_matches('0') != mode.trim_start_matches('0')
+        {
+            return Ok(Err(format!(
+                "{file} faylining ruxsatlari talabga mos emas."
+            )));
+        }
+        if expect
+            .owner
+            .as_deref()
+            .is_some_and(|wanted| wanted != owner)
+            || expect
+                .group
+                .as_deref()
+                .is_some_and(|wanted| wanted != group)
+        {
+            return Ok(Err(format!("{file} faylining egasi talabga mos emas.")));
+        }
+        if let Some(pattern) = &expect.content_matches {
+            let re = labs::validate::compile(&self.fill(pattern)?)
+                .map_err(|error| Undecided::Broken(format!("content regex: {error}")))?;
+            let content = self
+                .checker(with(&["head", "-c", "1048576", &file]))
+                .await?;
+            if !re.is_match(&text(&content.stdout)) {
+                return Ok(Err(format!("{file} faylining mazmuni talabga mos emas.")));
+            }
+        }
+        Ok(Ok(()))
+    }
+
+    /// The objects of a kind (a `List`'s items, one object, or none).
+    async fn objects(
+        &self,
+        api_version: &str,
+        kind: &str,
+        namespace: Option<&str>,
+        name: Option<&str>,
+        selector: Option<&str>,
+    ) -> Result<Vec<Value>, Undecided> {
+        let resource = resource_name(api_version, kind);
+        let mut parts = argv(&["kubectl", "get", &resource]);
+        match namespace {
+            Some(namespace) => parts.extend(argv(&["-n", &self.fill(namespace)?])),
+            None if name.is_none() => parts.push("-A".to_owned()),
+            None => {}
+        }
+        if let Some(name) = name {
+            parts.push(self.fill(name)?);
+        }
+        if let Some(selector) = selector {
+            parts.extend(argv(&["-l", &self.fill(selector)?]));
+        }
+        parts.extend(argv(&["-o", "json", "--ignore-not-found"]));
+        let out = self.checker(parts).await?;
+        if out.exit_code != 0 {
+            return Err(Undecided::Broken(format!(
+                "kubectl get {resource}: {}",
+                text(&out.stderr).trim()
+            )));
+        }
+        if out.stdout.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        let value: Value = serde_json::from_slice(&out.stdout)
+            .map_err(|error| Undecided::Broken(format!("kubectl get {resource}: {error}")))?;
+        Ok(match value.get("items") {
+            Some(Value::Array(items)) => items.clone(),
+            _ => vec![value],
+        })
+    }
+
+    async fn probe(
+        &self,
+        action: ProbeAction,
+        from: Option<&str>,
+        manifest: Option<&str>,
+        target: Option<&str>,
+        expect: ProbeOutcome,
+        message_matches: Option<&str>,
+    ) -> Result<Verdict, Undecided> {
+        let missing = || Undecided::Broken(format!("{action} probe without its field"));
+        let allowed = match action {
+            ProbeAction::Create => {
+                let manifest = self.fill(manifest.ok_or_else(missing)?)?;
+                let created = self
+                    .exec(
+                        ExecTarget::Checker,
+                        ExecPrincipal::Learner,
+                        argv(&["kubectl", "create", "-f", "-"]),
+                        Some(manifest.clone().into_bytes()),
+                    )
+                    .await?;
+                if created.exit_code == 0 {
+                    // The probe's objects never stay.
+                    let _ = self
+                        .exec(
+                            ExecTarget::Checker,
+                            ExecPrincipal::Checker,
+                            argv(&[
+                                "kubectl",
+                                "delete",
+                                "-f",
+                                "-",
+                                "--ignore-not-found",
+                                "--wait=false",
+                            ]),
+                            Some(manifest.into_bytes()),
+                        )
+                        .await?;
+                    true
+                } else {
+                    let refusal = text(&created.stderr);
+                    let because = match message_matches {
+                        Some(pattern) => labs::validate::compile(&self.fill(pattern)?)
+                            .map_err(|error| Undecided::Broken(format!("message regex: {error}")))?
+                            .is_match(&refusal),
+                        None => true,
+                    };
+                    if expect == ProbeOutcome::Denied && !because {
+                        return Ok(Err(
+                            "Obyekt rad etildi, lekin kutilgan sabab bilan emas.".to_owned()
+                        ));
+                    }
+                    false
+                }
+            }
+            ProbeAction::Connect => {
+                let target = target.ok_or_else(missing)?;
+                let (host, port) = target
+                    .rsplit_once(':')
+                    .and_then(|(host, port)| Some((host, port.parse::<u16>().ok()?)))
+                    .ok_or_else(|| Undecided::Broken(format!("{target} is not host:port")))?;
+                self.connects(host, port, from).await?
+            }
+            ProbeAction::Resolve => !self
+                .resolve(target.ok_or_else(missing)?, from)
+                .await?
+                .is_empty(),
+        };
+        let shown = target.unwrap_or_default();
+        Ok(match (action, expect, allowed) {
+            (_, ProbeOutcome::Allowed, true) | (_, ProbeOutcome::Denied, false) => Ok(()),
+            (ProbeAction::Create, ProbeOutcome::Denied, true) => {
+                Err("Talabga zid obyekt yaratildi: himoya ishlamayapti.".to_owned())
+            }
+            (ProbeAction::Create, ProbeOutcome::Allowed, false) => {
+                Err("Obyektni yaratib bo'lmadi: u rad etildi.".to_owned())
+            }
+            (ProbeAction::Connect, ProbeOutcome::Denied, true) => {
+                Err(format!("{shown} ga ulanish hali ham ochiq."))
+            }
+            (ProbeAction::Connect, ProbeOutcome::Allowed, false) => {
+                Err(format!("{shown} ga ulanib bo'lmadi."))
+            }
+            (ProbeAction::Resolve, ProbeOutcome::Denied, true) => {
+                Err(format!("{shown} nomi hali ham aniqlanyapti."))
+            }
+            (ProbeAction::Resolve, ProbeOutcome::Allowed, false) => {
+                Err(format!("{shown} nomi aniqlanmadi."))
+            }
+        })
+    }
+
+    async fn script(
+        &self,
+        path: &str,
+        cases: &[ScriptCase],
+        limits: &ScriptLimits,
+    ) -> Result<Verdict, Undecided> {
+        let path = self.fill(path)?;
+        for (n, case) in cases.iter().enumerate() {
+            let mut parts = vec![path.clone()];
+            for arg in &case.args {
+                parts.push(self.fill(arg)?);
+            }
+            let stdin = match &case.stdin {
+                Some(stdin) => Some(self.fill(stdin)?.into_bytes()),
+                None => None,
+            };
+            let request = ExecRequest {
+                target: ExecTarget::Checker,
+                principal: ExecPrincipal::Sandbox,
+                argv: parts,
+                stdin,
+                timeout: Duration::from_secs(u64::from(limits.seconds)),
+                memory_limit_mib: Some(limits.memory_mib),
+            };
+            let out = self.driver.exec_for_checker(self.ctx.env, &request).await?;
+            let number = n + 1;
+            if out.timed_out {
+                return Ok(Err(format!(
+                    "{path} skripti {number}-sinovda vaqt chegarasidan oshib ketdi."
+                )));
+            }
+            if out.exit_code == 126 || out.exit_code == 127 {
+                return Ok(Err(format!(
+                    "{path} skripti topilmadi yoki ishga tushirib bo'lmadi."
+                )));
+            }
+            let stdout = text(&out.stdout);
+            let expect = &case.expect;
+            let mut right = out.exit_code == expect.exit_code.unwrap_or(0);
+            if let Some(wanted) = &expect.stdout {
+                right &= stdout.trim_end() == self.fill(wanted)?.trim_end();
+            }
+            if let Some(pattern) = &expect.stdout_matches {
+                right &= labs::validate::compile(&self.fill(pattern)?)
+                    .map_err(|error| Undecided::Broken(format!("stdout regex: {error}")))?
+                    .is_match(&stdout);
+            }
+            if !right {
+                return Ok(Err(format!(
+                    "{path} skripti {number}-sinovda kutilgan natijani bermadi."
+                )));
+            }
+        }
+        Ok(Ok(()))
+    }
+
+    async fn policy(&self, collect: &[Collect], rego: &str) -> Result<Verdict, Undecided> {
+        let mut objects = Vec::new();
+        for what in collect {
+            objects.extend(
+                self.objects(
+                    &what.api_version,
+                    &what.kind,
+                    what.namespace.as_deref(),
+                    None,
+                    None,
+                )
+                .await?,
+            );
+        }
+        let rego = self.fill(rego)?;
+        let denied = crate::rego::deny(&rego, &serde_json::json!({ "objects": objects }))
+            .map_err(|error| Undecided::Broken(format!("rego: {error:#}")))?;
+        Ok(if denied == 0 {
+            Ok(())
+        } else {
+            Err(format!(
+                "Siyosat tekshiruvi {denied} ta qoidabuzarlik topdi."
+            ))
+        })
+    }
+}
+
+/// `kubectl get` resource argument: `kind` for the core group, else `kind.version.group`.
+pub fn resource_name(api_version: &str, kind: &str) -> String {
+    let kind = kind.to_lowercase();
+    match api_version.split_once('/') {
+        Some((group, version)) => format!("{kind}.{version}.{group}"),
+        None => kind,
+    }
+}
+
+fn resource_verdict(
+    kind: &str,
+    name: Option<&str>,
+    objects: &[Value],
+    expect: &ResourceExpect,
+    ctx: &Context<'_>,
+) -> Verdict {
+    let shown = name.map_or_else(|| kind.to_owned(), |name| format!("{kind} {name}"));
+    if objects.is_empty() == expect.exists {
+        return Err(if expect.exists {
+            format!("{shown} topilmadi.")
+        } else {
+            format!("{shown} hali ham mavjud.")
+        });
+    }
+    if let Some(count) = expect.count
+        && usize::try_from(count).ok() != Some(objects.len())
+    {
+        return Err(format!("{kind} obyektlari soni talabga mos emas."));
+    }
+    for object in objects {
+        for field in &expect.fields {
+            if !field_holds(object, field, ctx) {
+                return Err(format!("{shown}: {} maydoni talabga mos emas.", field.path));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// A field condition on one object; with several matches every match must hold.
+fn field_holds(object: &Value, field: &FieldExpect, ctx: &Context<'_>) -> bool {
+    let Ok(path) = serde_json_path::JsonPath::parse(&field.path) else {
+        return false;
+    };
+    let nodes = path.query(object).all();
+    if let Some(present) = field.present
+        && present == nodes.is_empty()
+    {
+        return false;
+    }
+    if let Some(equals) = &field.equals {
+        let equals = match equals {
+            Value::String(text) => Value::String(
+                seed::fill(text, ctx.seeds, ctx.builtins).unwrap_or_else(|_| text.clone()),
+            ),
+            other => other.clone(),
+        };
+        if nodes.is_empty() || nodes.iter().any(|node| **node != equals) {
+            return false;
+        }
+    }
+    if let Some(pattern) = &field.matches {
+        let filled =
+            seed::fill(pattern, ctx.seeds, ctx.builtins).unwrap_or_else(|_| pattern.clone());
+        let Ok(re) = labs::validate::compile(&filled) else {
+            return false;
+        };
+        let shown = |node: &Value| match node {
+            Value::String(text) => text.clone(),
+            other => other.to_string(),
+        };
+        if nodes.is_empty() || nodes.iter().any(|node| !re.is_match(&shown(node))) {
+            return false;
+        }
+    }
+    true
+}

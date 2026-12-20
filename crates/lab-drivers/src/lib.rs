@@ -10,6 +10,7 @@ use labs::driver::EnvironmentDriver;
 use labs::fake::FakeDriver;
 use labs::template::EnvironmentKind;
 
+pub mod linux;
 pub mod vcluster;
 
 /// The Kubernetes API types, at the level the workspace pins (D-128).
@@ -61,8 +62,7 @@ pub fn build(driver: &str, role: Role) -> anyhow::Result<Drivers> {
             let config = vcluster::VclusterConfig::from_env(role)?;
             Ok(vec![
                 Arc::new(vcluster::VclusterDriver::new(config)),
-                // W2's `linux` driver takes this place.
-                Arc::new(FakeDriver::new(EnvironmentKind::Linux, FAKE_CAPACITY)),
+                linux::driver(role),
             ])
         }
         other => anyhow::bail!("unknown lab driver {other} (fake or real)"),
