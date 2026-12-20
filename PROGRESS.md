@@ -31,7 +31,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
 | 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
 | 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
-| 13. Labs | three bugs **done** on `main`; Phase 0 contract **done** on `main`; workers not started | below |
+| 13. Labs | three bugs **done** on `main`; Phase 0 contract **done** on `main`; workers running | below |
 
 ## Step 10 (done)
 
@@ -347,8 +347,28 @@ Checks: `make lint` (the boundary check now covers `labs`); `scripts/test.sh --w
 commit message for counts; the 3 seed labs validate against the schema and 4 broken variants
 fail it (ajv, from the frontend's dependencies).
 
-Next: answers to the open questions, then workers W1 orchestrator, W2 checker and templates,
-W3 terminal-gateway, W4 frontend in worktrees (`wip/13-<name>`).
+The owner's answers (2026-12-20) are in the contract: D-127 (KubeVirt preferred, a passed lab
+closes after at most 10 minutes, seed labs imported as drafts, `KUBESEC_DEV_AUTOPUBLISH_LABS`).
+Before the workers started: D-128 (`labs::seed`, `labs::keys`, `LabNudge`, pinned `kube` and
+`k8s-openapi`, the lab cluster moved to W3) and one admin trait per owner (backend `1354bde`,
+`1963ce6`, `5647e02`; frontend `343a7a2`).
+
+**Workers** (started 13:52, due 16:45), worktrees under `~/code/Kubesec/.work/wt/`:
+
+| Worker | Branch | Worktrees |
+| --- | --- | --- |
+| W1 orchestrator (sessions, limits, orchestrator, vcluster driver) | `wip/13-orchestrator` | `be-orchestrator`, `dp-orchestrator` |
+| W2 checker and templates (validator, checker, seed labs, linux driver) | `wip/13-checker` | `be-checker`, `dp-checker` |
+| W3 lab cluster and terminal-gateway | `wip/13-terminal` | `be-terminal`, `dp-terminal` |
+| W4 frontend | `wip/13-frontend` | `fe-frontend` |
+
+Shared for the workers, on the lead's Podman (`.work/podman/storage`): test servers
+`kubesec-w13-postgres` (127.0.0.1:44791) and `kubesec-w13-redis` (127.0.0.1:45771); the lab
+cluster (W3) with its kubeconfig at `.work/lab-cluster/kubeconfig`; `.work/tools/bin/podman`
+wraps Podman for that storage. Worker rules: the session scratchpad `w13-rules.md`.
+
+Next (lead): merge W1 → W2 → W3 → W4 into `main`, full checks, the three services in
+kubesec-deploy, real-stack run, cleanup (`target/`, Podman storage), report.
 
 ## Step 11 in parts (motion)
 
