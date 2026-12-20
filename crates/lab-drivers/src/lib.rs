@@ -10,6 +10,8 @@ use labs::driver::EnvironmentDriver;
 use labs::fake::FakeDriver;
 use labs::template::EnvironmentKind;
 
+pub mod linux;
+
 /// The Kubernetes API types, at the level the workspace pins (D-128).
 pub use k8s_openapi;
 
