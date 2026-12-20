@@ -1619,6 +1619,12 @@ Owner commands to enable it:
   `/etc/sysctl.d/`.
 - Then either a rootful lab cluster (kind with rootful Podman, `sudo` needed), or a host where
   the node runs as real root. After that run `make lab-cluster`, which installs KubeVirt.
+- An untested alternative to a rootful node: the host's `/dev/kvm` is already mode 666, so a
+  `spec.customizeComponents` JSON patch could drop the `chmod` from virt-handler's init
+  container. DaemonSets are patchable
+  (https://kubevirt.io/user-guide/cluster_admin/customize_components/). The page warns that the
+  feature is "intended for special use cases". This cannot be tried before the inotify limit is
+  raised.
 — Why: the owner prefers KubeVirt, and the docs show no blocker in KubeVirt itself; the blockers
 are the rootless development host. Emulation (`useEmulation`) is documented only for hosts
 without hardware virtualization, which this one has, so it was not tried. A systemd container

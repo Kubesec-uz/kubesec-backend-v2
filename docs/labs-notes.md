@@ -54,6 +54,15 @@ not come up, and it was uninstalled again:
   "Operation not permitted". Inside the node's user namespace the device belongs to an unmapped
   host root, so even a privileged pod may not change its mode. This needs a rootful node, not a
   setting.
+- `spec.customizeComponents.patches[]` (`resourceType`, `resourceName`, `patch`, `type`: json or
+  strategic) patches KubeVirt's own objects. The valid resource types include Deployment and
+  DaemonSet. "If the patch created is invalid KubeVirt will not be able to update or deploy the
+  system." https://kubevirt.io/user-guide/cluster_admin/customize_components/
+
+The stand-in for tests, measured 2026-12-20: `registry.access.redhat.com/ubi9/ubi-init` under the
+lead's rootless Podman (`--systemd=always`) runs systemd 252 with journald. It has python3, curl,
+getent, bash and `systemd-cat`. A unit with `DynamicUser=yes` fails there with status
+217/USER, while `User=nobody` works. `bins/lab-checker/tests/real_linux.rs` uses it.
 
 Machines (from these pages; nothing here ran):
 - containerDisk is ephemeral, which is right for a lab: it is "not a good solution for any
