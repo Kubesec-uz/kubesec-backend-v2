@@ -91,14 +91,25 @@ enum Work {
 /// A setup or environment failure: the support code for the session, the cause for the log.
 #[derive(Debug)]
 struct Failure {
-    code: &'static str,
+    code: String,
     cause: anyhow::Error,
 }
 
-fn failure(code: &'static str, cause: impl Into<anyhow::Error>) -> Failure {
+fn failure(code: &str, cause: impl Into<anyhow::Error>) -> Failure {
     Failure {
-        code,
+        code: code.to_owned(),
         cause: cause.into(),
+    }
+}
+
+/// A driver error: its own support code when it gives one (`DriverError::Failed`), else `code`.
+fn driver_failure(code: &str, error: DriverError) -> Failure {
+    match error {
+        DriverError::Failed { code, message } => Failure {
+            code,
+            cause: anyhow::anyhow!(message),
+        },
+        other => failure(code, other),
     }
 }
 
@@ -452,7 +463,7 @@ impl Orchestrator {
                     // Not the learner's fault and not an error: the next round tries again.
                     return Err(cause);
                 }
-                tracing::warn!(session = %id, code, error = %format!("{cause:#}"),
+                tracing::warn!(session = %id, code = %code, error = %format!("{cause:#}"),
                     "lab session failed to provision");
                 let mut steps: Vec<ProvisioningStep> = self
                     .session(id)
@@ -473,7 +484,7 @@ impl Orchestrator {
                     id,
                     SessionState::Error,
                     EndReason::Error,
-                    Some(code),
+                    Some(code.as_str()),
                 )
                 .await?;
                 tx.commit().await?;
@@ -529,7 +540,7 @@ impl Orchestrator {
                 let handle = driver
                     .provision(&request)
                     .await
-                    .map_err(|e| failure("LAB-PROVISION", e))?;
+                    .map_err(|e| driver_failure("LAB-PROVISION", e))?;
                 sqlx::query("UPDATE labs.sessions SET environment = $2, pool = $3 WHERE id = $1")
                     .bind(row.id)
                     .bind(serde_json::to_value(&handle).map_err(|e| failure("LAB-HANDLE", e))?)
@@ -620,10 +631,8 @@ impl Orchestrator {
                     }
                 }
                 EnvironmentStatus::Failed { code } => {
-                    return Err(failure(
-                        "LAB-ENVIRONMENT",
-                        anyhow::anyhow!("the driver reports {code}"),
-                    ));
+                    let cause = anyhow::anyhow!("the driver reports {code}");
+                    return Err(Failure { code, cause });
                 }
                 EnvironmentStatus::Gone => {
                     return Err(failure(
@@ -979,7 +988,7 @@ impl Orchestrator {
         };
         if let Err(Failure { code, cause }) = self.wait_ready(driver.as_ref(), &handle, None).await
         {
-            tracing::warn!(warm = %id, code, error = %format!("{cause:#}"), "warm environment failed");
+            tracing::warn!(warm = %id, code = %code, error = %format!("{cause:#}"), "warm environment failed");
             sqlx::query("UPDATE labs.warm_environments SET state = 'destroying' WHERE id = $1")
                 .bind(id)
                 .execute(&self.inner.pool)
