@@ -537,3 +537,16 @@ Measured 2026-12-20 on this machine (kind, one node: 22 CPU, 62 GiB allocatable,
   capacity: about 9 pods per session (3 platform, shell, about 5 of the lab) gives 12 per node at
   most, 9 with 20 % free. The default stays 4 until gVisor runs here and the numbers are
   re-measured.
+
+Measured 2026-12-21 on the step 14 test lab host, labelled **8 vCPU / 19 GiB nested-virt test VM**
+(VirtualBox VM "kuber", k3s, one node: 8 cores, 19.3 GiB allocatable, gVisor shell). The test is
+`make test-labs-capacity LAB_KUBECONFIG=… KUBESEC_CAPACITY_STEPS=1,2,4,6,8,10
+CAPACITY_TEST=k8s_environments_at_once` (`crates/lab-drivers/tests/capacity_real.rs`), with images
+cached:
+- Ready (control plane, CoreDNS, toolbox and the learner's shell under gVisor): 37.6 s alone;
+  37.7–39.7 s for 6 at once; at 8 and 10 most took 41–47 s and one to four took 69.7–73.5 s.
+- Per idle session: about 0.44 GiB working set, requests 0.29 CPU and 0.44 GiB, 4 pods. Idle host
+  5.5 GiB working set and 23 pods; 10 sessions 9.9 GiB and 63 pods.
+- Removal: 12.1–21.1 s.
+- Limits proposed from these numbers: D-179 (6 sessions at once, warm pools 2 in all). Linux
+  machines could not be measured there: a lab VM's boot stopped the whole VirtualBox VM (D-176).

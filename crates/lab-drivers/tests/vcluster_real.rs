@@ -101,6 +101,31 @@ async fn destroy(driver: &VclusterDriver, env: &EnvironmentHandle) {
     println!("destroyed in {:.1} s", start.elapsed().as_secs_f64());
 }
 
+/// The namespaces of a test's sessions, deleted with the admin kubeconfig if the test panics
+/// before `destroy`: a failed run leaves no session on the lab host. The whole session lives in
+/// its namespace.
+#[derive(Default)]
+struct Leftovers(Vec<String>);
+
+impl Leftovers {
+    fn track(&mut self, env: &EnvironmentHandle) {
+        self.0.push(namespace(env));
+    }
+}
+
+impl Drop for Leftovers {
+    fn drop(&mut self) {
+        if std::thread::panicking() && !self.0.is_empty() {
+            let deleted = std::process::Command::new("kubectl")
+                .env("KUBECONFIG", admin_kubeconfig())
+                .args(["delete", "namespace", "--ignore-not-found", "--wait=false"])
+                .args(&self.0)
+                .status();
+            eprintln!("test failed: deleting {:?}: {deleted:?}", self.0);
+        }
+    }
+}
+
 /// Needs no gVisor: the control plane, the toolbox and the checker's commands are platform pods.
 #[tokio::test]
 #[ignore = "needs the lab cluster (KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG, KUBESEC_LABS_REGISTRY)"]
@@ -111,6 +136,8 @@ async fn the_control_plane_and_the_toolbox_come_up_and_go() {
     let request = request();
     let start = Instant::now();
     let env = driver.provision(&request).await.unwrap();
+    let mut leftovers = Leftovers::default();
+    leftovers.track(&env);
     println!("objects applied in {:.1} s", start.elapsed().as_secs_f64());
     assert_eq!(
         driver.provision(&request).await.unwrap(),
@@ -189,6 +216,8 @@ async fn a_learner_shell_runs_under_gvisor_and_takes_a_terminal() {
     let driver = driver();
     let start = Instant::now();
     let env = driver.provision(&request()).await.unwrap();
+    let mut leftovers = Leftovers::default();
+    leftovers.track(&env);
     let status = wait(&driver, &env, Duration::from_secs(420), |s| {
         matches!(
             s,
@@ -300,8 +329,9 @@ fn control_plane_ip(namespace: &str) -> String {
     )
 }
 
-async fn up(driver: &VclusterDriver) -> EnvironmentHandle {
+async fn up(driver: &VclusterDriver, leftovers: &mut Leftovers) -> EnvironmentHandle {
     let env = driver.provision(&request()).await.unwrap();
+    leftovers.track(&env);
     let start = Instant::now();
     while !checker_ready(driver, &env).await {
         assert!(
@@ -314,20 +344,19 @@ async fn up(driver: &VclusterDriver) -> EnvironmentHandle {
 }
 
 /// The learner's network position, without gVisor: what a learner's pod may reach is decided by
-/// the NetworkPolicies of its namespace (selected by label), not by its runtime. vcluster labels
-/// every pod it syncs `vcluster.loft.sh/managed-by=vcluster`, which its `vc-work-vcluster` policy
-/// selects, and the driver's `kubesec-default-deny` selects every pod. A probe pod under that label
-/// could be deleted by vcluster's syncer (it owns what carries its label), so the test copies
-/// `vc-work-vcluster` as it is in the namespace onto the probe's own label: the same rules, read
-/// from the cluster. The probe runs busybox under runc, created by the test with the admin
-/// kubeconfig. Two sessions, so that one can try the other.
+/// the policies that select it on the host (by label), not by its runtime. The probe is a real
+/// learner's pod: busybox, made inside session A's virtual cluster through its toolbox and synced
+/// to the host by vcluster (`probe-x-default-x-vcluster`), so it carries the labels and policies a
+/// learner's pod gets. Two sessions, so that one can try the other. On a host with Calico's
+/// kubesec-labs tier (D-178) the learner's own default-deny must close its own API as well.
 #[tokio::test]
 #[ignore = "needs the lab cluster (KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG, KUBESEC_LAB_KUBECONFIG, KUBESEC_LABS_REGISTRY)"]
 async fn a_learners_pod_reaches_its_own_cluster_and_nothing_else() {
     let driver = driver();
     let registry = std::env::var("KUBESEC_LABS_REGISTRY").unwrap();
-    let a = up(&driver).await;
-    let b = up(&driver).await;
+    let mut leftovers = Leftovers::default();
+    let a = up(&driver, &mut leftovers).await;
+    let b = up(&driver, &mut leftovers).await;
     let (ns_a, ns_b) = (namespace(&a), namespace(&b));
 
     // A learner's pod, made inside the virtual cluster as the learner would make it, under the

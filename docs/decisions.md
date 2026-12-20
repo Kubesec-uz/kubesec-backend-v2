@@ -3016,3 +3016,48 @@ the session as before. Inside it, the learner's own policies now take effect.
 after an orchestrator restart get `chart.json`, with learners' policies inert again. Keep the
 CoreDNS objects: they behave the same without sync. Re-read vcluster's CoreDNS objects when
 vcluster's version changes (`render.sh`).
+
+### D-179
+DECISION (2026-12-21, step 14) — Limits for the test lab host, the VirtualBox VM "kuber" (8 vCPU /
+19 GiB, nested virtualization, one node): the k8s pool takes 6 sessions at once
+(`KUBESEC_LABS_K8S_CAPACITY=6`, up from the default 4). Warm pools hold at most 2 environments in
+all, 1 each for two k8s labs. The linux pool runs no VMs there (D-176). The production lab host will
+differ: bare metal, no nesting, other sizes. It gets the same measurement before its limits are set.
+
+**Measured** with `make test-labs-capacity LAB_KUBECONFIG=… KUBESEC_CAPACITY_STEPS=1,2,4,6,8,10
+CAPACITY_TEST=k8s_environments_at_once`, on an idle host with the images cached, 2026-12-21 03:22.
+Each round asks for N environments at once and times each until Ready. With all of them up, it reads
+the kubelet's summary and the pods' requests, then removes them all:
+
+| at once | Ready: first / median / last | node working set | CPU in use | requests (CPU, memory) | pods |
+|---|---|---|---|---|---|
+| 0 (idle host) | | 5.5 GiB | 0.37 cores | 0.34, 2.8 GiB | 23 |
+| 1 | 37.6 s | 5.8 GiB | 0.56 | 0.63, 3.3 GiB | 27 |
+| 2 | 36.0 / 38.0 / 38.0 s | 6.3 GiB | 0.79 | 0.92, 3.7 GiB | 31 |
+| 4 | 36.6 / 38.6 / 38.6 s | 7.1 GiB | 1.27 | 1.50, 4.6 GiB | 39 |
+| 6 | 37.7 / 37.8 / 39.7 s | 7.8 GiB | 2.90 | 2.08, 5.5 GiB | 47 |
+| 8 | 41.3 / 43.2 / 71.1 s | 9.0 GiB | 2.09 | 2.66, 6.3 GiB | 55 |
+| 10 | 44.6 / 46.6 / 73.5 s | 9.9 GiB | 1.81 | 3.24, 7.2 GiB | 63 |
+
+Removal took 12.1–21.1 s per round.
+
+**Why 6.**
+- Provisioning: up to 6 at once, every session was Ready as fast as one alone (37.6–39.7 s). At 8,
+  one session took 71.1 s, and at 10, four took 69.7–73.5 s. Provisioning slows down from 8 on.
+- Memory: an idle session adds about 0.44 GiB of working set (5.5 to 9.9 GiB for 10) and requests
+  0.29 CPU and 0.44 GiB. A learner may use the template's limit on top (1 GiB in the seed labs). Six
+  sessions under full learner load come to 5.5 + 6 × 1.44 = 14.1 GiB, 73 % of the 19.3 GiB
+  allocatable, which keeps the 20 % reserve of `docs/labs-notes.md` (Capacity). Eight would be
+  17.0 GiB (88 %).
+- CPU and pods are not the limit here: requests stay under half of the 8 cores at 10 sessions,
+  and 4 platform pods per session leave room under the kubelet's 110.
+
+**Warm pools.** A warm environment saves the learner about 38 s and holds a slot and 0.44 GiB while
+it waits, because the orchestrator makes warm environments only "while the kind has room" (D-132).
+Two warm environments are a third of the slots. Put them on the labs that most learners open first;
+the first lab of each Kubernetes track is the obvious pair.
+
+— Why: the numbers above. The default 4 (D-126) was a guess.
+— Reverse: set `KUBESEC_LABS_K8S_CAPACITY` and the templates' `access.warm_pool` back. On another
+host, run the same test and redo the sums: the slowdown point, then memory at the template's limit
+with 20 % free.
