@@ -2119,3 +2119,18 @@ members).
 contract change of its own, not a merge fix.
 — Reverse: n/a (a follow-up; the owner decides).
 
+### D-164
+DECISION (2026-12-20, step 13 Phase 2, lead) — Each orchestrator round deletes the rows of
+`labs.pools` that no driver reported in that round, except the rows of a kind whose driver did not
+answer (those stay, marked unhealthy, as before). All replicas of lab-orchestrator therefore run the
+same drivers (one `KUBESEC_LABS_DRIVER` per deployment), which `expire` and `destroy_ended` already
+assume: they reach the driver of every ended session's kind.
+
+— Why: found on the real stack after `0526d10` renamed the fakes' pool `fake-pool` to `fake-k8s`
+and `fake-linux`: the old row stayed "healthy" with capacity 10, so core-api's queue-full limit
+(D-130), the admin overview and `kubesec_lab_capacity` counted a pool that no longer exists. The
+same happens in production when a pool is renamed or a driver removed. Provisioning was not
+affected (it asks the drivers). Test: `a_pool_no_driver_reports_is_forgotten` fails without the
+change.
+— Reverse: delete rows by age instead (`seen_at` older than a few minutes) if replicas ever run
+different drivers; the queue limit then counts a removed pool for those minutes.

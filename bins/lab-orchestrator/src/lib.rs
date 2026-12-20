@@ -235,8 +235,10 @@ impl Orchestrator {
         while tasks.join_next().await.is_some() {}
     }
 
-    /// Stores what each driver reports about its pools.
+    /// Stores what each driver reports about its pools, and forgets the pools none reports.
     async fn refresh_pools(&self) -> anyhow::Result<()> {
+        let mut reported: Vec<String> = Vec::new();
+        let mut unknown: Vec<&str> = Vec::new();
         for driver in &self.inner.drivers {
             let pools = match driver.pools().await {
                 Ok(pools) => pools,
@@ -248,6 +250,7 @@ impl Orchestrator {
                     .bind(driver.kind().as_str())
                     .execute(&self.inner.pool)
                     .await?;
+                    unknown.push(driver.kind().as_str());
                     continue;
                 }
             };
@@ -266,7 +269,22 @@ impl Orchestrator {
                 .bind(&pool.version)
                 .execute(&self.inner.pool)
                 .await?;
+                reported.push(pool.name);
             }
+        }
+        // A pool that was renamed or whose driver is gone would otherwise stay "healthy" with its
+        // capacity, and the queue's limit (core-api), the admin overview and the metrics would
+        // count it. A kind whose driver did not answer keeps its rows, marked unhealthy above.
+        let removed = sqlx::query(
+            "DELETE FROM labs.pools WHERE NOT (name = ANY($1)) AND NOT (kind = ANY($2))",
+        )
+        .bind(&reported)
+        .bind(&unknown)
+        .execute(&self.inner.pool)
+        .await?
+        .rows_affected();
+        if removed > 0 {
+            tracing::info!(removed, "pools no driver reports were forgotten");
         }
         Ok(())
     }

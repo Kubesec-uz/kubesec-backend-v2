@@ -302,6 +302,36 @@ async fn the_last_minutes_are_announced_once_each() {
 }
 
 #[tokio::test]
+async fn a_pool_no_driver_reports_is_forgotten() {
+    let ctx = setup(4, 0).await;
+    // A pool of an earlier configuration (renamed, or its driver gone) is still in the table, and
+    // the queue's limit would count its capacity.
+    sqlx::query(
+        "INSERT INTO labs.pools (name, kind, healthy, environments, capacity) \
+         VALUES ('fake-pool', 'linux', true, 0, 10)",
+    )
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+
+    ctx.round().await;
+    let pools: Vec<(String, String, i32)> =
+        sqlx::query_as("SELECT name, kind, capacity FROM labs.pools ORDER BY name")
+            .fetch_all(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(
+        pools,
+        [
+            ("fake-k8s".to_owned(), "k8s".to_owned(), 4),
+            ("fake-linux".to_owned(), "linux".to_owned(), 4)
+        ]
+    );
+    let metrics = ctx.orchestrator.metrics().await.unwrap();
+    assert!(!metrics.contains("fake-pool"), "{metrics}");
+}
+
+#[tokio::test]
 async fn the_reaper_removes_what_no_live_session_holds() {
     let ctx = setup(4, 0).await;
     let session = ctx.queue(SessionPurpose::Playground).await;
