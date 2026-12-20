@@ -475,6 +475,9 @@ fn regexes(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templ
     }
 }
 
+/// The learner's home, where a `k8s` lab's `write_file` may write (D-177).
+const LEARNER_HOME: &str = "/home/student/";
+
 fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<TemplateError>) {
     let kind = template.kind;
     for (i, step) in template.setup.iter().enumerate() {
@@ -492,6 +495,22 @@ fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templat
                 &format!("/setup/{i}"),
                 format!("this setup step is for `{only}` labs only, not `{kind}`"),
             ));
+        }
+        // A `k8s` lab's files go into the learner's shell container, which runs as the learner
+        // without root and can write only its home (D-177).
+        if let (EnvironmentKind::K8s, SetupStep::WriteFile { path, owner, .. }) = (kind, step) {
+            if !path.starts_with(LEARNER_HOME) {
+                errors.push(positions.error(
+                    &format!("/setup/{i}/write_file/path"),
+                    format!("in a `k8s` lab, files go under {LEARNER_HOME} (the learner's shell can write nowhere else)"),
+                ));
+            }
+            if owner.is_some() {
+                errors.push(positions.error(
+                    &format!("/setup/{i}/write_file/owner"),
+                    "`owner` is for `linux` labs only: in a `k8s` lab the file is the learner's".to_owned(),
+                ));
+            }
         }
     }
     for (i, check) in template.checks.iter().enumerate() {
@@ -832,6 +851,30 @@ mod tests {
             messages.iter().filter(|m| m.contains("{nope}")).count(),
             1,
             "{{{{nope}}}} is text"
+        );
+    }
+
+    #[test]
+    fn k8s_files_are_the_learners_and_in_their_home() {
+        let source = format!(
+            "{}setup:\n  - write_file: {{ path: /etc/motd, content: x }}\n  - write_file: {{ path: /home/student/a.yaml, content: x, owner: root }}\n  - write_file: {{ path: /home/student/b.yaml, content: x, mode: \"0600\" }}\n\
+             tasks: [{{ id: t, text: x, checks: [a] }}]\nchecks: [{{ id: a, type: answer, prompt: P, expect: x, points: 1 }}]\npass_points: 1\n",
+            BASE.replace("kind: linux", "kind: k8s")
+        );
+        let found = errors(&source);
+        let paths: Vec<_> = found.iter().filter_map(|e| e.path.clone()).collect();
+        assert_eq!(
+            paths,
+            ["/setup/0/write_file/path", "/setup/1/write_file/owner"],
+            "{found:#?}"
+        );
+        // The same steps are fine in a `linux` lab (whose other rules this sample breaks).
+        let linux = errors(&source.replace("kind: k8s", "kind: linux"));
+        assert!(
+            linux
+                .iter()
+                .all(|e| !e.path.clone().unwrap_or_default().starts_with("/setup")),
+            "{linux:#?}"
         );
     }
 

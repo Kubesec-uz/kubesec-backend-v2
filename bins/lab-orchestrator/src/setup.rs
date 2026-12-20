@@ -25,6 +25,11 @@ const WAIT_SECONDS: u32 = 120;
 /// Writes stdin to `$1` (parents created), then sets mode `$2` and owner `$3`.
 const WRITE_FILE: &str =
     r#"mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && chmod -- "$2" "$1" && chown -- "$3" "$1""#;
+/// [`WRITE_FILE`] in a `k8s` lab's shell container: no owner, because the shell runs as the
+/// learner (uid 1000) without root, so the file is already the learner's and `chown` to anyone else
+/// is refused (D-177; validation refuses `owner` in `k8s` labs).
+const WRITE_FILE_AS_LEARNER: &str =
+    r#"mkdir -p -- "$(dirname -- "$1")" && cat > "$1" && chmod -- "$2" "$1""#;
 /// Appends stdin (one line) to `$1` (parents created).
 const APPEND_LINE: &str = r#"mkdir -p -- "$(dirname -- "$1")" && cat >> "$1""#;
 
@@ -87,17 +92,17 @@ pub fn commands(
             mode,
             owner,
         } => {
-            let script = vec![
-                "sh".to_owned(),
-                "-c".to_owned(),
-                WRITE_FILE.to_owned(),
-                "sh".to_owned(),
-                f(path)?,
-                mode.clone().unwrap_or_else(|| "0644".to_owned()),
-                owner.clone().unwrap_or_else(|| "root:root".to_owned()),
-            ];
+            let mode = mode.clone().unwrap_or_else(|| "0644".to_owned());
             let argv = match kind {
-                EnvironmentKind::Linux => script,
+                EnvironmentKind::Linux => vec![
+                    "sh".to_owned(),
+                    "-c".to_owned(),
+                    WRITE_FILE.to_owned(),
+                    "sh".to_owned(),
+                    f(path)?,
+                    mode,
+                    owner.clone().unwrap_or_else(|| "root:root".to_owned()),
+                ],
                 // Into the learner's shell container, where the learner works on the files.
                 EnvironmentKind::K8s => {
                     let mut argv = args(&[
@@ -108,8 +113,12 @@ pub fn commands(
                         SHELL_NAMESPACE,
                         SHELL_POD,
                         "--",
+                        "sh",
+                        "-c",
+                        WRITE_FILE_AS_LEARNER,
+                        "sh",
                     ]);
-                    argv.extend(script);
+                    argv.extend([f(path)?, mode]);
                     argv
                 }
             };
@@ -242,7 +251,7 @@ mod tests {
             path: "/home/student/pod.yaml".to_owned(),
             content: "kind: Pod\n".to_owned(),
             mode: None,
-            owner: Some("student:student".to_owned()),
+            owner: None,
         };
         let cmds = commands(EnvironmentKind::K8s, &file, &seeds(), &builtins()).unwrap();
         assert_eq!(
@@ -257,9 +266,11 @@ mod tests {
                 "--"
             ])
         );
+        // As the learner: mode, no owner (D-177).
+        assert_eq!(cmds[0].argv[9], WRITE_FILE_AS_LEARNER);
         assert_eq!(
             cmds[0].argv[11..],
-            args(&["/home/student/pod.yaml", "0644", "student:student"])
+            args(&["/home/student/pod.yaml", "0644"])
         );
         let unknown = SetupStep::Run {
             command: vec!["echo".to_owned(), "{nope}".to_owned()],

@@ -2901,3 +2901,28 @@ the owner (open question).
 lab VM, or the lab host, crashing (BIOS and UEFI), drop the `kvm` check's VirtualBox test and set the
 driver back to `kubevirt`. The production lab host is bare metal (kubesec-deploy
 `docs/lab-host.md`) and does not nest.
+
+### D-177
+DECISION (2026-12-21, step 14) — In a `k8s` lab, the learner's home in the shell container is
+`/home/student`, as on a `linux` lab's machine. `write_file` writes there as the learner: mode, no
+owner. Template validation refuses, in a `k8s` lab, a `write_file` path outside `/home/student/` and
+any `owner`.
+
+**What happened.** Seed lab `pss-fix-privileged` writes `/home/student/privileged-pod.yaml`. Its setup
+runs `kubectl exec -i -n default shell -- sh -c 'mkdir -p … && cat > … && chmod … && chown root:root …'`
+in the learner's shell container, which runs as uid 1000 with every capability dropped. The home
+was `/home/learner`. Measured in a pod with the shell's image and security context on the lab host:
+`mkdir: can't create directory '/home/student': Permission denied`, exit 1, because `/home` is
+`root 755`. Even in the right directory, `chown root:root` needs CAP_CHOWN. So lab-02 could never
+finish provisioning on the real vcluster driver. No test ran it: the checker's real tests apply
+manifests with the host's kubectl (`bins/lab-checker/tests/real.rs`), and the vcluster driver's
+tests write no files.
+
+**Why `/home/student`.** Every template and test names files under `/home/student`
+(`labs/*.yaml`, `bins/lab-checker/tests/grade.rs`, the KubeVirt driver). A template then means the
+same in both kinds, and the learner finds the file where the lab's text says. The emptyDir mounted
+there is the shell's only writable directory (`drwxrwsrwx root 1000`, fsGroup 1000).
+
+— Why: lab-02 provisions on the real driver; a template that could not write its files fails at
+import, with the line, instead of at a learner's first start.
+— Reverse: the home back to `/home/learner`, and `write_file` paths rewritten per kind.

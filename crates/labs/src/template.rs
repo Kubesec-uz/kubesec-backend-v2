@@ -172,7 +172,8 @@ pub enum SetupStep {
         /// Octal mode, default `"0644"`.
         #[serde(default)]
         mode: Option<String>,
-        /// `user` or `user:group`, default `root:root`.
+        /// `user` or `user:group`, default `root:root`. `linux` labs only: a `k8s` lab's files are the
+        /// learner's, under `/home/student` (D-177).
         #[serde(default)]
         owner: Option<String>,
     },

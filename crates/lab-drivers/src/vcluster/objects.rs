@@ -300,7 +300,9 @@ pub fn toolbox(namespace: &str, image: &str) -> Value {
 /// ServiceAccount (cluster-admin of their own virtual cluster, never of the host), its token, and
 /// the shell pod. The shell has no automounted token: it gets exactly the learner's token, at the
 /// path kubectl reads in a pod. vcluster sets the gVisor RuntimeClass on the synced pod
-/// (`values.yaml`, `sync.toHost.pods.runtimeClassName`).
+/// (`values.yaml`, `sync.toHost.pods.runtimeClassName`). The learner's home is `/home/student`, as
+/// on a `linux` lab's machine, so a template's `write_file` paths mean the same in both kinds; it is
+/// the shell's only writable directory, and the shell runs as uid 1000 without root (D-177).
 pub fn inner_manifest(shell_image: &str) -> String {
     format!(
         r#"apiVersion: v1
@@ -338,13 +340,13 @@ spec:
   - name: {SHELL_CONTAINER}
     image: "{shell_image}"
     command: [sleep, infinity]
-    env: [{{name: HOME, value: /home/learner}}]
-    workingDir: /home/learner
+    env: [{{name: HOME, value: /home/student}}]
+    workingDir: /home/student
     securityContext: {{allowPrivilegeEscalation: false, capabilities: {{drop: [ALL]}}}}
     resources: {{requests: {{cpu: 50m, memory: 64Mi}}, limits: {{cpu: 500m, memory: 512Mi}}}}
     volumeMounts:
     - {{name: learner-token, mountPath: /var/run/secrets/kubernetes.io/serviceaccount, readOnly: true}}
-    - {{name: home, mountPath: /home/learner}}
+    - {{name: home, mountPath: /home/student}}
   volumes:
   - {{name: learner-token, secret: {{secretName: learner-token}}}}
   - {{name: home, emptyDir: {{sizeLimit: 256Mi}}}}
