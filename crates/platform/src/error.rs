@@ -94,6 +94,16 @@ pub enum ApiError {
     /// 500: anything unexpected. The cause is logged, never sent.
     #[error(transparent)]
     Internal(#[from] anyhow::Error),
+    /// One of the above with a code of its own (`lab-queue-full`) in place of the variant's, for
+    /// clients that tell reasons apart ([`ApiError::with_code`]). Status, title and detail stay
+    /// the inner error's.
+    #[error("{code}: {inner}")]
+    Coded {
+        /// Machine-readable code, kebab-case; also the last segment of the problem's `type`.
+        code: &'static str,
+        /// The error it refines (never itself `Coded`).
+        inner: Box<ApiError>,
+    },
 }
 
 impl ApiError {
@@ -115,9 +125,36 @@ impl ApiError {
         }])
     }
 
+    /// The same error with a specific machine-readable `code` (kebab-case, e.g. `lab-paused`). A
+    /// second call replaces the first code.
+    #[must_use]
+    pub fn with_code(self, code: &'static str) -> Self {
+        debug_assert!(
+            !code.is_empty()
+                && code
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+            "problem codes are kebab-case: {code}"
+        );
+        let inner = match self {
+            Self::Coded { inner, .. } => inner,
+            other => Box::new(other),
+        };
+        Self::Coded { code, inner }
+    }
+
+    /// The error without its specific code.
+    fn root(&self) -> &Self {
+        match self {
+            Self::Coded { inner, .. } => inner,
+            other => other,
+        }
+    }
+
     /// HTTP status of this error.
     pub fn status(&self) -> StatusCode {
         match self {
+            Self::Coded { inner, .. } => inner.status(),
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
             Self::Forbidden | Self::AccountBlocked | Self::EmailUnverified => StatusCode::FORBIDDEN,
@@ -133,8 +170,10 @@ impl ApiError {
         }
     }
 
-    fn code(&self) -> &'static str {
+    /// The problem's machine-readable `code` (kebab-case).
+    pub fn code(&self) -> &'static str {
         match self {
+            Self::Coded { code, .. } => code,
             Self::BadRequest(_) => "bad-request",
             Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
@@ -155,6 +194,7 @@ impl ApiError {
 
     fn title(&self) -> &'static str {
         match self {
+            Self::Coded { inner, .. } => inner.title(),
             Self::BadRequest(_) => "Bad request",
             Self::Unauthorized => "Authentication required",
             Self::Forbidden => "Not allowed",
@@ -175,6 +215,12 @@ impl ApiError {
 
     /// The problem body for this error.
     pub fn to_problem(&self) -> Problem {
+        if let Self::Coded { code, inner } = self {
+            let mut problem = inner.to_problem();
+            problem.kind = format!("{PROBLEM_TYPE_BASE}{code}");
+            (*code).clone_into(&mut problem.code);
+            return problem;
+        }
         let code = self.code();
         let detail = match self {
             Self::BadRequest(d)
@@ -193,6 +239,8 @@ impl ApiError {
             Self::Unauthorized | Self::Forbidden | Self::TooManyRequests | Self::Internal(_) => {
                 None
             }
+            // Answered above, from the inner error.
+            Self::Coded { .. } => None,
         };
         Problem {
             kind: format!("{PROBLEM_TYPE_BASE}{code}"),
@@ -274,13 +322,16 @@ pub fn problem_response(problem: &Problem) -> Response {
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        match &self {
+        match self.root() {
             Self::Internal(cause) => tracing::error!(error = ?cause, "internal error"),
-            Self::Unavailable(detail) => tracing::warn!(%detail, "dependency unavailable"),
+            // A refusal with its own code (`lab-paused`) is an answer, not a failing dependency.
+            Self::Unavailable(detail) if !matches!(self, Self::Coded { .. }) => {
+                tracing::warn!(%detail, "dependency unavailable");
+            }
             _ => {}
         }
         let mut response = problem_response(&self.to_problem());
-        if matches!(self, Self::Unauthorized) {
+        if matches!(self.root(), Self::Unauthorized) {
             response.headers_mut().insert(
                 header::WWW_AUTHENTICATE,
                 HeaderValue::from_static("Bearer realm=\"kubesec\""),
@@ -346,6 +397,29 @@ mod tests {
         assert_eq!(problem.code, "not-found");
         assert_eq!(problem.kind, "https://kubesec.uz/problems/not-found");
         assert_eq!(problem.detail.as_deref(), Some("course"));
+    }
+
+    #[test]
+    fn a_specific_code_keeps_the_status_title_and_detail() {
+        let error =
+            ApiError::Unavailable("the lab queue is full".to_owned()).with_code("lab-queue-full");
+        let problem = error.to_problem();
+        assert_eq!(problem.status, 503);
+        assert_eq!(problem.code, "lab-queue-full");
+        assert_eq!(problem.kind, "https://kubesec.uz/problems/lab-queue-full");
+        assert_eq!(problem.title, "Service unavailable");
+        assert_eq!(problem.detail.as_deref(), Some("the lab queue is full"));
+
+        // A second code replaces the first; it never nests.
+        let again = error.with_code("lab-paused");
+        assert!(
+            matches!(&again, ApiError::Coded { inner, .. } if matches!(**inner, ApiError::Unavailable(_)))
+        );
+        assert_eq!(again.to_problem().code, "lab-paused");
+
+        let response = ApiError::Unauthorized.with_code("x-y").into_response();
+        assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+        assert!(response.headers().contains_key(header::WWW_AUTHENTICATE));
     }
 
     #[test]
