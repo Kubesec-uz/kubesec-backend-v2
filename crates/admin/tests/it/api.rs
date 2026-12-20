@@ -303,14 +303,6 @@ async fn courses_exams_and_articles_are_readable_in_every_status() {
 }
 
 #[tokio::test]
-async fn labs_answer_501() {
-    let ctx = setup().await;
-    let res = ctx.get("/api/v1/admin/labs").await;
-    assert_eq!(res.status, StatusCode::NOT_IMPLEMENTED);
-    assert_eq!(res.json["code"], "not-implemented");
-}
-
-#[tokio::test]
 async fn certificates_are_revoked_and_content_hidden_with_audit() {
     let ctx = setup().await;
     let pool = &ctx.db.pool;

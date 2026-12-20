@@ -1474,3 +1474,172 @@ dependencies between workers running in parallel, and one change of owners.
 
 — Why: three workers start at once; without these, each would wait for another or write its own
 copy. — Reverse: each is one module or one row of `docs/step13-contract.md`.
+
+### D-130
+DECISION (2026-12-20, step 13 W1) — core-api never decides capacity: `POST /labs/sessions` (and
+an administrator's test run) inserts the session as `queued` under the limits of D-121 and wakes
+lab-orchestrator, which owns the pools and moves it on within one claim (it is woken at once and
+also polls). The 201 body is therefore `queued` with `queuePosition`. Limits, in the start
+transaction under `pg_advisory_xact_lock(<"labs">, hashtext(user))`:
+- **Queue full (503):** queued sessions ≥ `max_queue` + the free places of the kind's healthy pools
+  (`labs.pools.capacity` − the kind's live sessions that are past the queue). A session that would
+  leave the queue at once does not count against the queue; with no pool known, only `max_queue`
+  sessions may wait.
+- **Queue position:** 1-based among the queued sessions *of the same kind*, by `(queued_at, id)`.
+- **Daily minutes (429):** `labs.usage` of today (UTC) plus today's part of the user's running
+  sessions. On the end of a session its time from `ready` to the end is added, split by UTC day.
+  Test runs are not counted (D-121: they skip the daily minutes).
+- **Extend:** `expiresAt + extend_minutes`, cut to now + the minutes left today; 429 when that cut
+  leaves nothing to add. A passed session answers 409 (D-127) and shows `extendsLeft: 0`.
+
+— Why: only the orchestrator knows whether a pool really has room (D-119: core-api holds no
+lab-cluster credentials); a capacity guess in core-api would need a way back from `provisioning`
+to `queued`, which the state machine does not have. Counting the pools' free places keeps a
+`max_queue` of 0 from refusing every start. Positions per kind, because a `linux` session does not
+wait for a `k8s` place.
+— Reverse: `labs::store::PgLabs::start` is the one place; returning `provisioning` would need the
+orchestrator to accept `provisioning` rows without an environment.
+
+### D-131
+DECISION (2026-12-20, step 13 W1) — How sessions end, stream and are administered.
+- **Ending is one function** (`labs::store::end`), used by core-api (stop, kill switch, admin stop)
+  and lab-orchestrator (expiry, errors): it sets the state, reason and `ended_at`, and adds the
+  usage. The orchestrator then removes the environment and stamps `destroyed_at` (spare migration
+  `0004_orchestrator.sql`, which also stores `expiring_sent`, the last 10/5/1-minute notice, so a
+  restart neither repeats nor loses one).
+- **Event stream:** one `PSUBSCRIBE <prefix>:labs:session:*` per core-api instance, started with
+  the first stream, fanned out through a broadcast channel (1024); each stream keeps its session's
+  nudges, reads the session (and the named check run) and sends the whole `LabEvent`. A stream
+  that falls behind sends one `state` event with the session as it is now. When the session read
+  has ended, the event's kind is `ended` whatever the nudge said, and the stream closes after it.
+- **Admin:** `LabsAdmin` is implemented on `LabsState` (the same storage and notifier as the
+  learner routes). Its changes commit in the labs module's own transaction, so the admin routes
+  write a `pending` audit entry first and settle it `done` or `failed` (as for live lessons). Action
+  names follow `docs/step13-contract.md`: `lab.template_test_run`, `lab.session_stop`,
+  `lab.settings`. Refusals travel as `ApiError` inside the `anyhow::Error` and keep their status
+  (404, 409, 422, 503). User names in the session lists come from the accounts module in the admin
+  route. The overview's template figures (median minutes, pass rate over 30 days) are computed in
+  the labs module; `courseCode` stays `null` because the catalog has no query from a template id
+  to its lessons (contract request).
+
+— Why: a session ended by two services must count its minutes the same way; storing the cleanup
+and the last notice in the row makes the orchestrator restartable without memory. One pattern
+subscription per instance instead of one per browser keeps Redis connections flat.
+— Reverse: drop `0004_orchestrator.sql`'s columns and keep the cleanup state in memory (lost on
+restart); subscribe per stream to `RedisKeys::session(id)` instead of the pattern.
+
+### D-132
+DECISION (2026-12-20, step 13 W1) — lab-orchestrator works in rounds: woken on
+`<prefix>:labs:wake:orchestrator`, else every `KUBESEC_LABS_POLL_SECONDS` (5). One round: store
+each driver's pools in `labs.pools`; end usable sessions past `expiresAt` (reason `expired`);
+announce 10, 5 and 1 minutes left (the smallest notice that applies, each once, kept in
+`expiring_sent`); remove the environments of ended sessions (`destroyed_at`); resume
+`provisioning` sessions that have no task (restart, or a pool that answered `NoCapacity`); take
+queued sessions oldest first per kind with `FOR UPDATE SKIP LOCKED` while the kind has room (the
+healthy pools' capacity less their environments and the sessions about to create one) or a warm
+environment of the session's version is ready; keep the warm pools filled.
+- **Provisioning** runs in a task per session: `provision` with the session id as the environment
+  id (so a retry finds the same environment), `status` until ready (steps from the driver), seeds
+  drawn once into `labs.session_seeds` (a resumed session reads them back), `setup`, then `ready`
+  with `expiresAt` = now + `ttl_minutes`, cut to the minutes the user has left today (never under
+  one minute; test runs get the whole TTL). A failure ends the session in `error` with a code
+  (`LAB-PROVISION`, `LAB-SETUP`, `LAB-TIMEOUT`, …), marks the step `failed` and removes the
+  environment; logs name the program of a failed setup command, never its arguments or output
+  (they may hold seeds).
+- **Warm pool:** for each published version with `access.warm_pool` > 0, environments without
+  setup (seeds are per session) are made while the kind has room and nobody of that kind is
+  queued (learners first). A session that takes one skips the environment and network steps and
+  runs its setup on it. Versions no longer published lose theirs.
+- **Reaper:** at start and every `KUBESEC_LABS_REAP_SECONDS` (60): every environment a driver
+  lists whose id is neither a live session's id, a live session's handle nor a warm environment
+  being made or ready is destroyed.
+- **Metrics** (`/metrics`, text format 0.0.4 by hand): `kubesec_lab_sessions{state}`,
+  `kubesec_lab_queue_length`, `kubesec_lab_provisioning_seconds{kind}` (histogram, 1 s to 600 s),
+  `kubesec_lab_environments{pool}`, `kubesec_lab_capacity{pool}`.
+- **Configuration:** `KUBESEC_LAB_ORCHESTRATOR_HEALTH_ADDR` (127.0.0.1:8091),
+  `KUBESEC_LABS_REGISTRY` (required with `real`; `registry.invalid` on the fake),
+  `KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG` (its own credentials, `real` only),
+  `KUBESEC_LABS_POLL_SECONDS`, `KUBESEC_LABS_REAP_SECONDS`.
+
+— Why: the brief's orchestrator (queue, warm pool, reaper also at start, capacity per host)
+with the database as the only memory, so a crash or a second instance loses nothing: claims are
+row locks, notices and cleanup are columns, the environment id is the session id. Learners waiting
+in the queue come before warm environments, which only speed up the next start.
+— Reverse: each part is one method of `lab_orchestrator::Orchestrator::tick`.
+
+### D-133
+DECISION (2026-12-20, step 13 W1) — Setup steps become these commands (D-128), each run with
+`exec_for_checker(ExecTarget::Checker, ExecPrincipal::Checker)` after filling placeholders:
+`apply` → `kubectl apply -f - [--namespace N]` (manifest on stdin); `wait` → `kubectl wait
+<target> --for=<for> --timeout=<s>s [--namespace N]` (120 s by default, 15 s more for the command);
+`write_file` → `sh -c 'mkdir -p …; cat > "$1"; chmod "$2" "$1"; chown "$3" "$1"' sh <path> <mode>
+<owner>` with the content on stdin (on `k8s` inside `kubectl exec -i --namespace default shell --`,
+the learner's shell pod of the vcluster driver); `write_log` → `systemd-cat -t <unit>` and/or an
+append to the file, the line on stdin; the service steps → `systemctl <verb> -- <unit>`; `run` →
+its argv (60 s by default). Other steps get 60 s.
+
+— Why: seeded values reach the environment only on stdin or as positional arguments, never inside
+a shell script's text, so a seed cannot change what a command does; `--` stops a unit name from
+being read as an option. `systemd-cat -t` sets the journal's `SYSLOG_IDENTIFIER`, so the entry is
+found with `journalctl -t <unit>` (and with `grep` in the file); `journalctl -u` matches the unit
+that logged, which is the transient unit of the command — authors should hint at `-t` or the file.
+— Reverse: `bins/lab-orchestrator/src/setup.rs` is the only mapping.
+
+### D-134
+DECISION (2026-12-20, step 13 W1) — The `vcluster` driver (`crates/lab-drivers/src/vcluster/`)
+creates per environment a host namespace `lab-<id>` (label `kubesec.dev/lab-environment=<id>`)
+and in it, by server-side apply: RoleBindings for the three services' ClusterRoles (its own for
+the user a SelfSubjectReview names), a ResourceQuota (the template's CPU and memory plus a fixed
+3 CPU / 2 GiB for the platform's pods; no NodePort or LoadBalancer), a LimitRange (container
+defaults the quota needs), a default-deny NetworkPolicy and one for the toolbox (control plane
+8443 and host DNS only), the vcluster 0.38.1 chart rendered once (`render.sh` → `chart.json`:
+rootless, no PVC, OSS image, `sync.toHost.pods.runtimeClassName: gvisor`, no ClusterRole, the
+chart's NetworkPolicies with public egress off and the registry mirror added, Pod Security
+`baseline` inside), and a toolbox pod (Pod Security `restricted`, no token, the virtual cluster's
+admin kubeconfig from `vc-vcluster`). `status` drives the rest: once the control plane and the
+toolbox answer, the toolbox applies the learner's ServiceAccount (cluster-admin of the virtual
+cluster only), its token Secret and the shell pod (non-root, no automounted token, exactly the
+learner's token at the in-cluster path); `Ready` is the synced shell pod ready.
+`exec_for_checker` runs in the toolbox over `pods/exec` (`timeout -s KILL`, output cut at 1 MiB;
+`Learner` → `kubectl --as=system:serviceaccount:default:learner`; a probe →
+`kubectl run --rm -i` with the labels and no token; `Sandbox` is refused); `attach_terminal` is a
+TTY exec into `shell-x-default-x-vcluster`; `destroy` deletes the namespace; `list` reads the
+label; `pools` is one pool (`KUBESEC_LABS_K8S_POOL`, capacity `KUBESEC_LABS_K8S_CAPACITY`, 4)
+healthy when the API answers and the `gvisor` RuntimeClass exists. Why: one namespace per session
+makes every limit, policy and RoleBinding go with one delete; applying a rendered chart keeps helm
+out of the services. Docs: docs/labs-notes.md (vcluster, kube-rs, Network policies), read
+2026-12-20. — Reverse: the driver module; `render.sh` for another chart version.
+
+### D-135
+DECISION (2026-12-20, step 13 W1) — Pod Security: environment namespaces enforce `baseline` and
+warn and audit `restricted`, because the learner's own workloads are synced into them and lab
+workloads (images running as root) must run, contained by gVisor; the platform's pods there (the
+vcluster control plane and its init container, the toolbox) are written to `restricted` and a unit
+test checks them; the learner's pods meet `baseline` inside the virtual cluster too. gVisor: no
+learner pod ever runs without the `gvisor` RuntimeClass (vcluster sets it on every synced pod; a
+shell without it is `LAB-RUNTIME`). Where runsc cannot start a sandbox (this machine: no cpuset
+controller for rootless kind), the shell pod stays `PodReadyToStartContainers=False`; after 90 s
+the environment fails with `LAB-RUNTIME` and the pool reports unhealthy for 10 minutes, so
+sessions wait in the queue rather than fail one by one. Locally, `k8s` labs therefore use the fake
+driver until the owner delegates cpuset. Docs: https://kubernetes.io/docs/concepts/security/pod-security-standards/,
+https://gvisor.dev/docs/user_guide/compatibility/ (2026-12-20). — Reverse: `restricted`
+enforcement would refuse most lab images; revisit with rootless-image templates only.
+
+### D-136
+DECISION (2026-12-20, step 13 W1) — Lab-cluster credentials: each service has its own kubeconfig,
+`KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG`, `KUBESEC_LAB_CHECKER_KUBECONFIG`,
+`KUBESEC_LAB_GATEWAY_KUBECONFIG` (the role's variable, read by `lab_drivers::build("real", role)`
+with `KUBESEC_LABS_REGISTRY`; optional `KUBESEC_LABS_SHELL_IMAGE`, `KUBESEC_LABS_TOOLBOX_IMAGE`
+(default `{registry}/alpine/k8s:1.36.8`), `KUBESEC_LABS_PROBE_IMAGE`
+(`{registry}/library/busybox:1.37`)). The orchestrator's rights are kubesec-deploy
+`lab-cluster/rbac/orchestrator.yaml`: cluster-wide only namespaces, RoleBinding create and `bind`
+on the three per-namespace ClusterRoles, and `get` on the gvisor RuntimeClass; everything else in
+`kubesec-lab-environment`, bound per namespace (it holds the chart's syncer Role, which RBAC
+requires to create it); a ValidatingAdmissionPolicy refuses its writes outside labelled `lab-*`
+namespaces. The driver retries an apply for 3 s on 403/404/422 while the API server's caches learn
+a new namespace and RoleBinding. New crate: `rustls` (already in the tree, now direct) to install
+aws-lc-rs as the process provider before the first kube connection, because the workspace enables
+both ring and aws-lc-rs and rustls then refuses to choose (the first connection panicked).
+Docs: https://kubernetes.io/docs/reference/access-authn-authz/rbac/,
+https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/ (2026-12-20).
+— Reverse: the driver's configuration and orchestrator.yaml.

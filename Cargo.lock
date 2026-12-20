@@ -3141,10 +3141,36 @@ name = "lab-drivers"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "futures",
  "k8s-openapi",
  "kube",
  "labs",
+ "rustls",
+ "serde_json",
  "tokio",
+ "tracing",
+ "uuid",
+]
+
+[[package]]
+name = "lab-orchestrator"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "futures",
+ "lab-drivers",
+ "labs",
+ "platform",
+ "redis",
+ "secrecy",
+ "serde_json",
+ "sqlx",
+ "time",
+ "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]
@@ -3154,10 +3180,15 @@ dependencies = [
  "anyhow",
  "async-trait",
  "axum",
+ "catalog",
+ "futures",
  "hex",
+ "http-body-util",
+ "learning",
  "platform",
  "rand 0.10.5",
  "redis",
+ "secrecy",
  "serde",
  "serde_json",
  "sha2 0.11.3",
@@ -3165,6 +3196,7 @@ dependencies = [
  "thiserror",
  "time",
  "tokio",
+ "tower",
  "tracing",
  "utoipa",
  "utoipa-axum",

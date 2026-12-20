@@ -12,12 +12,16 @@ workspace = true
 
 [dependencies]
 platform.workspace = true
+catalog.workspace = true
+learning.workspace = true
 anyhow.workspace = true
 async-trait.workspace = true
 axum.workspace = true
+futures.workspace = true
 hex.workspace = true
 rand.workspace = true
 redis.workspace = true
+secrecy.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -32,3 +36,6 @@ uuid.workspace = true
 
 [dev-dependencies]
 platform = { workspace = true, features = ["test-support"] }
+catalog = { workspace = true, features = ["test-support"] }
+http-body-util.workspace = true
+tower.workspace = true

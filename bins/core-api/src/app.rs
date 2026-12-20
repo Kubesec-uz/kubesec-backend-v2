@@ -148,13 +148,38 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 },
             )),
         )
-        .merge(labs::router().with_state(labs::LabsState::new(deps.labs.clone())))
+        .merge(labs::router().with_state(labs_state(deps)?))
         .merge(live::router().with_state(live_state(
             deps,
             Arc::new(accounts_db),
             Arc::new(classroom_db),
         )?))
         .merge(admin::router().with_state(admin_state(deps)?)))
+}
+
+/// Labs: sessions, limits and their event streams over the catalog, enrolments, plans and the
+/// e-mail confirmation (step 13). The admin routes use the same state as `LabsAdmin`.
+fn labs_state(deps: &Deps) -> anyhow::Result<labs::LabsState> {
+    let accounts = accounts::PgAccounts::new(deps.pool.clone());
+    let billing = billing::PgBilling::new(deps.pool.clone());
+    Ok(labs::LabsState::new(
+        deps.labs.clone(),
+        deps.pool.clone(),
+        labs::LabsRedis::open(
+            &deps.config.redis_url,
+            deps.redis.clone(),
+            deps.config.redis_prefix.clone(),
+        )?,
+        labs::LabsPorts {
+            catalog: Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
+            learning: Arc::new(learning::PgLearning::new(deps.pool.clone())),
+            entitlements: Arc::new(crate::ports::BillingEntitlements(Arc::new(billing))),
+            email: Arc::new(crate::ports::AccountsConfirmedEmail(
+                accounts::EmailVerification::new(accounts, identity(deps)?),
+            )),
+        },
+        deps.auth.admin_role(),
+    ))
 }
 
 /// Live lessons with their chat: a hub per instance over Redis (pub/sub, tickets, counts).
@@ -249,6 +274,7 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
             live::PgLive::new(pool.clone(), deps.live.clone())
                 .with_classroom(Arc::new(classroom::PgClassroom::new(pool.clone()))),
         ),
+        labs: Arc::new(labs_state(deps)?),
     };
     let settings = admin::AdminSettings::from_flags(
         deps.support_email.clone(),

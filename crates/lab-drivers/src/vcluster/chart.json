@@ -1,0 +1,997 @@
+[
+ {
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+   "annotations": {},
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-work-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "spec": {
+   "egress": [
+    {
+     "ports": [
+      {
+       "port": 1053,
+       "protocol": "UDP"
+      },
+      {
+       "port": 1053,
+       "protocol": "TCP"
+      },
+      {
+       "port": 8443,
+       "protocol": "TCP"
+      }
+     ],
+     "to": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "release": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "to": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "vcluster.loft.sh/managed-by": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "ports": [
+      {
+       "port": 5000,
+       "protocol": "TCP"
+      }
+     ],
+     "to": [
+      {
+       "namespaceSelector": {
+        "matchLabels": {
+         "kubernetes.io/metadata.name": "kubesec-lab-registry"
+        }
+       },
+       "podSelector": {
+        "matchLabels": {
+         "app.kubernetes.io/name": "lab-registry"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "ingress": [
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "release": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "vcluster.loft.sh/managed-by": "vcluster"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "podSelector": {
+    "matchLabels": {
+     "vcluster.loft.sh/managed-by": "vcluster"
+    }
+   },
+   "policyTypes": [
+    "Egress",
+    "Ingress"
+   ]
+  }
+ },
+ {
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+   "annotations": {},
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-cp-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "spec": {
+   "egress": [
+    {
+     "to": [
+      {
+       "namespaceSelector": {
+        "matchLabels": {
+         "kubernetes.io/metadata.name": "kube-system"
+        }
+       },
+       "podSelector": {
+        "matchExpressions": [
+         {
+          "key": "k8s-app",
+          "operator": "In",
+          "values": [
+           "kube-dns",
+           "vcluster-kube-dns"
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "ports": [
+      {
+       "port": 443,
+       "protocol": "TCP"
+      },
+      {
+       "port": 8443,
+       "protocol": "TCP"
+      },
+      {
+       "port": 6443,
+       "protocol": "TCP"
+      }
+     ]
+    },
+    {
+     "to": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "release": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "to": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "vcluster.loft.sh/managed-by": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "to": [
+      {
+       "namespaceSelector": {},
+       "podSelector": {
+        "matchLabels": {
+         "app": "loft"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "ingress": [
+    {
+     "ports": [
+      {
+       "port": 8443,
+       "protocol": "TCP"
+      }
+     ]
+    },
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "release": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "vcluster.loft.sh/managed-by": "vcluster"
+        }
+       }
+      }
+     ],
+     "ports": [
+      {
+       "port": 1053,
+       "protocol": "UDP"
+      },
+      {
+       "port": 1053,
+       "protocol": "TCP"
+      },
+      {
+       "port": 8443,
+       "protocol": "TCP"
+      }
+     ]
+    },
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "app": "vcluster-snapshot"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "from": [
+      {
+       "namespaceSelector": {},
+       "podSelector": {
+        "matchLabels": {
+         "app": "loft"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "podSelector": {
+    "matchLabels": {
+     "release": "vcluster"
+    }
+   },
+   "policyTypes": [
+    "Egress",
+    "Ingress"
+   ]
+  }
+ },
+ {
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+   "annotations": {},
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-kube-dns-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "spec": {
+   "egress": [
+    {
+     "to": [
+      {
+       "namespaceSelector": {
+        "matchLabels": {
+         "kubernetes.io/metadata.name": "kube-system"
+        }
+       },
+       "podSelector": {
+        "matchExpressions": [
+         {
+          "key": "k8s-app",
+          "operator": "In",
+          "values": [
+           "kube-dns",
+           "vcluster-kube-dns"
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "ports": [
+      {
+       "port": 8443,
+       "protocol": "TCP"
+      }
+     ],
+     "to": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "release": "vcluster"
+        }
+       }
+      }
+     ]
+    }
+   ],
+   "ingress": [
+    {
+     "from": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "vcluster.loft.sh/managed-by": "vcluster"
+        }
+       }
+      }
+     ],
+     "ports": [
+      {
+       "port": 1053,
+       "protocol": "TCP"
+      },
+      {
+       "port": 1053,
+       "protocol": "UDP"
+      }
+     ]
+    }
+   ],
+   "podSelector": {
+    "matchLabels": {
+     "k8s-app": "vcluster-kube-dns",
+     "vcluster.loft.sh/managed-by": "vcluster"
+    }
+   },
+   "policyTypes": [
+    "Egress",
+    "Ingress"
+   ]
+  }
+ },
+ {
+  "apiVersion": "networking.k8s.io/v1",
+  "kind": "NetworkPolicy",
+  "metadata": {
+   "annotations": {},
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-snapshot-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "spec": {
+   "egress": [
+    {
+     "to": [
+      {
+       "podSelector": {
+        "matchLabels": {
+         "release": "vcluster"
+        }
+       }
+      }
+     ]
+    },
+    {
+     "to": [
+      {
+       "namespaceSelector": {
+        "matchLabels": {
+         "kubernetes.io/metadata.name": "kube-system"
+        }
+       },
+       "podSelector": {
+        "matchExpressions": [
+         {
+          "key": "k8s-app",
+          "operator": "In",
+          "values": [
+           "kube-dns",
+           "vcluster-kube-dns"
+          ]
+         }
+        ]
+       }
+      }
+     ]
+    },
+    {
+     "ports": [
+      {
+       "port": 443,
+       "protocol": "TCP"
+      },
+      {
+       "port": 8443,
+       "protocol": "TCP"
+      },
+      {
+       "port": 6443,
+       "protocol": "TCP"
+      }
+     ]
+    }
+   ],
+   "podSelector": {
+    "matchLabels": {
+     "app": "vcluster-snapshot"
+    }
+   },
+   "policyTypes": [
+    "Egress",
+    "Ingress"
+   ]
+  }
+ },
+ {
+  "apiVersion": "v1",
+  "kind": "ServiceAccount",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  }
+ },
+ {
+  "apiVersion": "v1",
+  "kind": "ServiceAccount",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-workload-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  }
+ },
+ {
+  "apiVersion": "v1",
+  "data": {
+   "config.yaml": "Y29udHJvbFBsYW5lOgogIGFkdmFuY2VkOgogICAgY2xvdWRDb250cm9sbGVyTWFuYWdlcjoKICAgICAgZW5hYmxlZDogdHJ1ZQogICAgZGVmYXVsdEltYWdlUmVnaXN0cnk6ICIiCiAgICBnbG9iYWxNZXRhZGF0YToKICAgICAgYW5ub3RhdGlvbnM6IHt9CiAgICBoZWFkbGVzc1NlcnZpY2U6CiAgICAgIGFubm90YXRpb25zOiB7fQogICAgICBsYWJlbHM6IHt9CiAgICBrb25uZWN0aXZpdHk6CiAgICAgIGFnZW50OgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgICBleHRyYUFyZ3M6IFtdCiAgICAgICAgZXh0cmFFbnY6IFtdCiAgICAgICAgaW1hZ2U6ICIiCiAgICAgICAgaW1hZ2VQdWxsUG9saWN5OiAiIgogICAgICAgIGtpbmQ6IERlcGxveW1lbnQKICAgICAgICBub2RlU2VsZWN0b3I6IHt9CiAgICAgICAgcmVwbGljYXM6IDEKICAgICAgICB0b2xlcmF0aW9uczogW10KICAgICAgc2VydmVyOgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgICBleHRyYUFyZ3M6IFtdCiAgICBrdWJlVmlwOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgcG9kRGlzcnVwdGlvbkJ1ZGdldDoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgIHJlZ2lzdHJ5OgogICAgICBhbm9ueW1vdXNQdWxsOiB0cnVlCiAgICAgIGNvbmZpZzoge30KICAgICAgZW5hYmxlZDogZmFsc2UKICAgIHNlcnZpY2VBY2NvdW50OgogICAgICBhbm5vdGF0aW9uczoge30KICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICBpbWFnZVB1bGxTZWNyZXRzOiBbXQogICAgICBsYWJlbHM6IHt9CiAgICAgIG5hbWU6ICIiCiAgICB2aXJ0dWFsU2NoZWR1bGVyOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgd29ya2xvYWRTZXJ2aWNlQWNjb3VudDoKICAgICAgYW5ub3RhdGlvbnM6IHt9CiAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgaW1hZ2VQdWxsU2VjcmV0czogW10KICAgICAgbGFiZWxzOiB7fQogICAgICBuYW1lOiAiIgogIGJhY2tpbmdTdG9yZToKICAgIGRhdGFiYXNlOgogICAgICBlbWJlZGRlZDoKICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgICAgIGV4dHJhQXJnczogW10KICAgICAgZXh0ZXJuYWw6CiAgICAgICAgY2FGaWxlOiAiIgogICAgICAgIGNlcnRGaWxlOiAiIgogICAgICAgIGNvbm5lY3RvcjogIiIKICAgICAgICBkYXRhU291cmNlOiAiIgogICAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgICAgZXh0cmFBcmdzOiBbXQogICAgICAgIGlkZW50aXR5UHJvdmlkZXI6ICIiCiAgICAgICAga2V5RmlsZTogIiIKICAgIGV0Y2Q6CiAgICAgIGRlcGxveToKICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgICAgIGhlYWRsZXNzU2VydmljZToKICAgICAgICAgIGFubm90YXRpb25zOiB7fQogICAgICAgIHNlcnZpY2U6CiAgICAgICAgICBhbm5vdGF0aW9uczoge30KICAgICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgICBzdGF0ZWZ1bFNldDoKICAgICAgICAgIGFubm90YXRpb25zOiB7fQogICAgICAgICAgZW5hYmxlU2VydmljZUxpbmtzOiB0cnVlCiAgICAgICAgICBlbmFibGVkOiB0cnVlCiAgICAgICAgICBlbnY6IFtdCiAgICAgICAgICBleHRyYUFyZ3M6IFtdCiAgICAgICAgICBoaWdoQXZhaWxhYmlsaXR5OgogICAgICAgICAgICByZXBsaWNhczogMQogICAgICAgICAgaW1hZ2U6CiAgICAgICAgICAgIHJlZ2lzdHJ5OiByZWdpc3RyeS5rOHMuaW8KICAgICAgICAgICAgcmVwb3NpdG9yeTogZXRjZAogICAgICAgICAgICB0YWc6IDMuNi4xNi0wCiAgICAgICAgICBpbWFnZVB1bGxQb2xpY3k6ICIiCiAgICAgICAgICBsYWJlbHM6IHt9CiAgICAgICAgICBwZXJzaXN0ZW5jZToKICAgICAgICAgICAgYWRkVm9sdW1lTW91bnRzOiBbXQogICAgICAgICAgICBhZGRWb2x1bWVzOiBbXQogICAgICAgICAgICB2b2x1bWVDbGFpbToKICAgICAgICAgICAgICBhY2Nlc3NNb2RlczoKICAgICAgICAgICAgICAtIFJlYWRXcml0ZU9uY2UKICAgICAgICAgICAgICBlbmFibGVkOiB0cnVlCiAgICAgICAgICAgICAgcmV0ZW50aW9uUG9saWN5OiBSZXRhaW4KICAgICAgICAgICAgICBzaXplOiA1R2kKICAgICAgICAgICAgICBzdG9yYWdlQ2xhc3M6ICIiCiAgICAgICAgICAgIHZvbHVtZUNsYWltVGVtcGxhdGVzOiBbXQogICAgICAgICAgcG9kczoKICAgICAgICAgICAgYW5ub3RhdGlvbnM6IHt9CiAgICAgICAgICAgIGxhYmVsczoge30KICAgICAgICAgIHJlc291cmNlczoKICAgICAgICAgICAgcmVxdWVzdHM6CiAgICAgICAgICAgICAgY3B1OiAyMG0KICAgICAgICAgICAgICBtZW1vcnk6IDE1ME1pCiAgICAgICAgICBzY2hlZHVsaW5nOgogICAgICAgICAgICBhZmZpbml0eToge30KICAgICAgICAgICAgbm9kZVNlbGVjdG9yOiB7fQogICAgICAgICAgICBwb2RNYW5hZ2VtZW50UG9saWN5OiBQYXJhbGxlbAogICAgICAgICAgICBwcmlvcml0eUNsYXNzTmFtZTogIiIKICAgICAgICAgICAgdG9sZXJhdGlvbnM6IFtdCiAgICAgICAgICAgIHRvcG9sb2d5U3ByZWFkQ29uc3RyYWludHM6IFtdCiAgICAgICAgICBzZWN1cml0eToKICAgICAgICAgICAgY29udGFpbmVyU2VjdXJpdHlDb250ZXh0OiB7fQogICAgICAgICAgICBwb2RTZWN1cml0eUNvbnRleHQ6IHt9CiAgICAgIGVtYmVkZGVkOgogICAgICAgIGRlZnJhZ1RpbWVvdXQ6IDVtCiAgICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgICBleHRyYUFyZ3M6IFtdCiAgICAgICAgbWlncmF0ZUZyb21EZXBsb3llZEV0Y2Q6IGZhbHNlCiAgICAgIGV4dGVybmFsOgogICAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgICAgZW5kcG9pbnQ6ICIiCiAgICAgICAgdGxzOgogICAgICAgICAgY2FGaWxlOiAiIgogICAgICAgICAgY2VydEZpbGU6ICIiCiAgICAgICAgICBrZXlGaWxlOiAiIgogIGNvcmVkbnM6CiAgICBkZXBsb3ltZW50OgogICAgICBhZmZpbml0eToge30KICAgICAgYW5ub3RhdGlvbnM6IHt9CiAgICAgIGF1dG9zY2FsaW5nOgogICAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgICAgbWF4UmVwbGljYXM6IDEwMAogICAgICAgIG1pblJlcGxpY2FzOiAyCiAgICAgICAgbW9kZTogTm9kZXMKICAgICAgICBub2Rlc1BlclJlcGxpY2E6IDE2CiAgICAgIGltYWdlOiAiIgogICAgICBsYWJlbHM6IHt9CiAgICAgIG5vZGVTZWxlY3Rvcjoge30KICAgICAgcG9kczoKICAgICAgICBhbm5vdGF0aW9uczoge30KICAgICAgICBsYWJlbHM6IHt9CiAgICAgIHJlcGxpY2FzOiAxCiAgICAgIHJlc291cmNlczoKICAgICAgICBsaW1pdHM6CiAgICAgICAgICBjcHU6IDEwMDBtCiAgICAgICAgICBtZW1vcnk6IDE3ME1pCiAgICAgICAgcmVxdWVzdHM6CiAgICAgICAgICBjcHU6IDIwbQogICAgICAgICAgbWVtb3J5OiA2NE1pCiAgICAgIHRvbGVyYXRpb25zOiBbXQogICAgICB0b3BvbG9neVNwcmVhZENvbnN0cmFpbnRzOgogICAgICAtIGxhYmVsU2VsZWN0b3I6CiAgICAgICAgICBtYXRjaExhYmVsczoKICAgICAgICAgICAgazhzLWFwcDogdmNsdXN0ZXIta3ViZS1kbnMKICAgICAgICBtYXhTa2V3OiAxCiAgICAgICAgdG9wb2xvZ3lLZXk6IGt1YmVybmV0ZXMuaW8vaG9zdG5hbWUKICAgICAgICB3aGVuVW5zYXRpc2ZpYWJsZTogRG9Ob3RTY2hlZHVsZQogICAgZW1iZWRkZWQ6IGZhbHNlCiAgICBlbmFibGVkOiB0cnVlCiAgICBvdmVyd3JpdGVDb25maWc6ICIiCiAgICBvdmVyd3JpdGVNYW5pZmVzdHM6ICIiCiAgICBwcmlvcml0eUNsYXNzTmFtZTogIiIKICAgIHNlY3VyaXR5OgogICAgICBjb250YWluZXJTZWN1cml0eUNvbnRleHQ6IHt9CiAgICAgIHBvZFNlY3VyaXR5Q29udGV4dDoge30KICAgIHNlcnZpY2U6CiAgICAgIGFubm90YXRpb25zOiB7fQogICAgICBsYWJlbHM6IHt9CiAgICAgIHNwZWM6CiAgICAgICAgdHlwZTogQ2x1c3RlcklQCiAgZGlzdHJvOgogICAgazhzOgogICAgICBhcGlTZXJ2ZXI6CiAgICAgICAgY29tbWFuZDogW10KICAgICAgICBlbmFibGVkOiB0cnVlCiAgICAgICAgZXh0cmFBcmdzOiBbXQogICAgICBjb250cm9sbGVyTWFuYWdlcjoKICAgICAgICBjb21tYW5kOiBbXQogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgICBleHRyYUFyZ3M6IFtdCiAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgZW52OiBbXQogICAgICBpbWFnZToKICAgICAgICByZWdpc3RyeTogZ2hjci5pbwogICAgICAgIHJlcG9zaXRvcnk6IGxvZnQtc2gva3ViZXJuZXRlcwogICAgICAgIHRhZzogdjEuMzYuOAogICAgICBpbWFnZVB1bGxQb2xpY3k6ICIiCiAgICAgIHJlc291cmNlczoKICAgICAgICBsaW1pdHM6CiAgICAgICAgICBjcHU6IDEwMG0KICAgICAgICAgIG1lbW9yeTogMjU2TWkKICAgICAgICByZXF1ZXN0czoKICAgICAgICAgIGNwdTogNDBtCiAgICAgICAgICBtZW1vcnk6IDY0TWkKICAgICAgc2NoZWR1bGVyOgogICAgICAgIGNvbW1hbmQ6IFtdCiAgICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgICBleHRyYUFyZ3M6IFtdCiAgICAgIHNlY3VyaXR5Q29udGV4dDoKICAgICAgICBhbGxvd1ByaXZpbGVnZUVzY2FsYXRpb246IGZhbHNlCiAgICAgICAgY2FwYWJpbGl0aWVzOgogICAgICAgICAgZHJvcDoKICAgICAgICAgIC0gQUxMCiAgICAgICAgcnVuQXNHcm91cDogMTIzNDUKICAgICAgICBydW5Bc05vblJvb3Q6IHRydWUKICAgICAgICBydW5Bc1VzZXI6IDEyMzQ1CiAgICAgIHZlcnNpb246ICIiCiAgaW5ncmVzczoKICAgIGFubm90YXRpb25zOgogICAgICBuZ2lueC5pbmdyZXNzLmt1YmVybmV0ZXMuaW8vYmFja2VuZC1wcm90b2NvbDogSFRUUFMKICAgICAgbmdpbnguaW5ncmVzcy5rdWJlcm5ldGVzLmlvL3NzbC1wYXNzdGhyb3VnaDogInRydWUiCiAgICAgIG5naW54LmluZ3Jlc3Mua3ViZXJuZXRlcy5pby9zc2wtcmVkaXJlY3Q6ICJ0cnVlIgogICAgZW5hYmxlZDogZmFsc2UKICAgIGhvc3Q6IG15LWhvc3QuY29tCiAgICBsYWJlbHM6IHt9CiAgICBwYXRoVHlwZTogSW1wbGVtZW50YXRpb25TcGVjaWZpYwogICAgc3BlYzoKICAgICAgdGxzOiBbXQogIHByb3h5OgogICAgYmluZEFkZHJlc3M6IDAuMC4wLjAKICAgIGV4dHJhU0FOczogW10KICAgIHBvcnQ6IDg0NDMKICBzZXJ2aWNlOgogICAgYW5ub3RhdGlvbnM6IHt9CiAgICBlbmFibGVkOiB0cnVlCiAgICBodHRwc05vZGVQb3J0OiAwCiAgICBrdWJlbGV0Tm9kZVBvcnQ6IDAKICAgIGxhYmVsczoge30KICAgIHNwZWM6CiAgICAgIHR5cGU6IENsdXN0ZXJJUAogIHNlcnZpY2VNb25pdG9yOgogICAgYW5ub3RhdGlvbnM6IHt9CiAgICBlbmFibGVkOiBmYWxzZQogICAgaW50ZXJ2YWw6IDMwcwogICAgbGFiZWxzOiB7fQogIHN0YW5kYWxvbmU6CiAgICBkYXRhRGlyOiAvdmFyL2xpYi92Y2x1c3RlcgogICAgam9pbk5vZGU6CiAgICAgIGNvbnRhaW5lcmQ6CiAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICBlbmFibGVkOiB0cnVlCiAgc3RhdGVmdWxTZXQ6CiAgICBhbm5vdGF0aW9uczoge30KICAgIGFyZ3M6IFtdCiAgICBjb21tYW5kOiBbXQogICAgZW5hYmxlU2VydmljZUxpbmtzOiB0cnVlCiAgICBlbnY6IFtdCiAgICBoaWdoQXZhaWxhYmlsaXR5OgogICAgICBsZWFzZUR1cmF0aW9uOiA2MAogICAgICByZW5ld0RlYWRsaW5lOiA0MAogICAgICByZXBsaWNhczogMQogICAgICByZXRyeVBlcmlvZDogMTUKICAgIGhvc3RBbGlhc2VzOiBbXQogICAgaW1hZ2U6CiAgICAgIHJlZ2lzdHJ5OiBnaGNyLmlvCiAgICAgIHJlcG9zaXRvcnk6IGxvZnQtc2gvdmNsdXN0ZXItb3NzCiAgICAgIHRhZzogIiIKICAgIGltYWdlUHVsbFBvbGljeTogIiIKICAgIGluaXRDb250YWluZXJzOiBbXQogICAgbGFiZWxzOiB7fQogICAgcGVyc2lzdGVuY2U6CiAgICAgIGFkZFZvbHVtZU1vdW50czogW10KICAgICAgYWRkVm9sdW1lczogW10KICAgICAgYmluYXJpZXNWb2x1bWU6CiAgICAgIC0gZW1wdHlEaXI6IHt9CiAgICAgICAgbmFtZTogYmluYXJpZXMKICAgICAgZGF0YVZvbHVtZTogW10KICAgICAgdm9sdW1lQ2xhaW06CiAgICAgICAgYWNjZXNzTW9kZXM6CiAgICAgICAgLSBSZWFkV3JpdGVPbmNlCiAgICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgICByZXRlbnRpb25Qb2xpY3k6IFJldGFpbgogICAgICAgIHNpemU6IDVHaQogICAgICAgIHN0b3JhZ2VDbGFzczogIiIKICAgICAgdm9sdW1lQ2xhaW1UZW1wbGF0ZXM6IFtdCiAgICBwb2RzOgogICAgICBhbm5vdGF0aW9uczoge30KICAgICAgbGFiZWxzOiB7fQogICAgcHJvYmVzOgogICAgICBsaXZlbmVzc1Byb2JlOgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgICBmYWlsdXJlVGhyZXNob2xkOiA2MAogICAgICAgIGluaXRpYWxEZWxheVNlY29uZHM6IDYwCiAgICAgICAgcGVyaW9kU2Vjb25kczogMgogICAgICAgIHRpbWVvdXRTZWNvbmRzOiAzCiAgICAgIHJlYWRpbmVzc1Byb2JlOgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgICBmYWlsdXJlVGhyZXNob2xkOiA2MAogICAgICAgIHBlcmlvZFNlY29uZHM6IDIKICAgICAgICB0aW1lb3V0U2Vjb25kczogMwogICAgICBzdGFydHVwUHJvYmU6CiAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICAgIGZhaWx1cmVUaHJlc2hvbGQ6IDMwMAogICAgICAgIHBlcmlvZFNlY29uZHM6IDYKICAgICAgICB0aW1lb3V0U2Vjb25kczogMwogICAgcmVzb3VyY2VzOgogICAgICBsaW1pdHM6CiAgICAgICAgY3B1OiAiMSIKICAgICAgICBlcGhlbWVyYWwtc3RvcmFnZTogMkdpCiAgICAgICAgbWVtb3J5OiAxR2kKICAgICAgcmVxdWVzdHM6CiAgICAgICAgY3B1OiAyMDBtCiAgICAgICAgZXBoZW1lcmFsLXN0b3JhZ2U6IDI1Nk1pCiAgICAgICAgbWVtb3J5OiAyNTZNaQogICAgc2NoZWR1bGluZzoKICAgICAgYWZmaW5pdHk6IHt9CiAgICAgIG5vZGVTZWxlY3Rvcjoge30KICAgICAgcG9kTWFuYWdlbWVudFBvbGljeTogUGFyYWxsZWwKICAgICAgcHJpb3JpdHlDbGFzc05hbWU6ICIiCiAgICAgIHRvbGVyYXRpb25zOiBbXQogICAgICB0b3BvbG9neVNwcmVhZENvbnN0cmFpbnRzOiBbXQogICAgc2VjdXJpdHk6CiAgICAgIGNvbnRhaW5lclNlY3VyaXR5Q29udGV4dDoKICAgICAgICBhbGxvd1ByaXZpbGVnZUVzY2FsYXRpb246IGZhbHNlCiAgICAgICAgY2FwYWJpbGl0aWVzOgogICAgICAgICAgZHJvcDoKICAgICAgICAgIC0gQUxMCiAgICAgICAgcnVuQXNHcm91cDogMTIzNDUKICAgICAgICBydW5Bc05vblJvb3Q6IHRydWUKICAgICAgICBydW5Bc1VzZXI6IDEyMzQ1CiAgICAgIHBvZFNlY3VyaXR5Q29udGV4dDoKICAgICAgICBmc0dyb3VwOiAxMjM0NQogICAgICAgIHJ1bkFzTm9uUm9vdDogdHJ1ZQogICAgICAgIHNlY2NvbXBQcm9maWxlOgogICAgICAgICAgdHlwZTogUnVudGltZURlZmF1bHQKICAgIHNpZGVjYXJDb250YWluZXJzOiBbXQogICAgd29ya2luZ0RpcjogIiIKICB0bHNSb3V0ZToKICAgIGFubm90YXRpb25zOiB7fQogICAgYXBpVmVyc2lvbjogZ2F0ZXdheS5uZXR3b3JraW5nLms4cy5pby92MQogICAgZW5hYmxlZDogZmFsc2UKICAgIGhvc3Q6IG15LWhvc3QuY29tCiAgICBsYWJlbHM6IHt9CiAgICBwYXJlbnRSZWZzOiBbXQogICAgc3BlYzoge30KZGVwbG95OgogIGNuaToKICAgIGZsYW5uZWw6CiAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgdG9sZXJhdGlvbnM6IFtdCiAgY3NpOgogICAga3ViZVZpcnQ6CiAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgIGhvc3RMYWJlbHM6IHt9CiAgICAgIGltYWdlOiAiIgogICAgICBpbWFnZVB1bGxQb2xpY3k6ICIiCiAgICAgIHN0b3JhZ2VDbGFzczoKICAgICAgICBidXM6IHNjc2kKICAgICAgICBkZWZhdWx0OiB0cnVlCiAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICAgIGhvc3RTdG9yYWdlQ2xhc3NOYW1lOiAiIgogICAgICAgIGhvc3RWb2x1bWVNb2RlOiAiIgogICAgICAgIG5hbWU6IGt1YmV2aXJ0CiAgaW5ncmVzc05naW54OgogICAgZGVmYXVsdEluZ3Jlc3NDbGFzczogdHJ1ZQogICAgZW5hYmxlZDogZmFsc2UKICBrdWJlUHJveHk6CiAgICBjb25maWc6IHt9CiAgICBlbmFibGVkOiB0cnVlCiAgICBleHRyYUFyZ3M6IFtdCiAgICBleHRyYUVudjogW10KICAgIGltYWdlOiAiIgogICAgaW1hZ2VQdWxsUG9saWN5OiAiIgogICAgbm9kZVNlbGVjdG9yOiB7fQogICAgdG9sZXJhdGlvbnM6IFtdCiAgbG9jYWxQYXRoUHJvdmlzaW9uZXI6CiAgICBlbmFibGVkOiB0cnVlCiAgbWV0YWxsYjoKICAgIGVuYWJsZWQ6IGZhbHNlCiAgICBpcEFkZHJlc3NQb29sOgogICAgICBhZGRyZXNzZXM6IFtdCiAgICAgIGwyQWR2ZXJ0aXNlbWVudDogdHJ1ZQogIG1ldHJpY3NTZXJ2ZXI6CiAgICBlbmFibGVkOiBmYWxzZQpleHBlcmltZW50YWw6CiAgZGVwbG95OgogICAgaG9zdDoKICAgICAgbWFuaWZlc3RzOiAiIgogICAgICBtYW5pZmVzdHNUZW1wbGF0ZTogIiIKICAgIHZjbHVzdGVyOgogICAgICBoZWxtOiBbXQogICAgICBtYW5pZmVzdHM6ICIiCiAgICAgIG1hbmlmZXN0c1RlbXBsYXRlOiAiIgogIGRvY2tlcjoKICAgIGxvYWRCYWxhbmNlcjoKICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICBmb3J3YXJkUG9ydHM6IHRydWUKICAgIHJlZ2lzdHJ5UHJveHk6CiAgICAgIGVuYWJsZWQ6IHRydWUKICBub2RlTW9uaXRvcnM6IFtdCiAgcHJveHk6CiAgICBjdXN0b21SZXNvdXJjZXM6IHt9CiAgc3luY1NldHRpbmdzOgogICAgc2V0T3duZXI6IHRydWUKZXhwb3J0S3ViZUNvbmZpZzoKICBhZGRpdGlvbmFsU2VjcmV0czogW10KICBjb250ZXh0OiAiIgogIGluc2VjdXJlOiBmYWxzZQogIHNlY3JldDoKICAgIG5hbWU6ICIiCiAgICBuYW1lc3BhY2U6ICIiCiAgc2VydmVyOiBodHRwczovL3ZjbHVzdGVyOjQ0MwogIHNlcnZpY2VBY2NvdW50OgogICAgY2x1c3RlclJvbGU6ICIiCiAgICBuYW1lOiAiIgogICAgbmFtZXNwYWNlOiAiIgppbnRlZ3JhdGlvbnM6CiAgY2VydE1hbmFnZXI6CiAgICBlbmFibGVkOiBmYWxzZQogICAgc3luYzoKICAgICAgZnJvbUhvc3Q6CiAgICAgICAgY2x1c3Rlcklzc3VlcnM6CiAgICAgICAgICBlbmFibGVkOiB0cnVlCiAgICAgICAgICBzZWxlY3RvcjoKICAgICAgICAgICAgbGFiZWxzOiB7fQogICAgICB0b0hvc3Q6CiAgICAgICAgY2VydGlmaWNhdGVzOgogICAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICAgIGlzc3VlcnM6CiAgICAgICAgICBlbmFibGVkOiB0cnVlCiAgZXh0ZXJuYWxTZWNyZXRzOgogICAgZW5hYmxlZDogZmFsc2UKICAgIHN5bmM6CiAgICAgIGZyb21Ib3N0OgogICAgICAgIGNsdXN0ZXJTdG9yZXM6CiAgICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgICAgICAgc2VsZWN0b3I6CiAgICAgICAgICAgIG1hdGNoTGFiZWxzOiB7fQogICAgICB0b0hvc3Q6CiAgICAgICAgZXh0ZXJuYWxTZWNyZXRzOgogICAgICAgICAgc2VsZWN0b3I6CiAgICAgICAgICAgIG1hdGNoTGFiZWxzOiB7fQogICAgICAgIHN0b3JlczoKICAgICAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgICAgICBzZWxlY3RvcjoKICAgICAgICAgICAgbWF0Y2hMYWJlbHM6IHt9CiAgICB3ZWJob29rOgogICAgICBlbmFibGVkOiBmYWxzZQogIGlzdGlvOgogICAgZW5hYmxlZDogZmFsc2UKICAgIHN5bmM6CiAgICAgIHRvSG9zdDoKICAgICAgICBkZXN0aW5hdGlvblJ1bGVzOgogICAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICAgIGdhdGV3YXlzOgogICAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICAgIHZpcnR1YWxTZXJ2aWNlczoKICAgICAgICAgIGVuYWJsZWQ6IHRydWUKICBrdWJlVmlydDoKICAgIGVuYWJsZWQ6IGZhbHNlCiAgICBzeW5jOgogICAgICBkYXRhVm9sdW1lczoKICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgICB2aXJ0dWFsTWFjaGluZUNsb25lczoKICAgICAgICBlbmFibGVkOiB0cnVlCiAgICAgIHZpcnR1YWxNYWNoaW5lSW5zdGFuY2VNaWdyYXRpb25zOgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgdmlydHVhbE1hY2hpbmVJbnN0YW5jZXM6CiAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICB2aXJ0dWFsTWFjaGluZVBvb2xzOgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgdmlydHVhbE1hY2hpbmVzOgogICAgICAgIGVuYWJsZWQ6IHRydWUKICAgIHdlYmhvb2s6CiAgICAgIGVuYWJsZWQ6IHRydWUKICBtZXRyaWNzU2VydmVyOgogICAgZW5hYmxlZDogZmFsc2UKICAgIG5vZGVzOiB0cnVlCiAgICBwb2RzOiB0cnVlCmxvZ2dpbmc6CiAgZW5jb2Rpbmc6IGNvbnNvbGUKICBmaWxlOgogICAgZW5hYmxlZDogZmFsc2UKbmV0d29ya2luZzoKICBhZHZhbmNlZDoKICAgIGNsdXN0ZXJEb21haW46IGNsdXN0ZXIubG9jYWwKICAgIGZhbGxiYWNrSG9zdENsdXN0ZXI6IGZhbHNlCiAgICBwcm94eUt1YmVsZXRzOgogICAgICBieUhvc3RuYW1lOiB0cnVlCiAgICAgIGJ5SVA6IHRydWUKICBwb2RDSURSOiAxMC4yNDQuMC4wLzE2CiAgcmVwbGljYXRlU2VydmljZXM6CiAgICBmcm9tSG9zdDogW10KICAgIHRvSG9zdDogW10KICByZXNvbHZlRE5TOiBbXQpwbHVnaW5zOiB7fQpwb2xpY2llczoKICBjZW50cmFsQWRtaXNzaW9uOgogICAgbXV0YXRpbmdXZWJob29rczogW10KICAgIHZhbGlkYXRpbmdXZWJob29rczogW10KICBsaW1pdFJhbmdlOgogICAgYW5ub3RhdGlvbnM6IHt9CiAgICBkZWZhdWx0OgogICAgICBjcHU6ICIxIgogICAgICBlcGhlbWVyYWwtc3RvcmFnZTogOEdpCiAgICAgIG1lbW9yeTogNTEyTWkKICAgIGRlZmF1bHRSZXF1ZXN0OgogICAgICBjcHU6IDEwMG0KICAgICAgZXBoZW1lcmFsLXN0b3JhZ2U6IDNHaQogICAgICBtZW1vcnk6IDEyOE1pCiAgICBlbmFibGVkOiBmYWxzZQogICAgbGFiZWxzOiB7fQogICAgbWF4OiB7fQogICAgbWluOiB7fQogIG5ldHdvcmtQb2xpY3k6CiAgICBhbm5vdGF0aW9uczoge30KICAgIGNvbnRyb2xQbGFuZToKICAgICAgZWdyZXNzOiBbXQogICAgICBpbmdyZXNzOiBbXQogICAgZW5hYmxlZDogdHJ1ZQogICAgZmFsbGJhY2tEbnM6IDguOC44LjgKICAgIGxhYmVsczoge30KICAgIHdvcmtsb2FkOgogICAgICBlZ3Jlc3M6CiAgICAgIC0gcG9ydHM6CiAgICAgICAgLSBwb3J0OiA1MDAwCiAgICAgICAgICBwcm90b2NvbDogVENQCiAgICAgICAgdG86CiAgICAgICAgLSBuYW1lc3BhY2VTZWxlY3RvcjoKICAgICAgICAgICAgbWF0Y2hMYWJlbHM6CiAgICAgICAgICAgICAga3ViZXJuZXRlcy5pby9tZXRhZGF0YS5uYW1lOiBrdWJlc2VjLWxhYi1yZWdpc3RyeQogICAgICAgICAgcG9kU2VsZWN0b3I6CiAgICAgICAgICAgIG1hdGNoTGFiZWxzOgogICAgICAgICAgICAgIGFwcC5rdWJlcm5ldGVzLmlvL25hbWU6IGxhYi1yZWdpc3RyeQogICAgICBpbmdyZXNzOiBbXQogICAgICBwdWJsaWNFZ3Jlc3M6CiAgICAgICAgY2lkcjogMC4wLjAuMC8wCiAgICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgICBleGNlcHQ6CiAgICAgICAgLSAxMDAuNjQuMC4wLzEwCiAgICAgICAgLSAxMjcuMC4wLjAvOAogICAgICAgIC0gMTAuMC4wLjAvOAogICAgICAgIC0gMTcyLjE2LjAuMC8xMgogICAgICAgIC0gMTkyLjE2OC4wLjAvMTYKICBwb2RTZWN1cml0eVN0YW5kYXJkOiBiYXNlbGluZQogIHJlc291cmNlUXVvdGE6CiAgICBhbm5vdGF0aW9uczoge30KICAgIGVuYWJsZWQ6IGZhbHNlCiAgICBsYWJlbHM6IHt9CiAgICBxdW90YToKICAgICAgY291bnQvY29uZmlnbWFwczogMTAwCiAgICAgIGNvdW50L2VuZHBvaW50czogNDAKICAgICAgY291bnQvcGVyc2lzdGVudHZvbHVtZWNsYWltczogMjAKICAgICAgY291bnQvcG9kczogMjAKICAgICAgY291bnQvc2VjcmV0czogMTAwCiAgICAgIGNvdW50L3NlcnZpY2VzOiAyMAogICAgICBsaW1pdHMuY3B1OiAyMAogICAgICBsaW1pdHMuZXBoZW1lcmFsLXN0b3JhZ2U6IDE2MEdpCiAgICAgIGxpbWl0cy5tZW1vcnk6IDQwR2kKICAgICAgcmVxdWVzdHMuY3B1OiAxMAogICAgICByZXF1ZXN0cy5lcGhlbWVyYWwtc3RvcmFnZTogNjBHaQogICAgICByZXF1ZXN0cy5tZW1vcnk6IDIwR2kKICAgICAgcmVxdWVzdHMuc3RvcmFnZTogMTAwR2kKICAgICAgc2VydmljZXMubG9hZGJhbGFuY2VyczogMQogICAgICBzZXJ2aWNlcy5ub2RlcG9ydHM6IDAKICAgIHNjb3BlU2VsZWN0b3I6CiAgICAgIG1hdGNoRXhwcmVzc2lvbnM6IFtdCiAgICBzY29wZXM6IFtdCnByaXZhdGVOb2RlczoKICBhdXRvTm9kZXM6IFtdCiAgYXV0b1VwZ3JhZGU6CiAgICBjb25jdXJyZW5jeTogMQogICAgY29udGFpbmVyU2VjdXJpdHlDb250ZXh0OiB7fQogICAgZW5hYmxlZDogdHJ1ZQogICAgcG9kU2VjdXJpdHlDb250ZXh0OiB7fQogIGRhZW1vbjoKICAgIGNvbnRyb2xQbGFuZUxvYWRCYWxhbmNlcjoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAga3ViZVByb3h5OiB0cnVlCiAgICAgIHBvcnQ6IDExMzQzCiAgICBlbmFibGVkOiBmYWxzZQogIGVuYWJsZWQ6IGZhbHNlCiAgam9pbk5vZGU6CiAgICBjb250YWluZXJkOgogICAgICBlbmFibGVkOiB0cnVlCiAga3ViZWxldDoKICAgIGNvbmZpZzoge30KICB2cG46CiAgICBlbmFibGVkOiBmYWxzZQogICAgbm9kZVRvTm9kZToKICAgICAgZW5hYmxlZDogZmFsc2UKcmJhYzoKICBjbHVzdGVyUm9sZToKICAgIGVuYWJsZWQ6IGZhbHNlCiAgICBleHRyYVJ1bGVzOiBbXQogICAgb3ZlcndyaXRlUnVsZXM6IFtdCiAgZW5hYmxlVm9sdW1lU25hcHNob3RSdWxlczoKICAgIGVuYWJsZWQ6IGF1dG8KICByb2xlOgogICAgZW5hYmxlZDogdHJ1ZQogICAgZXh0cmFSdWxlczogW10KICAgIG92ZXJ3cml0ZVJ1bGVzOiBbXQpzeW5jOgogIGZyb21Ib3N0OgogICAgY29uZmlnTWFwczoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgbWFwcGluZ3M6CiAgICAgICAgYnlOYW1lOiB7fQogICAgY3NpRHJpdmVyczoKICAgICAgZW5hYmxlZDogYXV0bwogICAgY3NpTm9kZXM6CiAgICAgIGVuYWJsZWQ6IGF1dG8KICAgIGNzaVN0b3JhZ2VDYXBhY2l0aWVzOgogICAgICBlbmFibGVkOiBhdXRvCiAgICBkZXZpY2VDbGFzc2VzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgZXZlbnRzOgogICAgICBlbmFibGVkOiB0cnVlCiAgICBnYXRld2F5Q2xhc3NlczoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgIGdhdGV3YXlzOgogICAgICBhbGxvd2VkUm91dGVzOgogICAgICAgIGRlZmF1bHRWaXJ0dWFsTmFtZXNwYWNlUG9saWN5OiB7fQogICAgICAgIG92ZXJyaWRlczogW10KICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgbWFwcGluZ3M6CiAgICAgICAgYnlOYW1lOiB7fQogICAgICBtZXRhZGF0YToKICAgICAgICBleHBvc2VTb3VyY2VHYXRld2F5OiBmYWxzZQogICAgICBzYW5pdGl6ZToKICAgICAgICBjZXJ0aWZpY2F0ZVJlZnM6IHRydWUKICAgICAgICBpbmZyYXN0cnVjdHVyZTogdHJ1ZQogICAgICBzZWxlY3Rvcjoge30KICAgICAgc3RhdHVzOgogICAgICAgIGV4cG9zZUFkZHJlc3NlczogZmFsc2UKICAgIGluZ3Jlc3NDbGFzc2VzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgbm9kZXM6CiAgICAgIGNsZWFySW1hZ2VTdGF0dXM6IGZhbHNlCiAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgIHNlbGVjdG9yOgogICAgICAgIGFsbDogZmFsc2UKICAgICAgICBsYWJlbHM6IHt9CiAgICAgIHN5bmNCYWNrQ2hhbmdlczogZmFsc2UKICAgIHByaW9yaXR5Q2xhc3NlczoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgIHJ1bnRpbWVDbGFzc2VzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgc2VjcmV0czoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgbWFwcGluZ3M6CiAgICAgICAgYnlOYW1lOiB7fQogICAgc3RvcmFnZUNsYXNzZXM6CiAgICAgIGVuYWJsZWQ6IGF1dG8KICAgIHZvbHVtZVNuYXBzaG90Q2xhc3NlczoKICAgICAgZW5hYmxlZDogZmFsc2UKICB0b0hvc3Q6CiAgICBjb25maWdNYXBzOgogICAgICBhbGw6IGZhbHNlCiAgICAgIGVuYWJsZWQ6IHRydWUKICAgIGVuZHBvaW50U2xpY2VzOgogICAgICBlbmFibGVkOiB0cnVlCiAgICBlbmRwb2ludHM6CiAgICAgIGVuYWJsZWQ6IHRydWUKICAgIGdhdGV3YXlBcGk6CiAgICAgIGJhY2tlbmRUTFNQb2xpY2llczoKICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgICBlbmFibGVkOiBmYWxzZQogICAgICBnYXRld2F5czoKICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgICBodHRwUm91dGVzOgogICAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgIHJlZmVyZW5jZUdyYW50czoKICAgICAgICBlbmFibGVkOiBhdXRvCiAgICAgIHRsc1JvdXRlczoKICAgICAgICBlbmFibGVkOiBmYWxzZQogICAgaW5ncmVzc2VzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgbmFtZXNwYWNlczoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgICAgbWFwcGluZ3NPbmx5OiBmYWxzZQogICAgbmV0d29ya1BvbGljaWVzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgcGVyc2lzdGVudFZvbHVtZUNsYWltczoKICAgICAgZW5hYmxlZDogdHJ1ZQogICAgcGVyc2lzdGVudFZvbHVtZXM6CiAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICBwb2REaXNydXB0aW9uQnVkZ2V0czoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgIHBvZHM6CiAgICAgIGVuYWJsZWQ6IHRydWUKICAgICAgZW5mb3JjZVRvbGVyYXRpb25zOiBbXQogICAgICBoeWJyaWRTY2hlZHVsaW5nOgogICAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICAgICAgaG9zdFNjaGVkdWxlcnM6IFtdCiAgICAgIHByaW9yaXR5Q2xhc3NOYW1lOiAiIgogICAgICByZXdyaXRlSG9zdHM6CiAgICAgICAgZW5hYmxlZDogdHJ1ZQogICAgICAgIGluaXRDb250YWluZXI6CiAgICAgICAgICBpbWFnZToKICAgICAgICAgICAgcmVnaXN0cnk6IG1pcnJvci5nY3IuaW8KICAgICAgICAgICAgcmVwb3NpdG9yeTogbGlicmFyeS9hbHBpbmUKICAgICAgICAgICAgdGFnOiAiMy4yMCIKICAgICAgICAgIHJlc291cmNlczoKICAgICAgICAgICAgbGltaXRzOgogICAgICAgICAgICAgIGNwdTogMzBtCiAgICAgICAgICAgICAgbWVtb3J5OiA2NE1pCiAgICAgICAgICAgIHJlcXVlc3RzOgogICAgICAgICAgICAgIGNwdTogMzBtCiAgICAgICAgICAgICAgbWVtb3J5OiA2NE1pCiAgICAgIHJ1bnRpbWVDbGFzc05hbWU6IGd2aXNvcgogICAgICB0cmFuc2xhdGVJbWFnZToge30KICAgICAgdXNlU2VjcmV0c0ZvclNBVG9rZW5zOiBmYWxzZQogICAgcHJpb3JpdHlDbGFzc2VzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgcmVzb3VyY2VDbGFpbVRlbXBsYXRlczoKICAgICAgZW5hYmxlZDogZmFsc2UKICAgIHJlc291cmNlQ2xhaW1zOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgc2VjcmV0czoKICAgICAgYWxsOiBmYWxzZQogICAgICBlbmFibGVkOiB0cnVlCiAgICBzZXJ2aWNlQWNjb3VudHM6CiAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICBzZXJ2aWNlczoKICAgICAgZW5hYmxlZDogdHJ1ZQogICAgc3RvcmFnZUNsYXNzZXM6CiAgICAgIGVuYWJsZWQ6IGZhbHNlCiAgICB2b2x1bWVTbmFwc2hvdENvbnRlbnRzOgogICAgICBlbmFibGVkOiBmYWxzZQogICAgdm9sdW1lU25hcHNob3RzOgogICAgICBlbmFibGVkOiBmYWxzZQp0ZWxlbWV0cnk6CiAgZW5hYmxlZDogdHJ1ZQ=="
+  },
+  "kind": "Secret",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-config-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "type": "Opaque"
+ },
+ {
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "Role",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "rules": [
+   {
+    "apiGroups": [
+     ""
+    ],
+    "resources": [
+     "configmaps",
+     "secrets",
+     "services",
+     "pods",
+     "pods/attach",
+     "pods/portforward",
+     "pods/exec",
+     "persistentvolumeclaims"
+    ],
+    "verbs": [
+     "create",
+     "delete",
+     "patch",
+     "update",
+     "get",
+     "list",
+     "watch"
+    ]
+   },
+   {
+    "apiGroups": [
+     ""
+    ],
+    "resources": [
+     "pods/status",
+     "pods/ephemeralcontainers"
+    ],
+    "verbs": [
+     "patch",
+     "update"
+    ]
+   },
+   {
+    "apiGroups": [
+     ""
+    ],
+    "resources": [
+     "pods/resize"
+    ],
+    "verbs": [
+     "patch",
+     "update"
+    ]
+   },
+   {
+    "apiGroups": [
+     "apps"
+    ],
+    "resources": [
+     "statefulsets",
+     "replicasets",
+     "deployments"
+    ],
+    "verbs": [
+     "get",
+     "list",
+     "watch",
+     "patch",
+     "update"
+    ]
+   },
+   {
+    "apiGroups": [
+     ""
+    ],
+    "resources": [
+     "endpoints",
+     "pods/log"
+    ],
+    "verbs": [
+     "get",
+     "list",
+     "watch"
+    ]
+   },
+   {
+    "apiGroups": [
+     ""
+    ],
+    "resources": [
+     "events"
+    ],
+    "verbs": [
+     "create",
+     "get",
+     "list",
+     "watch"
+    ]
+   },
+   {
+    "apiGroups": [
+     "events.k8s.io"
+    ],
+    "resources": [
+     "events"
+    ],
+    "verbs": [
+     "create",
+     "get",
+     "list",
+     "watch"
+    ]
+   },
+   {
+    "apiGroups": [
+     ""
+    ],
+    "resources": [
+     "endpoints"
+    ],
+    "verbs": [
+     "create",
+     "delete",
+     "patch",
+     "update"
+    ]
+   },
+   {
+    "apiGroups": [
+     "discovery.k8s.io"
+    ],
+    "resources": [
+     "endpointslices"
+    ],
+    "verbs": [
+     "create",
+     "list",
+     "get",
+     "delete",
+     "patch",
+     "update",
+     "watch"
+    ]
+   },
+   {
+    "apiGroups": [
+     "coordination.k8s.io"
+    ],
+    "resources": [
+     "leases"
+    ],
+    "verbs": [
+     "create",
+     "delete",
+     "patch",
+     "update",
+     "get",
+     "list",
+     "watch"
+    ]
+   },
+   {
+    "apiGroups": [
+     "snapshot.storage.k8s.io"
+    ],
+    "resources": [
+     "volumesnapshots"
+    ],
+    "verbs": [
+     "create",
+     "delete",
+     "patch",
+     "update",
+     "get",
+     "list"
+    ]
+   }
+  ]
+ },
+ {
+  "apiVersion": "rbac.authorization.k8s.io/v1",
+  "kind": "RoleBinding",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vc-vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "roleRef": {
+   "apiGroup": "rbac.authorization.k8s.io",
+   "kind": "Role",
+   "name": "vc-vcluster"
+  },
+  "subjects": [
+   {
+    "kind": "ServiceAccount",
+    "name": "vc-vcluster",
+    "namespace": "kubesec-lab-ns-template"
+   }
+  ]
+ },
+ {
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster",
+    "vcluster.loft.sh/service": "true"
+   },
+   "name": "vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "spec": {
+   "ports": [
+    {
+     "name": "https",
+     "nodePort": 0,
+     "port": 443,
+     "protocol": "TCP",
+     "targetPort": 8443
+    },
+    {
+     "name": "kubelet",
+     "nodePort": 0,
+     "port": 10250,
+     "protocol": "TCP",
+     "targetPort": 8443
+    }
+   ],
+   "selector": {
+    "app": "vcluster",
+    "release": "vcluster"
+   },
+   "type": "ClusterIP"
+  }
+ },
+ {
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+   "labels": {
+    "app": "vcluster",
+    "chart": "vcluster-0.38.1",
+    "heritage": "Helm",
+    "release": "vcluster"
+   },
+   "name": "vcluster",
+   "namespace": "kubesec-lab-ns-template"
+  },
+  "spec": {
+   "replicas": 1,
+   "selector": {
+    "matchLabels": {
+     "app": "vcluster",
+     "release": "vcluster"
+    }
+   },
+   "strategy": {
+    "type": "Recreate"
+   },
+   "template": {
+    "metadata": {
+     "annotations": {
+      "vClusterConfigHash": "0bf89db66caa0c010f3538d7009c063943efcbe9a02a12b338e9773b2f8ee31f"
+     },
+     "labels": {
+      "app": "vcluster",
+      "release": "vcluster"
+     }
+    },
+    "spec": {
+     "containers": [
+      {
+       "env": [
+        {
+         "name": "VCLUSTER_NAME",
+         "value": "vcluster"
+        },
+        {
+         "name": "LOFT_LOG_ENCODING",
+         "value": "console"
+        },
+        {
+         "name": "POD_NAME",
+         "valueFrom": {
+          "fieldRef": {
+           "fieldPath": "metadata.name"
+          }
+         }
+        },
+        {
+         "name": "POD_IP",
+         "valueFrom": {
+          "fieldRef": {
+           "fieldPath": "status.podIP"
+          }
+         }
+        },
+        {
+         "name": "NODE_NAME",
+         "valueFrom": {
+          "fieldRef": {
+           "fieldPath": "spec.nodeName"
+          }
+         }
+        },
+        {
+         "name": "NODE_IP",
+         "valueFrom": {
+          "fieldRef": {
+           "fieldPath": "status.hostIP"
+          }
+         }
+        }
+       ],
+       "image": "ghcr.io/loft-sh/vcluster-oss:0.38.1",
+       "imagePullPolicy": null,
+       "livenessProbe": {
+        "failureThreshold": 60,
+        "httpGet": {
+         "path": "/healthz",
+         "port": 8443,
+         "scheme": "HTTPS"
+        },
+        "initialDelaySeconds": 60,
+        "periodSeconds": 2,
+        "timeoutSeconds": 3
+       },
+       "name": "syncer",
+       "readinessProbe": {
+        "failureThreshold": 60,
+        "httpGet": {
+         "path": "/readyz",
+         "port": 8443,
+         "scheme": "HTTPS"
+        },
+        "periodSeconds": 2,
+        "timeoutSeconds": 3
+       },
+       "resources": {
+        "limits": {
+         "cpu": "1",
+         "ephemeral-storage": "2Gi",
+         "memory": "1Gi"
+        },
+        "requests": {
+         "cpu": "200m",
+         "ephemeral-storage": "256Mi",
+         "memory": "256Mi"
+        }
+       },
+       "securityContext": {
+        "allowPrivilegeEscalation": false,
+        "capabilities": {
+         "drop": [
+          "ALL"
+         ]
+        },
+        "runAsGroup": 12345,
+        "runAsNonRoot": true,
+        "runAsUser": 12345
+       },
+       "startupProbe": {
+        "failureThreshold": 300,
+        "httpGet": {
+         "path": "/readyz",
+         "port": 8443,
+         "scheme": "HTTPS"
+        },
+        "periodSeconds": 6,
+        "timeoutSeconds": 3
+       },
+       "volumeMounts": [
+        {
+         "mountPath": "/data",
+         "name": "data"
+        },
+        {
+         "mountPath": "/binaries",
+         "name": "binaries"
+        },
+        {
+         "mountPath": "/pki",
+         "name": "certs"
+        },
+        {
+         "mountPath": "/.cache/helm",
+         "name": "helm-cache"
+        },
+        {
+         "mountPath": "/var/lib/vcluster",
+         "name": "vcluster-config"
+        },
+        {
+         "mountPath": "/tmp",
+         "name": "tmp"
+        }
+       ]
+      }
+     ],
+     "enableServiceLinks": true,
+     "initContainers": [
+      {
+       "args": [
+        "-r",
+        "/kubernetes/.",
+        "/binaries/"
+       ],
+       "command": [
+        "cp"
+       ],
+       "image": "ghcr.io/loft-sh/kubernetes:v1.36.8",
+       "name": "kubernetes",
+       "resources": {
+        "limits": {
+         "cpu": "100m",
+         "memory": "256Mi"
+        },
+        "requests": {
+         "cpu": "40m",
+         "memory": "64Mi"
+        }
+       },
+       "securityContext": {
+        "allowPrivilegeEscalation": false,
+        "capabilities": {
+         "drop": [
+          "ALL"
+         ]
+        },
+        "runAsGroup": 12345,
+        "runAsNonRoot": true,
+        "runAsUser": 12345
+       },
+       "volumeMounts": [
+        {
+         "mountPath": "/binaries",
+         "name": "binaries"
+        }
+       ]
+      }
+     ],
+     "securityContext": {
+      "fsGroup": 12345,
+      "runAsNonRoot": true,
+      "seccompProfile": {
+       "type": "RuntimeDefault"
+      }
+     },
+     "serviceAccountName": "vc-vcluster",
+     "terminationGracePeriodSeconds": 15,
+     "volumes": [
+      {
+       "emptyDir": {},
+       "name": "helm-cache"
+      },
+      {
+       "emptyDir": {},
+       "name": "binaries"
+      },
+      {
+       "emptyDir": {},
+       "name": "tmp"
+      },
+      {
+       "emptyDir": {},
+       "name": "certs"
+      },
+      {
+       "name": "vcluster-config",
+       "secret": {
+        "secretName": "vc-config-vcluster"
+       }
+      },
+      {
+       "emptyDir": {},
+       "name": "data"
+      }
+     ]
+    }
+   }
+  }
+ }
+]
