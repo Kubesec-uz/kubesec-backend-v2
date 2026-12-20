@@ -1246,3 +1246,30 @@ Mutations caught:
 
 — To reverse: put `moderator` back to `teacher` in `Caller::from_request_parts`, which gives
 D-115's rule. Lesson comments stay until the target and migration `0002` are removed.
+
+### D-118
+DECISION (2026-12-20, step 13 bug 3) — Billing is a switch, off by default:
+`KUBESEC_BILLING_ENABLED` (core-api and web, `false` unless set).
+- **Off:** core-api does not route `POST /api/v1/checkout` or the provider webhooks
+  (`/api/v1/webhooks/payme` with its other methods, `/api/v1/webhooks/click/prepare`,
+  `/api/v1/webhooks/click/complete`). They answer the fallback 404, the same body as any unknown
+  path, even when a provider is configured. Plans, `GET /me/orders` and `GET /me/subscription` stay:
+  they only read, the pricing page shows prices, and orders paid earlier stay visible. Admin
+  settings report Payme and Click as off. Entitlements are unchanged: with no new paid orders,
+  learners keep the plan their paid orders give, which is `free` for everyone on a new install.
+- **On:** every route, as before; a provider without settings still answers 503.
+- **Web:** the same variable, read on the server at request time (the root layout is dynamic).
+  Off: `/checkout` and `/checkout/{order}` are 404, the checkout action refuses without calling the
+  API, and the Pro card on the pricing page links to contact instead of checkout.
+- The API document keeps every route and lists 404 on checkout.
+
+— Why: the brief, "with billing disabled that route must return 404 and no page may call it",
+after core-api logged `POST /api/v1/checkout` → 503 on a stack without payment keys. An unrouted
+path cannot be reached by a forgotten caller, and `every_documented_operation_is_routed` still runs
+with billing on. The brief names the switch `BILLING_ENABLED`; it got the `KUBESEC_` prefix of the
+other billing settings (`KUBESEC_BILLING_SANDBOX`).
+— Reverse: set `KUBESEC_BILLING_ENABLED=true` (core-api and web) with a provider's settings; to
+drop the switch, mount `billing::router()` unconditionally in `core-api/src/app.rs`.
+
+Tests: `e2e::billing_off_hides_checkout_and_webhooks` (fails with the routes mounted: checkout
+answered 503); the routing and Payme tests run with billing on.

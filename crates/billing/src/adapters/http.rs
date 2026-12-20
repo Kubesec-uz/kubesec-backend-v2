@@ -50,14 +50,26 @@ impl BillingState {
     }
 }
 
-/// The billing routes (OpenAPI-annotated). The Payme path also answers other HTTP methods with
-/// Payme error -32300, as the protocol requires.
+/// Every billing route (OpenAPI-annotated), for a deployment that sells plans and for the API
+/// document.
 pub fn router() -> OpenApiRouter<BillingState> {
+    read_router().merge(payment_router())
+}
+
+/// The routes that only read: plans, the user's orders and subscription. A deployment without
+/// billing serves these alone (`BillingConfig::enabled`).
+pub fn read_router() -> OpenApiRouter<BillingState> {
     OpenApiRouter::new()
         .routes(routes!(plans))
-        .routes(routes!(checkout))
         .routes(routes!(my_orders))
         .routes(routes!(my_subscription))
+}
+
+/// The routes that create orders or take payments: checkout and the provider webhooks. The Payme
+/// path also answers other HTTP methods with Payme error -32300, as the protocol requires.
+fn payment_router() -> OpenApiRouter<BillingState> {
+    OpenApiRouter::new()
+        .routes(routes!(checkout))
         .routes(routes!(payme_webhook))
         .routes(routes!(click_prepare))
         .routes(routes!(click_complete))
@@ -218,6 +230,7 @@ fn redirect_url(config: &BillingConfig, order: &Order) -> Option<String> {
         (status = 201, description = "Order created", body = CheckoutResponse),
         (status = 200, description = "Same key: the existing order", body = CheckoutResponse),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "Billing is disabled in this deployment (`KUBESEC_BILLING_ENABLED`)", body = Problem, content_type = PROBLEM),
         (status = 422, description = "Plan not on sale, invalid body or key reused for another purchase", body = Problem, content_type = PROBLEM),
         (status = 503, description = "The provider is not configured", body = Problem, content_type = PROBLEM),
     )

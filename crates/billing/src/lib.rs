@@ -13,7 +13,7 @@ mod adapters;
 pub mod testing;
 
 pub use adapters::db::PgBilling;
-pub use adapters::http::{BillingState, router};
+pub use adapters::http::{BillingState, read_router, router};
 
 /// Schema of this module.
 pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("billing");

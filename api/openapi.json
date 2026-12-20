@@ -5231,6 +5231,16 @@
               }
             }
           },
+          "404": {
+            "description": "Billing is disabled in this deployment (`KUBESEC_BILLING_ENABLED`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Plan not on sale, invalid body or key reused for another purchase",
             "content": {

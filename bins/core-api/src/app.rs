@@ -112,7 +112,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         .merge(gamification::router().with_state(gamification_state))
         .merge(certificates::router().with_state(certificates_state))
         .merge(
-            billing::router()
+            billing_routes(&deps.billing)
                 .with_state(billing::BillingState::new(billing_db, deps.billing.clone())),
         )
         .merge(
@@ -248,8 +248,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     };
     let settings = admin::AdminSettings::from_flags(
         deps.support_email.clone(),
-        deps.billing.payme.is_some(),
-        deps.billing.click.is_some(),
+        deps.billing.enabled && deps.billing.payme.is_some(),
+        deps.billing.enabled && deps.billing.click.is_some(),
         deps.smtp_configured,
         deps.config.s3.is_some(),
     );
@@ -257,6 +257,16 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
             .with_youtube(deps.live.youtube_account().cloned()),
     )
+}
+
+/// Without billing, checkout and the provider webhooks are not routed: they answer 404 like any
+/// unknown path (D-118).
+fn billing_routes(config: &billing::config::BillingConfig) -> OpenApiRouter<billing::BillingState> {
+    if config.enabled {
+        billing::router()
+    } else {
+        billing::read_router()
+    }
 }
 
 /// The token verifier plus what every authenticated request passes through: the profile is

@@ -1,5 +1,6 @@
-//! Provider settings. A provider whose settings are absent is disabled: its webhook answers 503
-//! and checkout refuses it.
+//! Billing and provider settings. With billing disabled (the default), checkout and the provider
+//! webhooks are not served at all. A provider whose settings are absent is disabled: its webhook
+//! answers 503 and checkout refuses it.
 
 use platform::config::{ConfigError, parse_or, required, secret, var};
 use secrecy::SecretString;
@@ -74,6 +75,10 @@ impl ClickConfig {
 /// Billing settings.
 #[derive(Debug, Clone, Default)]
 pub struct BillingConfig {
+    /// Whether this deployment sells plans (`KUBESEC_BILLING_ENABLED`, default `false`). Without
+    /// it, checkout and the provider webhooks answer 404 like any unknown path; plans, the
+    /// user's orders and subscription stay readable (docs/decisions.md D-118).
+    pub enabled: bool,
     /// Payme; `None` disables it.
     pub payme: Option<PaymeConfig>,
     /// Click; `None` disables it.
@@ -104,6 +109,7 @@ impl BillingConfig {
         let sandbox = parse_or("KUBESEC_BILLING_SANDBOX", false)?;
         check_sandbox(sandbox, payme.as_ref())?;
         Ok(Self {
+            enabled: parse_or("KUBESEC_BILLING_ENABLED", false)?,
             payme,
             sandbox,
             click: ClickConfig::from_env()?,

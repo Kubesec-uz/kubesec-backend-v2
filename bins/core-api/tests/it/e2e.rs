@@ -370,10 +370,15 @@ async fn admin_routes_need_the_admin_role_in_the_real_app() {
     assert_eq!(settings.json["integrations"][0]["key"], "payme");
 }
 
-/// Every path and method in the OpenAPI document is served (no fallback 404, no 405).
+/// Every path and method in the OpenAPI document is served (no fallback 404, no 405) when billing
+/// is enabled; `billing_off_hides_checkout_and_webhooks` covers the other case.
 #[tokio::test]
 async fn every_documented_operation_is_routed() {
-    let app = app().await;
+    let app = app_with(billing::config::BillingConfig {
+        enabled: true,
+        ..Default::default()
+    })
+    .await;
     let doc = serde_json::to_value(core_api::openapi::document()).unwrap();
     let paths = doc["paths"].as_object().unwrap();
     assert!(!paths.is_empty());
@@ -400,6 +405,65 @@ async fn every_documented_operation_is_routed() {
     }
 }
 
+/// Billing off (the default, D-118): checkout and the provider webhooks answer exactly what an
+/// unknown path answers, even with a provider configured; the read-only routes stay.
+#[tokio::test]
+async fn billing_off_hides_checkout_and_webhooks() {
+    let payme = billing::config::PaymeConfig {
+        merchant_id: "test-merchant".to_owned(),
+        login: "payme-login".to_owned(),
+        key: SecretString::from("payme-key".to_owned()),
+        checkout_url: "https://checkout.payme.example".to_owned(),
+    };
+    let app = app_with(billing::config::BillingConfig {
+        payme: Some(payme),
+        ..Default::default()
+    })
+    .await;
+    let token = app.issuer.token(Uuid::now_v7(), &[]);
+    let unknown = app
+        .client
+        .json(Method::POST, "/api/v1/no-such-thing", Some(&token), None)
+        .await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    let request = axum::http::Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/checkout")
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "application/json")
+        .header("idempotency-key", "e2e-checkout-off")
+        .body(axum::body::Body::from(
+            json!({"plan": "pro", "period": "monthly", "provider": "payme"}).to_string(),
+        ))
+        .unwrap();
+    let checkout = app.client.send(request).await;
+    assert_eq!(checkout.status, StatusCode::NOT_FOUND, "{}", checkout.json);
+    assert_eq!(checkout.json["detail"], unknown.json["detail"]);
+    for path in [
+        "/api/v1/webhooks/payme",
+        "/api/v1/webhooks/click/prepare",
+        "/api/v1/webhooks/click/complete",
+    ] {
+        let res = app
+            .client
+            .json(Method::POST, path, None, Some(json!({})))
+            .await;
+        assert_eq!(res.status, StatusCode::NOT_FOUND, "{path}");
+    }
+    let plans = app.client.get("/api/v1/plans", None).await;
+    assert_eq!(plans.status, StatusCode::OK);
+    let subscription = app
+        .client
+        .get("/api/v1/me/subscription", Some(&token))
+        .await;
+    assert_eq!(subscription.status, StatusCode::OK);
+    let admin = app.issuer.token(Uuid::now_v7(), &["kubesec-admin"]);
+    let settings = app.client.get("/api/v1/admin/settings", Some(&admin)).await;
+    let payme = &settings.json["integrations"][0];
+    assert_eq!(payme["key"], "payme");
+    assert_eq!(payme["enabled"], false, "{payme}");
+}
+
 #[tokio::test]
 async fn paying_with_payme_unlocks_pro_courses() {
     use base64::Engine as _;
@@ -410,6 +474,7 @@ async fn paying_with_payme_unlocks_pro_courses() {
         checkout_url: "https://checkout.payme.example".to_owned(),
     };
     let app = app_with(billing::config::BillingConfig {
+        enabled: true,
         payme: Some(payme),
         click: None,
         public_web_url: "http://localhost:3000".to_owned(),

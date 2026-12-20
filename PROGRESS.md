@@ -301,6 +301,33 @@ Checks:
 
 **Next action:** none. Nothing is pushed; CI has not run on these commits.
 
+## Step 13: three bugs before the labs
+
+Found on the owner's local stack (deploy 9f36860), fixed before Phase 0 of the labs. All on `main`.
+
+| Bug | Commits |
+| --- | --- |
+| 1. `/live/studio` crashed (core-api's 400 for id `studio` thrown from `generateMetadata`): a studio page of its own (guest → sign in, learner → "no access", teacher → the studio of their next lesson); every `[id]`/`[slug]`/code parameter of web and admin checked before the API is called; broken percent escapes are a 404 instead of Next's 500; a walk over every navigation link per role | frontend `44f4c1b` |
+| 2. An older `.env` lacked eight later variables: `make up` adds what `.env.example` has and `.env` lacks, never changes a value, generates `KUBESEC_SEALER_KEY`, prints names only | deploy `a27e408` |
+| 3. `POST /api/v1/checkout` → 503 on a stack without payments: billing is a switch, off by default (D-118); off, checkout and the provider webhooks are not routed (404) and the web app offers no checkout | backend (this commit); frontend `f523e38`; deploy `dd73966` |
+
+Also: the merged branches `wip/12e` and `wip/step-12` deleted in backend and frontend
+(`git branch -d`); `wip/step-11*` stay (not named in the brief).
+
+Checks:
+
+- backend: `make lint`; `scripts/test.sh --workspace`: 367 passed, 0 failed, 8 ignored;
+  `e2e::billing_off_hides_checkout_and_webhooks` fails with the payment routes mounted (checkout
+  answered 503);
+- frontend: turbo lint, typecheck and test; prettier; fixture e2e 426/426 (3.5 min), with project
+  `routes` (6 of 12 failed on the old build) and `billing-off` (fails against the billing-on
+  server); the bug-1 commit checked as staged (typecheck 3/3, eslint, unit 63, prettier);
+- deploy: `make test` (4 cases; the old script fails them);
+- real stack: project `ks13` on 8100/8101 with images rebuilt from these trees and a copy of the
+  owner's `.env` completed by `sync-env.sh` (it added the eight names plus the billing switch;
+  a second run added none): stack suite 13/13 (4.2 min), with the new `routes.spec.ts` and
+  `billing.spec.ts`.
+
 ## Step 11 in parts (motion)
 
 Brief: motion foundation (tokens, primitives), component states, overlays, navigation and data,

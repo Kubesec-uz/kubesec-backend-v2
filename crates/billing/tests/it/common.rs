@@ -28,6 +28,7 @@ pub struct Ctx {
 
 pub fn config() -> BillingConfig {
     BillingConfig {
+        enabled: true,
         payme: Some(PaymeConfig {
             merchant_id: "test-merchant".to_owned(),
             login: PAYME_LOGIN.to_owned(),
