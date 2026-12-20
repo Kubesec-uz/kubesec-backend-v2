@@ -1475,6 +1475,25 @@ dependencies between workers running in parallel, and one change of owners.
 — Why: three workers start at once; without these, each would wait for another or write its own
 copy. — Reverse: each is one module or one row of `docs/step13-contract.md`.
 
+### D-129
+DECISION (2026-12-20, step 13 Phase 2, lead) — The development stack (`kubesec-deploy`, `make up`)
+runs the labs on the fake driver (`KUBESEC_LABS_DRIVER: fake` for every backend service); the
+real drivers run from the host (the tests, `make test-labs`, `cargo run`) against
+`make lab-cluster`, with one kubeconfig per service, which `make lab-cluster` now writes for all
+three (`lab-orchestrator`, `lab-checker`, `terminal-gateway`.kubeconfig).
+- On this machine the real k8s pool cannot run a learner pod (gVisor needs the `cpuset`
+  controller, D-135) and KubeVirt does not start (D-147); a stack on the real driver would show
+  only `LAB-RUNTIME`.
+- The kubeconfigs name `https://127.0.0.1:16443`, which containers cannot reach; the API
+  certificate already names `host.containers.internal` (W3), so pointing the stack at the
+  cluster is a compose override, not a code change.
+
+— Why: never weaken isolation to make a demo work; the stack still exercises every service, the
+queue, the limits, the event stream, the checks' plumbing and the terminal socket end to end.
+— Reverse: once the owner has delegated `cpuset` (README, Lab cluster), a compose override that
+mounts the three kubeconfigs (server rewritten to `host.containers.internal:16443`), sets
+`KUBESEC_LABS_DRIVER=real` and `KUBESEC_LABS_REGISTRY=10.96.100.100:5000`.
+
 ### D-130
 DECISION (2026-12-20, step 13 W1) — core-api never decides capacity: `POST /labs/sessions` (and
 an administrator's test run) inserts the session as `queued` under the limits of D-121 and wakes
@@ -2046,3 +2065,57 @@ https://kubevirt.io/user-guide/user_workloads/accessing_virtual_machines/.
 live sessions' shells, never the platform's namespaces.
 — Reverse: a ClusterRoleBinding would remove the orchestrator's step at the price of exec into
 every pod of the cluster.
+
+### D-160
+DECISION (2026-12-20, step 13 Phase 2, lead) — The proxy's `terminal.<domain>` host passes only
+`/terminal/v1/sessions/*` to terminal-gateway; everything else there is a 404 from the proxy.
+terminal-gateway serves its `/metrics` on the same port as the socket (W3), and core-api has no
+public metrics.
+
+— Why: metrics name sessions and counts; browsers need only the socket. `make check` asks for
+`terminal.<domain>/metrics` and expects 404.
+— Reverse: a separate metrics listener in terminal-gateway (as the orchestrator and the checker
+have) would let the proxy pass the whole host.
+
+### D-161
+DECISION (2026-12-20, step 13 Phase 2, lead) — `make test-labs` runs the three ignored
+real-cluster suites in order: the k8s seed labs' checks (`lab-checker --test real`), the linux
+lab on a real systemd (`--test real_linux`), the vcluster driver (`lab-drivers --test
+vcluster_real`). On a host where gVisor cannot start, the driver's learner-shell test fails (it
+reports `LAB-RUNTIME` and the unhealthy pool); it is not skipped.
+
+— Why: a green `make test-labs` must mean learner shells really start under gVisor; a skip would
+hide the one thing that blocks real k8s labs here.
+— Reverse: an environment switch that skips the gVisor test, if a CI host without gVisor ever
+runs the target.
+
+### D-162
+DECISION (2026-12-20, step 13 Phase 2, lead) — The learner's network position is tested without
+gVisor (`vcluster_real::a_learners_pod_reaches_its_own_cluster_and_nothing_else`): a busybox probe
+under runc, created by the test with the admin kubeconfig in a real session namespace, carries a
+copy of that namespace's `vc-work-vcluster` policy (read from the cluster) on its own label, next
+to the driver's `kubesec-default-deny`. A second session is the "other session". Controls: its
+own virtual cluster's API (8443) and the registry mirror (5000) must be open.
+- NetworkPolicy selects pods by label, not by runtime, so the probe stands where a learner's
+  synced pod stands. It does not carry vcluster's own label, because vcluster's syncer owns host
+  pods that carry it.
+- Credentials: the learner principal (admin of the virtual cluster only) must not see the
+  toolbox or its secret `vc-vcluster`; the services' own tokens never enter the cluster (D-136,
+  W3's kubeconfigs).
+
+— Why: the brief's security tests, on this host, without waiting for gVisor.
+— Reverse: once gVisor runs, the same targets from the learner's real shell through
+`attach_terminal`.
+
+### D-163
+DECISION (2026-12-20, step 13 Phase 2, lead) — Not in this step: a machine-readable code in the
+labs' problem responses. Today a refused start is 503 for both "paused" and "queue full" and 409
+for both "a live session" and (extend) "passed / no extensions left"; the web app shows one text
+per status, and already uses an API code when one comes (frontend D-W4.5). Proposed codes: `lab-paused`, `lab-queue-full`, `lab-live-session`,
+`lab-passed`, `lab-no-extends`, as a `code` member of the problem body (RFC 9457 allows extension
+members).
+
+— Why: it changes `platform::error::ApiError`, which every module and both apps share; that is a
+contract change of its own, not a merge fix.
+— Reverse: n/a (a follow-up; the owner decides).
+

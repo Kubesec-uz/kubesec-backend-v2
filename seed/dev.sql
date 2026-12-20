@@ -55,6 +55,21 @@ ON CONFLICT (id) DO NOTHING;
 UPDATE catalog.lessons SET lab_template = 'logs-find-crash'
 WHERE id = '01900000-0000-7000-8002-000000000121' AND lab_template = '[SHABLON]';
 
+-- Lessons lab-02 and lab-03 run the two k8s seed labs, so that a learner can start every seed lab.
+INSERT INTO catalog.lessons
+  (id, course_id, module_id, slug, kind, position, title, short_title, duration_seconds,
+   question_count, lab_template, body)
+VALUES
+  ('01900000-0000-7000-8002-000000000123', '01900000-0000-7000-8000-000000000001',
+   '01900000-0000-7000-8001-000000000012', 'lab-02', 'lab', 2, '[LAB VAZIFASI] 2', 'Lab 02', NULL, NULL,
+   'pss-fix-privileged',
+   '{"name": "Lab 02 · [NOMI]", "description": "[VAZIFA]", "steps": [{"text": "[QADAM]", "command": "kubectl get pods -n team-a"}], "hint": "[MASLAHAT]", "files": []}'),
+  ('01900000-0000-7000-8002-000000000124', '01900000-0000-7000-8000-000000000001',
+   '01900000-0000-7000-8001-000000000012', 'lab-03', 'lab', 3, '[LAB VAZIFASI] 3', 'Lab 03', NULL, NULL,
+   'netpol-default-deny',
+   '{"name": "Lab 03 · [NOMI]", "description": "[VAZIFA]", "steps": [{"text": "[QADAM]", "command": "kubectl get networkpolicy -n team-a"}], "hint": "[MASLAHAT]", "files": []}')
+ON CONFLICT (id) DO NOTHING;
+
 -- The quiz of lesson test-01, graded by the server: three placeholder questions, the first option
 -- of each is right.
 INSERT INTO assessment.quizzes (id, lesson_id, pass_mark) VALUES
