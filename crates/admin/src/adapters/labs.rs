@@ -16,13 +16,61 @@ use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use serde::{Deserialize, Serialize};
+use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
+use super::db::Outcome;
 use super::http::{AdminState, PROBLEM};
 
 fn not_built(what: &str) -> ApiError {
     ApiError::NotImplemented(format!("{what}: step 13 (labs) is being built"))
+}
+
+/// A refusal of the labs module (`ApiError` inside the `anyhow::Error`), else a 500.
+fn refusal(error: anyhow::Error) -> ApiError {
+    error
+        .downcast::<ApiError>()
+        .unwrap_or_else(ApiError::Internal)
+}
+
+/// The users' display names in the items (from the accounts module).
+async fn with_names(
+    state: &AdminState,
+    mut items: Vec<AdminSessionItem>,
+) -> ApiResult<Vec<AdminSessionItem>> {
+    let mut ids: Vec<Uuid> = items.iter().map(|i| i.user_id).collect();
+    ids.sort_unstable();
+    ids.dedup();
+    let profiles = state.ports.profiles.profiles(&ids).await?;
+    for item in &mut items {
+        if let Some(profile) = profiles.iter().find(|p| p.id == item.user_id) {
+            item.user_name.clone_from(&profile.display_name);
+        }
+    }
+    Ok(items)
+}
+
+/// Runs a change of the labs module between a `pending` audit entry and its outcome.
+async fn audited<T>(
+    state: &AdminState,
+    admin: Uuid,
+    action: &str,
+    target: String,
+    details: serde_json::Value,
+    change: impl std::future::Future<Output = anyhow::Result<T>>,
+) -> ApiResult<T> {
+    let intent = state.db.intent(admin, action, target, details).await?;
+    match change.await {
+        Ok(value) => {
+            intent.settle(Outcome::Done).await?;
+            Ok(value)
+        }
+        Err(error) => {
+            intent.settle(Outcome::Failed).await?;
+            Err(refusal(error))
+        }
+    }
 }
 
 /// Which version to read.
@@ -30,7 +78,7 @@ fn not_built(what: &str) -> ApiError {
 #[into_params(parameter_in = Query)]
 pub(crate) struct VersionQuery {
     /// Version; the newest when absent.
-    #[expect(dead_code, reason = "read once the handler is built (step 13, W1/W2)")]
+    #[expect(dead_code, reason = "read once the handler is built (step 13, W2)")]
     pub version: Option<u32>,
 }
 
@@ -39,7 +87,6 @@ pub(crate) struct VersionQuery {
 #[into_params(parameter_in = Query)]
 pub(crate) struct SessionsQuery {
     /// Only sessions in this state.
-    #[expect(dead_code, reason = "read once the handler is built (step 13, W1/W2)")]
     pub state: Option<SessionState>,
 }
 
@@ -62,10 +109,13 @@ pub(crate) struct StatusChange {
     )
 )]
 pub(crate) async fn lab_overview(
-    State(_state): State<AdminState>,
+    State(state): State<AdminState>,
     _admin: AdminUser,
 ) -> ApiResult<Json<LabsOverview>> {
-    Err(not_built("lab overview"))
+    let mut overview = state.ports.labs.overview().await.map_err(refusal)?;
+    overview.active_sessions =
+        with_names(&state, std::mem::take(&mut overview.active_sessions)).await?;
+    Ok(Json(overview))
 }
 
 /// Every template (its newest version).
@@ -231,11 +281,20 @@ pub(crate) async fn set_lab_template_status(
     )
 )]
 pub(crate) async fn lab_test_run(
-    State(_state): State<AdminState>,
-    _admin: AdminUser,
-    ApiPath(_path): ApiPath<(String, u32)>,
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath((id, version)): ApiPath<(String, u32)>,
 ) -> ApiResult<(StatusCode, Json<LabSession>)> {
-    Err(not_built("test run"))
+    let session = audited(
+        &state,
+        admin.id,
+        "lab.template_test_run",
+        format!("lab_template:{id}@{version}"),
+        json!({ "version": version }),
+        state.ports.labs.test_run(&id, version, admin.id),
+    )
+    .await?;
+    Ok((StatusCode::CREATED, Json(session)))
 }
 
 /// Sessions, newest first (at most 200).
@@ -250,11 +309,17 @@ pub(crate) async fn lab_test_run(
     )
 )]
 pub(crate) async fn lab_sessions(
-    State(_state): State<AdminState>,
+    State(state): State<AdminState>,
     _admin: AdminUser,
-    ApiQuery(_query): ApiQuery<SessionsQuery>,
+    ApiQuery(query): ApiQuery<SessionsQuery>,
 ) -> ApiResult<Json<Vec<AdminSessionItem>>> {
-    Err(not_built("sessions"))
+    let items = state
+        .ports
+        .labs
+        .sessions(query.state)
+        .await
+        .map_err(refusal)?;
+    Ok(Json(with_names(&state, items).await?))
 }
 
 /// Stops a live session (reason `admin`).
@@ -270,11 +335,27 @@ pub(crate) async fn lab_sessions(
     )
 )]
 pub(crate) async fn admin_stop_lab_session(
-    State(_state): State<AdminState>,
-    _admin: AdminUser,
-    ApiPath(_id): ApiPath<Uuid>,
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
-    Err(not_built("stop a session"))
+    let stopped = audited(
+        &state,
+        admin.id,
+        "lab.session_stop",
+        format!("lab_session:{id}"),
+        json!({}),
+        async {
+            state
+                .ports
+                .labs
+                .stop(id)
+                .await?
+                .ok_or_else(|| anyhow::Error::new(ApiError::not_found("live session")))
+        },
+    )
+    .await?;
+    Ok(Json(stopped))
 }
 
 /// The limits and the kill switch in effect.
@@ -288,10 +369,10 @@ pub(crate) async fn admin_stop_lab_session(
     )
 )]
 pub(crate) async fn lab_settings(
-    State(_state): State<AdminState>,
+    State(state): State<AdminState>,
     _admin: AdminUser,
 ) -> ApiResult<Json<LabSettings>> {
-    Err(not_built("lab settings"))
+    Ok(Json(state.ports.labs.settings().await.map_err(refusal)?))
 }
 
 /// Replaces the limits and the kill switch. Pausing stops the queued sessions; running ones go on.
@@ -307,9 +388,19 @@ pub(crate) async fn lab_settings(
     )
 )]
 pub(crate) async fn update_lab_settings(
-    State(_state): State<AdminState>,
-    _admin: AdminUser,
-    ApiJson(_body): ApiJson<LabSettings>,
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiJson(body): ApiJson<LabSettings>,
 ) -> ApiResult<Json<LabSettings>> {
-    Err(not_built("update lab settings"))
+    let details = serde_json::to_value(&body).map_err(anyhow::Error::from)?;
+    let settings = audited(
+        &state,
+        admin.id,
+        "lab.settings",
+        "lab_settings".to_owned(),
+        details,
+        state.ports.labs.update_settings(body),
+    )
+    .await?;
+    Ok(Json(settings))
 }

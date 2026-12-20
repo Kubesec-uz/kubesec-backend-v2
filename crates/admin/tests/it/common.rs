@@ -155,7 +155,51 @@ pub fn app(
     identity: Option<Arc<dyn IdentityAdmin>>,
     refunds: Option<Arc<dyn RefundGateway>>,
 ) -> (TestIssuer, TestClient) {
-    app_with_live(pool, identity, refunds, FakeLiveProvider::all(), None)
+    app_with_live(pool, identity, refunds, FakeLiveProvider::all(), None, None)
+}
+
+/// Lab administration for tests that do not use it: every call fails.
+struct NoLabs;
+
+#[async_trait::async_trait]
+impl ::labs::app::LabsAdmin for NoLabs {
+    async fn overview(&self) -> anyhow::Result<::labs::app::LabsOverview> {
+        anyhow::bail!("labs are not part of this test")
+    }
+    async fn test_run(
+        &self,
+        _id: &str,
+        _version: u32,
+        _by: Uuid,
+    ) -> anyhow::Result<::labs::session::LabSession> {
+        anyhow::bail!("labs are not part of this test")
+    }
+    async fn sessions(
+        &self,
+        _state: Option<::labs::session::SessionState>,
+    ) -> anyhow::Result<Vec<::labs::app::AdminSessionItem>> {
+        anyhow::bail!("labs are not part of this test")
+    }
+    async fn stop(&self, _session: Uuid) -> anyhow::Result<Option<::labs::session::LabSession>> {
+        anyhow::bail!("labs are not part of this test")
+    }
+    async fn settings(&self) -> anyhow::Result<::labs::app::LabSettings> {
+        anyhow::bail!("labs are not part of this test")
+    }
+    async fn update_settings(
+        &self,
+        _settings: ::labs::app::LabSettings,
+    ) -> anyhow::Result<::labs::app::LabSettings> {
+        anyhow::bail!("labs are not part of this test")
+    }
+}
+
+/// The admin router with the lab administration `labs` (W1's tests).
+pub fn app_with_labs(
+    pool: &PgPool,
+    labs: Arc<dyn ::labs::app::LabsAdmin>,
+) -> (TestIssuer, TestClient) {
+    app_with_live(pool, None, None, FakeLiveProvider::all(), None, Some(labs))
 }
 
 fn app_with_live(
@@ -164,6 +208,7 @@ fn app_with_live(
     refunds: Option<Arc<dyn RefundGateway>>,
     providers: LiveProviders,
     youtube: Option<YoutubeAccount>,
+    labs: Option<Arc<dyn ::labs::app::LabsAdmin>>,
 ) -> (TestIssuer, TestClient) {
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
@@ -186,6 +231,7 @@ fn app_with_live(
         community: Arc::new(community::PgCommunity::new(pool.clone())),
         classroom: Arc::new(classroom::PgClassroom::new(pool.clone())),
         live: Arc::new(live::PgLive::new(pool.clone(), providers)),
+        labs: labs.unwrap_or_else(|| Arc::new(NoLabs)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
     let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings).with_youtube(youtube);
@@ -224,6 +270,7 @@ pub async fn setup_with_youtube(youtube: impl FnOnce(&PgPool) -> Option<YoutubeA
         Some(refunds.clone()),
         providers,
         youtube(&db.pool),
+        None,
     );
     let admin = Uuid::now_v7();
     Ctx {

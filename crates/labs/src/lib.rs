@@ -17,7 +17,10 @@ pub mod terminal;
 
 mod adapters;
 
+/// Sessions and limits in the database, shared by core-api and lab-orchestrator (W1).
+pub use adapters::db as store;
 pub use adapters::http::{LabCard, LabsState, MySessionsQuery, PlaygroundCard, router};
+pub use adapters::http::{LabsPorts, LabsRedis};
 
 /// The terminal socket's control messages. The socket is terminal-gateway's, not core-api's, so no
 /// route carries them; they are added to the API document for the browser's types.

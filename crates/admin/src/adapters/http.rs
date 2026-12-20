@@ -77,6 +77,8 @@ pub struct AdminPorts {
     pub classroom: Arc<dyn ClassroomQueries>,
     /// Live lessons.
     pub live: Arc<dyn LiveAdmin>,
+    /// Lab sessions, pools and limits (step 13, W1).
+    pub labs: Arc<dyn ::labs::app::LabsAdmin>,
 }
 
 impl std::fmt::Debug for AdminPorts {

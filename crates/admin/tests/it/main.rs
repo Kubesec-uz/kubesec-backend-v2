@@ -9,6 +9,7 @@ mod common;
 mod courses;
 mod exams;
 mod exports;
+mod labs;
 mod live_lessons;
 mod live_youtube;
 mod moderation;

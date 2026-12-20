@@ -1474,3 +1474,56 @@ dependencies between workers running in parallel, and one change of owners.
 
 — Why: three workers start at once; without these, each would wait for another or write its own
 copy. — Reverse: each is one module or one row of `docs/step13-contract.md`.
+
+### D-130
+DECISION (2026-12-20, step 13 W1) — core-api never decides capacity: `POST /labs/sessions` (and
+an administrator's test run) inserts the session as `queued` under the limits of D-121 and wakes
+lab-orchestrator, which owns the pools and moves it on within one claim (it is woken at once and
+also polls). The 201 body is therefore `queued` with `queuePosition`. Limits, in the start
+transaction under `pg_advisory_xact_lock(<"labs">, hashtext(user))`:
+- **Queue full (503):** queued sessions ≥ `max_queue` + the free places of the kind's healthy pools
+  (`labs.pools.capacity` − the kind's live sessions that are past the queue). A session that would
+  leave the queue at once does not count against the queue; with no pool known, only `max_queue`
+  sessions may wait.
+- **Queue position:** 1-based among the queued sessions *of the same kind*, by `(queued_at, id)`.
+- **Daily minutes (429):** `labs.usage` of today (UTC) plus today's part of the user's running
+  sessions. On the end of a session its time from `ready` to the end is added, split by UTC day.
+  Test runs are not counted (D-121: they skip the daily minutes).
+- **Extend:** `expiresAt + extend_minutes`, cut to now + the minutes left today; 429 when that cut
+  leaves nothing to add. A passed session answers 409 (D-127) and shows `extendsLeft: 0`.
+
+— Why: only the orchestrator knows whether a pool really has room (D-119: core-api holds no
+lab-cluster credentials); a capacity guess in core-api would need a way back from `provisioning`
+to `queued`, which the state machine does not have. Counting the pools' free places keeps a
+`max_queue` of 0 from refusing every start. Positions per kind, because a `linux` session does not
+wait for a `k8s` place.
+— Reverse: `labs::store::PgLabs::start` is the one place; returning `provisioning` would need the
+orchestrator to accept `provisioning` rows without an environment.
+
+### D-131
+DECISION (2026-12-20, step 13 W1) — How sessions end, stream and are administered.
+- **Ending is one function** (`labs::store::end`), used by core-api (stop, kill switch, admin stop)
+  and lab-orchestrator (expiry, errors): it sets the state, reason and `ended_at`, and adds the
+  usage. The orchestrator then removes the environment and stamps `destroyed_at` (spare migration
+  `0004_orchestrator.sql`, which also stores `expiring_sent`, the last 10/5/1-minute notice, so a
+  restart neither repeats nor loses one).
+- **Event stream:** one `PSUBSCRIBE <prefix>:labs:session:*` per core-api instance, started with
+  the first stream, fanned out through a broadcast channel (1024); each stream keeps its session's
+  nudges, reads the session (and the named check run) and sends the whole `LabEvent`. A stream
+  that falls behind sends one `state` event with the session as it is now. When the session read
+  has ended, the event's kind is `ended` whatever the nudge said, and the stream closes after it.
+- **Admin:** `LabsAdmin` is implemented on `LabsState` (the same storage and notifier as the
+  learner routes). Its changes commit in the labs module's own transaction, so the admin routes
+  write a `pending` audit entry first and settle it `done` or `failed` (as for live lessons). Action
+  names follow `docs/step13-contract.md`: `lab.template_test_run`, `lab.session_stop`,
+  `lab.settings`. Refusals travel as `ApiError` inside the `anyhow::Error` and keep their status
+  (404, 409, 422, 503). User names in the session lists come from the accounts module in the admin
+  route. The overview's template figures (median minutes, pass rate over 30 days) are computed in
+  the labs module; `courseCode` stays `null` because the catalog has no query from a template id
+  to its lessons (contract request).
+
+— Why: a session ended by two services must count its minutes the same way; storing the cleanup
+and the last notice in the row makes the orchestrator restartable without memory. One pattern
+subscription per instance instead of one per browser keeps Redis connections flat.
+— Reverse: drop `0004_orchestrator.sql`'s columns and keep the cleanup state in memory (lost on
+restart); subscribe per stream to `RedisKeys::session(id)` instead of the pattern.
