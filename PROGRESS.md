@@ -394,9 +394,26 @@ Blocked on this host without sudo (isolation not weakened; the report lists the 
   and virt-handler cannot chmod `/dev/kvm` in a rootless node (D-147). Linux labs run on the fake
   driver locally.
 
-Next: deploy (merge the three worker branches; compose services `lab-orchestrator`,
-`lab-checker`, `terminal-gateway`; Caddy host for the terminal), frontend merge (W4), full checks,
-real-stack run, `main`, cleanup, report.
+Since the merges (lead, decisions D-129, D-160–D-163):
+
+- deploy `wip/step-13`: W3 `850b0f0`, W1 `02b0c84`, W2 `18cbdac` merged (no conflicts); `7d2e60b`
+  adds the three lab services to compose (fake driver, D-129), the proxy's terminal host (socket
+  path only, D-160) and a kubeconfig per lab service from `make lab-cluster` (checked: each
+  identity's rights; the orchestrator's admission policy refuses writes outside labelled `lab-*`).
+- frontend `wip/step-13`: W4 merged (`5a15246`, tree identical to W4's branch); lint, typecheck,
+  prettier; unit 232 passed, 1 skipped; fixture browser suite 459 passed, 1 flaky (below).
+- backend: `make test-labs` (`009b68a`, D-161) with a second right way per k8s seed lab; a test of
+  the learner's network position on the real cluster (`68bb88b`, D-162); seed lessons `lab-02`,
+  `lab-03` for the k8s seed labs (`466c74d`).
+- `make -k test-labs` here: k8s seed labs 2+2 passed, linux lab on systemd 1 passed, vcluster
+  control plane and network tests passed; the gVisor shell test fails as designed (LAB-RUNTIME).
+
+Flaky, not changed: fixture test `labs.spec.ts:196` (terminal reconnect, the 4409 text) failed
+once in the full suite and passed on retry; 40 of 40 alone. Cause not found; a fix would be a
+guess. Under 16 workers, `labs.spec.ts:247` once ran axe before the page title arrived.
+
+Next: images for the real stack (one at a time), the real-stack run on 8100/8101, `main` in each
+repo, cleanup, report.
 
 ## Step 11 in parts (motion)
 
