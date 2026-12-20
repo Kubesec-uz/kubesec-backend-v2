@@ -31,7 +31,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
 | 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
 | 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
-| 13. Labs | three bugs **done** on `main`; Phase 0 contract **done** on `main`; workers running | below |
+| 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 
 ## Step 10 (done)
 
@@ -424,8 +424,20 @@ Flaky, not changed: fixture test `labs.spec.ts:196` (terminal reconnect, the 440
 once in the full suite and passed on retry; 40 of 40 alone. Cause not found; a fix would be a
 guess. Under 16 workers, `labs.spec.ts:247` once ran axe before the page title arrived.
 
-Next: the three lab images again from `0526d10`, check the fix on the stack, `main` in each repo,
-cleanup, report.
+After the rebuilt lab images (lead):
+
+- On the stack, the expired linux session's environment was removed by the orchestrator 4 ms
+  after expiry, with no reaper line; the whole stack suite passed again (14).
+- `7cad75e` (D-164): the renamed pool's old row `fake-pool` stayed in `labs.pools`, healthy with
+  capacity 10, and counted for the queue limit, the admin overview and the metrics. Each round now
+  forgets the pools no driver reports (except a kind whose driver did not answer). The new test
+  fails without it; workspace 458 passed, 16 ignored; lint clean. On the stack: `removed=1`.
+- deploy `517f977`: `make lab-cluster-down` now removes all three service kubeconfigs.
+- `make test-labs-linux` passed (5.0 s) once the lab cluster was down (121 of 128 inotify
+  instances were in use while it ran, 69 after).
+
+Done: `main` fast-forwarded in all three repos, `wip/13-*` deleted (`wip/step-13` kept); cleanup
+in the report, section 12 (`target/` removed, my Podman storage 82 GB → 4.7 GB).
 
 ## Step 11 in parts (motion)
 
