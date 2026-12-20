@@ -2926,3 +2926,93 @@ there is the shell's only writable directory (`drwxrwsrwx root 1000`, fsGroup 10
 — Why: lab-02 provisions on the real driver; a template that could not write its files fails at
 import, with the line, instead of at a learner's first start.
 — Reverse: the home back to `/home/learner`, and `write_file` paths rewritten per kind.
+
+### D-178
+DECISION (2026-12-21, step 14) — On a lab cluster with Calico, learners' NetworkPolicies are
+enforced, behind a Calico tier that holds the session boundary. The local kind cluster keeps the
+behaviour of before, where learners' policies stay inside the virtual cluster. The virtual
+cluster's DNS is `k8s-app: kube-dns` on port 53, as on any cluster. The owner allowed fixing this
+(step 14 follow-up: "fix every gap you find"). Every measurement below is from the k3s lab host.
+
+**The gap.** On the vcluster driver, a learner's NetworkPolicy changed nothing, so
+`netpol-default-deny` (lab-03) could not be passed on a real lab cluster. vcluster syncs policies
+only with `sync.toHost.networkPolicies.enabled`, which defaults to false ("By default, this is
+disabled": https://www.vcluster.com/docs/vcluster/configure/sync/to-host/networking/network-policies).
+With sync on, enforcement still did not change: in a scratch namespace built like a session,
+default-deny and allow-dns both gave `web:open dns:ok`. NetworkPolicies are allow lists that add up,
+and the chart's own `vc-work-vcluster` allows all traffic between synced pods. vcluster also warns
+that synced policies keep a tenant's `ipBlock` peers and rules with no peers unchanged: "enable this
+only where the platform boundary uses a control tenants can't override, such as an
+AdminNetworkPolicy or a CNI-specific tiered policy" (same page).
+
+**What changed.**
+1. A Calico tier, `kubesec-labs` (kubesec-deploy `lab-cluster/manifests/tenant-tier.yaml`, order
+   2000, `defaultAction: Deny`), comes after `calico-system` (100) and `kube-admin` (1000) and
+   before `default` (1000000). `make lab-cluster` applies it
+   (https://docs.tigera.io/calico/latest/reference/resources/tier).
+2. On such a cluster, the driver applies `kubesec-labs.tenant-boundary` in every session namespace
+   before the chart (`objects::tenant_boundary`). It is a Calico NetworkPolicy in that tier for every
+   pod vcluster syncs (`has(vcluster.loft.sh/managed-by)`). Its only action is `Pass`, for what the
+   chart's `vc-work-vcluster` allows elsewhere: the namespace's synced pods, the control plane in
+   (any port) and out (8443, 1053), and the registry mirror (5000). Anything else meets the tier's
+   Deny before Calico reads a policy of the learner's. Tiers that select an endpoint run in order,
+   and "if no policies within a tier apply to endpoints, the tier is skipped"
+   (https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy), so the
+   platform's own pods are not affected. The control plane is matched with
+   `!has(vcluster.loft.sh/managed-by)`, so a learner's pod cannot pass for it. Separately, vcluster
+   rewrites a synced pod's `release` label (`release: vcluster` on a learner's pod arrived as
+   `vcluster.loft.sh/label-vcluster-x-…`; measured).
+3. That cluster gets `chart-tenant-policies.json` (`render.sh`): the same chart with
+   `sync.toHost.networkPolicies.enabled: true`, and without `vc-work-vcluster`. vcluster's syncer Role
+   then holds NetworkPolicy rights in the namespace, which the orchestrator's
+   `kubesec-lab-environment` role now holds too.
+4. `kubesec-default-deny` selects only pods without `vcluster.loft.sh/managed-by`, the platform's
+   own. Selecting synced pods too would deny their traffic in the default tier, whatever the
+   learner's policies allow. On kind nothing changes: `vc-work-vcluster` already selects every
+   synced pod.
+5. The driver reads the tier once (`tiers.projectcalico.org/kubesec-labs`). A 404 means no tier or no
+   Calico v3 API, so learners' policies stay inert, as before. A 403 (an orchestrator role older
+   than this decision) counts the same and is logged.
+6. vcluster 0.38.1 ships its CoreDNS as `k8s-app: vcluster-kube-dns`, listening on 1053 behind a
+   port-53 Service. With sync on, the usual allow-DNS policy (to `k8s-app: kube-dns`, port 53, as
+   lab-03's hint says) is translated to that label and that port, which match nothing on the host,
+   since a policy's port is the pod's port after the Service. So DNS stayed blocked whatever the
+   learner wrote. `values.yaml` now replaces vcluster's CoreDNS objects through
+   `controlPlane.coredns.overwriteManifests`. They are vcluster's own objects, read from a running
+   virtual cluster, with three changes: the label `k8s-app: kube-dns`, port 53 (the container
+   already has `NET_BIND_SERVICE`), and no `forward`. Labs are offline, so a name outside the
+   cluster fails at once instead of after a timeout. Both chart variants carry it.
+7. RBAC (kubesec-deploy `lab-cluster/rbac/orchestrator.yaml`): `get` on that one tier, cluster-wide.
+   In session namespaces: `projectcalico.org` networkpolicies, plus `tier.networkpolicies` named
+   `kubesec-labs.*`, which Calico's admission webhook checks when `projectcalico.org` is served by
+   CRDs, as on the lab host (https://docs.tigera.io/calico/latest/network-policy/policy-tiers/rbac-tiered-policies).
+   The orchestrator still writes only in `lab-*` namespaces (its ValidatingAdmissionPolicy).
+
+**Measured** (scratch namespace built like a session from `chart-tenant-policies.json`, probes from a
+learner's pod in virtual namespace `team-a`):
+
+| learner's policies | web | virtual API | DNS | host DNS | host API | kubelet | internet 443 | other session | toolbox | registry |
+|---|---|---|---|---|---|---|---|---|---|---|
+| none | open | open | ok | fails | filtered | filtered | filtered | filtered | filtered | open |
+| default-deny | closed | filtered | fails | fails | filtered | filtered | filtered | filtered | filtered | filtered |
+| default-deny + allow-dns (kube-dns, 53) | closed | filtered | ok | fails | filtered | filtered | filtered | filtered | filtered | filtered |
+| default-deny + allow egress on port 53 only | closed | filtered | ok | fails | filtered | filtered | filtered | filtered | filtered | filtered |
+| allow everything, ingress and egress, `0.0.0.0/0` | open | open | ok | fails | filtered | filtered | filtered | filtered | filtered | open |
+
+Without learner policies, the table matches the layout before this change, measured the same way.
+"Filtered" means the probe timed out (Calico drops the traffic), not that the connection was
+refused. A lookup of `example.com` fails at once. `make lab-cluster-verify` has a new line, `tenants`,
+and it passes. It checks the tier (exists, before default, Deny), then puts pods labelled as synced
+under the boundary. With the learner's allow-all, the learner reaches its own pod and the registry,
+but not a synced pod in another namespace, a platform pod, the kubelet, or the API server. With the
+learner's default-deny, it no longer reaches its own pod either.
+
+— Why: lab-03, and the NetworkPolicy labs of the Kubernetes security track, are about learners'
+policies taking effect. Before, isolation came from an allow list that learners could not change.
+Now it comes from a tier they cannot write to. No learner policy can open anything beyond the tier,
+and the tier passes no more than the chart's policy allowed. The probes give the same reach outside
+the session as before. Inside it, the learner's own policies now take effect.
+— Reverse: delete the tier (`kubectl delete tier.projectcalico.org kubesec-labs`). Sessions created
+after an orchestrator restart get `chart.json`, with learners' policies inert again. Keep the
+CoreDNS objects: they behave the same without sync. Re-read vcluster's CoreDNS objects when
+vcluster's version changes (`render.sh`).

@@ -25,7 +25,9 @@ use async_trait::async_trait;
 use k8s_openapi::api::apps::v1::Deployment;
 use k8s_openapi::api::core::v1::{Namespace, Pod};
 use k8s_openapi::api::node::v1::RuntimeClass;
-use kube::api::{Api, DeleteParams, ListParams, Patch, PatchParams};
+use kube::api::{
+    Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, Patch, PatchParams,
+};
 use serde_json::{Value, json};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
@@ -123,6 +125,7 @@ pub struct VclusterDriver {
     config: VclusterConfig,
     client: OnceCell<kube::Client>,
     username: OnceCell<String>,
+    tenant_policies: OnceCell<bool>,
     runtime_broken: Mutex<Option<Instant>>,
 }
 
@@ -158,8 +161,50 @@ impl VclusterDriver {
             config,
             client: OnceCell::new(),
             username: OnceCell::new(),
+            tenant_policies: OnceCell::new(),
             runtime_broken: Mutex::new(None),
         }
+    }
+
+    /// Whether the cluster has Calico's [`objects::TENANT_TIER`] tier, read once (D-178). With it,
+    /// each environment gets [`objects::tenant_boundary`] and the learner's NetworkPolicies are
+    /// synced and enforced; without it (kind, or no Calico v3 API: the read is a 404), they stay
+    /// inside the virtual cluster, as before. A refused read (403: kubesec-deploy
+    /// `lab-cluster/rbac/orchestrator.yaml` older than D-178) counts as no tier, which is the
+    /// stricter of the two.
+    async fn tenant_policies(&self) -> Result<bool, DriverError> {
+        let client = self.client().await?;
+        self.tenant_policies
+            .get_or_try_init(|| async {
+                let gvk = GroupVersionKind::gvk("projectcalico.org", "v3", "Tier");
+                let resource = ApiResource::from_gvk_with_plural(&gvk, "tiers");
+                let tiers: Api<DynamicObject> = Api::all_with(client, &resource);
+                let found = match tiers.get_opt(objects::TENANT_TIER).await {
+                    Ok(tier) => tier.is_some(),
+                    Err(e) if is_not_found(&e) => false,
+                    Err(kube::Error::Api(status)) if status.code == 403 => {
+                        tracing::warn!(
+                            tier = objects::TENANT_TIER,
+                            "may not read the Calico tier; learners' NetworkPolicies stay inert"
+                        );
+                        false
+                    }
+                    Err(e) => return Err(other(e)),
+                };
+                tracing::info!(
+                    tier = objects::TENANT_TIER,
+                    found,
+                    "learners' NetworkPolicies are {}",
+                    if found {
+                        "enforced behind the tier"
+                    } else {
+                        "inert"
+                    }
+                );
+                Ok(found)
+            })
+            .await
+            .copied()
     }
 
     async fn client(&self) -> Result<kube::Client, DriverError> {
@@ -298,7 +343,9 @@ impl EnvironmentDriver for VclusterDriver {
                 ),
             )
         })?;
-        let chart = objects::chart(&name).map_err(|e| failed(LabErrorCode::LabProvision, e))?;
+        let tenant_policies = self.tenant_policies().await?;
+        let chart = objects::chart(&name, tenant_policies)
+            .map_err(|e| failed(LabErrorCode::LabProvision, e))?;
         self.apply(&objects::namespace(
             id,
             &request.template_id,
@@ -315,6 +362,8 @@ impl EnvironmentDriver for VclusterDriver {
                 objects::default_deny(&name),
                 objects::toolbox_policy(&name),
             ])
+            // The boundary before the chart, so that no synced pod ever runs without it.
+            .chain(tenant_policies.then(|| objects::tenant_boundary(&name)))
             .chain(chart)
             .chain([objects::toolbox(&name, &self.config.toolbox_image)])
         {
@@ -539,10 +588,20 @@ mod tests {
 
     #[test]
     fn every_object_kind_maps_to_its_resource() {
-        for object in objects::chart("lab-x").unwrap() {
-            let (resource, namespaced) = resource_of(&object).unwrap();
+        let charts = [false, true].map(|tenant| objects::chart("lab-x", tenant).unwrap());
+        for object in charts.iter().flatten() {
+            let (resource, namespaced) = resource_of(object).unwrap();
             assert!(namespaced, "{}", resource.kind);
         }
+        let (boundary, namespaced) = resource_of(&objects::tenant_boundary("lab-x")).unwrap();
+        assert_eq!(
+            (
+                boundary.group.as_str(),
+                boundary.plural.as_str(),
+                namespaced
+            ),
+            ("projectcalico.org", "networkpolicies", true)
+        );
         let (namespace, namespaced) =
             resource_of(&objects::namespace(Uuid::nil(), "t", 1)).unwrap();
         assert_eq!(

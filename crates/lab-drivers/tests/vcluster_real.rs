@@ -330,28 +330,27 @@ async fn a_learners_pod_reaches_its_own_cluster_and_nothing_else() {
     let b = up(&driver).await;
     let (ns_a, ns_b) = (namespace(&a), namespace(&b));
 
-    // The learner workloads' policy, onto the probe's label.
-    let mut policy: serde_json::Value = serde_json::from_str(&admin(
-        &[
+    // A learner's pod, made inside the virtual cluster as the learner would make it, under the
+    // learner's worst NetworkPolicy: everything in and out, every address. On a cluster with
+    // Calico's kubesec-labs tier the policy is synced and enforced behind the session's boundary
+    // (D-178); elsewhere it stays inside the virtual cluster. Either way the boundary decides.
+    let in_vcluster = |args: &[&str], stdin: Option<&str>| {
+        let mut full = vec![
             "-n",
-            &ns_a,
-            "get",
-            "networkpolicy",
-            "vc-work-vcluster",
-            "-o",
-            "json",
-        ],
-        None,
-    ))
-    .unwrap();
-    policy["metadata"] = serde_json::json!({"name": "test-learner-probe", "namespace": ns_a});
-    policy["spec"]["podSelector"] =
-        serde_json::json!({"matchLabels": {"kubesec.test/probe": "learner"}});
-    admin(&["apply", "-f", "-"], Some(&policy.to_string()));
+            ns_a.as_str(),
+            "exec",
+            "-i",
+            "toolbox",
+            "--",
+            "kubectl",
+        ];
+        full.extend_from_slice(args);
+        admin(&full, stdin)
+    };
     let pod = serde_json::json!({
         "apiVersion": "v1",
         "kind": "Pod",
-        "metadata": {"name": "test-learner-probe", "namespace": ns_a, "labels": {"kubesec.test/probe": "learner"}},
+        "metadata": {"name": "probe", "namespace": "default", "labels": {"kubesec.test/probe": "learner"}},
         "spec": {
             "automountServiceAccountToken": false,
             "terminationGracePeriodSeconds": 0,
@@ -364,18 +363,30 @@ async fn a_learners_pod_reaches_its_own_cluster_and_nothing_else() {
             }],
         },
     });
-    admin(&["apply", "-f", "-"], Some(&pod.to_string()));
-    admin(
+    let allow_all = serde_json::json!({
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "allow-everything", "namespace": "default"},
+        "spec": {
+            "podSelector": {},
+            "policyTypes": ["Ingress", "Egress"],
+            "ingress": [{}],
+            "egress": [{}, {"to": [{"ipBlock": {"cidr": "0.0.0.0/0"}}]}],
+        },
+    });
+    in_vcluster(&["apply", "-f", "-"], Some(&allow_all.to_string()));
+    in_vcluster(&["apply", "-f", "-"], Some(&pod.to_string()));
+    in_vcluster(
         &[
-            "-n",
-            &ns_a,
             "wait",
-            "pod/test-learner-probe",
+            "pod/probe",
             "--for=condition=Ready",
-            "--timeout=120s",
+            "--timeout=180s",
         ],
         None,
     );
+    // vcluster names the synced pod <name>-x-<namespace>-x-<release>.
+    let probe = "probe-x-default-x-vcluster";
 
     let node_ip = admin(
         &[
@@ -416,19 +427,7 @@ async fn a_learners_pod_reaches_its_own_cluster_and_nothing_else() {
         let out = std::process::Command::new("kubectl")
             .env("KUBECONFIG", admin_kubeconfig())
             .args([
-                "-n",
-                &ns_a,
-                "exec",
-                "test-learner-probe",
-                "--",
-                "timeout",
-                "6",
-                "nc",
-                "-z",
-                "-w",
-                "4",
-                host,
-                port,
+                "-n", &ns_a, "exec", probe, "--", "timeout", "6", "nc", "-z", "-w", "4", host, port,
             ])
             .output()
             .unwrap();
@@ -476,6 +475,38 @@ async fn a_learners_pod_reaches_its_own_cluster_and_nothing_else() {
         if got != expected {
             wrong.push(what);
         }
+    }
+    // Behind the tier the learner's own policies take effect: their default-deny closes even the
+    // way to their own API. Without the tier (kind) they stay inside the virtual cluster.
+    let tiered = std::process::Command::new("kubectl")
+        .env("KUBECONFIG", admin_kubeconfig())
+        .args([
+            "-n",
+            &ns_a,
+            "get",
+            "networkpolicies.projectcalico.org",
+            "-o",
+            "name",
+        ])
+        .output()
+        .is_ok_and(|out| String::from_utf8_lossy(&out.stdout).contains("tenant-boundary"));
+    let deny = serde_json::json!({
+        "apiVersion": "networking.k8s.io/v1",
+        "kind": "NetworkPolicy",
+        "metadata": {"name": "default-deny", "namespace": "default"},
+        "spec": {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]},
+    });
+    in_vcluster(&["delete", "networkpolicy", "allow-everything"], None);
+    in_vcluster(&["apply", "-f", "-"], Some(&deny.to_string()));
+    tokio::time::sleep(Duration::from_secs(6)).await;
+    let own = open(own_api.as_str(), "8443");
+    println!(
+        "the learner's default-deny ({}): its own API {}",
+        if tiered { "behind the tier" } else { "no tier" },
+        if own { "open" } else { "closed" }
+    );
+    if own == tiered {
+        wrong.push("the learner's default-deny");
     }
 
     // The credentials: the toolbox's kubeconfig (secret vc-vcluster) and the services' tokens

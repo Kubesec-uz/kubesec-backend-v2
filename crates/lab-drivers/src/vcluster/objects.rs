@@ -7,9 +7,14 @@
 //! - RoleBindings for the three services' ClusterRoles (`lab-cluster/rbac/*.yaml`), so that none
 //!   of them holds rights outside live session namespaces;
 //! - a ResourceQuota and a LimitRange from the template's resources;
-//! - a default-deny NetworkPolicy, and one that lets the toolbox reach only the virtual cluster's
-//!   API and DNS (the chart's own policies cover the control plane and the learner's pods);
-//! - the vcluster chart, rendered once (`render.sh`, `chart.json`);
+//! - a default-deny NetworkPolicy for the platform's pods, and one that lets the toolbox reach only
+//!   the virtual cluster's API and DNS (the chart's own policies cover the control plane);
+//! - the boundary of the learner's pods (D-178). On a cluster with Calico's [`TENANT_TIER`] tier,
+//!   that is [`tenant_boundary`], a Calico policy in the tier, and the learner's own NetworkPolicies
+//!   are synced to the host and enforced behind it (`chart-tenant-policies.json`). Elsewhere (kind)
+//!   it is the chart's `vc-work-vcluster` policy, and the learner's NetworkPolicies stay inside the
+//!   virtual cluster (`chart.json`);
+//! - the vcluster chart, rendered once (`render.sh`);
 //! - the toolbox pod: the checker's and setup's vantage point, holding the virtual cluster's admin
 //!   kubeconfig, under Pod Security `restricted`.
 //!
@@ -50,7 +55,22 @@ const PLATFORM_PODS: u64 = 3;
 
 /// The rendered chart (`render.sh`); its namespace is this placeholder.
 const CHART: &str = include_str!("chart.json");
+/// The same with the learner's NetworkPolicies synced to the host and without the chart's policy
+/// for the learner's pods, for a cluster with [`TENANT_TIER`] (D-178).
+const CHART_TENANT_POLICIES: &str = include_str!("chart-tenant-policies.json");
 const CHART_NAMESPACE: &str = "kubesec-lab-ns-template";
+
+/// The Calico tier holding [`tenant_boundary`] (kubesec-deploy `lab-cluster/manifests/tenant-tier.yaml`,
+/// order 2000, default action Deny). Where it exists, the learner's NetworkPolicies are synced
+/// and enforced (D-178).
+pub const TENANT_TIER: &str = "kubesec-labs";
+/// The label vcluster puts on every pod it syncs to the host: the learner's pods, and the virtual
+/// cluster's CoreDNS. The platform's own pods (control plane, toolbox) do not have it.
+pub const SYNCED_LABEL: &str = "vcluster.loft.sh/managed-by";
+/// The virtual cluster's control plane, in Calico's selector syntax: never a synced pod, whatever
+/// labels the learner gives one (vcluster rewrites `release` on synced pods; measured, D-178).
+const CONTROL_PLANE: &str =
+    "app == 'vcluster' && release == 'vcluster' && !has(vcluster.loft.sh/managed-by)";
 
 /// The ClusterRoles bound in each environment namespace: (RoleBinding name, ClusterRole,
 /// ServiceAccount in `kubesec-lab-system`). The orchestrator's own binding is made for the user it
@@ -202,14 +222,73 @@ pub fn limit_range(namespace: &str) -> Value {
     })
 }
 
-/// A default-deny policy for every pod of the namespace; the chart's policies and
-/// [`toolbox_policy`] open only what each needs.
+/// A default-deny policy for every pod of the namespace that vcluster did not sync: the platform's
+/// own, which the chart's policies and [`toolbox_policy`] open only as far as each needs. Synced
+/// pods are left to their boundary ([`tenant_boundary`], or the chart's `vc-work-vcluster`) and,
+/// behind the tier, to the learner's own policies: selecting them here would deny all their
+/// traffic in the tier where the learner's policies are, whatever those say (D-178).
 pub fn default_deny(namespace: &str) -> Value {
     json!({
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
         "metadata": {"name": "kubesec-default-deny", "namespace": namespace},
-        "spec": {"podSelector": {}, "policyTypes": ["Ingress", "Egress"]},
+        "spec": {
+            "podSelector": {"matchExpressions": [{"key": SYNCED_LABEL, "operator": "DoesNotExist"}]},
+            "policyTypes": ["Ingress", "Egress"],
+        },
+    })
+}
+
+/// The boundary of the learner's pods on a cluster with [`TENANT_TIER`] (D-178): a Calico policy
+/// in that tier for every synced pod of the namespace. It passes on to the learner's own policies
+/// (Calico's next tier) only traffic between the namespace's synced pods, from the control plane,
+/// to the control plane's API and DNS ports, and to the registry mirror, which is what the chart's
+/// `vc-work-vcluster` allows elsewhere. Everything else ends in the tier's Deny before any policy
+/// of the learner's is read, so an allow-all or an `ipBlock` of theirs opens nothing more. A
+/// namespaced policy's selectors match only its own namespace, so other sessions are out of reach
+/// (https://docs.tigera.io/calico/latest/reference/resources/networkpolicy). Pods the tier selects
+/// nothing for (the platform's) skip it: "if no policies within a tier apply to endpoints, the tier
+/// is skipped" (https://docs.tigera.io/calico/latest/network-policy/policy-tiers/tiered-policy).
+pub fn tenant_boundary(namespace: &str) -> Value {
+    let control_plane = |protocol: &str, ports: &[u16]| {
+        json!({
+            "action": "Pass",
+            "protocol": protocol,
+            "destination": {"selector": CONTROL_PLANE, "ports": ports},
+        })
+    };
+    let synced = format!("has({SYNCED_LABEL})");
+    json!({
+        "apiVersion": "projectcalico.org/v3",
+        "kind": "NetworkPolicy",
+        "metadata": {
+            "name": format!("{TENANT_TIER}.tenant-boundary"),
+            "namespace": namespace,
+        },
+        "spec": {
+            "tier": TENANT_TIER,
+            "order": 100,
+            "selector": synced,
+            "types": ["Ingress", "Egress"],
+            "ingress": [
+                {"action": "Pass", "source": {"selector": synced}},
+                {"action": "Pass", "source": {"selector": CONTROL_PLANE}},
+            ],
+            "egress": [
+                {"action": "Pass", "destination": {"selector": synced}},
+                control_plane("TCP", &[8443, 1053]),
+                control_plane("UDP", &[1053]),
+                {
+                    "action": "Pass",
+                    "protocol": "TCP",
+                    "destination": {
+                        "namespaceSelector": "kubernetes.io/metadata.name == 'kubesec-lab-registry'",
+                        "selector": "app.kubernetes.io/name == 'lab-registry'",
+                        "ports": [5000],
+                    },
+                },
+            ],
+        },
     })
 }
 
@@ -240,9 +319,14 @@ pub fn toolbox_policy(namespace: &str) -> Value {
     })
 }
 
-/// The chart's objects for the namespace.
-pub fn chart(namespace: &str) -> serde_json::Result<Vec<Value>> {
-    serde_json::from_str(&CHART.replace(CHART_NAMESPACE, namespace))
+/// The chart's objects for the namespace; `tenant_policies` on a cluster with [`TENANT_TIER`].
+pub fn chart(namespace: &str, tenant_policies: bool) -> serde_json::Result<Vec<Value>> {
+    let chart = if tenant_policies {
+        CHART_TENANT_POLICIES
+    } else {
+        CHART
+    };
+    serde_json::from_str(&chart.replace(CHART_NAMESPACE, namespace))
 }
 
 /// The toolbox pod (Pod Security `restricted`, no service-account token, the virtual cluster's
@@ -449,9 +533,12 @@ mod tests {
     }
 
     #[test]
-    fn every_pod_is_denied_by_default_and_the_toolbox_reaches_only_the_api_and_dns() {
+    fn every_platform_pod_is_denied_by_default_and_the_toolbox_reaches_only_the_api_and_dns() {
         let deny = default_deny("lab-x");
-        assert_eq!(deny["spec"]["podSelector"], json!({}));
+        assert_eq!(
+            deny["spec"]["podSelector"],
+            json!({"matchExpressions": [{"key": SYNCED_LABEL, "operator": "DoesNotExist"}]})
+        );
         assert_eq!(deny["spec"]["policyTypes"], json!(["Ingress", "Egress"]));
         assert!(deny["spec"].get("egress").is_none() && deny["spec"].get("ingress").is_none());
         let toolbox = toolbox_policy("lab-x");
@@ -466,37 +553,119 @@ mod tests {
         assert_eq!(ports, [8443, 53, 53]);
     }
 
+    fn named<'a>(objects: &'a [Value], kind: &str, name: &str) -> Option<&'a Value> {
+        objects
+            .iter()
+            .find(|o| o["kind"] == kind && o["metadata"]["name"] == name)
+    }
+
+    /// The vcluster configuration (`vcluster.yaml`) the chart stores in its Secret.
+    fn vcluster_config(objects: &[Value]) -> String {
+        use base64::Engine;
+        let secret = named(objects, "Secret", "vc-config-vcluster").unwrap();
+        let encoded = secret["data"]["config.yaml"].as_str().unwrap();
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(encoded)
+            .unwrap();
+        String::from_utf8(bytes).unwrap()
+    }
+
     #[test]
     fn learner_egress_is_only_dns_the_virtual_cluster_and_the_registry_mirror() {
-        let objects = chart("lab-x").unwrap();
-        let work = objects
-            .iter()
-            .find(|o| o["metadata"]["name"] == "vc-work-vcluster")
-            .expect("the chart's workload policy");
+        let objects = chart("lab-x", false).unwrap();
+        let work = named(&objects, "NetworkPolicy", "vc-work-vcluster").expect("vc-work");
         assert_eq!(
-            work["spec"]["podSelector"]["matchLabels"]["vcluster.loft.sh/managed-by"],
+            work["spec"]["podSelector"]["matchLabels"][SYNCED_LABEL],
             RELEASE
         );
         let text = work["spec"]["egress"].to_string();
         assert!(!text.contains("ipBlock"), "no public egress: {text}");
         assert!(text.contains("kubesec-lab-registry") && text.contains("5000"));
+        // The learner's NetworkPolicies stay in the virtual cluster: the syncer may not write any.
+        let role = named(&objects, "Role", "vc-vcluster").unwrap();
+        assert!(!role["rules"].to_string().contains("networkpolicies"));
+    }
+
+    #[test]
+    fn behind_the_tier_learner_pods_pass_only_what_the_chart_allows_elsewhere() {
+        let objects = chart("lab-x", true).unwrap();
+        assert!(named(&objects, "NetworkPolicy", "vc-work-vcluster").is_none());
+        let role = named(&objects, "Role", "vc-vcluster").unwrap();
+        assert!(role["rules"].to_string().contains("networkpolicies"));
+        assert!(vcluster_config(&objects).contains("networkPolicies:\n      enabled: true"));
+        assert!(
+            vcluster_config(&chart("lab-x", false).unwrap())
+                .contains("networkPolicies:\n      enabled: false")
+        );
+
+        let boundary = tenant_boundary("lab-x");
+        assert_eq!(boundary["apiVersion"], "projectcalico.org/v3");
+        assert_eq!(boundary["metadata"]["namespace"], "lab-x");
+        let spec = &boundary["spec"];
+        assert_eq!(spec["tier"], TENANT_TIER);
+        assert_eq!(spec["selector"], format!("has({SYNCED_LABEL})"));
+        assert_eq!(spec["types"], json!(["Ingress", "Egress"]));
+        let rules: Vec<&Value> = ["ingress", "egress"]
+            .iter()
+            .flat_map(|d| spec[*d].as_array().unwrap())
+            .collect();
+        for rule in &rules {
+            // Only Pass: the learner's policies decide within what the tier lets through.
+            assert_eq!(rule["action"], "Pass", "{rule}");
+            let text = rule.to_string();
+            assert!(!text.contains("nets") && !text.contains("Nets"), "{text}");
+            assert!(
+                !text.contains("global()") && !text.contains("all()"),
+                "{text}"
+            );
+        }
+        // Peers outside the namespace: only the registry mirror's port.
+        let other_namespaces: Vec<_> = rules
+            .iter()
+            .filter(|r| r["destination"].get("namespaceSelector").is_some())
+            .collect();
+        assert_eq!(other_namespaces.len(), 1);
+        assert_eq!(other_namespaces[0]["destination"]["ports"], json!([5000]));
+        // The control plane is never a synced pod, whatever labels the learner sets.
+        assert!(CONTROL_PLANE.contains(&format!("!has({SYNCED_LABEL})")));
+    }
+
+    #[test]
+    fn the_virtual_clusters_dns_is_kube_dns_on_port_53() {
+        for tenant_policies in [false, true] {
+            let config = vcluster_config(&chart("lab-x", tenant_policies).unwrap());
+            // controlPlane.coredns.overwriteManifests, up to the next key (sorted by helm).
+            let start = config
+                .find("overwriteManifests: |")
+                .expect("the CoreDNS manifests");
+            let length = config[start..].find("priorityClassName").unwrap();
+            let config = &config[start..start + length];
+            assert!(config.contains("labels: {k8s-app: kube-dns}"));
+            assert!(config.contains("selector: {k8s-app: kube-dns}"));
+            assert!(config.contains(".:53 {"));
+            assert!(config.contains("{name: dns, port: 53, protocol: UDP, targetPort: 53}"));
+            assert!(!config.contains("vcluster-kube-dns"));
+            assert!(!config.contains("forward ."), "labs are offline");
+        }
     }
 
     #[test]
     fn the_chart_lives_in_the_namespace_and_its_pods_are_restricted() {
-        let objects = chart("lab-x").unwrap();
-        assert!(!objects.is_empty());
-        for object in &objects {
-            assert_eq!(
-                object["metadata"]["namespace"], "lab-x",
-                "{}",
-                object["kind"]
-            );
-            assert_ne!(object["kind"], "ClusterRole");
-            assert_ne!(object["kind"], "ClusterRoleBinding");
+        for tenant_policies in [false, true] {
+            let objects = chart("lab-x", tenant_policies).unwrap();
+            assert!(!objects.is_empty());
+            for object in &objects {
+                assert_eq!(
+                    object["metadata"]["namespace"], "lab-x",
+                    "{}",
+                    object["kind"]
+                );
+                assert_ne!(object["kind"], "ClusterRole");
+                assert_ne!(object["kind"], "ClusterRoleBinding");
+            }
+            let deployment = objects.iter().find(|o| o["kind"] == "Deployment").unwrap();
+            assert_restricted(&deployment["spec"]["template"]["spec"]);
         }
-        let deployment = objects.iter().find(|o| o["kind"] == "Deployment").unwrap();
-        assert_restricted(&deployment["spec"]["template"]["spec"]);
         let values = include_str!("values.yaml");
         assert!(values.contains("runtimeClassName: gvisor"));
         assert!(values.contains("publicEgress:\n        enabled: false"));
