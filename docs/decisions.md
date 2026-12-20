@@ -1571,3 +1571,55 @@ bounded in time; the policies of the seed labs are a few lines of Rego v1. Rule 
 name what the author expected, so they are not shown.
 — Reverse: `bins/lab-checker/src/rego.rs` is the only caller; `opa eval` with `--format json`
 can replace `deny()`.
+
+### D-147
+DECISION (2026-12-20, step 13 W2) — The `linux` driver is KubeVirt (D-127). It cannot run on the
+development lab cluster, so linux labs stay on the fake driver here: their sessions are
+`simulated`, and `crates/lab-drivers/src/linux/` is not written yet. KubeVirt v1.10.0 was
+installed on the cluster (kubesec-deploy `lab-cluster/kubevirt/install.sh`, digests pinned), did
+not come up, and was uninstalled in the documented order. Two causes, both measured on this
+machine:
+1. virt-controller and virt-exportproxy exit with "too many open files" (inotify). The host has
+   `fs.inotify.max_user_instances=128`; kind's known-issues page advises 512.
+2. virt-handler's init container cannot `chmod o+rw /dev/kvm` inside the rootless kind node: the
+   device belongs to the host's root, outside the user namespace. Podman documents that a
+   rootless container "cannot have more privileges than the user that launched" it.
+
+install.sh now detects both and skips with exit 0, so `make lab-cluster` does not fail.
+`LAB_KUBEVIRT_FORCE=1` tries anyway.
+
+The design the docs allow, for when the cluster is rootful:
+- Machine: a VMI per session from a containerDisk (`quay.io/containerdisks/fedora`, ephemeral)
+  with cloud-init NoCloud, the masquerade binding, a NetworkPolicy that denies by default, and
+  resources from the template.
+- Commands: setup and the checker's commands run as SSH root sessions through the VMI
+  `portforward` subresource, with a key only the platform holds (`accessCredentials`), because
+  KubeVirt has no exec subresource.
+- Terminal: the `console` subresource.
+- Warm pool: a `VirtualMachinePool` whose VMs are taken out of it by removing their
+  ownerReferences.
+
+VM boot time could not be measured, and no KubeVirt page gives one. The warm pool proposal is
+therefore provisional:
+- `access.warm_pool: 2` for each published linux template, and 0 for drafts.
+- Size it from the measured time to "SSH answers": `ceil(starts per minute at peak × boot
+  minutes)`, at least 1.
+
+The checker's rights on the lab cluster are kubesec-deploy `lab-cluster/rbac/checker.yaml`, bound
+per session namespace:
+- VMIs: `get`, `list`, `watch`; `virtualmachineinstances/portforward`: `get`.
+- Pods: `get`, `list`; `pods/exec`: `get`, `create`.
+- No writes.
+
+Owner commands to enable it:
+- `sudo sysctl -w fs.inotify.max_user_instances=512`, made permanent with a file in
+  `/etc/sysctl.d/`.
+- Then either a rootful lab cluster (kind with rootful Podman, `sudo` needed), or a host where
+  the node runs as real root. After that run `make lab-cluster`, which installs KubeVirt.
+— Why: the owner prefers KubeVirt, and the docs show no blocker in KubeVirt itself; the blockers
+are the rootless development host. Emulation (`useEmulation`) is documented only for hosts
+without hardware virtualization, which this one has, so it was not tried. A systemd container
+instead of a VM would weaken the isolation D-127 chose. The rules forbid sudo here.
+— Reverse: once KubeVirt is Available on a rootful cluster, write the driver in
+`crates/lab-drivers/src/linux/` and its `build` arm, measure boot time, and set `warm_pool` from
+it.

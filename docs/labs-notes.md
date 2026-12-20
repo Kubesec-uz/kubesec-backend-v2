@@ -19,6 +19,86 @@ Format per entry: the fact, then the link and the date it was read.
 
 ## The `linux` driver: KubeVirt, Kata Containers, a hardened systemd container (W2)
 
+The choice is KubeVirt (owner's preference, D-127; D-147). Kata Containers and a hardened systemd
+container were not read further. All pages below were read on 2026-12-20.
+
+Release and install:
+- The latest stable release is v1.10.0 (2026-11-18). It "is built for Kubernetes v1.37 and
+  additionally supported for the previous two versions", so it supports the lab cluster's 1.36.
+  https://github.com/kubevirt/kubevirt/releases/tag/v1.10.0, https://kubevirt.io/user-guide/release_notes/
+- The install steps are: the operator, then the CR, each with `kubectl apply --server-side -f
+  …/releases/download/<v>/kubevirt-{operator,cr}.yaml`, then `kubectl -n kubevirt wait kv kubevirt
+  --for condition=Available`.
+  - The apiserver needs `--allow-privileged=true`, because virt-handler is a privileged DaemonSet.
+  - `spec.configuration.developerConfiguration.useEmulation: true` is "only if hardware
+    virtualization is not available". https://kubevirt.io/user-guide/cluster_admin/installation/
+- The kind quickstart adds nothing for kind nodes: no `/dev/kvm` passthrough, no rootless, no
+  Podman. https://kubevirt.io/quickstart_kind/
+- Uninstall in this order: delete the CR (wait), then the `v1.subresources.kubevirt.io`
+  APIService, the `virt-api-mutator` and `virt-operator-validator` / `virt-api-validator`
+  webhooks, then the operator manifest.
+  https://kubevirt.io/user-guide/cluster_admin/updating_and_deletion/
+- Rootless Podman: a rootless container "cannot have more privileges than the user that launched
+  it". https://docs.podman.io/en/latest/markdown/podman-run.1.html
+- Rootless kind needs cgroup v2 and `Delegate=yes`. https://kind.sigs.k8s.io/docs/user/rootless/
+- kind's "too many open files" known issue: raise `fs.inotify.max_user_instances` to 512 and
+  `max_user_watches` to 524288.
+  https://kind.sigs.k8s.io/docs/user/known-issues/#pod-errors-due-to-too-many-open-files
+
+Measured on this machine, 2026-12-20, with v1.10.0 on the rootless kind cluster `kubesec-lab`
+(Kubernetes v1.36.4, Podman 6.2.1, `/dev/kvm` mode 666 and mounted into the node). KubeVirt does
+not come up, and it was uninstalled again:
+- virt-controller and virt-exportproxy exit with "Failed to create an inotify watcher … too many
+  open files". The host has `fs.inotify.max_user_instances=128`.
+- The virt-handler init container `virt-launcher` fails on `chmod o+rw /dev/kvm` with
+  "Operation not permitted". Inside the node's user namespace the device belongs to an unmapped
+  host root, so even a privileged pod may not change its mode. This needs a rootful node, not a
+  setting.
+
+Machines (from these pages; nothing here ran):
+- containerDisk is ephemeral, which is right for a lab: it is "not a good solution for any
+  workload that requires persistent root disks across VM restarts".
+- Images: `quay.io/containerdisks/fedora:latest` (the docs' examples) and the containerdisks
+  project's centos-stream, fedora, ubuntu, debian, almalinux and others. "Images which don't work
+  out of the box for kubevirt will not be published."
+  - No KubeVirt page says which images have systemd and journald. This must be checked on the
+    image chosen.
+  - https://kubevirt.io/user-guide/storage/disks_and_volumes/, https://github.com/kubevirt/containerdisks
+- cloud-init: use `volumes[].cloudInitNoCloud.userData` (`#cloud-config`) or `secretRef` (Secret key
+  `userdata`). NoCloud is preferred. https://kubevirt.io/user-guide/user_workloads/startup_scripts/
+- Root commands from outside:
+  - The v1.10.0 API has no exec or guest-exec subresource. The guest-agent subresources
+    (`guestosinfo`, `userlist`, `filesystemlist`) are read-only.
+    https://kubevirt.io/api-reference/v1.10.0/operations.html,
+    https://kubevirt.io/user-guide/user_workloads/guest_agent_information/
+  - The documented way is SSH through the `portforward/{port}` subresource (GET, a WebSocket
+    tunnel), with a key put in by `accessCredentials[].sshPublicKey` (`propagationMethod.noCloud`
+    or `qemuGuestAgent`). So the driver's `exec_for_checker` and setup are SSH as root over that
+    tunnel, with a key only the platform holds.
+  - The serial console is `GET …/virtualmachineinstances/{name}/console` (the terminal).
+  - https://kubevirt.io/user-guide/user_workloads/accessing_virtual_machines/
+- Isolation:
+  - VMI labels pass to the virt-launcher pod, and NetworkPolicy alone controls network isolation.
+    By default every VMI in a namespace is reachable.
+    https://kubevirt.io/user-guide/network/networkpolicy/
+  - Use the masquerade binding (NAT behind the pod IP), because without `interfaces` the default
+    is bridge. https://kubevirt.io/user-guide/network/interfaces_and_networks/
+- Resources:
+  - Memory is `domain.memory.guest` or `resources.requests.memory`, plus overhead.
+  - The CPU request is 1/10 per vCPU by default, and there are no limits unless the namespace's
+    ResourceQuota has limits; then KubeVirt sets 1 CPU per vCPU and twice the memory.
+  - https://kubevirt.io/user-guide/compute/resources_requests_and_limits/
+- Pools:
+  - `VirtualMachinePool` keeps a number of VMs ready. The v1.10.0 API has
+    `pool.kubevirt.io/v1beta1`, although the guide still shows v1alpha1.
+  - A VM leaves its pool when its `ownerReferences` are removed, which is how a warm VM is given
+    to a session. https://kubevirt.io/user-guide/user_workloads/pool/
+  - No official page gives a boot or start time.
+- Rights: KubeVirt v1.10.0's `kubevirt.io:edit` grants `get` on `virtualmachineinstances/console`,
+  `vnc` and `portforward`. The checker's own role grants only what it uses
+  (kubesec-deploy `lab-cluster/rbac/checker.yaml`).
+  https://kubevirt.io/user-guide/cluster_admin/authorization/
+
 ## Template parsing: YAML with positions, JSON Schema, regex (W2)
 
 - saphyr 0.4.1 (YAML 1.2): `MarkedYaml::load_from_str(&str) -> Result<Vec<MarkedYaml>, ScanError>`
