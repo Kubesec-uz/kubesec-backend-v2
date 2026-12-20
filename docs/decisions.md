@@ -2364,6 +2364,7 @@ own kubeconfig and keys, as read-only mounts. core-api does not change.
 - **Calico** with pod range 10.244.0.0/16, because Calico's default 192.168.0.0/16 often overlaps a
   home network.
 - **firewalld off**, as Calico requires. The host must not be reachable from the internet.
+  Replaced by D-169: the host keeps a firewall throughout, on a network segment of its own.
 - **SELinux enforcing** on Fedora. KubeVirt needs container-selinux 2.170.0 or newer, and that
   policy already labels `/opt/local-path-provisioner` for containers.
 - **No libvirt** on Ubuntu hosts, because of AppArmor.
@@ -2473,3 +2474,93 @@ to it.
 supporting ones with few points, and make the validator require it.
 — Reverse: drop rules 1 and 2 from `validate.rs` (and the guide), and set `logs-find-crash` back to
 its in-machine `http` check. `from: outside` and `connect_outside` can stay unused.
+
+### D-169
+DECISION (2026-12-20, step 13c follow-up 1) — The lab host is never without a firewall. This replaces
+D-167's "firewalld off". kubesec-deploy `docs/lab-host.md` sets up three layers.
+
+1. **A network segment of its own** (step 0). The router's firewall lets in TCP 22 from the admin
+   network and TCP 6443 from the platform, and nothing else. Going out, it allows DNS, NTP and HTTPS
+   to public addresses (plain HTTP only for mirrors that need it), and never the rest of the LAN.
+   This is the one layer that root on the host cannot change.
+2. **The distribution's firewall while Kubernetes is installed** (step 2): firewalld on Fedora (on
+   by default), or ufw on Ubuntu, turned on with SSH from the admin network.
+   - `kubeadm init` works with it on, because until Calico runs the control plane talks only over
+     loopback, which both accept (firewalld's `nftables.py`, ufw's `before.rules`).
+   - kubeadm's firewalld check is a warning, not an error (`checks.go`, v1.37.4).
+3. **Calico's host endpoint protection** from step 7 on (`lab-cluster/host-firewall.yaml`). Calico's
+   requirements ask for firewalld and other iptables managers to be off, and name HostEndpoint and
+   GlobalNetworkPolicy as the host firewall instead. The file holds three objects:
+   - **A wildcard HostEndpoint, written by hand.** It has `interfaceName: "*"`, the node's
+     InternalIP as `expectedIPs`, and `projectcalico-default-allow` as its profile, as automatic
+     ones have. Automatic host endpoints need calico-kube-controllers, a pod, which cannot run
+     before the network does; this one is enforced from calico-node's first rule. In exchange, the
+     host needs a fixed address.
+   - **The ingress policy `kubesec-lab-host`.** It allows TCP 22 from `ADMIN_NET`, TCP 6443 from
+     `PLATFORM_NET`, destination 127.0.0.0/8, and the host endpoint itself as a source (the API
+     server to the kubelet, Felix to Typha).
+   - **Narrowed failsafe ports.** In FelixConfiguration `default`, `failsafeInboundHostPorts` keeps
+     only 22 from `ADMIN_NET`, 6443 from `PLATFORM_NET`, and UDP 68. The file is applied with
+     server-side apply and the field manager `kubesec-lab-host`. The operator skips fields that
+     another writer owns (operator v1.44.1, `core_controller.go`), and it sets no failsafe
+     variables.
+
+   The order in step 7: Calico's CRDs and operator; then the file; then firewalld or ufw off and
+   `custom-resources.yaml` straight after. Between the last two, until calico-node is ready (55 s
+   measured), layer 1 is the only firewall.
+
+**Enforced.** `host_firewall_problem` in `lab-cluster/lib.sh` names what is missing:
+- a node without a wildcard host endpoint labelled `kubesec.dev/lab-host=true`;
+- no `kubesec-lab-host` policy;
+- a failsafe port other than UDP 68 open to every address. An unset list counts, since it means
+  Felix's defaults.
+
+`remote.sh` refuses a cluster that fails the check. `verify.sh` reports it as the line `hostfw`, for a
+remote cluster only.
+
+**Workloads to the host.** The host endpoint does not cover traffic from local workloads ("except
+local workload interfaces", HostEndpoint reference). Calico's operator also sets
+`FELIX_DEFAULTENDPOINTTOHOSTACTION=ACCEPT` (operator v1.44.1, `pkg/render/node.go`), and an
+environment variable takes precedence over FelixConfiguration. So the lab namespaces' default-deny
+NetworkPolicies are what keep learners off the host. `verify.sh`'s netpol line now checks that a pod
+reaches its node's kubelet (10250) without a policy and not under default-deny.
+
+**Measured on 2026-12-20**, in a throwaway kind cluster (Kubernetes 1.36.4) with Calico v3.33.1
+installed in step 7's order. Two containers on its network stood in for the admin machine and the
+platform. "Reached" means connected or refused; "dropped" means no answer within 3 s.
+
+| From | 22 | 6443 | 10250 | 2379 | 2380 | 179 | 5473 |
+|---|---|---|---|---|---|---|---|
+| either, before the firewall | reached | reached | reached | reached | reached | reached | reached |
+| admin | reached | dropped | dropped | dropped | dropped | dropped | dropped |
+| platform | dropped | reached | dropped | dropped | dropped | dropped | dropped |
+| either, Felix's default failsafe ports | reached | reached | dropped | reached | reached | reached | reached |
+| either, no `kubesec-lab-host` policy | reached | reached | reached | reached | reached | reached | reached |
+
+- calico-node was ready 55 s after `custom-resources.yaml`, and every tigerastatus row became
+  Available.
+- `kubectl exec`, `kubectl logs`, DNS and a pod's connection to the API server worked, also after
+  calico-node restarted.
+- A pod with no policy reached the node's 10250. Under default-deny it reached nothing on the node:
+  not 10250, 6443, 22, or 10.96.0.1:443.
+- `host_firewall_problem` named each failure in the cases above, plus TCP 179 open and 6443 from
+  0.0.0.0/0. It passed `[]`, and UDP 68 together with an IPv6 net. On the local kind cluster (no
+  Calico) it says so.
+- Calico's iptables data plane could not program the filter table in rootless kind, with or without
+  the host endpoint: iptables-nft-restore failed with "sendmsg() failed: Message too long". iptables-nft
+  raises its buffer only with SO_SNDBUFFORCE, which a rootless user namespace does not have. The
+  test therefore used the nftables data plane, with kube-proxy in nftables mode as Calico requires
+  for it. The lab host keeps Calico's default.
+- Local `make lab-cluster-verify` (kindnet): netpol PASS. The pod reached the node before
+  default-deny and did not under it.
+
+The guide also gains a ports appendix. It lists what Kubernetes, Calico and KubeVirt document, and
+why only 22 and 6443 must be reachable. KubeVirt lists no host ports: its v1.10.0 components set no
+host network, and migration ports are inside the launcher pod.
+
+— Why: the owner's follow-up 1. The lab host runs untrusted code, so the guide must not turn the
+firewall off. The ports come from each project's docs, with links, and the host goes on a segment of
+its own.
+— Reverse: drop the check from `remote.sh` and `verify.sh`, and delete the three objects. Re-apply
+FelixConfiguration `default` without the failsafe list. Only do this with another host firewall in
+place.

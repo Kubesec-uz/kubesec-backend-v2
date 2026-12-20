@@ -516,10 +516,22 @@ in the repos it touches.
 
 | Item | Status | Commits |
 | --- | --- | --- |
-| 1. A firewall that stays on | to do | |
-| 2. Linux points root cannot fake (D-168) | done | backend (this commit) |
+| 1. A firewall that stays on (D-169) | done | deploy `79debba`; backend (this commit) |
+| 2. Linux points root cannot fake (D-168) | done | backend `b9a671c` |
 | 3. Token renewal | to do | |
 
+1. **A firewall that stays on.**
+   - `docs/lab-host.md` has three layers. Step 0 (new) puts the host on a segment of its own:
+     22 in from the admin network, 6443 from the platform, nothing else, and outbound only DNS,
+     NTP and HTTPS. firewalld or ufw stays on through the install. From step 7 on, Calico's host
+     endpoint protection (`lab-cluster/host-firewall.yaml`) is the firewall.
+   - The guide's ports appendix lists what Kubernetes, Calico and KubeVirt document, with links.
+   - `make lab-cluster` refuses a lab host without the firewall. `make lab-cluster-verify` reports
+     it on the line `hostfw`. Its netpol line now checks that default-deny keeps a pod off its
+     node's kubelet.
+   - Measured in a throwaway kind cluster with Calico v3.33.1. Only the admin machine reached 22
+     and only the platform reached 6443; 10250, 2379, 2380, 179 and 5473 were dropped. With
+     Calico's default failsafe ports, 22, 6443, 2379, 2380, 179 and 5473 were reachable by anyone.
 2. **Points root cannot fake.**
    - `http` and `tcp` checks take `from: outside`. The checker then reaches the machine's port
      from outside it, through the driver's new `connect_outside`; on KubeVirt that is the VMI's
