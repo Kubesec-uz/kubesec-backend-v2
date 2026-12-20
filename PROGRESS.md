@@ -32,6 +32,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
 | 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
+| 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
 
 ## Step 10 (done)
 
@@ -438,6 +439,69 @@ After the rebuilt lab images (lead):
 
 Done: `main` fast-forwarded in all three repos, `wip/13-*` deleted (`wip/step-13` kept); cleanup
 in the report, section 12 (`target/` removed, my Podman storage 82 GB → 4.7 GB).
+
+## Follow-ups after step 13 (13b)
+
+Brief: (1) machine-readable codes for refused lab starts and other lab errors, in the existing
+problem `code` field, with one Uzbek text per code in the frontend and a test per code; (2) the
+intermittent 4409 test in `labs.spec.ts`, fixed at its race, with no retries added; (3) no lab
+cluster as root on the laptop. KubeVirt is developed against a separate bare-metal lab host, which
+needs a `LAB_KUBECONFIG` setting, a host guide from the official docs, and the KubeVirt driver
+written from the docs with unit tests. Branch `wip/step-13b` in all three repos.
+
+| Item | Status | Commits |
+| --- | --- | --- |
+| 1. Problem codes (D-165, frontend D-W4.23) | done | backend `bfc9660`, `adb1d9c`, `e6aa150`; frontend `08e1de3` |
+| 2. The 4409 test | done | frontend `f8620f5` |
+| 3. Lab host, `LAB_KUBECONFIG`, KubeVirt driver (D-166, D-167) | done; **not yet run on a host** | backend `82c4863`; deploy `2fc75f0`, `05c8837` |
+
+1. **Problem codes.** The codes are kebab-case like the existing ones: EMAIL_NOT_VERIFIED is
+   `email-unverified`, then `lab-active-exists`, `lab-daily-limit`, `lab-queue-full`,
+   `lab-paused`, `lab-template-unpublished`, and eleven more (the table is in D-165). LAB_RUNTIME
+   stays a session `errorCode` (`LAB-RUNTIME`): a start while the runtime is down is queued, not
+   refused. The frontend has one Uzbek text per code. Both tables are typed over the generated
+   schema, so a new code does not compile until it has a text.
+   **Red commit:** `adb1d9c` fails `openapi::enum_values_are_machine_keys`. That test took
+   `LAB-RUNTIME` for a Rust variant name; the lab crates' tests I ran at that commit did not
+   include it. `e6aa150` narrows the check to UpperCamelCase and adds a test that it still
+   catches variant names.
+2. **4409.** Cause: "Qayta ulanish" switched to connecting while the closed connection's address
+   was still kept, so the terminal opened the used ticket again. When `close(4409)` hit that extra
+   socket, the text never came. The fix clears the connection first. The fixture terminal now
+   refuses a reused ticket with 4401, as the gateway does. Before: 3 of 3 runs failed. After: 30
+   of 30 passed (`--repeat-each 30`, no retries).
+3. **Lab host.**
+   - `make lab-cluster LAB_KUBECONFIG=<admin kubeconfig>` (`lab-cluster/remote.sh`), `make up
+     LAB_KUBECONFIG=...` (`compose.lab.yaml`) and `make lab-cluster-verify LAB_KUBECONFIG=...`
+     target the host.
+   - kubesec-deploy `docs/lab-host.md` covers Kubernetes 1.37, containerd, gVisor, Calico,
+     local-path-provisioner and KubeVirt 1.10 on Fedora or Ubuntu.
+   - The backend driver is `crates/lab-drivers/src/linux/kubevirt/`: SSH through the VMI's
+     port-forward, host keys pinned per environment, one key file per service.
+   - RBAC is trimmed: no console, and no VMI reads for the checker or the gateway.
+   - Tests: 47 unit tests here; `#[ignore]` real tests run by `make test-labs-kubevirt` on the
+     host.
+   - Measured on the laptop: with `cpuset` delegated, gVisor still fails in the rootless kind
+     node ("loading device filter: operation not permitted"). `verify.sh` says BLOCKED.
+
+Checks at `e6aa150` / `08e1de3` / `05c8837`:
+- **Backend:** workspace 493 passed, 0 failed, 18 ignored; `make lint` clean; `cargo deny` ok;
+  `cargo audit` shows only the 7 allowed warnings, as before; `api/openapi.json` current.
+- **Frontend:** lint, typecheck and prettier pass; unit tests 237 passed, 1 skipped (fresh, no
+  cache); generated `schema.ts` current; fixture browser suite 461 passed, 0 flaky, 0 failed (3.8 min, after a CI-like rebuild of the committed tree; the 4409 test passed on its first try).
+- **Deploy:** `make test` passes. The local `make lab-cluster-verify`: kvm, mirror, netpol and
+  rbac PASS, gvisor BLOCKED.
+
+**Waiting for the owner:** set up the lab host as kubesec-deploy `docs/lab-host.md` says, then,
+from the laptop:
+
+```
+make lab-cluster LAB_KUBECONFIG=../.work/lab-host/admin.conf
+make lab-cluster-verify LAB_KUBECONFIG=../.work/lab-host/admin.conf
+(cd ../kubesec-backend && make test-labs-kubevirt)
+```
+
+The last command prints the VM boot time, which sizes the warm pool.
 
 ## Step 11 in parts (motion)
 
