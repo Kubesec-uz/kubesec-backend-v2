@@ -497,3 +497,57 @@ async fn netpol_default_deny_on_the_lab_cluster() {
     let (points, results) = lab.check().await;
     assert_eq!(points, 100, "{results:?}");
 }
+
+/// Right, another way: the field kept and set to `false` (the hint's second option), on a fresh
+/// namespace.
+#[tokio::test]
+#[ignore = "needs the lab cluster (make lab-cluster)"]
+async fn pss_fix_privileged_another_way() {
+    let lab = Lab::start("pss-fix-privileged.yaml", "team-a").await;
+    let unprivileged = FIXED_DEBUG_POD.replace(
+        "      command: [\"sleep\", \"3600\"]\n",
+        "      command: [\"sleep\", \"3600\"]\n      securityContext: { privileged: false }\n",
+    );
+    lab.learner(&["apply", "-f", "-"], Some(&unprivileged))
+        .await;
+    lab.learner(
+        &[
+            "wait",
+            "pod/debug",
+            "-n",
+            "team-a",
+            "--for=condition=Ready",
+            "--timeout=180s",
+        ],
+        None,
+    )
+    .await;
+    let (points, results) = lab.check().await;
+    assert_eq!(points, 100, "{results:?}");
+}
+
+/// One policy instead of two: every pod's ingress and egress closed but port 53 to anywhere.
+const DENY_ALL_BUT_DNS: &str = "apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: deny-all-but-dns
+  namespace: team-a
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+    - ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }
+";
+
+/// Right, another way, on a fresh namespace.
+#[tokio::test]
+#[ignore = "needs the lab cluster (make lab-cluster)"]
+async fn netpol_default_deny_another_way() {
+    let lab = Lab::start("netpol-default-deny.yaml", "team-a").await;
+    lab.learner(&["apply", "-f", "-"], Some(DENY_ALL_BUT_DNS))
+        .await;
+    let (points, results) = lab.check().await;
+    assert_eq!(points, 100, "{results:?}");
+}

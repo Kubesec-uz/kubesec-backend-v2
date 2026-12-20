@@ -79,6 +79,18 @@ test-keycloak: .env ## Staff sign-in, real tokens, core-api's Admin API calls wi
 	@$(LOAD_ENV) scripts/test.sh -p core-api --test it e2e::admin_routes_work_without_view_realm -- --ignored
 	@$(LOAD_ENV) scripts/test.sh -p core-api --test it e2e::bootstrap_admin_against_keycloak -- --ignored
 
+# The development lab cluster: kubesec-deploy's `make lab-cluster` writes its kubeconfigs here.
+LAB_CLUSTER ?= $(abspath ../.work/lab-cluster)
+LABS_REGISTRY ?= 10.96.100.100:5000
+
+.PHONY: test-labs
+test-labs: ## The labs on the development lab cluster (kubesec-deploy: make lab-cluster; podman for the linux lab)
+	KUBESEC_LAB_KUBECONFIG=$(LAB_CLUSTER)/kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	  $(CARGO) test -p lab-checker --test real -- --ignored --nocapture --test-threads 1
+	$(CARGO) test -p lab-checker --test real_linux -- --ignored --nocapture
+	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_CLUSTER)/lab-orchestrator.kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	  $(CARGO) test -p lab-drivers --test vcluster_real -- --ignored --nocapture --test-threads 1
+
 .PHONY: test-clean
 test-clean: ## Remove the test containers and their volumes (after a plain `cargo test`)
 	-$(DOCKER) rm --force --volumes kubesec-test-postgres kubesec-test-redis
@@ -104,9 +116,10 @@ audit: ## cargo audit (RustSec)
 	$(CARGO) audit
 
 .PHONY: images
-images: ## Build both container images
-	docker build --build-arg BIN=core-api -t kubesec-core-api:dev .
-	docker build --build-arg BIN=worker -t kubesec-worker:dev .
+images: ## Build the five container images, one at a time
+	for bin in core-api worker lab-orchestrator lab-checker terminal-gateway; do \
+	  docker build --build-arg BIN=$$bin -t kubesec-$$bin:dev . || exit 1; \
+	done
 
 .PHONY: check
 check: lint test deny audit ## Everything CI checks before the image stage
