@@ -17,6 +17,7 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+use super::terminal_ticket::{TerminalTickets, TicketCaller};
 use crate::app::LabsConfig;
 use crate::check::{CheckRequest, CheckRun};
 use crate::events::LabEvent;
@@ -30,6 +31,8 @@ const PROBLEM: &str = "application/problem+json";
 pub struct LabsState {
     /// Configuration.
     pub config: Arc<LabsConfig>,
+    /// Terminal tickets (W3); `None` answers 501.
+    pub terminal: Option<TerminalTickets>,
 }
 
 impl LabsState {
@@ -37,7 +40,14 @@ impl LabsState {
     pub fn new(config: LabsConfig) -> Self {
         Self {
             config: Arc::new(config),
+            terminal: None,
         }
+    }
+
+    /// Adds terminal tickets (the labs tables and Redis).
+    pub fn with_terminal(mut self, tickets: TerminalTickets) -> Self {
+        self.terminal = Some(tickets);
+        self
     }
 }
 
@@ -339,9 +349,17 @@ async fn lab_check_history(
     )
 )]
 async fn lab_terminal_ticket(
-    State(_state): State<LabsState>,
-    _user: AuthUser,
-    ApiPath(_id): ApiPath<Uuid>,
+    State(state): State<LabsState>,
+    caller: TicketCaller,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<TerminalTicket>> {
-    Err(not_built("terminal ticket"))
+    let tickets = state
+        .terminal
+        .as_ref()
+        .ok_or_else(|| not_built("terminal ticket"))?;
+    Ok(Json(
+        tickets
+            .issue(&state.config.terminal_public_url, &caller, id)
+            .await?,
+    ))
 }

@@ -1474,3 +1474,26 @@ dependencies between workers running in parallel, and one change of owners.
 
 — Why: three workers start at once; without these, each would wait for another or write its own
 copy. — Reverse: each is one module or one row of `docs/step13-contract.md`.
+
+### D-154
+DECISION (2026-12-20, step 13 W3) — The terminal ticket route (`POST
+/api/v1/labs/sessions/{id}/terminal`, D-124) issues a ticket only to the session's owner or an
+administrator, only while the session is usable, and at most 10 per user per minute.
+- Who: the owner gets a read-write ticket; an administrator gets a read-only one for anyone's
+  session and a read-write one for their own (a test run). Anybody else gets 404, as for every
+  session route; a session that is not usable (`queued`, `provisioning` or ended) gets 409.
+- The ticket: 32 random bytes from the thread RNG (`rand::random`), hex in the URL
+  (`{KUBESEC_TERMINAL_PUBLIC_URL}/terminal/v1/sessions/{id}?ticket=…`); Redis holds the
+  `TicketClaims` JSON for 60 s under the SHA-256 of the ticket (`RedisKeys::terminal_ticket`), so
+  a Redis dump holds no usable ticket.
+- Rate: a fixed window per user and minute (`INCR` and `EXPIRE` 120 s on
+  `<prefix>:labs:terminal-rate:<user>:<minute>`); only tickets about to be issued count, so a page
+  that asks too early (409) does not use up the learner's minute. 10 per minute
+  (`labs::TICKETS_PER_MINUTE`): opening the lab page, a reload, a second tab and a few reconnects
+  after network loss fit; a script that hammers the route does not.
+
+— Why: the brief's "short-lived single-use token issued by core-api after the access check" and
+D-124; the number is a conservative start like D-126, not a measurement. A fixed window is two
+Redis commands and is precise enough for a limit this coarse.
+— Reverse: the constant; or a setting in `labs.settings` (a contract change) if administrators
+need to change it.
