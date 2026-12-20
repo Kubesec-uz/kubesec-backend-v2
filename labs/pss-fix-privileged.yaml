@@ -1,0 +1,92 @@
+# Seed lab (step 13 contract draft; W2 makes it real and tests it end to end). team-a enforces Pod
+# Security "baseline"; the learner gets a privileged "debug" pod manifest, must fix it and create
+# the pod. Graded on outcomes: the namespace still refuses privileged pods, the fixed pod runs, and
+# no container in team-a is privileged.
+id: pss-fix-privileged
+version: 1
+title: "Privileged podni tuzating"
+description: "team-a namespace'i Pod Security baseline rejimida. debug podi privileged bo'lgani uchun rad etiladi: manifestni tuzating va podni ishga tushiring."
+kind: k8s
+category: Xavfsizlik
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: team-a
+          labels:
+            pod-security.kubernetes.io/enforce: baseline
+  - write_file:
+      path: /home/student/privileged-pod.yaml
+      content: |
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: debug
+          namespace: team-a
+        spec:
+          containers:
+            - name: debug
+              image: {registry}/busybox:stable
+              command: ["sleep", "3600"]
+              securityContext:
+                privileged: true
+tasks:
+  - id: t1
+    text: "privileged-pod.yaml dagi debug podini baseline talablariga moslang va team-a da ishga tushiring."
+    checks: [still-enforced, debug-running, no-privileged]
+checks:
+  - id: still-enforced
+    type: behaviour_probe
+    title: "team-a privileged podlarni rad etadi"
+    fail_message: "team-a endi privileged podlarni qabul qilyapti: namespace himoyasini o'chirmang."
+    action: create
+    manifest: |
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: probe-{session}
+        namespace: team-a
+      spec:
+        containers:
+          - name: probe
+            image: {registry}/busybox:stable
+            securityContext:
+              privileged: true
+    expect: denied
+    message_matches: "privileged"
+    points: 30
+  - id: debug-running
+    type: k8s_resource
+    title: "debug podi ishlayapti"
+    fail_message: "team-a da debug podi topilmadi yoki hali Running holatida emas."
+    api_version: v1
+    kind: Pod
+    namespace: team-a
+    name: debug
+    expect:
+      fields:
+        - { path: "$.status.phase", equals: "Running" }
+    points: 40
+  - id: no-privileged
+    type: policy
+    title: "team-a da privileged konteyner yo'q"
+    fail_message: "team-a dagi podlardan birida hali ham privileged konteyner bor."
+    collect:
+      - { api_version: v1, kind: Pod, namespace: team-a }
+    rego: |
+      package lab
+
+      deny contains msg if {
+        some pod in input.objects
+        some container in pod.spec.containers
+        container.securityContext.privileged == true
+        msg := sprintf("%s/%s", [pod.metadata.name, container.name])
+      }
+    points: 30
+hints:
+  - "kubectl apply xatosida qaysi maydon baseline talabini buzayotgani yozilgan."
+  - "securityContext.privileged maydonini olib tashlang yoki false qiling."
+pass_points: 100

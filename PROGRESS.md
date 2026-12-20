@@ -31,6 +31,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 11b. Follow-ups after step 11 | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `bf72df7`, (this file); frontend `ff07a7d`…`7334e88` |
 | 11c. Landing hero in 4.5 s | **done**, merged into `main` (fast-forward) on 2026-12-19 | frontend `160af53`; backend (this file) |
 | 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
+| 13. Labs | three bugs **done** on `main`; Phase 0 contract **done** on `main`; workers not started | below |
 
 ## Step 10 (done)
 
@@ -327,6 +328,27 @@ Checks:
   owner's `.env` completed by `sync-env.sh` (it added the eight names plus the billing switch;
   a second run added none): stack suite 13/13 (4.2 min), with the new `routes.spec.ts` and
   `billing.spec.ts`.
+
+## Step 13 Phase 0: the labs contract
+
+Brief: `~/code/Kubesec/STEP13.md`. The lead wrote the contract; workers have not started.
+`docs/step13-contract.md` says where each part is, who owns what and the rules the code does not
+show; decisions D-119 to D-126.
+
+| Part | Where |
+| --- | --- |
+| Template format: JSON Schema (draft-07, strict) and the types; 3 seed lab drafts | `api/lab-template.schema.json`, `crates/labs/src/template.rs`, `labs/*.yaml` |
+| Sessions (state machine with `error`), checks (10 types, one result shape), SSE events, terminal tickets and frames | `crates/labs/src/{session,check,events,terminal}.rs` |
+| Driver trait, fake driver (usable across processes), skeleton of the real drivers | `crates/labs/src/{driver,fake}.rs`, `crates/lab-drivers` |
+| 11 learner routes, 13 admin routes (501 stubs) | `crates/labs/src/adapters/http.rs`, `crates/admin/src/adapters/labs.rs`; `api/openapi.json` |
+| Tables: templates, sessions, seeds, check runs, usage, outbox, settings, pools, warm pool | `crates/labs/migrations/0001`–`0003` (spare 0004 W1, 0005 W2, 0006 W3) |
+
+Checks: `make lint` (the boundary check now covers `labs`); `scripts/test.sh --workspace`: see the
+commit message for counts; the 3 seed labs validate against the schema and 4 broken variants
+fail it (ajv, from the frontend's dependencies).
+
+Next: answers to the open questions, then workers W1 orchestrator, W2 checker and templates,
+W3 terminal-gateway, W4 frontend in worktrees (`wip/13-<name>`).
 
 ## Step 11 in parts (motion)
 

@@ -1,0 +1,15 @@
+[package]
+name = "lab-drivers"
+description = "Real lab environment drivers (step 13): vcluster for k8s labs, the linux driver."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+labs.workspace = true
+anyhow.workspace = true

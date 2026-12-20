@@ -55,6 +55,7 @@ async fn app_full(
         keycloak,
         billing,
         live: live::fake::FakeLiveProvider::all(),
+        labs: labs::app::LabsConfig::default(),
         support_email: None,
         smtp_configured: false,
     };

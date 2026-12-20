@@ -4,6 +4,7 @@ pub(crate) mod db;
 pub(crate) mod exams;
 pub(crate) mod exports;
 pub(crate) mod http;
+pub(crate) mod labs;
 pub(crate) mod live;
 pub(crate) mod live_youtube;
 pub(crate) mod moderation;

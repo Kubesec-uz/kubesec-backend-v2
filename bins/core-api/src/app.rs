@@ -28,6 +28,8 @@ pub struct Deps {
     pub billing: billing::config::BillingConfig,
     /// Where live lessons are broadcast.
     pub live: live::provider::LiveProviders,
+    /// Lab settings and their defaults.
+    pub labs: labs::app::LabsConfig,
     /// Support address shown on the admin settings page (`KUBESEC_SUPPORT_EMAIL`).
     pub support_email: Option<String>,
     /// Whether the worker has SMTP settings (shown on the admin settings page).
@@ -54,6 +56,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         community::router().split_for_parts().1,
         classroom::router().split_for_parts().1,
         live::router().split_for_parts().1,
+        labs::api_doc(),
         admin::router().split_for_parts().1,
     ]
 }
@@ -145,6 +148,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 },
             )),
         )
+        .merge(labs::router().with_state(labs::LabsState::new(deps.labs.clone())))
         .merge(live::router().with_state(live_state(
             deps,
             Arc::new(accounts_db),
@@ -318,6 +322,7 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("community", &community::MIGRATOR),
         ("classroom", &classroom::MIGRATOR),
         ("live", &live::MIGRATOR),
+        ("labs", &labs::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
         ("admin", &admin::MIGRATOR),
     ]

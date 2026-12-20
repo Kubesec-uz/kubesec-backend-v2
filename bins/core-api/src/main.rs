@@ -70,6 +70,7 @@ async fn serve() -> anyhow::Result<()> {
         keycloak: accounts::identity::KeycloakConfig::from_env()?,
         billing: billing::config::BillingConfig::from_env(&config.public_web_url)?,
         live,
+        labs: labs::app::LabsConfig::from_env()?,
         support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
         smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
     };

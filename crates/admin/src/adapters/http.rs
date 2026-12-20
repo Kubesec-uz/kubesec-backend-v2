@@ -34,7 +34,8 @@ use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
-    articles, courses, exams, exports, live, live_youtube, moderation, payments, progress, users,
+    articles, courses, exams, exports, labs, live, live_youtube, moderation, payments, progress,
+    users,
 };
 use crate::settings::AdminSettings;
 
@@ -212,7 +213,16 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(exports::list_exports, exports::create_export))
         .routes(routes!(exports::export_detail))
         .routes(routes!(exports::export_file))
-        .routes(routes!(labs))
+        .routes(routes!(labs::lab_overview))
+        .routes(routes!(labs::list_lab_templates, labs::create_lab_template))
+        .routes(routes!(labs::validate_lab_template))
+        .routes(routes!(labs::lab_template_schema))
+        .routes(routes!(labs::lab_template, labs::save_lab_template))
+        .routes(routes!(labs::set_lab_template_status))
+        .routes(routes!(labs::lab_test_run))
+        .routes(routes!(labs::lab_sessions))
+        .routes(routes!(labs::admin_stop_lab_session))
+        .routes(routes!(labs::lab_settings, labs::update_lab_settings))
         .routes(routes!(settings))
         .routes(routes!(audit))
         .routes(routes!(revoke_certificate))
@@ -376,23 +386,7 @@ async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResu
 }
 
 // ---------------------------------------------------------------------------------------------
-// Labs, settings, audit
-
-/// Lab pools, templates and sessions belong to the lab orchestrator (out of scope): 501.
-#[utoipa::path(
-    get, path = "/api/v1/admin/labs", tag = "admin",
-    security(("bearer" = [])),
-    responses(
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 501, description = "Lab orchestrator not built", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn labs(_admin: AdminUser) -> ApiResult<StatusCode> {
-    Err(ApiError::NotImplemented(
-        "lab administration belongs to the lab orchestrator (later phase)".to_owned(),
-    ))
-}
+// Settings, audit (labs: adapters/labs.rs)
 
 /// Read-only platform settings, from the server's configuration.
 #[utoipa::path(

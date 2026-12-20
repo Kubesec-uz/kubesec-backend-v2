@@ -1273,3 +1273,151 @@ drop the switch, mount `billing::router()` unconditionally in `core-api/src/app.
 
 Tests: `e2e::billing_off_hides_checkout_and_webhooks` (fails with the routes mounted: checkout
 answered 503); the routing and Payme tests run with billing on.
+
+### D-119
+DECISION (2026-12-20, step 13 contract) — Where the labs live and how their parts talk.
+- **Crate `labs`** holds the shared types (template, session, check, events, terminal protocol,
+  driver trait, fake driver), the learner routes (mounted by core-api) and the `labs` schema.
+  The admin routes live in the admin crate (`crates/admin/src/adapters/labs.rs`), which writes the
+  audit rows, and call `labs::app::LabsAdmin`.
+- **Three new binaries**, each with its own credentials on the lab cluster: `bins/lab-orchestrator`
+  (W1: provisions, runs `setup`, reaper, warm pool, pool status), `bins/lab-checker` (W2: runs check
+  runs) and `bins/terminal-gateway` (W3: the terminal socket). core-api and the worker hold no
+  lab-cluster credentials; core-api only reads and writes rows and issues terminal tickets.
+- **Handoff through the database.** core-api inserts a `queued` session or a `queued` check run and
+  publishes a wake-up on Redis (`labs:wake:orchestrator`, `labs:wake:checker`); the services claim
+  rows with `SELECT … FOR UPDATE SKIP LOCKED` and also poll, so a lost wake-up only delays. Whoever
+  changes a session publishes its `LabEvent` on `labs:session:{id}` after the commit (D-123).
+- **Completion.** When a check run of a `lesson` session reaches `pass_points`, lab-checker calls
+  `learning::app::LessonVerification::verify(…, Verifier::Lab)` in the transaction that stores the
+  run (D-47, as quizzes do); learning then emits `lesson.completed` and points and certificates
+  follow. Playgrounds and test runs never verify anything. The admin override
+  (`POST /admin/users/{id}/lessons/{lessonId}/complete`, D-47) is unchanged.
+
+— Why: the brief names the orchestrator, the checker and the gateway as services with their own
+credentials; separate processes give each the least privilege it needs (the checker reads and
+execs, it cannot create namespaces) and a crash of one does not stop the others. The database is
+already the source of truth, so a queue there needs no new infrastructure.
+— Reverse: the binaries are thin; one binary with a role argument can run all three, at the cost of
+one set of credentials for everything.
+
+### D-120
+DECISION (2026-12-20, step 13 contract) — The template format is the brief's YAML plus a few
+fields, validated in two steps: `api/lab-template.schema.json` (JSON Schema draft-07, strict:
+unknown fields are errors) for shape, then rules the schema cannot state (listed in
+`docs/step13-contract.md`), each error with line and column.
+- Added fields: `description`, `playground` (a `/play` environment: no tasks, checks or pass
+  points), `category`, `access` (`plan`: `free` or `pro`; `warm_pool`: environments kept ready),
+  `environment` (`kubernetes_version`, `image`), and per check `title` and `fail_message`.
+- `setup` steps are one-key maps: `apply`, `wait` and the service steps as named in the schema;
+  `write_file` works for both kinds (for `k8s` it writes into the learner's shell container).
+- Placeholders `{name}` in `setup` and `checks` take the seeded values; the platform adds
+  `{registry}` (the internal registry mirror, the only one a lab can pull from) and `{session}`
+  (8 characters of the session id). Seed generators: `{rand:N}`, `{hex:N}`, `{int:A-B}`.
+- Versions: a row per `(id, version)`. The YAML's `version` must be the number the save gives it
+  (1 when created, newest + 1 when saved again), so the stored text and the row agree; the editor
+  bumps it. A published version is never edited. Sessions keep the version they started with.
+
+— Why: the brief's example is kept verbatim (it parses, `the_example_of_the_brief_reads`); the
+additions are what the designs show (playgrounds, plan badges, check names) or what the seed labs
+need (`{registry}`, because egress allows only the mirror). A strict schema catches typos that a
+lenient one would silently ignore, which in a check means a lab that cannot be passed.
+— Reverse: loosen `additionalProperties` in the schema and drop `deny_unknown_fields` in
+`labs::template`; a field removed from the format needs a migration of `labs.templates.spec`.
+
+### D-121
+DECISION (2026-12-20, step 13 contract) — Sessions follow the brief's state machine plus an
+`error` state, and the limits are checked in the start transaction.
+- States: `queued → provisioning → ready ⇄ checking → passed | failed`, `failed → checking`, every
+  live state → `stopped`, usable states → `expired`, `queued | provisioning → error`
+  (`labs::session::SessionState::can_become`). `error` is a failed provisioning, which is not the
+  learner's fault and is not `failed` (checks did not pass). A `passed` session keeps its
+  environment until stop or expiry, so the learner can look around; it takes no further check runs.
+- Limits (`labs.settings`, NULL meaning the configured default): e-mail verified (403
+  `email-unverified`); live sessions per user (409), checked under `pg_advisory_xact_lock` on the
+  user, not by a unique index, because administrators may change the number; lab minutes per user
+  and UTC day (429), counted from `ready` to the end in `labs.usage`, and `expiresAt` never runs
+  past the minutes left; the queue length (503 when full); the kill switch `paused` (503 for new
+  sessions; it ends the queued ones with reason `paused`; running sessions go on to their expiry).
+- TTL: `ttl_minutes` from `ready`; each extension adds `extend_minutes`, at most `max_extends`
+  times, only while usable and while minutes are left.
+
+— Why: without `error`, a cluster failure would look like the learner's failure or be lost. The
+advisory lock gives the same guarantee as a unique index while keeping the limit a setting.
+— Reverse: drop `error` from the CHECK constraint and `SessionState` and map failed provisioning
+to `stopped` with reason `error`.
+
+### D-122
+DECISION (2026-12-20, step 13 contract) — Checks grade outcomes only, with the brief's ten types
+(`labs::check::CheckSpec`), and every result has the same shape (`CheckResult`: status `passed`,
+`failed` or `error`, points, max points, an Uzbek message, duration).
+- Points are all or nothing per check; partial credit comes from several checks. A run passes at
+  `pass_points`. `error` means the checker could not decide (a timeout, the environment gone): it
+  gives 0 points and says so, and does not count as the learner's mistake in the message.
+- `answer` values travel with the run request (`CheckRequest.answers`, at most 500 characters);
+  they are compared with the seeded value as the check declares (`exact`, `case_insensitive`,
+  `regex`).
+- `policy` checks pass when `data.lab.deny` is empty over the collected objects.
+- `behaviour_probe` creates, connects or resolves from a probe pod (or the machine) as the checker.
+- One run at a time per session (unique index); runs per session per minute are limited (429).
+- Messages never reveal the expected value; `fail_message` replaces the generic one.
+
+— Why: the brief's core principle; one result shape lets the page, the history and the admin view
+share one renderer. All-or-nothing per check keeps a check's meaning simple; authors split a task
+into several checks to give partial credit.
+— Reverse: add a `score` field to `CheckResult` and let check types return part of their points.
+
+### D-123
+DECISION (2026-12-20, step 13 contract) — Session updates reach the browser as server-sent events
+(`GET /api/v1/labs/sessions/{id}/events`), not a WebSocket. Every event carries the whole session
+(`LabEvent`), so a client renders the newest one and never merges; a reconnect gets a `snapshot`.
+Kinds: `snapshot`, `state`, `queue`, `provisioning`, `check_progress`, `check_done`, `extended`,
+`expiring` (at 10, 5 and 1 minutes left), `ended` (the stream closes after it). Keep-alive comment
+every 15 s. core-api instances learn of changes from Redis `labs:session:{id}`.
+
+— Why: the updates flow one way; SSE goes through the web server's proxy as plain HTTP with the
+bearer token, reconnects by itself, and needs no ticket. The terminal is the only two-way channel.
+— Reverse: the same `LabEvent` bodies can be sent as WebSocket text frames.
+
+### D-124
+DECISION (2026-12-20, step 13 contract) — The terminal is a WebSocket on terminal-gateway,
+opened with a ticket. `POST /api/v1/labs/sessions/{id}/terminal` (core-api, after the access
+check) returns `{url, expiresAt}`; the ticket is single use and valid for 60 s, stored in Redis
+under `labs:terminal-ticket:{sha256(ticket)}` with the session, the user and `readOnly`, and taken
+with `GETDEL`. Binary frames carry terminal bytes both ways; text frames carry JSON
+(`TerminalClientMessage`: `resize`, `ping`; `TerminalServerMessage`: `ready`, `pong`, `closing`).
+Close codes: 4401 bad ticket, 4403 not allowed, 4404 no session, 4408 idle timeout, 4409 replaced
+(beyond the per-user limit the user's oldest terminal closes, so a reload or a new tab always
+works), 4410 session ended, 1001 going away, 1011 error. How fast tickets are issued is limited by
+the ticket route (429). Defaults: idle timeout 900 s, 2 terminals per user (admin settings).
+
+— Why: the same ticket pattern as the live chat (D-73), which keeps the bearer token out of URLs;
+storing only the hash means a Redis dump holds no usable ticket. Binary frames avoid UTF-8
+splitting of terminal output.
+— Reverse: tickets can become signed tokens checked without Redis, losing single use.
+
+### D-125
+DECISION (2026-12-20, step 13 contract) — One trait, `labs::driver::EnvironmentDriver`, is the
+only code that touches a lab cluster or machine: `provision`, `status`, `exec_for_checker`,
+`attach_terminal`, `destroy`, plus `list` (for the reaper) and `pools` (capacity). The handle
+(`EnvironmentHandle`) is stored in `labs.sessions.environment` and is all another process needs.
+`exec_for_checker` runs as the checker (or as the learner by impersonation, or in the sandbox for
+`script_test`), never through the learner's shell. `FakeDriver` makes environments in memory:
+tests script its answers, its terminal echoes. Sessions on it say `simulated: true`, and a `linux`
+lab on a machine without `/dev/kvm` runs on it and says so; isolation is never weakened instead.
+
+— Why: the brief's interface; the trait lets every service and test run without a cluster, and the
+`simulated` flag keeps a fake pass from looking real to the learner.
+— Reverse: a driver is chosen by `KUBESEC_LABS_DRIVER`; removing the fake removes CI coverage.
+
+### D-126
+DECISION (2026-12-20, step 13 contract) — Conservative defaults, not measurements: 1 live
+session per user, 90 lab minutes per user per day, 6 check runs per session per minute, a queue of
+20, terminal idle timeout 900 s, 2 terminals per user; new sessions not paused. Each is an
+environment variable (`KUBESEC_LABS_*`, `KUBESEC_TERMINAL_*`) and an admin setting
+(`labs.settings`, which overrides it). Capacity per pool is the orchestrator's (W1) and is
+measured before it is raised: `docs/labs-notes.md` gets the method.
+
+— Why: the brief, "don't invent numbers: ship conservative defaults". These keep one learner from
+holding more than one environment or a day's worth of host time, and are easy to raise.
+— Reverse: set the variables, or change the settings in the admin app.

@@ -1,0 +1,1311 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "KubeSec lab template",
+  "description": "Step 13 contract (backend D-120). Rules JSON Schema cannot state are in docs/step13-contract.md (Template rules); the API checks them after this schema.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "id",
+    "version",
+    "title",
+    "kind",
+    "resources"
+  ],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "minLength": 3,
+      "maxLength": 64
+    },
+    "version": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 160
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 4000
+    },
+    "kind": {
+      "enum": [
+        "k8s",
+        "linux"
+      ]
+    },
+    "playground": {
+      "type": "boolean"
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "access": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "plan": {
+          "enum": [
+            "free",
+            "pro",
+            "team"
+          ]
+        },
+        "warm_pool": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 50
+        }
+      }
+    },
+    "resources": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "type": "string",
+          "pattern": "^([1-9][0-9]*m|[0-9]+(\\.[0-9]+)?)$"
+        },
+        "memory": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*(Mi|Gi)$"
+        },
+        "ttl_minutes": {
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 480
+        },
+        "extend_minutes": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 240
+        },
+        "max_extends": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10
+        }
+      },
+      "required": [
+        "cpu",
+        "memory",
+        "ttl_minutes"
+      ]
+    },
+    "environment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "kubernetes_version": {
+          "type": "string",
+          "pattern": "^1\\.[0-9]+$"
+        },
+        "image": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9.-]*$",
+          "maxLength": 64
+        }
+      }
+    },
+    "seed": {
+      "type": "object",
+      "maxProperties": 20,
+      "propertyNames": {
+        "pattern": "^[a-z][a-z0-9_]{0,31}$"
+      },
+      "additionalProperties": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 200
+      }
+    },
+    "setup": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/definitions/setupStep"
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "maxItems": 30,
+      "items": {
+        "$ref": "#/definitions/task"
+      }
+    },
+    "checks": {
+      "type": "array",
+      "maxItems": 50,
+      "items": {
+        "$ref": "#/definitions/check"
+      }
+    },
+    "hints": {
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 1000
+      }
+    },
+    "pass_points": {
+      "type": "integer",
+      "minimum": 0
+    }
+  },
+  "if": {
+    "properties": {
+      "playground": {
+        "const": true
+      }
+    },
+    "required": [
+      "playground"
+    ]
+  },
+  "then": {
+    "properties": {
+      "tasks": {
+        "maxItems": 0
+      },
+      "checks": {
+        "maxItems": 0
+      },
+      "pass_points": {
+        "const": 0
+      }
+    }
+  },
+  "else": {
+    "required": [
+      "tasks",
+      "checks",
+      "pass_points"
+    ],
+    "properties": {
+      "tasks": {
+        "minItems": 1
+      },
+      "checks": {
+        "minItems": 1
+      },
+      "pass_points": {
+        "minimum": 1
+      }
+    }
+  },
+  "definitions": {
+    "localId": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "check_k8s_resource": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "k8s_resource"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "api_version": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "kind": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "namespace": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+          "maxLength": 63
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "label_selector": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            },
+            "count": {
+              "type": "integer",
+              "minimum": 0
+            },
+            "fields": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "pattern": "^\\$",
+                    "maxLength": 500
+                  },
+                  "equals": {},
+                  "matches": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Regular expression (Rust regex syntax)"
+                  },
+                  "present": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "path"
+                ],
+                "minProperties": 2
+              }
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "api_version",
+        "kind",
+        "expect"
+      ]
+    },
+    "check_behaviour_probe": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "behaviour_probe"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "action": {
+          "enum": [
+            "create",
+            "connect",
+            "resolve"
+          ]
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
+          "description": "k8s: namespace/pod of the probe's vantage point"
+        },
+        "manifest": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        },
+        "target": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 300
+        },
+        "expect": {
+          "enum": [
+            "allowed",
+            "denied"
+          ]
+        },
+        "message_matches": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "Regular expression (Rust regex syntax)"
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "action",
+        "expect"
+      ],
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "const": "create"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "manifest"
+            ]
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "action": {
+                "enum": [
+                  "connect",
+                  "resolve"
+                ]
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "target"
+            ]
+          }
+        }
+      ]
+    },
+    "check_http": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "http"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^https?://",
+          "maxLength": 2000
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
+          "description": "k8s: namespace/pod of the probe's vantage point"
+        },
+        "method": {
+          "enum": [
+            "GET",
+            "HEAD",
+            "POST",
+            "PUT",
+            "DELETE"
+          ]
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            },
+            "body_matches": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Regular expression (Rust regex syntax)"
+            }
+          },
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "url",
+        "expect"
+      ]
+    },
+    "check_tcp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "tcp"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "host": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
+          "description": "k8s: namespace/pod of the probe's vantage point"
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "open": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "open"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "host",
+        "port",
+        "expect"
+      ]
+    },
+    "check_dns": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "dns"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 253
+        },
+        "from": {
+          "type": "string",
+          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
+          "description": "k8s: namespace/pod of the probe's vantage point"
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "resolves": {
+              "type": "boolean"
+            },
+            "address_matches": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Regular expression (Rust regex syntax)"
+            }
+          },
+          "required": [
+            "resolves"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "name",
+        "expect"
+      ]
+    },
+    "check_service": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "service"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "unit": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9@._:-]+$",
+          "maxLength": 128
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "active": {
+              "type": "boolean"
+            },
+            "enabled": {
+              "type": "boolean"
+            }
+          },
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "unit",
+        "expect"
+      ]
+    },
+    "check_file": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "file"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "path": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1024
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "exists": {
+              "type": "boolean"
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^0[0-7]{3}$"
+            },
+            "owner": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "group": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 32
+            },
+            "content_matches": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Regular expression (Rust regex syntax)"
+            }
+          },
+          "minProperties": 1
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "path",
+        "expect"
+      ]
+    },
+    "check_answer": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "answer"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "prompt": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "expect": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "match": {
+          "enum": [
+            "exact",
+            "case_insensitive",
+            "regex"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "prompt",
+        "expect"
+      ]
+    },
+    "check_script_test": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "script_test"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "path": {
+          "type": "string",
+          "pattern": "^/",
+          "maxLength": 1024
+        },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "args": {
+                "type": "array",
+                "maxItems": 20,
+                "items": {
+                  "type": "string",
+                  "maxLength": 1000
+                }
+              },
+              "stdin": {
+                "type": "string",
+                "maxLength": 100000
+              },
+              "expect": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "stdout": {
+                    "type": "string",
+                    "maxLength": 100000
+                  },
+                  "stdout_matches": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 500,
+                    "description": "Regular expression (Rust regex syntax)"
+                  },
+                  "exit_code": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 255
+                  }
+                },
+                "minProperties": 1
+              }
+            },
+            "required": [
+              "expect"
+            ]
+          }
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            },
+            "memory_mib": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 1024
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "path",
+        "cases"
+      ]
+    },
+    "check_policy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "policy"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "collect": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "api_version": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "kind": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 100
+              },
+              "namespace": {
+                "type": "string",
+                "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+                "maxLength": 63
+              }
+            },
+            "required": [
+              "api_version",
+              "kind"
+            ]
+          }
+        },
+        "rego": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100000
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "collect",
+        "rego"
+      ]
+    },
+    "check": {
+      "type": "object",
+      "required": [
+        "id",
+        "type",
+        "points"
+      ],
+      "properties": {
+        "type": {
+          "enum": [
+            "k8s_resource",
+            "behaviour_probe",
+            "http",
+            "tcp",
+            "dns",
+            "service",
+            "file",
+            "answer",
+            "script_test",
+            "policy"
+          ]
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "k8s_resource"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_k8s_resource"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "behaviour_probe"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_behaviour_probe"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "http"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_http"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "tcp"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_tcp"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "dns"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_dns"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "service"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_service"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "file"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_file"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "answer"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_answer"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "script_test"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_script_test"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "policy"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_policy"
+          }
+        }
+      ]
+    },
+    "task": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 2000
+        },
+        "checks": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "uniqueItems": true,
+          "items": {
+            "$ref": "#/definitions/localId"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "text",
+        "checks"
+      ]
+    },
+    "setupStep": {
+      "type": "object",
+      "minProperties": 1,
+      "maxProperties": 1,
+      "additionalProperties": false,
+      "properties": {
+        "apply": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "manifest": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200000
+            },
+            "namespace": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+              "maxLength": 63
+            }
+          },
+          "required": [
+            "manifest"
+          ]
+        },
+        "wait": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "target": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "namespace": {
+              "type": "string",
+              "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
+              "maxLength": 63
+            },
+            "for": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 300
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600
+            }
+          },
+          "required": [
+            "target",
+            "for"
+          ]
+        },
+        "write_file": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "path": {
+              "type": "string",
+              "pattern": "^/",
+              "maxLength": 1024
+            },
+            "content": {
+              "type": "string",
+              "maxLength": 1000000
+            },
+            "mode": {
+              "type": "string",
+              "pattern": "^0[0-7]{3}$"
+            },
+            "owner": {
+              "type": "string",
+              "pattern": "^[a-z_][a-z0-9_-]*(:[a-z_][a-z0-9_-]*)?$"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ]
+        },
+        "write_log": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "unit": {
+              "type": "string",
+              "pattern": "^[A-Za-z0-9@._:-]+$",
+              "maxLength": 128
+            },
+            "journald": {
+              "type": "boolean"
+            },
+            "file": {
+              "type": "string",
+              "pattern": "^/",
+              "maxLength": 1024
+            },
+            "line": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4000
+            }
+          },
+          "required": [
+            "unit",
+            "line"
+          ]
+        },
+        "start_service": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9@._:-]+$",
+          "maxLength": 128
+        },
+        "stop_service": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9@._:-]+$",
+          "maxLength": 128
+        },
+        "enable_service": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9@._:-]+$",
+          "maxLength": 128
+        },
+        "disable_service": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9@._:-]+$",
+          "maxLength": 128
+        },
+        "run": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "command": {
+              "type": "array",
+              "minItems": 1,
+              "maxItems": 50,
+              "items": {
+                "type": "string",
+                "maxLength": 4000
+              }
+            },
+            "timeout_seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 600
+            }
+          },
+          "required": [
+            "command"
+          ]
+        }
+      }
+    }
+  }
+}

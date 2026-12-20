@@ -2007,9 +2007,137 @@
         "tags": [
           "admin"
         ],
-        "summary": "Lab pools, templates and sessions belong to the lab orchestrator (out of scope): 501.",
-        "operationId": "labs",
+        "summary": "Pools, capacity, live sessions, templates and the limits in effect.",
+        "operationId": "lab_overview",
         "responses": {
+          "200": {
+            "description": "Overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabsOverview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/sessions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sessions, newest first (at most 200).",
+        "operationId": "lab_sessions",
+        "parameters": [
+          {
+            "name": "state",
+            "in": "query",
+            "description": "Only sessions in this state.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/SessionState"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminSessionItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/sessions/{id}/stop": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Stops a live session (reason `admin`).",
+        "operationId": "admin_stop_lab_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSession"
+                }
+              }
+            }
+          },
           "401": {
             "description": "No or invalid token",
             "content": {
@@ -2030,8 +2158,702 @@
               }
             }
           },
-          "501": {
-            "description": "Lab orchestrator not built",
+          "404": {
+            "description": "No such live session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The limits and the kill switch in effect.",
+        "operationId": "lab_settings",
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replaces the limits and the kill switch. Pausing stops the queued sessions; running ones go on.",
+        "operationId": "update_lab_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A limit out of range",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/template-schema": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The template format as JSON Schema (`api/lab-template.schema.json`), for the editor.",
+        "operationId": "lab_template_schema",
+        "responses": {
+          "200": {
+            "description": "JSON Schema (draft-07)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/templates": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every template (its newest version).",
+        "operationId": "list_lab_templates",
+        "responses": {
+          "200": {
+            "description": "Templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates a template (version 1, draft) from YAML whose `id` is new.",
+        "operationId": "create_lab_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTemplate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A template with this id exists",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid template (POST …/validate lists every error)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/templates/validate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Validates YAML without saving: every error with its line and column.",
+        "operationId": "validate_lab_template",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Validation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateValidation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/templates/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A template version with its history.",
+        "operationId": "lab_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "query",
+            "description": "Version; the newest when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTemplate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template or version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Saves YAML as the template's next version (draft).",
+        "operationId": "save_lab_template",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "New version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTemplate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid template, or its id is not the path's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/templates/{id}/versions/{version}/status": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a version's status. Publishing a version unpublishes the template's previous one.",
+        "operationId": "set_lab_template_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Version",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Template version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTemplate"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not allowed from the current status",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/labs/templates/{id}/versions/{version}/test-runs": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Starts a test run of a version for the calling administrator (purpose `test_run`: it never\ncounts). The board's \"Sinov sessiyasini boshlash\".",
+        "operationId": "lab_test_run",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "description": "Version",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Test session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such template version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The administrator already has a live session",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "New sessions are paused, or the queue is full",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -7696,6 +8518,648 @@
         ]
       }
     },
+    "/api/v1/labs/playgrounds": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "The playgrounds the caller may start (published playground templates).",
+        "operationId": "lab_playgrounds",
+        "responses": {
+          "200": {
+            "description": "Playgrounds",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PlaygroundCard"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions": {
+      "post": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "Starts a session: `provisioning` at once (or from the warm pool), `queued` when every pool is\nfull. Needs a confirmed e-mail address.",
+        "operationId": "start_lab_session",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartSession"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Session created (state `provisioning` or `queued`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the template or the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The caller's e-mail is not confirmed (`email-unverified`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published template or lab lesson, or not enrolled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The caller already has a live session (GET /me/labs/sessions?live=true)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The lesson's lab is another template, or a lesson is missing",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The caller's lab minutes for today are used up",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "New sessions are paused, or the queue is full",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions/{id}": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "A session of the caller (administrators: any).",
+        "operationId": "lab_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions/{id}/checks": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "The session's check runs, newest first.",
+        "operationId": "lab_check_history",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Check runs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CheckRun"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "Runs every check of the session (state `ready` or `failed`). Results arrive as events and in\nthe run; a pass verifies the lesson (`lesson.completed`, `verified: true`).",
+        "operationId": "run_lab_checks",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Run queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckRun"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not `ready` or `failed` (a run is going on, passed, or ended), or a playground",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An answer for an unknown check, or longer than 500 characters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many runs this minute",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions/{id}/events": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "The session's events (Server-Sent Events; `crate::events` has the wire format). The body\nschema is one event's `data`.",
+        "operationId": "lab_session_events",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event stream: `event: <kind>`, `data: <LabEvent>`",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions/{id}/extend": {
+      "post": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "Adds the template's `extend_minutes` to the expiry (up to `max_extends` times and the caller's\ndaily minutes).",
+        "operationId": "extend_lab_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session with the new expiry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "No extensions left, or the session is not usable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The caller's lab minutes for today are used up",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions/{id}/stop": {
+      "post": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "Stops the session and removes its environment (a queued one leaves the queue). Stopping an\nended session answers it unchanged.",
+        "operationId": "stop_lab_session",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Session (`stopped`, or as it ended)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabSession"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/labs/sessions/{id}/terminal": {
+      "post": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "A single-use ticket for the terminal socket (60 s; `crate::terminal` has the protocol).\nAdministrators get a read-only ticket for any session.",
+        "operationId": "lab_terminal_ticket",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Session id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Ticket",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TerminalTicket"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such session of the caller",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The session is not usable (not ready yet, or ended)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many terminal tickets this minute",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/leaderboard": {
       "get": {
         "tags": [
@@ -7773,6 +9237,77 @@
             }
           }
         }
+      }
+    },
+    "/api/v1/lessons/{id}/labs": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "The labs of a lesson (a lab lesson has one; the list leaves room for more).",
+        "operationId": "lesson_labs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Labs of the lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LabCard"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or not enrolled in its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/lessons/{id}/progress": {
@@ -10612,6 +12147,56 @@
         ]
       }
     },
+    "/api/v1/me/labs/sessions": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "The caller's sessions, newest first (at most 50).",
+        "operationId": "my_lab_sessions",
+        "parameters": [
+          {
+            "name": "live",
+            "in": "query",
+            "description": "Only live sessions (`queued` to `failed`).",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sessions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LabSession"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/learning": {
       "get": {
         "tags": [
@@ -12732,6 +14317,72 @@
         },
         "additionalProperties": false
       },
+      "AdminSessionItem": {
+        "type": "object",
+        "description": "A session in the admin list.",
+        "required": [
+          "id",
+          "userId",
+          "userName",
+          "templateId",
+          "title",
+          "purpose",
+          "state"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it expires (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Session id."
+          },
+          "pool": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pool it runs on."
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/SessionPurpose",
+            "description": "What it is for."
+          },
+          "readyAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it became ready (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState",
+            "description": "State."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Template id and title."
+          },
+          "title": {
+            "type": "string",
+            "description": "Template title."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          },
+          "userName": {
+            "type": "string",
+            "description": "User's display name."
+          }
+        }
+      },
       "AdminSettings": {
         "type": "object",
         "description": "Read-only platform settings (Phase 1: from configuration, D-44).",
@@ -12796,6 +14447,67 @@
           "status": {
             "$ref": "#/components/schemas/AccountStatus",
             "description": "`active`, or `invited` when the person has not signed in yet. Blocked accounts are left out."
+          }
+        }
+      },
+      "AdminTemplate": {
+        "type": "object",
+        "description": "One version of a template, for the editor.",
+        "required": [
+          "id",
+          "version",
+          "status",
+          "source",
+          "createdAt",
+          "versions"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "When saved (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "description": "Template id."
+          },
+          "lastTestRun": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LabSession",
+                "description": "The latest test run of this version."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When published (RFC 3339)."
+          },
+          "source": {
+            "type": "string",
+            "description": "The YAML as saved."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TemplateStatus",
+            "description": "Status."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Version.",
+            "minimum": 0
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateVersion"
+            },
+            "description": "Every version: number and status, newest first."
           }
         }
       },
@@ -14394,6 +16106,150 @@
           }
         }
       },
+      "CheckRequest": {
+        "type": "object",
+        "description": "The learner's request to run the checks.",
+        "properties": {
+          "answers": {
+            "type": "object",
+            "description": "Values for `answer` checks, by check id (each 1–500 characters). Unanswered `answer` checks\nfail with a message asking for the value.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CheckResult": {
+        "type": "object",
+        "description": "What the lab-checker returns for one check. Stored in `labs.check_runs.results`.",
+        "required": [
+          "checkId",
+          "status",
+          "points",
+          "maxPoints",
+          "message",
+          "durationMs"
+        ],
+        "properties": {
+          "checkId": {
+            "type": "string",
+            "description": "Check id."
+          },
+          "durationMs": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long it took.",
+            "minimum": 0
+          },
+          "maxPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The check's points.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "For the learner (Uzbek): what is wrong, never the solution; empty when passed."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points earned: the check's points when passed, else 0.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus",
+            "description": "Result."
+          }
+        }
+      },
+      "CheckRun": {
+        "type": "object",
+        "description": "One run of all checks of a session (the learner pressed \"Tekshirish\").",
+        "required": [
+          "id",
+          "sessionId",
+          "state",
+          "results",
+          "points",
+          "maxPoints",
+          "passed",
+          "requestedAt"
+        ],
+        "properties": {
+          "finishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it finished (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id (UUIDv7)."
+          },
+          "maxPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sum of all checks' points.",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether this run reached the template's `pass_points`."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points of this run.",
+            "minimum": 0
+          },
+          "requestedAt": {
+            "type": "string",
+            "description": "When it was requested (RFC 3339)."
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CheckResult"
+            },
+            "description": "Results so far, in the template's check order."
+          },
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Session."
+          },
+          "state": {
+            "$ref": "#/components/schemas/CheckRunState",
+            "description": "State."
+          }
+        }
+      },
+      "CheckRunState": {
+        "type": "string",
+        "description": "Where a check run is.",
+        "enum": [
+          "queued",
+          "running",
+          "done",
+          "error"
+        ]
+      },
+      "CheckStatus": {
+        "type": "string",
+        "description": "The result of one check.",
+        "enum": [
+          "pending",
+          "passed",
+          "failed",
+          "error"
+        ]
+      },
       "CheckoutRequest": {
         "type": "object",
         "description": "Body of `POST /checkout`.",
@@ -15735,6 +17591,17 @@
           }
         }
       },
+      "EndReason": {
+        "type": "string",
+        "description": "Why a session ended.",
+        "enum": [
+          "expired",
+          "stopped",
+          "admin",
+          "paused",
+          "error"
+        ]
+      },
       "EnrollRequest": {
         "type": "object",
         "description": "Body of `POST /enrollments`.",
@@ -15773,6 +17640,14 @@
             "description": "When the learner enrolled (RFC 3339)."
           }
         }
+      },
+      "EnvironmentKind": {
+        "type": "string",
+        "description": "What a lab runs in.",
+        "enum": [
+          "k8s",
+          "linux"
+        ]
       },
       "EventKind": {
         "type": "string",
@@ -16430,6 +18305,91 @@
         },
         "additionalProperties": false
       },
+      "LabCard": {
+        "type": "object",
+        "description": "A lab of a lesson, before or with a session.",
+        "required": [
+          "templateId",
+          "templateVersion",
+          "title",
+          "description",
+          "kind",
+          "plan",
+          "ttlMinutes",
+          "maxPoints",
+          "passPoints",
+          "tasks",
+          "passed"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Description (Uzbek)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EnvironmentKind",
+            "description": "Environment kind."
+          },
+          "maxPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sum of the checks' points.",
+            "minimum": 0
+          },
+          "passPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points needed to pass.",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "The lesson is verified by a passed session of this lab."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Lowest plan that may start it."
+          },
+          "session": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LabSession",
+                "description": "The caller's live session of this lab, else their latest one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionTask"
+            },
+            "description": "Tasks with their checks (statuses `pending`)."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Template id (start a session with it)."
+          },
+          "templateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Published version.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          },
+          "ttlMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes a session lasts before extensions.",
+            "minimum": 0
+          }
+        }
+      },
       "LabContent": {
         "type": "object",
         "description": "Content of a lab lesson.",
@@ -16502,6 +18462,59 @@
           }
         }
       },
+      "LabEvent": {
+        "type": "object",
+        "description": "One event of the stream.",
+        "required": [
+          "kind",
+          "session"
+        ],
+        "properties": {
+          "checkRun": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRun",
+                "description": "`check_progress`, `check_done`: the run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LabEventKind",
+            "description": "Why it was sent."
+          },
+          "minutesLeft": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`expiring`: minutes left.",
+            "minimum": 0
+          },
+          "session": {
+            "$ref": "#/components/schemas/LabSession",
+            "description": "The whole session after the change."
+          }
+        }
+      },
+      "LabEventKind": {
+        "type": "string",
+        "description": "Why an event was sent.",
+        "enum": [
+          "snapshot",
+          "state",
+          "queue",
+          "provisioning",
+          "check_progress",
+          "check_done",
+          "extended",
+          "expiring",
+          "ended"
+        ]
+      },
       "LabFile": {
         "type": "object",
         "description": "A file shown in the lab editor.",
@@ -16520,6 +18533,262 @@
           }
         }
       },
+      "LabSession": {
+        "type": "object",
+        "description": "A lab session as its learner (and administrators) see it. Seeds, setup, expected values and the\ndriver's handle are never in it.",
+        "required": [
+          "id",
+          "templateId",
+          "templateVersion",
+          "title",
+          "description",
+          "kind",
+          "purpose",
+          "simulated",
+          "state",
+          "provisioning",
+          "queuedAt",
+          "extendMinutes",
+          "extendsLeft",
+          "points",
+          "maxPoints",
+          "passPoints",
+          "passed",
+          "tasks",
+          "hints"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Description shown above the tasks (Uzbek)."
+          },
+          "endReason": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EndReason",
+                "description": "Why it ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "endedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it ended (RFC 3339)."
+          },
+          "errorCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`error`: a code for support (`LAB-…`), never internals."
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the environment will be removed unless extended (RFC 3339)."
+          },
+          "extendMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes one extension adds.",
+            "minimum": 0
+          },
+          "extendsLeft": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Extensions left.",
+            "minimum": 0
+          },
+          "hints": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Hints (Uzbek)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id (UUIDv7)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EnvironmentKind",
+            "description": "Environment kind."
+          },
+          "lastCheck": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckRun",
+                "description": "The latest check run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lessonId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The lab lesson it counts for (`purpose: lesson`)."
+          },
+          "maxPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sum of all checks' points.",
+            "minimum": 0
+          },
+          "passPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points needed to pass.",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "boolean",
+            "description": "Whether a check run passed (`passed`, or ended after passing)."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points of the best check run.",
+            "minimum": 0
+          },
+          "provisioning": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ProvisioningStep"
+            },
+            "description": "`provisioning` (and `error` after it): the steps, in order."
+          },
+          "purpose": {
+            "$ref": "#/components/schemas/SessionPurpose",
+            "description": "What it is for."
+          },
+          "queueEtaMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`queued`: estimated minutes until it starts, when known.",
+            "minimum": 0
+          },
+          "queuePosition": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`queued`: 1-based place in the queue.",
+            "minimum": 0
+          },
+          "queuedAt": {
+            "type": "string",
+            "description": "When it was requested (RFC 3339)."
+          },
+          "readyAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it became ready (RFC 3339)."
+          },
+          "simulated": {
+            "type": "boolean",
+            "description": "Runs on the fake driver (no real environment: development, or a `linux` lab on a machine\nwithout virtualisation). The page says so; checks pass only as the fake is scripted."
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState",
+            "description": "State."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionTask"
+            },
+            "description": "Tasks with the status of their checks."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Template id."
+          },
+          "templateVersion": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Template version it runs.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          }
+        }
+      },
+      "LabSettings": {
+        "type": "object",
+        "description": "Limits and the kill switch, as in effect (stored overrides, else the configured defaults).",
+        "required": [
+          "paused",
+          "maxActivePerUser",
+          "dailyMinutesPerUser",
+          "checkRunsPerMinute",
+          "maxQueue",
+          "terminalIdleSeconds",
+          "terminalsPerUser"
+        ],
+        "properties": {
+          "checkRunsPerMinute": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Check runs per session per minute.",
+            "minimum": 0
+          },
+          "dailyMinutesPerUser": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lab minutes per user per UTC day (ready to end).",
+            "minimum": 0
+          },
+          "maxActivePerUser": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Live sessions per user.",
+            "minimum": 0
+          },
+          "maxQueue": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Queued sessions at most (further starts answer 503).",
+            "minimum": 0
+          },
+          "paused": {
+            "type": "boolean",
+            "description": "Kill switch: no new sessions start (queued ones are stopped); running ones go on."
+          },
+          "terminalIdleSeconds": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Terminal: seconds without input before it closes.",
+            "minimum": 0
+          },
+          "terminalsPerUser": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Terminal: open sockets per user.",
+            "minimum": 0
+          }
+        }
+      },
       "LabStep": {
         "type": "object",
         "description": "One step of a lab.",
@@ -16535,6 +18804,51 @@
           "text": {
             "type": "string",
             "description": "What to do."
+          }
+        }
+      },
+      "LabsOverview": {
+        "type": "object",
+        "description": "The admin overview (`GET /api/v1/admin/labs`, the AdminLabs board).",
+        "required": [
+          "settings",
+          "pools",
+          "sessionsByState",
+          "templates",
+          "activeSessions"
+        ],
+        "properties": {
+          "activeSessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminSessionItem"
+            },
+            "description": "Live sessions, oldest first (at most 100)."
+          },
+          "pools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PoolView"
+            },
+            "description": "Pools."
+          },
+          "sessionsByState": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StateCount"
+            },
+            "description": "Live sessions by state."
+          },
+          "settings": {
+            "$ref": "#/components/schemas/LabSettings",
+            "description": "Limits and the kill switch in effect."
+          },
+          "templates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateSummary"
+            },
+            "description": "Templates."
           }
         }
       },
@@ -19043,6 +21357,97 @@
           }
         }
       },
+      "PlaygroundCard": {
+        "type": "object",
+        "description": "A playground on `/play`.",
+        "required": [
+          "templateId",
+          "title",
+          "description",
+          "kind",
+          "plan",
+          "ttlMinutes"
+        ],
+        "properties": {
+          "category": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Filter group (\"Kubernetes\", \"Xavfsizlik\", …)."
+          },
+          "description": {
+            "type": "string",
+            "description": "Description."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EnvironmentKind",
+            "description": "Kind (`linux` ones are the board's \"servers\")."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Lowest plan that may start it."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Template id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "ttlMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes a session lasts before extensions.",
+            "minimum": 0
+          }
+        }
+      },
+      "PoolView": {
+        "type": "object",
+        "description": "A pool (lab host or cluster) in the overview.",
+        "required": [
+          "name",
+          "kind",
+          "healthy",
+          "environments",
+          "capacity"
+        ],
+        "properties": {
+          "capacity": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Capacity.",
+            "minimum": 0
+          },
+          "environments": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Environments now (sessions and warm ones).",
+            "minimum": 0
+          },
+          "healthy": {
+            "type": "boolean",
+            "description": "Healthy (reachable, creating environments)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EnvironmentKind",
+            "description": "Kind it serves."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Kubernetes version or image family."
+          }
+        }
+      },
       "PrefKey": {
         "type": "string",
         "description": "A group of notifications the user can switch per channel (the settings page's switches).",
@@ -19164,6 +21569,34 @@
         "enum": [
           "payme",
           "click"
+        ]
+      },
+      "ProvisioningStep": {
+        "type": "object",
+        "description": "One provisioning step.",
+        "required": [
+          "key",
+          "state"
+        ],
+        "properties": {
+          "key": {
+            "$ref": "#/components/schemas/ProvisioningStepKey",
+            "description": "Which step."
+          },
+          "state": {
+            "$ref": "#/components/schemas/StepState",
+            "description": "Its progress."
+          }
+        }
+      },
+      "ProvisioningStepKey": {
+        "type": "string",
+        "description": "A provisioning step, in this order. `k8s`: environment = the virtual cluster, network = the\npolicies and quotas; `linux`: environment = the machine.",
+        "enum": [
+          "environment",
+          "network",
+          "setup",
+          "terminal"
         ]
       },
       "QuestionDraft": {
@@ -19547,6 +21980,100 @@
         },
         "additionalProperties": false
       },
+      "SessionCheck": {
+        "type": "object",
+        "description": "A check as the learner sees it: never its expected values.",
+        "required": [
+          "id",
+          "title",
+          "points",
+          "status"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Check id."
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Message of the latest run when it failed (Uzbek)."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points.",
+            "minimum": 0
+          },
+          "prompt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "For `answer` checks: the input's label. The browser shows an input and sends the value\nwith the next check run."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus",
+            "description": "Result of the latest run; `pending` before the first."
+          },
+          "title": {
+            "type": "string",
+            "description": "Short name (Uzbek)."
+          }
+        }
+      },
+      "SessionPurpose": {
+        "type": "string",
+        "description": "What a session is for.",
+        "enum": [
+          "lesson",
+          "playground",
+          "test_run"
+        ]
+      },
+      "SessionState": {
+        "type": "string",
+        "description": "Where a session is.\n\n```text\nqueued → provisioning → ready ⇄ checking → passed | failed\n                                 failed → checking\nevery live state → stopped | expired;  queued, provisioning → error\n```",
+        "enum": [
+          "queued",
+          "provisioning",
+          "ready",
+          "checking",
+          "passed",
+          "failed",
+          "expired",
+          "stopped",
+          "error"
+        ]
+      },
+      "SessionTask": {
+        "type": "object",
+        "description": "A task with its checks.",
+        "required": [
+          "id",
+          "text",
+          "checks"
+        ],
+        "properties": {
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SessionCheck"
+            },
+            "description": "Its checks."
+          },
+          "id": {
+            "type": "string",
+            "description": "Task id."
+          },
+          "text": {
+            "type": "string",
+            "description": "What to do (Uzbek)."
+          }
+        }
+      },
       "SetRoles": {
         "type": "object",
         "description": "Body of `PUT /admin/users/{id}/roles`.",
@@ -19581,6 +22108,70 @@
             "description": "Whether other users may see the profile."
           }
         }
+      },
+      "StartSession": {
+        "type": "object",
+        "description": "Starts a session.",
+        "required": [
+          "templateId"
+        ],
+        "properties": {
+          "lessonId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The lab lesson it is for. Required unless the template is a playground; the lesson must\nbe a lab of a course the caller is enrolled in, and its `templateId` must be this one."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Template id. Its published version starts."
+          }
+        }
+      },
+      "StateCount": {
+        "type": "object",
+        "description": "A count of sessions in one state.",
+        "required": [
+          "state",
+          "count"
+        ],
+        "properties": {
+          "count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Sessions.",
+            "minimum": 0
+          },
+          "state": {
+            "$ref": "#/components/schemas/SessionState",
+            "description": "State."
+          }
+        }
+      },
+      "StatusChange": {
+        "type": "object",
+        "description": "A new status for a template version.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/TemplateStatus",
+            "description": "`testing`, `published` or `disabled` (`draft` only for a version never published)."
+          }
+        }
+      },
+      "StepState": {
+        "type": "string",
+        "description": "Progress of one provisioning step.",
+        "enum": [
+          "pending",
+          "active",
+          "done",
+          "failed"
+        ]
       },
       "StreamKey": {
         "type": "object",
@@ -19708,6 +22299,337 @@
           "course",
           "lesson"
         ]
+      },
+      "TemplateError": {
+        "type": "object",
+        "description": "One error of a template, for the editor.",
+        "required": [
+          "message"
+        ],
+        "properties": {
+          "column": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1-based column, when known.",
+            "minimum": 0
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1-based line in the YAML, when known.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "What is wrong (English, for authors)."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JSON Pointer of the field (`/checks/2/expect`), when known."
+          }
+        }
+      },
+      "TemplateSource": {
+        "type": "object",
+        "description": "A template's YAML, to validate or save. Saving makes a new version (draft).",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The YAML (at most 200 000 characters). Its `id` must match the path's; its `version` is\nignored and assigned."
+          }
+        }
+      },
+      "TemplateStatus": {
+        "type": "string",
+        "description": "Where a template version is.",
+        "enum": [
+          "draft",
+          "testing",
+          "published",
+          "disabled"
+        ]
+      },
+      "TemplateSummary": {
+        "type": "object",
+        "description": "A template in the admin list (its newest version, and the published one's figures).",
+        "required": [
+          "id",
+          "version",
+          "status",
+          "title",
+          "kind",
+          "playground"
+        ],
+        "properties": {
+          "courseCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Code of the course whose lab lessons use it (the board's \"Kurs\"), if any."
+          },
+          "id": {
+            "type": "string",
+            "description": "Template id (the board's \"Manifest\" column)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/EnvironmentKind",
+            "description": "Kind."
+          },
+          "medianMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Median minutes from ready to pass over the last 30 days, when there were passes.",
+            "minimum": 0
+          },
+          "passRate": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Percent of ended lesson sessions of the last 30 days that passed, when there were any.",
+            "minimum": 0
+          },
+          "playground": {
+            "type": "boolean",
+            "description": "A playground (no tasks)."
+          },
+          "publishedVersion": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Published version, if any.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/TemplateStatus",
+            "description": "Its status."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Newest version.",
+            "minimum": 0
+          }
+        }
+      },
+      "TemplateValidation": {
+        "type": "object",
+        "description": "The result of validating a template's YAML.",
+        "required": [
+          "valid",
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateError"
+            },
+            "description": "Errors, by position."
+          },
+          "objects": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "When valid: the number of manifest objects in `setup` (the editor's \"2 ta obyekt\").",
+            "minimum": 0
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "No errors."
+          }
+        }
+      },
+      "TemplateVersion": {
+        "type": "object",
+        "description": "A version in the history.",
+        "required": [
+          "version",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "When saved (RFC 3339)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/TemplateStatus",
+            "description": "Status."
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Version.",
+            "minimum": 0
+          }
+        }
+      },
+      "TerminalClientMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The terminal's size changed (also sent once after `ready`).",
+            "required": [
+              "cols",
+              "rows",
+              "type"
+            ],
+            "properties": {
+              "cols": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Columns, 10–500.",
+                "minimum": 0
+              },
+              "rows": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Rows, 5–200.",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "resize"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Keeps an idle connection open through proxies; the gateway answers `pong`. Does not count\nas input for the idle timeout.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ping"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A control message from the browser."
+      },
+      "TerminalServerMessage": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Attached; terminal bytes follow.",
+            "required": [
+              "idleTimeoutSeconds",
+              "readOnly",
+              "type"
+            ],
+            "properties": {
+              "idleTimeoutSeconds": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Seconds without input before 4408.",
+                "minimum": 0
+              },
+              "readOnly": {
+                "type": "boolean",
+                "description": "Input is ignored (an administrator's view)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ready"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Answer to `ping`.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "pong"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The connection will close soon for `reason` (sent before 4408 and 4410).",
+            "required": [
+              "reason",
+              "inSeconds",
+              "type"
+            ],
+            "properties": {
+              "inSeconds": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Seconds until it closes.",
+                "minimum": 0
+              },
+              "reason": {
+                "type": "string",
+                "description": "`idle`, `session_ended` or `shutdown`."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "closing"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A control message from the gateway."
+      },
+      "TerminalTicket": {
+        "type": "object",
+        "description": "A terminal ticket: open `url` (WebSocket) within 60 s; it works once.",
+        "required": [
+          "url",
+          "expiresAt"
+        ],
+        "properties": {
+          "expiresAt": {
+            "type": "string",
+            "description": "When the ticket stops working (RFC 3339)."
+          },
+          "url": {
+            "type": "string",
+            "description": "`wss://…/terminal/v1/sessions/{id}?ticket=…` (the ticket is inside)."
+          }
+        }
       },
       "ThreadCard": {
         "type": "object",
