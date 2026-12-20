@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id, session_id FROM labs.check_runs\n             WHERE state = 'running' AND started_at < now() - interval '30 minutes'",
+  "query": "UPDATE labs.check_runs\n             SET state = 'error', points = 0, passed = false, finished_at = now(),\n                 error_code = 'LAB-CHK-STALE'\n             WHERE state = 'running' AND started_at < now() - interval '30 minutes'\n             RETURNING id, session_id",
   "describe": {
     "columns": [
       {
@@ -34,5 +34,5 @@
       false
     ]
   },
-  "hash": "5f9677864ac022daaf9503be3547fd5a02f994e901bbddf3851ec5d316ce0e01"
+  "hash": "182895bae2e0c1c206126af7dc0fe74f5c4cca887fb329ce74b400b75d346c80"
 }

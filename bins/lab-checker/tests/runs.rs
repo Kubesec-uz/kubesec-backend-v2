@@ -297,6 +297,71 @@ async fn a_gone_environment_ends_the_run_in_error_without_points() {
     assert!(w.metrics.render().contains("result=\"error\"} 1"));
 }
 
+#[tokio::test]
+async fn stale_and_broken_runs_end_once_and_free_the_session() {
+    let w = world().await;
+    let session = w
+        .session("logs-find-crash", "linux", json!({"error_id": "ERR-AB12C"}))
+        .await;
+    let stale = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO labs.check_runs (id, session_id, state, answers, max_points, started_at)
+         VALUES ($1, $2, 'running', '{}', 100, now() - interval '31 minutes')",
+    )
+    .bind(stale)
+    .bind(session)
+    .execute(w.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE labs.sessions SET state = 'checking' WHERE id = $1")
+        .bind(session)
+        .execute(w.pool())
+        .await
+        .unwrap();
+    // Two checkers recovering at once: one ends the run, the other finds nothing.
+    let (a, b) = tokio::join!(w.checker.recover(), w.checker.recover());
+    a.unwrap();
+    b.unwrap();
+    let (state, code): (String, Option<String>) =
+        sqlx::query_as("SELECT state, error_code FROM labs.check_runs WHERE id = $1")
+            .bind(stale)
+            .fetch_one(w.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        (state.as_str(), code.as_deref()),
+        ("error", Some("LAB-CHK-STALE"))
+    );
+    assert_eq!(w.state(session).await, "ready");
+    assert!(w.metrics.render().contains("result=\"error\"} 1"));
+
+    // A run whose stored answers do not decode still ends, and frees the session.
+    let broken = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO labs.check_runs (id, session_id, state, answers, max_points)
+         VALUES ($1, $2, 'queued', '\"not a map\"', 100)",
+    )
+    .bind(broken)
+    .bind(session)
+    .execute(w.pool())
+    .await
+    .unwrap();
+    sqlx::query("UPDATE labs.sessions SET state = 'checking' WHERE id = $1")
+        .bind(session)
+        .execute(w.pool())
+        .await
+        .unwrap();
+    assert_eq!(w.checker.drain().await.unwrap(), 1);
+    let code: Option<String> =
+        sqlx::query_scalar("SELECT error_code FROM labs.check_runs WHERE id = $1")
+            .bind(broken)
+            .fetch_one(w.pool())
+            .await
+            .unwrap();
+    assert_eq!(code.as_deref(), Some("LAB-CHK-FAILED"));
+    assert_eq!(w.state(session).await, "ready");
+}
+
 // --- logs-find-crash (linux) ----------------------------------------------------------------------
 
 /// The machine after the learner brought payment-api back.

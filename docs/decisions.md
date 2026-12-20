@@ -1651,6 +1651,8 @@ against the real lab cluster (`bins/lab-checker/tests/real.rs`, `#[ignore]`):
   `bins/lab-checker/tests/real_linux.rs` (`#[ignore]`) runs the lab's setup and checks on that
   container, since KubeVirt cannot run here (D-147). It covers the journal entry the learner
   reads, a wrong solution (40), and two right ones (100); each check takes about 0.1 s.
+  It needs free inotify instances: once, with 121 of the host's 128 in use, systemd could not
+  start and the container exited with status 255.
 
 Until W1's driver is merged, the stand-in plays the session on the lab cluster: the lab's
 namespace becomes `w2-<n>-team-a`, commands run with the host's `kubectl`, and probes are busybox
@@ -1662,3 +1664,20 @@ pods.
 or a false pass.
 — Reverse: `GUARD_SECONDS` in `bins/lab-checker/src/grade.rs`; the image paths and the unit's
 user in `labs/*.yaml`.
+
+### D-149
+DECISION (2026-12-20, step 13 W2) — Ending a check run is guarded by its state, after a review of
+`bins/lab-checker/src/run.rs`:
+- `finish`, `fail` and storing a result change the run only while it is `running` (or, for
+  `fail`, `queued`). When the run was already ended elsewhere, nothing else changes: not the
+  session, the lesson, the metrics or the nudges.
+- `recover` ends stale runs in one `UPDATE … RETURNING`, so two checkers never both end one.
+- Stored answers are decoded inside the run, so a bad value ends the run (`LAB-CHK-FAILED`)
+  instead of leaving it `running` for 30 minutes. A failed `fail` is tried once more.
+- The route maps a breach of `check_runs_one_open_idx` to 409.
+- A script test's hard stop includes its cases' own time limits.
+- The per-minute limit stays per session (`LabsConfig::check_runs_per_minute`, "per session per
+  minute").
+— Why: with two checkers, a slow run could otherwise be ended by `recover`, and then finished
+later onto a newer run's session. That would apply the old verdict, and verify a lesson on a pass.
+— Reverse: the `state` conditions in `run.rs`.

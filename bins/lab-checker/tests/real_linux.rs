@@ -7,6 +7,11 @@
 //! and the checks run through [`grade`] exactly as on a VM. What this proves is real: the unit
 //! file, `systemd-cat` into journald, `systemctl` output, `curl -w`, and the learner's way to the
 //! answer (`journalctl`). It is not the VM's isolation.
+//!
+//! systemd as PID 1 needs inotify instances of its own. With the host's limit of 128 per user,
+//! shared by every kind node and desktop program, it sometimes cannot start: the container exits
+//! at once with status 255. On 2026-12-20, 121 of the 128 were in use when that happened. The test
+//! then fails with that hint; the owner's `sysctl` in D-147 fixes it.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
@@ -103,6 +108,27 @@ impl Machine {
             0,
             "{}",
             String::from_utf8_lossy(&started.stderr)
+        );
+        let state = run(
+            &owned(&[
+                "podman",
+                "inspect",
+                "-f",
+                "{{.State.Status}}",
+                &machine.name,
+            ]),
+            None,
+            STEP,
+        )
+        .await;
+        let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
+        let instances =
+            std::fs::read_to_string("/proc/sys/fs/inotify/max_user_instances").unwrap_or_default();
+        assert_eq!(
+            state,
+            "running",
+            "systemd did not start; are inotify instances left? (max_user_instances {})",
+            instances.trim()
         );
         let booted = std::time::Instant::now();
         let up = machine

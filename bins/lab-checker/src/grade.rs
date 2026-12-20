@@ -89,7 +89,7 @@ pub async fn grade(
     ctx: &Context<'_>,
 ) -> Result<CheckResult, Unreachable> {
     let started = Instant::now();
-    let outcome = match tokio::time::timeout(CHECK_TIMEOUT * 2, decide(driver, check, ctx)).await {
+    let outcome = match tokio::time::timeout(hard_stop(check), decide(driver, check, ctx)).await {
         Ok(outcome) => outcome,
         Err(_) => Err(Undecided::Broken("the check took too long".to_owned())),
     };
@@ -123,6 +123,19 @@ pub async fn grade(
         message,
         duration_ms,
     })
+}
+
+/// The most a check may take before it ends in `error`: twice [`CHECK_TIMEOUT`] (each command has
+/// its own [`CHECK_TIMEOUT`]); a script test also gets its cases' own limits.
+fn hard_stop(check: &Check) -> Duration {
+    let base = CHECK_TIMEOUT * 2;
+    match &check.spec {
+        CheckSpec::ScriptTest { cases, limits, .. } => {
+            let cases = u64::try_from(cases.len()).unwrap_or(u64::MAX);
+            base + Duration::from_secs(cases.saturating_mul(u64::from(limits.seconds)))
+        }
+        _ => base,
+    }
 }
 
 async fn decide(

@@ -58,7 +58,8 @@ pub enum Ended {
 struct Claimed {
     id: Uuid,
     session: Uuid,
-    answers: BTreeMap<String, String>,
+    /// As stored; decoded in [`Checker::run`], so that a bad value still ends the run.
+    answers: serde_json::Value,
 }
 
 struct SessionRow {
@@ -121,8 +122,16 @@ impl Checker {
             Err(error) => {
                 tracing::error!(run = %claimed.id, session = %claimed.session,
                                 error = %format!("{error:#}"), "lab check run failed");
-                self.fail(claimed.id, claimed.session, "LAB-CHK-FAILED")
-                    .await?;
+                // Once more on a database blip: otherwise the session waits for `recover`.
+                if let Err(error) = self
+                    .fail(claimed.id, claimed.session, "LAB-CHK-FAILED")
+                    .await
+                {
+                    tracing::warn!(run = %claimed.id, error = %format!("{error:#}"),
+                                   "ending the run failed; trying again");
+                    self.fail(claimed.id, claimed.session, "LAB-CHK-FAILED")
+                        .await?;
+                }
                 Ended::Error
             }
         };
@@ -140,28 +149,42 @@ impl Checker {
         )
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|row| {
-            Ok(Claimed {
-                id: row.id,
-                session: row.session_id,
-                answers: serde_json::from_value(row.answers)?,
-            })
-        })
-        .transpose()
+        Ok(row.map(|row| Claimed {
+            id: row.id,
+            session: row.session_id,
+            answers: row.answers,
+        }))
     }
 
-    /// Ends the runs of checkers that died while running them.
+    /// Ends the runs of checkers that died while running them. One statement ends each run, so
+    /// two checkers recovering at once never both end it.
     pub async fn recover(&self) -> anyhow::Result<()> {
+        let mut tx = self.pool.begin().await?;
         let stale = sqlx::query!(
             // 30 minutes: a checker that died; 50 checks of at most 20 s each fit well inside.
-            "SELECT id, session_id FROM labs.check_runs
-             WHERE state = 'running' AND started_at < now() - interval '30 minutes'"
+            "UPDATE labs.check_runs
+             SET state = 'error', points = 0, passed = false, finished_at = now(),
+                 error_code = 'LAB-CHK-STALE'
+             WHERE state = 'running' AND started_at < now() - interval '30 minutes'
+             RETURNING id, session_id"
         )
-        .fetch_all(&self.pool)
+        .fetch_all(&mut *tx)
         .await?;
-        for run in stale {
+        let mut moved = Vec::new();
+        for run in &stale {
             tracing::warn!(run = %run.id, session = %run.session_id, "stale lab check run ended");
-            self.fail(run.id, run.session_id, "LAB-CHK-STALE").await?;
+            if Self::reopen(&mut tx, run.session_id).await? {
+                moved.push((run.session_id, run.id));
+            }
+        }
+        tx.commit().await?;
+        for run in &stale {
+            self.metrics.ran("error");
+            self.nudge(LabEventKind::CheckDone, run.session_id, run.id)
+                .await;
+        }
+        for (session, run) in moved {
+            self.nudge(LabEventKind::State, session, run).await;
         }
         Ok(())
     }
@@ -201,6 +224,7 @@ impl Checker {
     }
 
     async fn run(&self, claimed: &Claimed) -> anyhow::Result<Ended> {
+        let answers: BTreeMap<String, String> = serde_json::from_value(claimed.answers.clone())?;
         let Some(session) = self.session(claimed.session).await? else {
             anyhow::bail!("the session is gone");
         };
@@ -226,7 +250,7 @@ impl Checker {
             kind: session.kind,
             seeds: &session.seeds,
             builtins: &builtins,
-            answers: &claimed.answers,
+            answers: &answers,
         };
         let mut results: Vec<CheckResult> = Vec::new();
         for check in &session.template.checks {
@@ -241,20 +265,27 @@ impl Checker {
                            status = %result.status, duration_ms = result.duration_ms,
                            "lab check");
             results.push(result);
-            sqlx::query!(
-                "UPDATE labs.check_runs SET results = $2 WHERE id = $1",
+            let stored = sqlx::query!(
+                "UPDATE labs.check_runs SET results = $2 WHERE id = $1 AND state = 'running'",
                 claimed.id,
                 serde_json::to_value(&results)?
             )
             .execute(&self.pool)
-            .await?;
+            .await?
+            .rows_affected();
+            if stored == 0 {
+                tracing::warn!(run = %claimed.id, "the run was ended elsewhere; stopping");
+                return Ok(Ended::Error);
+            }
             self.nudge(LabEventKind::CheckProgress, claimed.session, claimed.id)
                 .await;
         }
         let points: u32 = results.iter().map(|r| r.points).sum();
         // A check that errored gives no points; the run still passes if the others suffice.
         let passed = points >= session.template.pass_points;
-        self.finish(claimed, &session, points, passed).await?;
+        if !self.finish(claimed, &session, points, passed).await? {
+            return Ok(Ended::Error);
+        }
         Ok(Ended::Done { passed })
     }
 
@@ -264,19 +295,25 @@ impl Checker {
         session: &SessionRow,
         points: u32,
         passed: bool,
-    ) -> anyhow::Result<()> {
+    ) -> anyhow::Result<bool> {
         let mut tx = self.pool.begin().await?;
         let points_db = i32::try_from(points)?;
-        sqlx::query!(
+        let ended = sqlx::query!(
             "UPDATE labs.check_runs
              SET state = 'done', points = $2, passed = $3, finished_at = now()
-             WHERE id = $1",
+             WHERE id = $1 AND state = 'running'",
             claimed.id,
             points_db,
             passed
         )
         .execute(&mut *tx)
-        .await?;
+        .await?
+        .rows_affected();
+        if ended == 0 {
+            // Ended elsewhere (`recover`): the session may already belong to a newer run.
+            tracing::warn!(run = %claimed.id, "the run was ended elsewhere; its result is dropped");
+            return Ok(false);
+        }
         let moved = sqlx::query!(
             r#"
             UPDATE labs.sessions
@@ -310,7 +347,7 @@ impl Checker {
             self.nudge(LabEventKind::State, claimed.session, claimed.id)
                 .await;
         }
-        Ok(())
+        Ok(true)
     }
 
     /// The lesson of a passed lesson session is verified (`Verifier::Lab`), in `tx`.
@@ -347,10 +384,11 @@ impl Checker {
         Ok(())
     }
 
-    /// Ends a run in `error` (no points) and returns the session to the state before it.
+    /// Ends a run in `error` (no points) and returns the session to the state before it. A run
+    /// already ended elsewhere is left alone, and so is its session.
     async fn fail(&self, run: Uuid, session: Uuid, code: &str) -> anyhow::Result<()> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query!(
+        let ended = sqlx::query!(
             "UPDATE labs.check_runs
              SET state = 'error', points = 0, passed = false, finished_at = now(), error_code = $2
              WHERE id = $1 AND state IN ('queued', 'running')",
@@ -358,8 +396,26 @@ impl Checker {
             code
         )
         .execute(&mut *tx)
-        .await?;
-        let moved = sqlx::query!(
+        .await?
+        .rows_affected();
+        if ended == 0 {
+            return Ok(());
+        }
+        let moved = Self::reopen(&mut tx, session).await?;
+        tx.commit().await?;
+        self.metrics.ran("error");
+        self.nudge(LabEventKind::CheckDone, session, run).await;
+        if moved {
+            self.nudge(LabEventKind::State, session, run).await;
+        }
+        Ok(())
+    }
+
+    /// The session of a run that ended in `error` goes back to where it was: `failed` after an
+    /// earlier failed run, else `ready`. Only while it is `checking`, which the ended run held:
+    /// a session has one open run at a time (`check_runs_one_open_idx`).
+    async fn reopen(tx: &mut sqlx::PgConnection, session: Uuid) -> anyhow::Result<bool> {
+        Ok(sqlx::query!(
             r#"
             UPDATE labs.sessions SET state = CASE
                 WHEN EXISTS (SELECT 1 FROM labs.check_runs
@@ -372,14 +428,7 @@ impl Checker {
         .execute(&mut *tx)
         .await?
         .rows_affected()
-            == 1;
-        tx.commit().await?;
-        self.metrics.ran("error");
-        self.nudge(LabEventKind::CheckDone, session, run).await;
-        if moved {
-            self.nudge(LabEventKind::State, session, run).await;
-        }
-        Ok(())
+            == 1)
     }
 
     async fn nudge(&self, kind: LabEventKind, session: Uuid, run: Uuid) {

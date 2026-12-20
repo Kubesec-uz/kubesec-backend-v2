@@ -151,7 +151,13 @@ impl CheckRuns {
         )
         .fetch_one(&mut *tx)
         .await
-        .map_err(internal)?;
+        .map_err(|error| match &error {
+            // The state check above makes this rare; the index is the guarantee.
+            sqlx::Error::Database(db) if db.constraint() == Some("check_runs_one_open_idx") => {
+                ApiError::Conflict("a check run is already open".to_owned())
+            }
+            _ => internal(error),
+        })?;
         sqlx::query!(
             "UPDATE labs.sessions SET state = 'checking' WHERE id = $1",
             session
