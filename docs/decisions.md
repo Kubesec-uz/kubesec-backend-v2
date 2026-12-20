@@ -1557,3 +1557,118 @@ DECISION (2026-12-20, step 13 W3) — Idle and ended terminals:
 pattern subscription per instance instead of one per terminal keeps Redis connections constant.
 — Reverse: the warning time and the heartbeat are `Settings::idle_warning` and
 `Settings::heartbeat`.
+
+### D-150
+DECISION (2026-12-20, step 13 W3) — The development lab cluster is kind on rootless Podman, one
+node, made by `make lab-cluster` in kubesec-deploy, with kind's own CNI (kindnet).
+- kind v0.33.0 with `kindest/node:v1.36.4@sha256:099e0493…` (a node image its release lists, pinned
+  by digest as the release requires). Kubernetes 1.36 rather than kind's default 1.37: KubeVirt
+  1.9 supports 1.34–1.36 and 1.10 is built against 1.36, vcluster supports 1.36 from 0.35, and
+  `k8s-openapi` is pinned at the 1.33 API level (D-128).
+- kindnet enforces NetworkPolicy, ingress and egress, through kube-network-policies (kind v0.24.0
+  and later); measured on this cluster, so no second CNI is installed.
+- The scripts call `podman` from PATH and refuse the user's default storage; kind's node gets
+  `pids_limit = 65536` through `CONTAINERS_CONF_OVERRIDE` (kind's rootless page), and nothing else
+  of Podman's configuration changes. The API server listens on 127.0.0.1:16443 and its certificate
+  also names `host.containers.internal`, for services in containers.
+- Tools (kind, kubectl, gVisor) go to `.work/tools/<name>/<version>`, each checked against its
+  release's published checksum and the one pinned in `lab-cluster/versions.env`.
+- Idempotent: a second run creates nothing and re-applies the manifests (4 s here; the first run
+  56 s). The admin kubeconfig `.work/lab-cluster/kubeconfig` (mode 600) is written last, by a
+  rename, so others can wait for the file. `make lab-cluster-verify` checks it (below).
+
+Pages: https://kind.sigs.k8s.io/docs/user/rootless/, https://kind.sigs.k8s.io/docs/user/configuration/,
+https://github.com/kubernetes-sigs/kind/releases/tag/v0.33.0, https://kindnet.sigs.k8s.io/docs/user/network-policies/,
+https://github.com/kubevirt/sig-release/blob/main/releases/k8s-support-matrix.md (docs/labs-notes.md).
+
+— Why: kind has a documented rootless Podman provider and pinned node images; k3s's rootless mode
+and k3d are Docker-first and experimental on Podman. One node is enough for development; the
+production pool is a bare-metal host with its own setup. kindnet's policy support makes Calico
+unnecessary here.
+— Reverse: the versions are one file; a multi-node or Calico cluster is a change to the generated
+`kind.yaml` (`networking.disableDefaultCNI`, more `nodes`).
+
+### D-151
+DECISION (2026-12-20, step 13 W3) — gVisor on the lab cluster: the release tarball's `runsc`, its
+containerd shim and `gvisor-bin/` are mounted read-only into the node; containerd gets the runtime
+`runsc` (`io.containerd.runsc.v1`, shim options in `/etc/containerd/runsc.toml`:
+`systemd-cgroup = "true"`, `platform = "systrap"`); the RuntimeClass `gvisor` has `handler: runsc`.
+- On this machine, pods with `runtimeClassName: gvisor` do not start: runsc requires the `cpuset`
+  cgroup controller, and systemd delegates only `cpu io memory pids` to the user. `runsc do` in the
+  node works, so only the delegation is missing. The owner's commands are in kubesec-deploy's
+  README (Lab cluster): `Delegate=cpu cpuset io memory pids` in
+  `/etc/systemd/system/user@.service.d/delegate.conf`, `systemctl daemon-reload`, log in again,
+  `make lab-cluster-down lab-cluster lab-cluster-verify`.
+- Not done instead: `runsc --ignore-cgroups` (the sandbox would run outside the pod's cgroup, with
+  no memory, CPU or process limit) and learner pods under runc. Until the delegation, `k8s` learner
+  pods cannot run on this machine's cluster; tests use the fake driver (D-125).
+- systrap, not the KVM platform: it needs no device and leaves `/dev/kvm` to KubeVirt.
+
+Pages: https://gvisor.dev/docs/user_guide/install/, https://gvisor.dev/docs/user_guide/containerd/quick_start/,
+https://gvisor.dev/docs/user_guide/containerd/configuration/, https://gvisor.dev/docs/user_guide/systemd/,
+https://rootlesscontaine.rs/getting-started/common/cgroup2/.
+
+— Why: the brief's isolation (gVisor, ResourceQuota, LimitRange) is not weakened to make a
+development cluster run; the fix is one system setting that the owner makes once.
+— Reverse: none needed once `cpuset` is delegated; another platform is one line of `runsc.toml`.
+
+### D-152
+DECISION (2026-12-20, step 13 W3) — The registry mirror that labs reach as `{registry}` is a
+pull-through cache of Docker Hub inside the lab cluster: CNCF distribution (`registry:3`, pinned by
+digest) in namespace `kubesec-lab-registry` (Pod Security `restricted`: uid 65532, no privilege
+escalation, all capabilities dropped, read-only root, no service-account token), a 20 Gi volume,
+and a Service at the fixed ClusterIP `10.96.100.100`, port 5000.
+- `KUBESEC_LABS_REGISTRY=10.96.100.100:5000`; labs name images `{registry}/library/<image>:<tag>`.
+- The node's containerd reads `certs.d/10.96.100.100:5000/hosts.toml` (plain HTTP inside the
+  cluster) and `certs.d/docker.io/hosts.toml` (the mirror first, Docker Hub as the fallback); the
+  directory is mounted read-only and containerd needs no restart for changes.
+- A lab's NetworkPolicy opens it by allowing egress to the pods
+  `app.kubernetes.io/name=lab-registry` in namespace `kubesec-lab-registry`, TCP 5000 (verified:
+  closed under default-deny, open with that rule).
+
+— Why: an address, not a name: the node's containerd resolves no cluster names and pods in a
+virtual cluster use the virtual cluster's DNS, but a ClusterIP works for both, and a policy can
+select the registry's pods. In the cluster rather than a Podman container next to it: it is
+created and deleted with the cluster, and its pod falls under the same policies. One upstream per
+instance (distribution's limit): Docker Hub, where the seed labs' images are.
+— Reverse: production sets its own mirror in `KUBESEC_LABS_REGISTRY`; another upstream is another
+Deployment and `certs.d` entry.
+
+### D-153
+DECISION (2026-12-20, step 13 W3) — The lab services' identities on the lab cluster: each owner's
+`lab-cluster/rbac/<service>.yaml` is applied by `make lab-cluster`; the services run outside the
+cluster with a kubeconfig made from a TokenRequest for their ServiceAccount (168 h, renewed at every
+`make lab-cluster`; for the gateway `.work/lab-cluster/terminal-gateway.kubeconfig`, mode 600, by
+`sa_kubeconfig` in `lab-cluster/lib.sh`, which W1 and W2 can call for theirs). The ServiceAccounts
+live in `kubesec-lab-system` (Pod Security `restricted`) with `automountServiceAccountToken: false`.
+`make lab-cluster` calls `lab-cluster/kubevirt/install.sh` (W2) when it exists, with `KUBECONFIG`
+and `LAB_KVM=1` when `/dev/kvm` exists; `/dev/kvm` is mounted into the node explicitly.
+
+— Why: D-119's one identity per service; short-lived tokens instead of the legacy secret tokens;
+no token inside the cluster that a pod could mount.
+— Reverse: `LAB_TOKEN_HOURS`; services in the cluster would mount a projected token instead.
+
+### D-158
+DECISION (2026-12-20, step 13 W3) — terminal-gateway's rights on the lab cluster
+(`lab-cluster/rbac/gateway.yaml`): a ClusterRole `kubesec-lab-gateway` that is bound nowhere
+cluster-wide; lab-orchestrator binds it with a RoleBinding in each session namespace it creates
+(and the binding goes with the namespace). Rules: `pods` get; `pods/exec` get and create (a
+WebSocket exec is a GET, and from Kubernetes 1.35 `AuthorizePodWebsocketUpgradeCreatePermission`
+also checks create); KubeVirt `virtualmachineinstances` get and
+`subresources.kubevirt.io` `virtualmachineinstances/console` get (KubeVirt's sample role). No
+attach, port-forward, VNC, logs, secrets, list or writes.
+- Verified with SubjectAccessReviews (`make lab-cluster-verify`, rbac): yes for exec, pod get, VMI
+  get and console in a bound namespace; no for exec in `kube-system` and the registry, attach,
+  list, secrets, pod create and VNC.
+- lab-orchestrator needs `bind` on `clusterroles` `kubesec-lab-gateway` (resourceNames) in its own
+  role to create that binding (RBAC's escalation check); that is W1's `orchestrator.yaml`.
+- If the `linux` driver attaches by SSH through port-forward rather than the serial console, the
+  console rule becomes `virtualmachineinstances/portforward` update.
+
+Pages: https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/,
+https://kubevirt.io/user-guide/user_workloads/accessing_virtual_machines/.
+
+— Why: the brief's "no access to anything outside the session": a stolen gateway token reaches only
+live sessions' shells, never the platform's namespaces.
+— Reverse: a ClusterRoleBinding would remove the orchestrator's step at the price of exec into
+every pod of the cluster.
