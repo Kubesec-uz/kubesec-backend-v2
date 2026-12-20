@@ -33,6 +33,11 @@ const PROBE_SECONDS: u64 = 5;
 /// outlast the check and read as the environment's fault (measured on the lab cluster,
 /// 2026-12-20). busybox and coreutils `timeout` both take `timeout SECS PROG ARGS`.
 const GUARD_SECONDS: u64 = PROBE_SECONDS + 1;
+/// What a probe pod runs before the check's command (`sh -c PROBE_WAIT sh <argv>`): kindnet
+/// enforced NetworkPolicy on a new pod about 1.7 s after it was Ready, and until then its traffic
+/// was open (measured on the lab cluster, 2026-12-20; D-148). Probe pods are new for each command,
+/// so they wait first.
+pub const PROBE_WAIT: &str = r#"sleep 3; exec "$@""#;
 /// Body bytes an `http` check reads.
 const BODY_LIMIT: usize = 64 * 1024;
 
@@ -242,6 +247,15 @@ impl Runner<'_> {
         argv: Vec<String>,
         stdin: Option<Vec<u8>>,
     ) -> Result<ExecOutput, Undecided> {
+        let argv = match target {
+            ExecTarget::Probe { .. } => {
+                let mut waited: Vec<String> =
+                    ["sh", "-c", PROBE_WAIT, "sh"].map(str::to_owned).into();
+                waited.extend(argv);
+                waited
+            }
+            ExecTarget::Checker => argv,
+        };
         let request = ExecRequest {
             target,
             principal,

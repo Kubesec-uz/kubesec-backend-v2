@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use lab_checker::grade::{Context, grade, resource_name};
+use lab_checker::grade::{Context, PROBE_WAIT, grade, resource_name};
 use labs::check::{CheckResult, CheckStatus};
 use labs::driver::{EnvironmentDriver, EnvironmentHandle, ProvisionRequest};
 use labs::fake::{FakeDriver, failed, ok};
@@ -366,12 +366,18 @@ async fn behaviour_probes_create_connect_and_resolve() {
         &["kubectl", "get", "pod", "test"],
         ok(&json!({"metadata": {"labels": {"app": "test"}}}).to_string()),
     );
-    lab.driver.answer(&["timeout", "6", "nc"], ok(""));
+    lab.driver.answer(
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nc"],
+        ok(""),
+    );
     failed_with(
         &lab.run(&blocked, &[]).await,
         "web.team-a:80 ga ulanish hali ham ochiq.",
     );
-    lab.driver.answer(&["timeout", "6", "nc"], failed(1, ""));
+    lab.driver.answer(
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nc"],
+        failed(1, ""),
+    );
     passed(&lab.run(&blocked, &[]).await);
 
     let dns = check(
@@ -379,7 +385,7 @@ async fn behaviour_probes_create_connect_and_resolve() {
         "from": "team-a/test", "expect": {"resolves": true}, "points": 30}),
     );
     lab.driver.answer(
-        &["timeout", "6", "nslookup"],
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nslookup"],
         failed(1, ";; connection timed out"),
     );
     failed_with(
@@ -387,7 +393,7 @@ async fn behaviour_probes_create_connect_and_resolve() {
         "kubernetes.default nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.",
     );
     lab.driver.answer(
-        &["timeout", "6", "nslookup"],
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nslookup"],
         ok("Server:\t\t10.96.0.10\nAddress:\t10.96.0.10:53\n\nName:\tkubernetes.default.svc.cluster.local\nAddress: 10.96.0.1\n"),
     );
     passed(&lab.run(&dns, &[]).await);
@@ -397,7 +403,7 @@ async fn behaviour_probes_create_connect_and_resolve() {
         "from": "team-a/test", "expect": {"status": 200}, "points": 5}),
     );
     lab.driver.answer(
-        &["timeout", "6", "wget"],
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "wget"],
         failed(1, "  HTTP/1.1 403 Forbidden\nwget: server returned error"),
     );
     failed_with(

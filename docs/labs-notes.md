@@ -167,8 +167,8 @@ Every check becomes commands through `EnvironmentDriver::exec_for_checker`
   correct block was scored as the environment's error. Measured 2026-12-20.
 - Probe pods must wait about 3 s after Ready before use. kindnet (the lab cluster's CNI) began
   enforcing NetworkPolicy on a new pod about 1.7 s after it was Ready. Until then its traffic was
-  open: a DNS query that a policy denies was answered. Measured twice, 2026-12-20. This applies
-  to the vcluster driver's probe pods; `bins/lab-checker/tests/real.rs` waits 3 s.
+  open: a DNS query that a policy denies was answered. Measured twice, 2026-12-20. So every
+  probe command is sent as `sh -c 'sleep 3; exec "$@"' sh <command>`.
 
 ## Terminal: WebSocket, pods/exec and attach, the linux console (W3)
 

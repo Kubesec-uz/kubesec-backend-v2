@@ -1642,8 +1642,9 @@ against the real lab cluster (`bins/lab-checker/tests/real.rs`, `#[ignore]`):
 - Seed lab images are `{registry}/library/<name>:<tag>`. The mirror does not serve
   `{registry}/busybox:stable` (ImagePullBackOff).
 - A probe pod waits 3 s after Ready. kindnet began enforcing NetworkPolicy on a new pod about
-  1.7 s after it was Ready; until then its traffic was open. This is a note for the vcluster
-  driver's probe pods (W1); the test's stand-in driver does it.
+  1.7 s after it was Ready; until then its traffic was open. The checker does the wait
+  (`sh -c 'sleep 3; exec "$@"' sh <command>`, `PROBE_WAIT`), because the vcluster driver runs a
+  probe's command at once (`kubectl run --rm -i`). So no driver needs to handle it.
 - logs-find-crash runs its service as `User=nobody` instead of `DynamicUser=yes`. In a systemd
   container (ubi9-init under rootless Podman), `DynamicUser` failed with status 217/USER, and
   `nobody` exists on every distribution the containerdisks project publishes.

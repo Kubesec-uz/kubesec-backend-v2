@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
 use catalog::testing::{NewCourse, insert_course};
+use lab_checker::grade::PROBE_WAIT;
 use lab_checker::{Checker, Metrics};
 use labs::app::LabsConfig;
 use labs::driver::{EnvironmentDriver, EnvironmentHandle, ExecOutput};
@@ -493,11 +494,11 @@ fn team_a(driver: &FakeDriver, policies: usize, traffic_open: bool, dns_works: b
         ok(&json!({"metadata": {"labels": {"app": "test"}}}).to_string()),
     );
     driver.answer(
-        &["timeout", "6", "nc"],
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nc"],
         if traffic_open { ok("") } else { failed(1, "") },
     );
     driver.answer(
-        &["timeout", "6", "nslookup"],
+        &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nslookup"],
         if dns_works {
             ok("Server:\t\t10.96.0.10\nAddress:\t10.96.0.10:53\n\nName:\tkubernetes.default.svc.cluster.local\nAddress: 10.96.0.1\n")
         } else {
@@ -544,10 +545,23 @@ async fn netpol_default_deny_passes_two_ways_and_fails_without_dns() {
         .k8s
         .commands()
         .into_iter()
-        .find(|c| c.get(2).is_some_and(|p| p == "nc"))
+        .find(|c| c.iter().any(|p| p == "nc"))
         .unwrap();
     assert_eq!(
         probe,
-        ["timeout", "6", "nc", "-z", "-w", "5", "web.team-a", "80"]
+        [
+            "sh",
+            "-c",
+            PROBE_WAIT,
+            "sh",
+            "timeout",
+            "6",
+            "nc",
+            "-z",
+            "-w",
+            "5",
+            "web.team-a",
+            "80"
+        ]
     );
 }

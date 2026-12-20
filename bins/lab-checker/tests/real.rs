@@ -28,10 +28,6 @@ use tokio::io::AsyncWriteExt as _;
 
 /// Time the cluster gets for a setup step or a learner's action.
 const STEP: Duration = Duration::from_secs(180);
-/// Wait between a probe pod being Ready and using it. Measured on the lab cluster on 2026-12-20:
-/// kindnet starts enforcing NetworkPolicy on a new pod about 1.7 s after it is Ready, and before
-/// that its traffic is open (a denied DNS query is answered). A real driver must wait too.
-const PROBE_SETTLE: Duration = Duration::from_secs(3);
 
 /// The lab cluster in place of a session's virtual cluster.
 struct HostCluster {
@@ -193,7 +189,6 @@ impl HostCluster {
             None,
         )
         .await;
-        tokio::time::sleep(PROBE_SETTLE).await;
         let host_ns = self.map(namespace);
         let mut argv: Vec<String> = ["kubectl", "exec", "-n", &host_ns, &name, "--"]
             .iter()
