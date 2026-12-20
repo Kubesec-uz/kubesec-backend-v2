@@ -591,3 +591,55 @@ async fn reqwest_metrics(addr: std::net::SocketAddr) -> String {
     stream.read_to_string(&mut body).await.unwrap();
     body
 }
+
+#[tokio::test]
+async fn a_ticket_from_the_route_opens_the_terminal_once() {
+    let ctx = setup(1, None).await;
+    let config = labs::app::LabsConfig {
+        terminal_public_url: format!("ws://{}", ctx.addrs[0]),
+        ..labs::app::LabsConfig::default()
+    };
+    let state = labs::LabsState::new(config).with_terminal(labs::TerminalTickets::new(
+        ctx.db.pool.clone(),
+        platform::testing::redis().await,
+        &ctx.prefix,
+    ));
+    let issuer = platform::testing::TestIssuer::default();
+    let (routes, _) = labs::router().with_state(state).split_for_parts();
+    let api = platform::testing::TestClient::new(
+        routes.layer(platform::auth::layer(issuer.authenticator())),
+    );
+    let user = Uuid::now_v7();
+    let session = ctx.session(user).await;
+    let token = issuer.token(user, &["student"]);
+    let answer = api
+        .json(
+            axum::http::Method::POST,
+            &format!("/api/v1/labs/sessions/{session}/terminal"),
+            Some(&token),
+            None,
+        )
+        .await;
+    assert_eq!(answer.status, 200, "{:?}", answer.json);
+    let url = answer.json["url"].as_str().unwrap().to_owned();
+
+    let open = |url: String| async move {
+        let mut request = url.into_client_request().unwrap();
+        request
+            .headers_mut()
+            .insert("origin", WEB_ORIGIN.parse().unwrap());
+        tokio_tungstenite::connect_async(request).await.unwrap().0
+    };
+    let mut socket = open(url.clone()).await;
+    assert_eq!(
+        server_message(&mut socket).await,
+        TerminalServerMessage::Ready {
+            idle_timeout_seconds: 900,
+            read_only: false
+        }
+    );
+    assert_eq!(read_bytes(&mut socket, PROMPT.len()).await, PROMPT);
+    let mut replay = open(url).await;
+    assert_eq!(close_code(&mut replay).await, 4401, "single use");
+    still_open(&mut socket).await;
+}
