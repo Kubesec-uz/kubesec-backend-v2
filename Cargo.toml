@@ -36,6 +36,7 @@ notifications = { path = "crates/notifications" }
 admin = { path = "crates/admin" }
 classroom = { path = "crates/classroom" }
 labs = { path = "crates/labs" }
+lab-drivers = { path = "crates/lab-drivers" }
 
 # Runtime and HTTP
 tokio = { version = "1.54", features = ["io-util", "macros", "rt-multi-thread", "signal", "time", "net", "sync"] }
@@ -71,6 +72,8 @@ validator = { version = "0.21", features = ["derive"] }
 saphyr = "0.4"
 jsonschema = { version = "0.66", default-features = false }
 regex = "1"
+serde_json_path = "0.7"
+regorus = { version = "0.15", default-features = false, features = ["std", "arc", "regex"] }
 
 # Errors, auth, crypto
 thiserror = "2"

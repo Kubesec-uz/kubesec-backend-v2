@@ -33,7 +33,7 @@ async fn the_editor_validates_with_positions_and_gets_the_schema() {
     assert_eq!(found.json["valid"], false);
     let error = &found.json["errors"][0];
     assert_eq!(error["path"], "/kind", "{}", found.json);
-    assert_eq!(error["line"], 8);
+    assert_eq!(error["line"], 9);
     assert_eq!(error["column"], 7);
 
     let learner = ctx.issuer.token(uuid::Uuid::now_v7(), &[]);

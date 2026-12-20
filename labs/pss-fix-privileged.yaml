@@ -1,4 +1,4 @@
-# Seed lab (step 13 contract draft; W2 makes it real and tests it end to end). team-a enforces Pod
+# Seed lab (step 13; tested end to end in bins/lab-checker/tests/runs.rs). team-a enforces Pod
 # Security "baseline"; the learner gets a privileged "debug" pod manifest, must fix it and create
 # the pod. Graded on outcomes: the namespace still refuses privileged pods, the fixed pod runs, and
 # no container in team-a is privileged.

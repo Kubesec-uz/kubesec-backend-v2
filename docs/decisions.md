@@ -1536,3 +1536,38 @@ seeded before (an `UPDATE` of the old placeholder).
 — Why: a builder keeps W1's and W2's additions apart in `AdminPorts` and in every test harness;
 the import runs before the router so that tests building the router never race with it.
 — Reverse: move the field into `AdminPorts`; call the import from `app::router`.
+
+### D-145
+DECISION (2026-12-20, step 13 W2) — lab-checker and the check route.
+- `POST /labs/sessions/{id}/checks` (core-api, `labs::CheckRuns`): the caller's session only (else
+  404); playgrounds and states other than `ready`/`failed` 409; answers only for `answer` checks of
+  the template and 1–500 characters (422); runs per session in the last minute against
+  `labs.settings.check_runs_per_minute` (NULL: the configured default; 429); then the run is
+  inserted `queued` and the session becomes `checking` in one transaction (the session row is
+  locked), the checker is woken and a `state` nudge sent after the commit.
+- `bins/lab-checker` claims runs with `FOR UPDATE SKIP LOCKED`, woken on Redis and polling every
+  5 s; grades the checks in template order, each within 10 s (20 s hard stop), stores the results
+  after each (`check_progress`), then points, `passed` (points ≥ `pass_points`; an `error` check
+  gives no points but does not fail the run by itself) and the session's state with `check_done`.
+  A pass of a lesson session verifies the lesson (`Verifier::Lab`, `Actor::User`, as quizzes do)
+  and cuts `expiresAt` to now + 10 min in the same transaction. A gone environment ends the run
+  `error` with no points and returns the session to `ready` (or `failed` after a failed run);
+  runs left `running` for 30 minutes by a dead checker end the same way.
+- Check code lives in the binary, not in `labs`: core-api never compiles regorus or JSONPath.
+  Messages are Uzbek, name what is wrong (the unit, the URL, the field's path, the actual status
+  code) and never an expected value; an author's `fail_message` replaces them.
+- Commands per kind are listed in `docs/labs-notes.md` ("Commands the checker runs").
+— Why: the contract's rules; the database stays the queue (D-119). Keeping the run's state
+machine in one place (the checker) means core-api only ever moves `ready|failed → checking`.
+— Reverse: the checks module can move into `labs` behind a feature if another service needs it.
+
+### D-146
+DECISION (2026-12-20, step 13 W2) — Rego through the regorus crate, not the OPA binary: Rego v1
+syntax by default, an evaluation time limit of 2 s, minimal features. A module without a `deny`
+rule, or one that does not compile, makes the check `error` (the author's fault, not the
+learner's); the learner sees only how many violations were found, never the rule's messages.
+— Why: no process to ship and start per check, no download to verify, and the evaluation is
+bounded in time; the policies of the seed labs are a few lines of Rego v1. Rule messages can
+name what the author expected, so they are not shown.
+— Reverse: `bins/lab-checker/src/rego.rs` is the only caller; `opa eval` with `--format json`
+can replace `deny()`.

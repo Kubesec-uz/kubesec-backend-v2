@@ -1,0 +1,26 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT check_runs_per_minute FROM labs.settings",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "check_runs_per_minute",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "labs.settings",
+            "name": "check_runs_per_minute"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "90d5c7706a54234b735b6a599ac5a999bf6e75f5d913b3533057c9bc24be2aa1"
+}

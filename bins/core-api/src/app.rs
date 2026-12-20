@@ -148,7 +148,13 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 },
             )),
         )
-        .merge(labs::router().with_state(labs::LabsState::new(deps.labs.clone())))
+        .merge(
+            labs::router().with_state(labs::LabsState::new(deps.labs.clone()).with_checks(
+                deps.pool.clone(),
+                deps.redis.clone(),
+                &deps.config.redis_prefix,
+            )),
+        )
         .merge(live::router().with_state(live_state(
             deps,
             Arc::new(accounts_db),

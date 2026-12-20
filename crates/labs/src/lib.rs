@@ -18,6 +18,7 @@ pub mod validate;
 
 mod adapters;
 
+pub use adapters::checks::CheckRuns;
 pub use adapters::http::{LabCard, LabsState, MySessionsQuery, PlaygroundCard, router};
 pub use adapters::templates::{
     PgLabTemplates, SEED_LABS, TemplateRefusal, can_become as template_can_become, import_seed_labs,

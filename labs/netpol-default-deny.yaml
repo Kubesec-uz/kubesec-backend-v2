@@ -1,4 +1,4 @@
-# Seed lab (step 13 contract draft; W2 makes it real and tests it end to end). The learner blocks
+# Seed lab (step 13; tested end to end in bins/lab-checker/tests/runs.rs). The learner blocks
 # all traffic between team-a's pods with a default-deny policy and keeps DNS working. Graded on
 # behaviour from a probe pod with test's labels, plus the policy object.
 id: netpol-default-deny

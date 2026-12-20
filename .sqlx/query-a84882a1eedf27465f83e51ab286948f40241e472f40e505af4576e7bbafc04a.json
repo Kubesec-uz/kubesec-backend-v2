@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            UPDATE labs.sessions\n            SET state = CASE WHEN $2 THEN 'passed' ELSE 'failed' END,\n                points = greatest(points, $3),\n                passed_at = CASE WHEN $2 THEN now() ELSE passed_at END,\n                expires_at = CASE WHEN $2\n                    THEN least(expires_at, now() + make_interval(mins => $4))\n                    ELSE expires_at END\n            WHERE id = $1 AND state = 'checking'\n            ",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int4",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a84882a1eedf27465f83e51ab286948f40241e472f40e505af4576e7bbafc04a"
+}

@@ -42,6 +42,36 @@ Format per entry: the fact, then the link and the date it was read.
 
 ## Rego / OPA (W2)
 
+- regorus 0.15.0 (a Rego interpreter in Rust, used instead of the OPA binary): `Engine::new()`,
+  `add_policy(path: String, rego: String) -> Result<String>` (returns the package, `data.lab`),
+  `set_input(Value)` with `Value::from_json_str`, `eval_rule(rule: String) -> Result<Value>`. "Evaluating
+  a non-existent rule is an error"; a rule that exists but does not hold is `Value::Undefined`.
+  The engine "defaults to v1" of Rego (`contains`, `if`, `some x in` work; `set_rego_v0(true)` for
+  old syntax). `set_execution_timer_config(ExecutionTimerConfig { limit, check_interval })` bounds
+  the wall-clock time of an evaluation (we use 2 s). "By default all features are enabled"; we
+  build with `default-features = false, features = ["std", "arc", "regex"]` (no HTTP, no
+  coverage). https://docs.rs/regorus/0.15.0/regorus/ and
+  https://docs.rs/regorus/0.15.0/regorus/struct.Engine.html, read 2026-12-20.
+- A `policy` check passes when `data.lab.deny` is an empty set over
+  `input.objects` (the objects of `collect`, as `kubectl get -o json` returns them). Placeholders
+  apply to Rego too, so a Rego set literal `{x}` is written `{{x}}` (D-128).
+
+## Commands the checker runs (W2; W1's and W3's drivers and probe images provide them)
+
+Every check becomes commands through `EnvironmentDriver::exec_for_checker`
+(`bins/lab-checker/src/grade.rs`); the fake driver's scripted answers match their argv prefixes.
+
+- `linux`, as root on the machine (`ExecTarget::Checker`): `systemctl is-active|is-enabled <unit>`;
+  `curl -sS -o - -w "\n%{http_code}" --max-time 5 -X <method> <url>`;
+  `timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1"' <host> <port>`; `getent ahosts <name>`;
+  `stat -c "%a %U %G" <path>`; `head -c 1048576 <path>`; scripts as `ExecPrincipal::Sandbox`.
+- `k8s`, in the checker's pod with the virtual cluster's admin kubeconfig: `kubectl get
+  <kind>[.<version>.<group>] [-n <ns> | -A] [<name>] [-l <selector>] -o json --ignore-not-found`;
+  `kubectl create -f -` as `ExecPrincipal::Learner` (impersonated), then `kubectl delete -f -
+  --ignore-not-found --wait=false` as the checker; `kubectl exec -n <ns> <pod> -- stat|head` for
+  files. In a probe pod (`ExecTarget::Probe` with the labels of `from`): busybox `nc -z -w 5 <host>
+  <port>`, `nslookup <name>`, `wget -S -O - -T 5 <url>` (GET only).
+
 ## Terminal: WebSocket, pods/exec and attach, the linux console (W3)
 
 ## Metrics exporter (W1)
