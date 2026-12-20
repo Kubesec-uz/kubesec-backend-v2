@@ -2812,3 +2812,92 @@ service get a token.
 — Why: the brief's item 7, and the production layout of kubesec-deploy `docs/lab-host.md` ("The
 services' tokens"): no kubeconfig file and no 7-day token on the cluster.
 — Reverse: drop `Credentials::InCluster`; a service then needs its kubeconfig variable everywhere.
+
+### D-175
+DECISION (2026-12-21, step 14) — KubeVirt gives its launcher pods KubeVirt's own seccomp profile,
+`kubevirt/kubevirt.json`. kubesec-deploy `lab-cluster/kubevirt/install.sh` sets
+`spec.configuration.seccompConfiguration.virtualMachineInstanceProfile.customProfile.localhostProfile`
+on the KubeVirt CR, as a merge patch after applying the release's CR. `make lab-cluster-verify`
+fails its `kubevirt` line when the profile is missing.
+
+**What happened.** The first lab VM on the lab host never started. Each launcher pod was refused
+with: `violates PodSecurity "restricted:latest": seccompProfile (pod or containers
+"guest-console-log", "image-volume-binary", "volumeroot", "compute" must set
+securityContext.seccompProfile.type to "RuntimeDefault" or "Localhost")`. The VM stayed `Pending`
+until the test gave up after 600 s. Seccomp was the only violation listed. The driver's namespaces
+enforce `restricted` (D-166), and KubeVirt sets no profile unless told: `virtualMachineInstanceProfile`
+"Defaults to none" (https://kubevirt.io/api-reference/v1.10.0/definitions.html,
+`v1.SeccompConfiguration`). With the profile set, the next launcher pod was admitted with
+`seccompProfile: {type: Localhost, localhostProfile: kubevirt/kubevirt.json}` and runs as uid 107,
+non-root.
+
+**Why this profile and not RuntimeDefault.** Both satisfy `restricted`: kubevirt v1.10.0
+`pkg/virt-controller/services/template.go` maps `localhostProfile` to `Localhost` and
+`runtimeDefaultProfile: true` to `RuntimeDefault`. `kubevirt.json` is the profile the KubeVirt docs
+configure (https://kubevirt.io/user-guide/compute/live_migration/#seccomp). virt-handler writes it
+into the kubelet's `seccomp/kubevirt/` directory, mode 0600, and since v1.10.0 it is "always
+installed" (https://kubevirt.io/user-guide/release_notes/, PR #18888). The lab host has it at
+`/var/lib/kubelet/seccomp/kubevirt/kubevirt.json`. The profile is the containers/common default
+profile with `userfaultfd` allowed for post-copy migration (`pkg/virt-handler/seccomp/seccomp.go`).
+Its default action is `SCMP_ACT_ERRNO`, with 370 syscalls allowed by name.
+
+— Why: without a profile, no linux lab can start on any lab host.
+— Reverse: drop the patch, and the namespaces must drop `restricted` instead, which D-166 rules out.
+
+### D-176
+DECISION (2026-12-21, step 14) — A lab host that is a VirtualBox VM runs no lab VMs. On such a host,
+`make lab-cluster-verify` fails its `kvm` line, and the stack's linux labs run on the fake driver
+(`KUBESEC_LABS_LINUX_DRIVER=fake` in kubesec-deploy `.env`; `compose.lab.yaml` reads it, default
+`kubevirt`). k8s labs (vcluster, gVisor) are unaffected.
+
+**What happened.** The lab host for step 14 is a VirtualBox 7.2.22 VM with nested VT-x, on the
+owner's laptop. `make test-labs-kubevirt` booted one lab VM, and VirtualBox stopped the whole lab
+host: `VCPU3: Guru Meditation 1155 (VINF_EM_TRIPLE_FAULT)`. The VirtualBox log has
+`fGuruOnTripleFault=true`, and the failing vCPU was "In nested-guest hwvirt mode = true". The lab
+VM was still in SeaBIOS: CS base `f0000`, CR0 `0x31`, IDT limit 0, so any exception escalates. It was
+executing `add byte [bx+si], al` (zero bytes) at `f000:d001`.
+
+The VirtualBox 7.2 manual says "some features such as nested paging are not yet supported for
+passthrough to the guest" (https://docs.oracle.com/en/virtualization/virtualbox/7.2/user/AdvancedTopics.html,
+Nested Virtualization). Yet the host's KVM saw EPT and used it (`kvm_intel` `ept=Y`). So one
+experiment, and only one: `kvm-intel.ept=0`, documented as "Control KVM's use of Extended Page
+Tables" (Linux `Documentation/admin-guide/kernel-parameters.txt`, v6.12). That is still hardware
+virtualization, not emulation. The host crashed again (VCPU0, the same Guru Meditation), again in
+the lab VM's BIOS. This time the BIOS ran in vm86 mode, as KVM runs real mode without unrestricted
+guest, and the faulting instruction was `mov ecx, cr0`. In both cases a fault inside the nested
+guest was not handed to KVM, which handles it on real hardware; it became a triple fault, and
+VirtualBox stops the whole VM on that. The setting was reverted, and the host was power-cycled both
+times (`VBoxManage controlvm kuber poweroff`, `startvm --type headless`).
+
+After two hard power-offs, k3s came back with the node Ready and every pod Running. The boot
+hand-over of the host firewall worked (`kubesec-firewall-ready` waited for firewalld).
+`make lab-cluster-verify` gave PASS for hostfw, kubevirt, mirror, gvisor, netpol (IPv6 still
+closed) and rbac.
+
+**UEFI instead of BIOS.** Two more experiments used one test VM outside the lab namespaces
+(namespace `w14-efi`, Ubuntu 24.04 container disk, `firmware.bootloader.efi.secureBoot: false`).
+First, with the default CPU (host-model, Broadwell-noTSX): VirtualBox survived, OVMF ran and the
+guest kernel booted to 6.6 s. Then the guest panicked in interrupt context
+(`vring_interrupt`): first "unchecked MSR access error: WRMSR to 0xc0000840", then "BUG: kernel
+NULL pointer dereference" with RIP `0x26`. Second, with `cpu.model: Nehalem`: the guest ran for about
+two minutes. Then the lab host's own kernel oopsed in KVM, in
+`handle_external_interrupt_irqoff` → `vmx_do_interrupt_irqoff`. It had jumped to a data page
+(`#PF: supervisor instruction fetch`, RIP `0xffff8e3301543780`, task `CPU 0/KVM`). kdump caught it,
+and the host rebooted. That code calls the host's handler for an interrupt that arrived while the
+guest ran, at the vector VirtualBox reported on the VM exit. Both crashes are interrupt delivery
+across a nested exit going wrong, and KVM cannot do without that exit ("acknowledge interrupt on
+exit" is a required VMX control). The experiments stopped there. The test VM and its namespace were
+deleted, and so was the 200 MB vmcore; `vmcore-dmesg.txt` stays in `/var/crash` on the host.
+
+**How verify knows.** A short busybox pod on each node that takes VMs reads
+`/sys/class/dmi/id/product_name` (readable by everyone), which says `VirtualBox` there
+(`sys_vendor` "innotek GmbH"; `systemd-detect-virt`: `oracle`). /dev/kvm alone proved nothing: the
+`kvm` line passed on this host before the crash.
+
+— Why: booting one lab VM stops the lab host, and every learner's session with it. A setting inside
+the VM cannot fix VirtualBox's nested VT-x. VirtualBox VM settings were not changed: they belong to
+the owner (open question).
+— Reverse: when a VirtualBox release runs a KubeVirt VM under nested VT-x for an hour without the
+lab VM, or the lab host, crashing (BIOS and UEFI), drop the `kvm` check's VirtualBox test and set the
+driver back to `kubevirt`. The production lab host is bare metal (kubesec-deploy
+`docs/lab-host.md`) and does not nest.
