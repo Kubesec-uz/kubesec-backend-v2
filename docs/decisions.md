@@ -1497,3 +1497,63 @@ D-124; the number is a conservative start like D-126, not a measurement. A fixed
 Redis commands and is precise enough for a limit this coarse.
 — Reverse: the constant; or a setting in `labs.settings` (a contract change) if administrators
 need to change it.
+
+### D-155
+DECISION (2026-12-20, step 13 W3) — terminal-gateway is its own binary (`bins/terminal-gateway`)
+serving the socket, `/healthz`, `/readyz` and `/metrics` on one address (`KUBESEC_TERMINAL_ADDR`,
+default `127.0.0.1:8090`), with the checks in this order before anything is attached:
+1. the `Origin` header is one of `KUBESEC_CORS_ALLOWED_ORIGINS` or the public web URL, else 403
+   before the upgrade (a missing `Origin` is refused too; the ticket is not taken);
+2. after the upgrade the ticket must be 64 hex digits and its claims are taken with `GETDEL`
+   (unknown, used or past `expiresAt`: 4401); claims of another session: 4403;
+3. the session in `labs.sessions`: missing 4404, ended 4410, not yet usable 4403; its
+   `environment` handle and kind pick the driver from `lab_drivers::build(driver, Role::Gateway)`
+   (a driver that says `Gone` on attach: 4410; any other failure: 1011);
+4. the idle timeout and terminals per user come from `labs.settings` (NULL: the defaults), read at
+   every open, so an administrator's change applies to the next terminal.
+Then `ready`, and bytes: browser binary frames go to the shell (dropped when `readOnly`), shell
+output goes out as binary frames of at most 16 KiB; `resize` outside 10–500 × 5–200 and unknown
+text frames are ignored; `ping` gets `pong`. Shell output and keystrokes each run in their own
+task with a bounded queue, so a slow shell never stops the other direction; a browser that sends
+more than 256 frames ahead of the shell is closed (1011). Frames from the browser are at most
+64 KiB (axum's default is 64 MB). A shell that exits closes the socket with 1000; the session goes
+on (D-124). On SIGTERM every terminal gets `closing` (`shutdown`) and 1001.
+`/metrics`: `kubesec_lab_terminals` (gauge, this instance), Prometheus text by hand (D-128).
+
+— Why: the brief and D-124; the Origin check is the same as the live chat's (D-73), since a
+WebSocket is not covered by CORS. The axum facts relied on (pings answered automatically, the
+close handshake, the size limits) are in `docs/labs-notes.md` (Terminal).
+— Reverse: the route can be mounted in core-api instead; the gateway then shares core-api's
+credentials, which D-119 avoids.
+
+### D-156
+DECISION (2026-12-20, step 13 W3) — The per-user terminal limit holds across gateway instances
+through Redis: each open terminal is a member of `<prefix>:labs:terminals:<user>` (a sorted set
+scored by when it opened) and owns a liveness key `<prefix>:labs:terminal-live:<id>` that its
+instance renews every 20 s (expires after three missed renewals). One Lua script adds the new
+terminal, drops members whose liveness key is gone (an instance that died), and removes the
+oldest beyond the limit; their ids are published on `<prefix>:labs:terminal-evict`, and the
+instance holding each closes it with 4409. So a reload or a new tab always works and the oldest
+terminal goes, as D-124 says.
+
+— Why: a per-instance count would let a user open the limit on every instance; the liveness key
+keeps a crashed instance's terminals from counting forever. The script touches the liveness keys
+by name (not through `KEYS`), which a standalone Redis allows; a Redis Cluster would need the
+names in one hash slot (`{user}` tags).
+— Reverse: drop `admit` from `socket::serve`; the limit is then per instance.
+
+### D-157
+DECISION (2026-12-20, step 13 W3) — Idle and ended terminals:
+- Idle: only browser binary frames (keystrokes, pastes, also an administrator's dropped ones) count
+  as input; `ping` and `resize` do not. 30 s before the timeout (at most half of it) the gateway
+  sends `closing` (`idle`, `inSeconds`); new input cancels it; at the timeout it closes with 4408.
+- Ended: the gateway subscribes once per instance to every session's channel (`PSUBSCRIBE
+  <prefix>:labs:session:*`) and closes a session's terminals with `closing` (`session_ended`, 0)
+  and 4410 on an `ended` nudge, or on a `state` nudge after reading the session from the database.
+  Every terminal also reads its session's state at each 20 s heartbeat, so a lost nudge delays the
+  close by at most 20 s.
+
+— Why: D-124's close codes, and D-123's rule that a nudge may be lost and the database decides. One
+pattern subscription per instance instead of one per terminal keeps Redis connections constant.
+— Reverse: the warning time and the heartbeat are `Settings::idle_warning` and
+`Settings::heartbeat`.
