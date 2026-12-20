@@ -12,7 +12,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use labs::driver::{
-    DriverError, ExecOutput, ExecPrincipal, ExecRequest, ExecTarget, Terminal, TerminalSize,
+    DriverError, ExecOutput, ExecPrincipal, ExecRequest, ExecTarget, LabErrorCode, Terminal,
+    TerminalSize,
 };
 
 use super::objects::{self, HOST_SHELL_POD, LEARNER_USER, SHELL_CONTAINER};
@@ -22,9 +23,9 @@ const OUTPUT_LIMIT: usize = 1024 * 1024;
 /// Extra wall-clock time over the command's own `timeout` before the connection is dropped.
 const GRACE: std::time::Duration = std::time::Duration::from_secs(10);
 
-fn failed(code: &str, message: impl std::fmt::Display) -> DriverError {
+fn failed(code: LabErrorCode, message: impl std::fmt::Display) -> DriverError {
     DriverError::Failed {
-        code: code.into(),
+        code,
         message: message.to_string(),
     }
 }
@@ -35,11 +36,11 @@ fn failed(code: &str, message: impl std::fmt::Display) -> DriverError {
 /// meaning in a virtual cluster.
 pub fn checker_argv(request: &ExecRequest, probe_image: &str) -> Result<Vec<String>, DriverError> {
     if request.argv.is_empty() {
-        return Err(failed("LAB-EXEC", "an empty command"));
+        return Err(failed(LabErrorCode::LabExec, "an empty command"));
     }
     if request.principal == ExecPrincipal::Sandbox {
         return Err(failed(
-            "LAB-EXEC",
+            LabErrorCode::LabExec,
             "the vcluster driver has no sandbox principal",
         ));
     }
@@ -48,7 +49,10 @@ pub fn checker_argv(request: &ExecRequest, probe_image: &str) -> Result<Vec<Stri
             let mut argv = request.argv.clone();
             if request.principal == ExecPrincipal::Learner {
                 if argv[0] != "kubectl" {
-                    return Err(failed("LAB-EXEC", "as the learner, only kubectl runs"));
+                    return Err(failed(
+                        LabErrorCode::LabExec,
+                        "as the learner, only kubectl runs",
+                    ));
                 }
                 argv.insert(1, format!("--as={LEARNER_USER}"));
             }
@@ -146,13 +150,16 @@ pub async fn run(
         let mut process = pods
             .exec(pod, argv, &params)
             .await
-            .map_err(|e| failed("LAB-EXEC", e))?;
+            .map_err(|e| failed(LabErrorCode::LabExec, e))?;
         if let (Some(input), Some(mut writer)) = (&request.stdin, process.stdin()) {
             writer
                 .write_all(input)
                 .await
-                .map_err(|e| failed("LAB-EXEC", e))?;
-            writer.shutdown().await.map_err(|e| failed("LAB-EXEC", e))?;
+                .map_err(|e| failed(LabErrorCode::LabExec, e))?;
+            writer
+                .shutdown()
+                .await
+                .map_err(|e| failed(LabErrorCode::LabExec, e))?;
         }
         let status = process.take_status();
         let (stdout, stderr) =
@@ -181,7 +188,7 @@ pub async fn run(
                     timed_out,
                 }),
                 None => Err(failed(
-                    "LAB-EXEC",
+                    LabErrorCode::LabExec,
                     status
                         .and_then(|s| s.message)
                         .unwrap_or_else(|| "no exit status".into()),
@@ -208,11 +215,14 @@ pub async fn attach(
     let mut process: AttachedProcess = pods
         .exec(HOST_SHELL_POD, shell, &params)
         .await
-        .map_err(|e| failed("LAB-TERMINAL", e))?;
+        .map_err(|e| failed(LabErrorCode::LabTerminal, e))?;
     let (Some(input), Some(output), Some(mut sizes)) =
         (process.stdin(), process.stdout(), process.terminal_size())
     else {
-        return Err(failed("LAB-TERMINAL", "the exec stream has no TTY"));
+        return Err(failed(
+            LabErrorCode::LabTerminal,
+            "the exec stream has no TTY",
+        ));
     };
     let initial = kube::api::TerminalSize {
         width: size.cols,
@@ -221,7 +231,7 @@ pub async fn attach(
     sizes
         .send(initial)
         .await
-        .map_err(|e| failed("LAB-TERMINAL", e))?;
+        .map_err(|e| failed(LabErrorCode::LabTerminal, e))?;
     let (resize, mut resizes) = mpsc::channel::<TerminalSize>(8);
     // The task owns the process: it forwards size changes until the terminal is dropped (its
     // sender closes) or the shell exits, then drops the process, which closes the stream.

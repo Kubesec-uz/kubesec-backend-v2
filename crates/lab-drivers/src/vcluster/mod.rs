@@ -37,7 +37,8 @@ use uuid::Uuid;
 
 use labs::driver::{
     DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput,
-    ExecPrincipal, ExecRequest, ExecTarget, PoolStatus, ProvisionRequest, Terminal, TerminalSize,
+    ExecPrincipal, ExecRequest, ExecTarget, LabErrorCode, PoolStatus, ProvisionRequest, Terminal,
+    TerminalSize,
 };
 use labs::session::ProvisioningStepKey;
 use labs::template::EnvironmentKind;
@@ -145,9 +146,9 @@ fn other(error: impl Into<anyhow::Error>) -> DriverError {
     DriverError::Other(error.into())
 }
 
-fn failed(code: &str, message: impl std::fmt::Display) -> DriverError {
+fn failed(code: LabErrorCode, message: impl std::fmt::Display) -> DriverError {
     DriverError::Failed {
-        code: code.into(),
+        code,
         message: message.to_string(),
     }
 }
@@ -175,7 +176,12 @@ fn resource_of(object: &Value) -> Result<(ApiResource, bool), DriverError> {
         "ResourceQuota" => ("resourcequotas", true),
         "LimitRange" => ("limitranges", true),
         "Pod" => ("pods", true),
-        other => return Err(failed("LAB-PROVISION", format!("cannot apply a {other}"))),
+        other => {
+            return Err(failed(
+                LabErrorCode::LabProvision,
+                format!("cannot apply a {other}"),
+            ));
+        }
     };
     let gvk = GroupVersionKind::gvk(group, version, kind);
     Ok((ApiResource::from_gvk_with_plural(&gvk, plural), namespaced))
@@ -232,7 +238,12 @@ impl VclusterDriver {
                     .status
                     .and_then(|s| s.user_info)
                     .and_then(|u| u.username)
-                    .ok_or_else(|| failed("LAB-PROVISION", "SelfSubjectReview without a username"))
+                    .ok_or_else(|| {
+                        failed(
+                            LabErrorCode::LabProvision,
+                            "SelfSubjectReview without a username",
+                        )
+                    })
             })
             .await
             .cloned()
@@ -263,7 +274,7 @@ impl VclusterDriver {
                 }
                 Err(e) => {
                     let message = format!("{} {name}: {e}", resource.kind);
-                    return Err(failed("LAB-PROVISION", message));
+                    return Err(failed(LabErrorCode::LabProvision, message));
                 }
             }
         }
@@ -370,14 +381,14 @@ impl EnvironmentDriver for VclusterDriver {
         }
         let quota = objects::quota(&name, &request.resources).ok_or_else(|| {
             failed(
-                "LAB-PROVISION",
+                LabErrorCode::LabProvision,
                 format!(
                     "resources {} / {} are not quantities",
                     request.resources.cpu, request.resources.memory
                 ),
             )
         })?;
-        let chart = objects::chart(&name).map_err(|e| failed("LAB-PROVISION", e))?;
+        let chart = objects::chart(&name).map_err(|e| failed(LabErrorCode::LabProvision, e))?;
         self.apply(&objects::namespace(
             id,
             &request.template_id,
@@ -447,7 +458,7 @@ impl EnvironmentDriver for VclusterDriver {
         if runtime != Some(RUNTIME_CLASS) {
             // Never reached with values.yaml; a shell outside gVisor is never offered.
             return Ok(EnvironmentStatus::Failed {
-                code: "LAB-RUNTIME".into(),
+                code: LabErrorCode::LabRuntime,
             });
         }
         if condition(&shell, "PodReadyToStartContainers") == Some(false)
@@ -462,7 +473,7 @@ impl EnvironmentDriver for VclusterDriver {
             );
             self.set_runtime_broken(true);
             return Ok(EnvironmentStatus::Failed {
-                code: "LAB-RUNTIME".into(),
+                code: LabErrorCode::LabRuntime,
             });
         }
         Ok(EnvironmentStatus::Provisioning(
@@ -499,7 +510,12 @@ impl EnvironmentDriver for VclusterDriver {
         let pods: Api<Pod> = Api::namespaced(client.clone(), &name);
         match pods.get_opt(HOST_SHELL_POD).await.map_err(other)? {
             Some(pod) if condition(&pod, "Ready") == Some(true) => {}
-            Some(_) => return Err(failed("LAB-TERMINAL", "the shell pod is not ready")),
+            Some(_) => {
+                return Err(failed(
+                    LabErrorCode::LabTerminal,
+                    "the shell pod is not ready",
+                ));
+            }
             None => return Err(DriverError::Gone),
         }
         remote::attach(&client, &name, size).await

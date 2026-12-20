@@ -99,6 +99,11 @@ Access to start: signed in, e-mail verified, enrolled in the course with a plan 
 (lesson labs), `access.plan` covered (playgrounds), new sessions not paused, under the limits
 (D-121). Administrators' test runs skip the plan and the daily minutes, not the live-session limit.
 
+Refusals: every refused lab request names its reason in the problem's `code` (D-165:
+`lab-paused`, `lab-queue-full`, `lab-active-exists`, `lab-daily-limit`, …; the full list is the
+`LabProblemCode` schema). A session that ends in `error` names its reason in `errorCode`
+(`LabErrorCode`: `LAB-RUNTIME`, `LAB-PROVISION`, …). The apps show one Uzbek text per code.
+
 Queue: `queuePosition` is 1 for the oldest queued session; it changes only by events, never by
 polling. Sessions leave the queue oldest first when a pool has room.
 

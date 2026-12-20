@@ -108,7 +108,7 @@ async fn test_runs_sessions_and_stop_are_audited() {
     assert_eq!(status, StatusCode::CREATED, "{run}");
     assert_eq!(run["purpose"], "test_run");
     assert_eq!(run["state"], "queued");
-    let (status, _) = ctx
+    let (status, refused) = ctx
         .send(
             Method::POST,
             "/api/v1/admin/labs/templates/k8s-play/versions/1/test-runs",
@@ -116,6 +116,7 @@ async fn test_runs_sessions_and_stop_are_audited() {
         )
         .await;
     assert_eq!(status, StatusCode::CONFLICT, "one live session");
+    assert_eq!(refused["code"], "lab-active-exists");
     let (status, _) = ctx
         .send(
             Method::POST,

@@ -131,6 +131,24 @@ impl Ctx {
         (response.status, url)
     }
 
+    /// A refused ticket request's status and problem code (D-165).
+    async fn refusal(&self, user: Uuid, session: Uuid) -> (StatusCode, String) {
+        let response = self
+            .client
+            .json(
+                Method::POST,
+                &format!("/api/v1/labs/sessions/{session}/terminal"),
+                Some(&self.issuer.token(user, &["student"])),
+                None,
+            )
+            .await;
+        let code = response.json["code"]
+            .as_str()
+            .unwrap_or_default()
+            .to_owned();
+        (response.status, code)
+    }
+
     async fn claims(&self, url: &str) -> Option<TicketClaims> {
         let ticket = url.split("ticket=").nth(1)?;
         let stored: Option<String> = redis::cmd("GET")
@@ -217,8 +235,8 @@ async fn only_usable_sessions_get_tickets() {
     for state in ["queued", "provisioning", "expired", "stopped", "error"] {
         let session = ctx.session(learner, "playground", state).await;
         assert_eq!(
-            ctx.ticket(learner, &["student"], session).await.0,
-            StatusCode::CONFLICT,
+            ctx.refusal(learner, session).await,
+            (StatusCode::CONFLICT, "lab-not-usable".to_owned()),
             "{state}"
         );
     }
@@ -251,8 +269,13 @@ async fn tickets_are_limited_per_user_and_minute() {
             "ticket {n}"
         );
     }
-    let (status, _) = ctx.ticket(learner, &["student"], session).await;
-    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(
+        ctx.refusal(learner, session).await,
+        (
+            StatusCode::TOO_MANY_REQUESTS,
+            "lab-terminal-rate-limit".to_owned()
+        )
+    );
 
     let other = Uuid::now_v7();
     let theirs = ctx.session(other, "playground", "ready").await;

@@ -6,6 +6,7 @@
 
 pub mod app;
 pub mod check;
+pub mod codes;
 pub mod driver;
 pub mod events;
 pub mod fake;
@@ -28,17 +29,23 @@ pub use adapters::templates::{
 };
 pub use adapters::terminal_ticket::{TICKETS_PER_MINUTE, TerminalTickets};
 
-/// The terminal socket's control messages. The socket is terminal-gateway's, not core-api's, so no
-/// route carries them; they are added to the API document for the browser's types.
+/// Schemas no route names: the terminal socket's control messages (the socket is
+/// terminal-gateway's, not core-api's) and the labs codes (problems carry `code` as a string).
+/// They are added to the API document for the browser's types.
 #[derive(utoipa::OpenApi)]
-#[openapi(components(schemas(terminal::TerminalClientMessage, terminal::TerminalServerMessage)))]
-struct TerminalProtocol;
+#[openapi(components(schemas(
+    terminal::TerminalClientMessage,
+    terminal::TerminalServerMessage,
+    codes::LabProblemCode,
+    codes::LabErrorCode
+)))]
+struct Unrouted;
 
-/// This module's part of the API document: the routes and the terminal protocol.
+/// This module's part of the API document: the routes, the terminal protocol and the codes.
 pub fn api_doc() -> utoipa::openapi::OpenApi {
     use utoipa::OpenApi as _;
     let mut doc = router().split_for_parts().1;
-    doc.merge(TerminalProtocol::openapi());
+    doc.merge(Unrouted::openapi());
     doc
 }
 

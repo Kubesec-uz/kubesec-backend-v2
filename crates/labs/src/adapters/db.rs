@@ -334,6 +334,16 @@ impl PgLabs {
         raw.map(TemplateRow::try_from).transpose()
     }
 
+    /// Whether any version of the template exists (draft, published or archived).
+    pub async fn template_exists(&self, id: &str) -> anyhow::Result<bool> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM labs.templates WHERE id = $1)")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
+
     /// One version of a template.
     pub async fn template(&self, id: &str, version: i32) -> anyhow::Result<Option<TemplateRow>> {
         let raw: Option<RawTemplate> = sqlx::query_as(

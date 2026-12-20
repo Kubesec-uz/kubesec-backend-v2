@@ -1,6 +1,6 @@
-//! Lab sessions on core-api (step 13, W1): access, the limits of D-121 (403, 409, 429, 503),
-//! extend, stop, the admin interface and the event stream. No environment is touched here: the
-//! orchestrator's part is played by updating rows.
+//! Lab sessions on core-api (step 13, W1): access, the limits of D-121 (403, 409, 429, 503) with
+//! their codes (D-165), extend, stop, the admin interface and the event stream. No environment is
+//! touched here: the orchestrator's part is played by updating rows.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
@@ -302,8 +302,17 @@ async fn a_lesson_lab_starts_queued_and_shows_on_the_lesson() {
     assert_eq!(res.status, StatusCode::OK);
 }
 
+/// A refusal with its status and its specific code (D-165), which the problem's `type` ends in.
+#[track_caller]
+fn refused(res: &TestResponse, status: StatusCode, code: &str) {
+    assert_eq!(res.status, status, "{code}: {}", res.json);
+    assert_eq!(res.json["code"], code, "{}", res.json);
+    let kind = res.json["type"].as_str().unwrap();
+    assert!(kind.ends_with(&format!("/{code}")), "{kind}");
+}
+
 #[tokio::test]
-async fn the_limits_answer_403_409_422_429_and_503() {
+async fn the_limits_answer_403_404_409_422_429_and_503_with_their_codes() {
     let ctx = setup().await;
     ctx.enroll(ctx.user).await;
 
@@ -322,10 +331,10 @@ async fn the_limits_answer_403_409_422_429_and_503() {
     let res = ctx
         .start_as(&ctx.token, json!({"templateId": "logs-find-crash"}))
         .await;
-    assert_eq!(
-        res.status,
+    refused(
+        &res,
         StatusCode::UNPROCESSABLE_ENTITY,
-        "lesson missing"
+        "lab-lesson-required",
     );
     let res = ctx
         .start_as(
@@ -333,19 +342,32 @@ async fn the_limits_answer_403_409_422_429_and_503() {
             json!({"templateId": "k8s-play", "lessonId": ctx.lesson}),
         )
         .await;
-    assert_eq!(
-        res.status,
+    refused(
+        &res,
         StatusCode::UNPROCESSABLE_ENTITY,
-        "another template"
+        "lab-lesson-mismatch",
     );
     let res = ctx
         .start_as(&ctx.token, json!({"templateId": "no-such-lab"}))
         .await;
-    assert_eq!(res.status, StatusCode::NOT_FOUND);
+    refused(&res, StatusCode::NOT_FOUND, "not-found");
+    // A template with a draft only (an import an administrator has not published yet).
+    sqlx::query(
+        "INSERT INTO labs.templates (id, version, status, kind, title, playground, source, spec) \
+         VALUES ('draft-play', 1, 'draft', 'k8s', 'Qoralama', true, '', $1)",
+    )
+    .bind(playground_spec("draft-play"))
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    let res = ctx
+        .start_as(&ctx.token, json!({"templateId": "draft-play"}))
+        .await;
+    refused(&res, StatusCode::NOT_FOUND, "lab-template-unpublished");
 
     assert_eq!(ctx.start().await.status, StatusCode::CREATED);
     let res = ctx.start().await;
-    assert_eq!(res.status, StatusCode::CONFLICT, "one live session");
+    refused(&res, StatusCode::CONFLICT, "lab-active-exists");
 
     // Daily minutes: another learner who used 90 minutes today.
     let tired = Uuid::now_v7();
@@ -364,7 +386,7 @@ async fn the_limits_answer_403_409_422_429_and_503() {
             json!({"templateId": "k8s-play"}),
         )
         .await;
-    assert_eq!(res.status, StatusCode::TOO_MANY_REQUESTS);
+    refused(&res, StatusCode::TOO_MANY_REQUESTS, "lab-daily-limit");
 
     // The queue: one queued session already, a queue of one, no pool capacity known.
     let settings = LabSettings {
@@ -376,7 +398,7 @@ async fn the_limits_answer_403_409_422_429_and_503() {
     let res = ctx
         .start_as(&fresh, json!({"templateId": "k8s-play"}))
         .await;
-    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE, "queue full");
+    refused(&res, StatusCode::SERVICE_UNAVAILABLE, "lab-queue-full");
     // A pool with room lets it through (the orchestrator takes it at once).
     ctx.sql(
         "INSERT INTO labs.pools (name, kind, healthy, environments, capacity) \
@@ -403,7 +425,7 @@ async fn the_limits_answer_403_409_422_429_and_503() {
             json!({"templateId": "k8s-play"}),
         )
         .await;
-    assert_eq!(res.status, StatusCode::SERVICE_UNAVAILABLE, "paused");
+    refused(&res, StatusCode::SERVICE_UNAVAILABLE, "lab-paused");
     let reasons: Vec<(String, Option<String>)> =
         sqlx::query_as("SELECT state, end_reason FROM labs.sessions ORDER BY queued_at")
             .fetch_all(&ctx.db.pool)
@@ -422,10 +444,10 @@ async fn extend_adds_minutes_until_none_are_left_and_never_after_a_pass() {
     let started = ctx.start().await;
     let id = started.json["id"].as_str().unwrap().to_owned();
     let extend = format!("/api/v1/labs/sessions/{id}/extend");
-    assert_eq!(
-        ctx.post(&extend).await.status,
+    refused(
+        &ctx.post(&extend).await,
         StatusCode::CONFLICT,
-        "queued"
+        "lab-not-usable",
     );
 
     ctx.make_ready(&id, 30).await;
@@ -457,16 +479,17 @@ async fn extend_adds_minutes_until_none_are_left_and_never_after_a_pass() {
     .execute(&ctx.db.pool)
     .await
     .unwrap();
-    assert_eq!(
-        ctx.post(&extend).await.status,
-        StatusCode::TOO_MANY_REQUESTS
+    refused(
+        &ctx.post(&extend).await,
+        StatusCode::TOO_MANY_REQUESTS,
+        "lab-daily-limit",
     );
     ctx.sql("DELETE FROM labs.usage").await;
     assert_eq!(ctx.post(&extend).await.status, StatusCode::OK);
-    assert_eq!(
-        ctx.post(&extend).await.status,
+    refused(
+        &ctx.post(&extend).await,
         StatusCode::CONFLICT,
-        "none left"
+        "lab-no-extensions",
     );
 
     sqlx::query("UPDATE labs.sessions SET state = 'passed', passed_at = now() WHERE id = $1::uuid")
@@ -475,7 +498,7 @@ async fn extend_adds_minutes_until_none_are_left_and_never_after_a_pass() {
         .await
         .unwrap();
     let res = ctx.post(&extend).await;
-    assert_eq!(res.status, StatusCode::CONFLICT);
+    refused(&res, StatusCode::CONFLICT, "lab-passed");
     assert!(res.json["detail"].as_str().unwrap().contains("passed"));
 }
 
@@ -573,10 +596,11 @@ async fn admin_interface_lists_stops_test_runs_and_pauses() {
         .test_run("logs-find-crash", 1, admin)
         .await
         .unwrap_err();
-    assert!(matches!(
-        again.downcast_ref::<platform::error::ApiError>(),
-        Some(platform::error::ApiError::Conflict(_))
-    ));
+    let again = again.downcast_ref::<platform::error::ApiError>().unwrap();
+    assert_eq!(
+        (again.status(), again.code()),
+        (StatusCode::CONFLICT, "lab-active-exists")
+    );
     let missing = ctx
         .state
         .test_run("logs-find-crash", 9, admin)

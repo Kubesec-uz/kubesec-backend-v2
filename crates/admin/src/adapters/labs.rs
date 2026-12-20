@@ -11,6 +11,7 @@ use ::labs::app::{
     AdminSessionItem, AdminTemplate, LabSettings, LabTemplates, LabsOverview, TemplateSource,
     TemplateStatus, TemplateSummary, TemplateValidation,
 };
+use ::labs::codes::LabProblemCode;
 use ::labs::session::{LabSession, SessionState};
 use axum::Json;
 use axum::extract::State;
@@ -104,9 +105,11 @@ fn invalid(validation: TemplateValidation) -> ApiError {
 fn refused(error: anyhow::Error) -> ApiError {
     match error.downcast_ref::<TemplateRefusal>() {
         Some(TemplateRefusal::NotFound) => ApiError::not_found("lab template"),
-        Some(refusal @ TemplateRefusal::Exists)
-        | Some(refusal @ TemplateRefusal::Transition { .. }) => {
-            ApiError::Conflict(refusal.to_string())
+        Some(refusal @ TemplateRefusal::Exists) => {
+            LabProblemCode::LabTemplateExists.on(ApiError::Conflict(refusal.to_string()))
+        }
+        Some(refusal @ TemplateRefusal::Transition { .. }) => {
+            LabProblemCode::LabTemplateTransition.on(ApiError::Conflict(refusal.to_string()))
         }
         None => ApiError::Internal(error),
     }
@@ -219,7 +222,7 @@ pub(crate) async fn list_lab_templates(
         (status = 201, description = "Created", body = AdminTemplate),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "A template with this id exists", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "A template with this id exists (`lab-template-exists`)", body = Problem, content_type = PROBLEM),
         (status = 422, description = "Invalid template (POST …/validate lists every error)", body = Problem, content_type = PROBLEM),
     )
 )]
@@ -330,7 +333,7 @@ pub(crate) async fn save_lab_template(
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such template version", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "Not allowed from the current status", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Not allowed from the current status (`lab-template-transition`)", body = Problem, content_type = PROBLEM),
     )
 )]
 pub(crate) async fn set_lab_template_status(
@@ -376,8 +379,8 @@ pub(crate) async fn set_lab_template_status(
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such template version", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "The administrator already has a live session", body = Problem, content_type = PROBLEM),
-        (status = 503, description = "New sessions are paused, or the queue is full", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The administrator already has a live session (`lab-active-exists`)", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "New sessions are paused (`lab-paused`), or the queue is full (`lab-queue-full`)", body = Problem, content_type = PROBLEM),
     )
 )]
 pub(crate) async fn lab_test_run(

@@ -33,6 +33,7 @@ use super::terminal_ticket::{TerminalTickets, TicketCaller};
 use super::view;
 use crate::app::LabsConfig;
 use crate::check::{CheckRequest, CheckRun};
+use crate::codes::LabProblemCode;
 use crate::events::{LabEvent, LabEventKind, LabNudge};
 use crate::keys::RedisKeys;
 use crate::session::{
@@ -246,12 +247,15 @@ impl LabsState {
 
 fn start_refused(refusal: StartRefusal) -> ApiError {
     match refusal {
-        StartRefusal::Paused => ApiError::Unavailable("new lab sessions are paused".to_owned()),
-        StartRefusal::QueueFull => ApiError::Unavailable("the lab queue is full".to_owned()),
-        StartRefusal::LiveSession => {
-            ApiError::Conflict("you already have a live lab session".to_owned())
-        }
-        StartRefusal::DailyMinutes => ApiError::TooManyRequests,
+        StartRefusal::Paused => LabProblemCode::LabPaused.on(ApiError::Unavailable(
+            "new lab sessions are paused".to_owned(),
+        )),
+        StartRefusal::QueueFull => LabProblemCode::LabQueueFull
+            .on(ApiError::Unavailable("the lab queue is full".to_owned())),
+        StartRefusal::LiveSession => LabProblemCode::LabActiveExists.on(ApiError::Conflict(
+            "you already have a live lab session".to_owned(),
+        )),
+        StartRefusal::DailyMinutes => LabProblemCode::LabDailyLimit.on(ApiError::TooManyRequests),
     }
 }
 
@@ -438,11 +442,11 @@ async fn lab_playgrounds(
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 402, description = "The caller's plan does not include the template or the course", body = Problem, content_type = PROBLEM),
         (status = 403, description = "The caller's e-mail is not confirmed (`email-unverified`)", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such published template or lab lesson, or not enrolled", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "The caller already has a live session (GET /me/labs/sessions?live=true)", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "The lesson's lab is another template, or a lesson is missing", body = Problem, content_type = PROBLEM),
-        (status = 429, description = "The caller's lab minutes for today are used up", body = Problem, content_type = PROBLEM),
-        (status = 503, description = "New sessions are paused, or the queue is full", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such template, lab lesson or enrollment (`not-found`), or the template has no published version (`lab-template-unpublished`)", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The caller already has a live session (`lab-active-exists`; GET /me/labs/sessions?live=true)", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "The lesson's lab is another template (`lab-lesson-mismatch`), or a lesson is missing (`lab-lesson-required`)", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "The caller's lab minutes for today are used up (`lab-daily-limit`)", body = Problem, content_type = PROBLEM),
+        (status = 503, description = "New sessions are paused (`lab-paused`), or the queue is full (`lab-queue-full`)", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn start_lab_session(
@@ -453,26 +457,34 @@ async fn start_lab_session(
     if !state.ports.email.confirmed(&user).await? {
         return Err(ApiError::EmailUnverified);
     }
-    let template = state
-        .db
-        .published(&body.template_id)
-        .await?
-        .ok_or_else(|| ApiError::not_found("template"))?;
+    let Some(template) = state.db.published(&body.template_id).await? else {
+        // Template ids are not secret (lessons and seed files name them), so saying that a draft
+        // or archived one exists tells the learner nothing private.
+        return Err(if state.db.template_exists(&body.template_id).await? {
+            LabProblemCode::LabTemplateUnpublished.on(ApiError::not_found("published template"))
+        } else {
+            ApiError::not_found("template")
+        });
+    };
     let (purpose, lesson_id, course_id) = match body.lesson_id {
         Some(lesson) => {
             let (course, lab) = state.lesson_lab(user.id, lesson).await?;
             if lab.as_deref() != Some(template.id.as_str()) || template.spec.playground {
-                return Err(ApiError::Unprocessable(
-                    "the lesson's lab is another template".to_owned(),
-                ));
+                return Err(
+                    LabProblemCode::LabLessonMismatch.on(ApiError::Unprocessable(
+                        "the lesson's lab is another template".to_owned(),
+                    )),
+                );
             }
             (SessionPurpose::Lesson, Some(lesson), Some(course.id))
         }
         None if template.spec.playground => (SessionPurpose::Playground, None, None),
         None => {
-            return Err(ApiError::Unprocessable(
-                "this lab belongs to a lesson: lessonId is required".to_owned(),
-            ));
+            return Err(
+                LabProblemCode::LabLessonRequired.on(ApiError::Unprocessable(
+                    "this lab belongs to a lesson: lessonId is required".to_owned(),
+                )),
+            );
         }
     };
     state.check_plan(user.id, template.spec.access.plan).await?;
@@ -686,8 +698,8 @@ impl EventStream {
         (status = 200, description = "Session with the new expiry", body = LabSession),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such session of the caller", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "No extensions left, the session passed, or it is not usable", body = Problem, content_type = PROBLEM),
-        (status = 429, description = "The caller's lab minutes for today are used up", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "No extensions left (`lab-no-extensions`), the session passed (`lab-passed`), or it is not usable (`lab-not-usable`)", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "The caller's lab minutes for today are used up (`lab-daily-limit`)", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn extend_lab_session(
@@ -713,12 +725,14 @@ async fn extend_lab_session(
         )
         .await?
         .map_err(|refusal| match refusal {
-            ExtendRefusal::NotUsable => ApiError::Conflict("the session is not usable".to_owned()),
-            ExtendRefusal::Passed => {
-                ApiError::Conflict("a passed session cannot be extended".to_owned())
-            }
-            ExtendRefusal::NoneLeft => ApiError::Conflict("no extensions left".to_owned()),
-            ExtendRefusal::NoMinutes => ApiError::TooManyRequests,
+            ExtendRefusal::NotUsable => LabProblemCode::LabNotUsable
+                .on(ApiError::Conflict("the session is not usable".to_owned())),
+            ExtendRefusal::Passed => LabProblemCode::LabPassed.on(ApiError::Conflict(
+                "a passed session cannot be extended".to_owned(),
+            )),
+            ExtendRefusal::NoneLeft => LabProblemCode::LabNoExtensions
+                .on(ApiError::Conflict("no extensions left".to_owned())),
+            ExtendRefusal::NoMinutes => LabProblemCode::LabDailyLimit.on(ApiError::TooManyRequests),
         })?;
     state.notifier.nudge(LabEventKind::Extended, id).await;
     state.notifier.wake_orchestrator().await;
@@ -781,9 +795,9 @@ pub(crate) async fn stop_session(
         (status = 202, description = "Run queued", body = CheckRun),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such session of the caller", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "Not `ready` or `failed` (a run is going on, passed, or ended), or a playground", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Not `ready` or `failed`: a run is going on (`lab-check-running`), the session passed (`lab-passed`) or is not usable (`lab-not-usable`); or a playground (`lab-no-checks`)", body = Problem, content_type = PROBLEM),
         (status = 422, description = "An answer for an unknown check, or longer than 500 characters", body = Problem, content_type = PROBLEM),
-        (status = 429, description = "Too many runs this minute", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "Too many runs this minute (`lab-check-rate-limit`)", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn run_lab_checks(
@@ -827,8 +841,8 @@ async fn lab_check_history(
         (status = 200, description = "Ticket", body = TerminalTicket),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such session of the caller", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "The session is not usable (not ready yet, or ended)", body = Problem, content_type = PROBLEM),
-        (status = 429, description = "Too many terminal tickets this minute", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The session is not usable: not ready yet, or ended (`lab-not-usable`)", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "Too many terminal tickets this minute (`lab-terminal-rate-limit`)", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn lab_terminal_ticket(

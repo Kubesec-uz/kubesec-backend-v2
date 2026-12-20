@@ -52,11 +52,9 @@ async fn versions_are_numbered_by_the_save_and_published_one_at_a_time() {
     assert_eq!(made.json["id"], "logs-find-crash");
     assert_eq!(made.json["version"], 1);
     assert_eq!(made.json["status"], "draft");
-    assert_eq!(
-        ctx.post(TEMPLATES, source(LOGS)).await.status,
-        StatusCode::CONFLICT,
-        "the id is taken"
-    );
+    let taken = ctx.post(TEMPLATES, source(LOGS)).await;
+    assert_eq!(taken.status, StatusCode::CONFLICT, "the id is taken");
+    assert_eq!(taken.json["code"], "lab-template-exists");
 
     let one = format!("{TEMPLATES}/logs-find-crash");
     let same = ctx.send(Method::PUT, &one, source(LOGS)).await;
@@ -120,6 +118,7 @@ async fn versions_are_numbered_by_the_save_and_published_one_at_a_time() {
         .send(Method::PUT, &status(2), Some(json!({"status": "draft"})))
         .await;
     assert_eq!(back.status, StatusCode::CONFLICT);
+    assert_eq!(back.json["code"], "lab-template-transition");
     let nowhere = ctx
         .send(
             Method::PUT,

@@ -279,6 +279,7 @@ async fn the_route_queues_one_run_at_a_time_within_the_limits() {
     assert_eq!(queued.json["results"], json!([]));
     let again = w.check(session, json!({})).await;
     assert_eq!(again.status, StatusCode::CONFLICT, "one open run");
+    assert_eq!(again.json["code"], "lab-check-running");
 
     sqlx::query("UPDATE labs.settings SET check_runs_per_minute = 1")
         .execute(w.pool())
@@ -292,6 +293,7 @@ async fn the_route_queues_one_run_at_a_time_within_the_limits() {
     );
     let limited = w.check(session, json!({})).await;
     assert_eq!(limited.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(limited.json["code"], "lab-check-rate-limit");
 
     let none = w
         .client
@@ -301,6 +303,56 @@ async fn the_route_queues_one_run_at_a_time_within_the_limits() {
         )
         .await;
     assert_eq!(none.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn refused_runs_say_why_in_their_code() {
+    let w = world().await;
+    let session = w
+        .session("logs-find-crash", "linux", json!({"error_id": "ERR-AB12C"}))
+        .await;
+    for (change, status, code) in [
+        (
+            "UPDATE labs.sessions SET state = 'queued' WHERE id = $1",
+            StatusCode::CONFLICT,
+            "lab-not-usable",
+        ),
+        (
+            "UPDATE labs.sessions SET state = 'checking' WHERE id = $1",
+            StatusCode::CONFLICT,
+            "lab-check-running",
+        ),
+        (
+            "UPDATE labs.sessions SET state = 'passed', passed_at = now() WHERE id = $1",
+            StatusCode::CONFLICT,
+            "lab-passed",
+        ),
+        (
+            "UPDATE labs.sessions SET state = 'stopped', ended_at = now(), end_reason = 'stopped' \
+             WHERE id = $1",
+            StatusCode::CONFLICT,
+            "lab-not-usable",
+        ),
+        (
+            "UPDATE labs.sessions SET state = 'ready', ended_at = NULL, end_reason = NULL, \
+             purpose = 'playground', lesson_id = NULL, course_id = NULL WHERE id = $1",
+            StatusCode::CONFLICT,
+            "lab-no-checks",
+        ),
+    ] {
+        sqlx::query(change)
+            .bind(session)
+            .execute(w.pool())
+            .await
+            .unwrap();
+        let res = w.check(session, json!({})).await;
+        assert_eq!(
+            (res.status, res.json["code"].clone()),
+            (status, json!(code))
+        );
+        let kind = res.json["type"].as_str().unwrap();
+        assert!(kind.ends_with(&format!("/{code}")), "{kind}");
+    }
 }
 
 #[tokio::test]

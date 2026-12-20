@@ -11,6 +11,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::check::{CheckResult, CheckRun, CheckRunState, CheckSpec};
+use crate::codes::LabProblemCode;
 use crate::events::{LabEventKind, LabNudge, publish};
 use crate::keys::RedisKeys;
 use crate::session::{SessionPurpose, SessionState};
@@ -107,13 +108,20 @@ impl CheckRuns {
         .ok_or_else(|| ApiError::not_found("lab session"))?;
         let purpose: SessionPurpose = decode(&row.purpose)?;
         if purpose == SessionPurpose::Playground {
-            return Err(ApiError::Conflict("a playground has no checks".to_owned()));
+            return Err(LabProblemCode::LabNoChecks
+                .on(ApiError::Conflict("a playground has no checks".to_owned())));
         }
         let state: SessionState = decode(&row.state)?;
-        if !matches!(state, SessionState::Ready | SessionState::Failed) {
-            return Err(ApiError::Conflict(format!(
+        let refusal = match state {
+            SessionState::Ready | SessionState::Failed => None,
+            SessionState::Checking => Some(LabProblemCode::LabCheckRunning),
+            SessionState::Passed => Some(LabProblemCode::LabPassed),
+            _ => Some(LabProblemCode::LabNotUsable),
+        };
+        if let Some(code) = refusal {
+            return Err(code.on(ApiError::Conflict(format!(
                 "checks run only when the session is ready or failed; it is {state}"
-            )));
+            ))));
         }
         let template: LabTemplate = serde_json::from_value(row.spec).map_err(internal)?;
         answers_are_known(&template, &answers)?;
@@ -133,7 +141,7 @@ impl CheckRuns {
         .await
         .map_err(internal)?;
         if recent >= i64::from(limit) {
-            return Err(ApiError::TooManyRequests);
+            return Err(LabProblemCode::LabCheckRateLimit.on(ApiError::TooManyRequests));
         }
         let id = Uuid::now_v7();
         let run = sqlx::query_as!(
@@ -154,7 +162,8 @@ impl CheckRuns {
         .map_err(|error| match &error {
             // The state check above makes this rare; the index is the guarantee.
             sqlx::Error::Database(db) if db.constraint() == Some("check_runs_one_open_idx") => {
-                ApiError::Conflict("a check run is already open".to_owned())
+                LabProblemCode::LabCheckRunning
+                    .on(ApiError::Conflict("a check run is already open".to_owned()))
             }
             _ => internal(error),
         })?;

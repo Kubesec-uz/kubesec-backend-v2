@@ -11,6 +11,7 @@ use sqlx::PgPool;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::codes::LabProblemCode;
 use crate::keys::RedisKeys;
 use crate::session::{SessionState, TerminalTicket};
 use crate::terminal::TicketClaims;
@@ -97,12 +98,12 @@ impl TerminalTickets {
             .parse::<SessionState>()
             .is_ok_and(SessionState::is_usable);
         if !usable {
-            return Err(ApiError::Conflict(
+            return Err(LabProblemCode::LabNotUsable.on(ApiError::Conflict(
                 "the session is not usable (not ready yet, or ended)".to_owned(),
-            ));
+            )));
         }
         if !self.within_rate(caller.user.id).await? {
-            return Err(ApiError::TooManyRequests);
+            return Err(LabProblemCode::LabTerminalRateLimit.on(ApiError::TooManyRequests));
         }
 
         let ticket = hex::encode(rand::random::<[u8; TICKET_BYTES]>());

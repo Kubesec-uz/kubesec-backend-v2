@@ -2134,3 +2134,49 @@ affected (it asks the drivers). Test: `a_pool_no_driver_reports_is_forgotten` fa
 change.
 — Reverse: delete rows by age instead (`seen_at` older than a few minutes) if replicas ever run
 different drivers; the queue limit then counts a removed pool for those minutes.
+
+### D-165
+DECISION (2026-12-20, step 13 follow-up, owner's answer to D-163) — A refused lab request carries a
+lab-specific code in the problem's existing `code` member, and the problem's `type` ends in the same
+code. `platform::error::ApiError::with_code` (variant `Coded`) gives any error a code of its own;
+the status, title, detail and headers stay the inner error's, so clients that only read the status
+work as before. The codes are kebab-case like every other problem code (`email-unverified`,
+`plan-required`), so the owner's examples are spelled:
+
+| Owner's example | Code | Status | Where |
+| --- | --- | --- | --- |
+| EMAIL_NOT_VERIFIED | `email-unverified` (existing) | 403 | start |
+| LAB_ACTIVE_EXISTS | `lab-active-exists` | 409 | start, admin test run |
+| LAB_DAILY_LIMIT | `lab-daily-limit` | 429 | start, extend |
+| LAB_QUEUE_FULL | `lab-queue-full` | 503 | start, admin test run |
+| LAB_PAUSED | `lab-paused` | 503 | start, admin test run |
+| LAB_TEMPLATE_UNPUBLISHED | `lab-template-unpublished` | 404 | start: the id exists, no version is published |
+| — | `lab-lesson-required`, `lab-lesson-mismatch` | 422 | start |
+| — | `lab-passed`, `lab-no-extensions` | 409 | extend; `lab-passed` also checks |
+| — | `lab-not-usable` | 409 | extend, checks, terminal ticket |
+| — | `lab-no-checks`, `lab-check-running` | 409 | checks |
+| — | `lab-check-rate-limit`, `lab-terminal-rate-limit` | 429 | checks, terminal ticket |
+| — | `lab-template-exists`, `lab-template-transition` | 409 | admin templates |
+| LAB_RUNTIME | `LAB-RUNTIME` (session `errorCode`) | — | not a refusal, see below |
+
+`labs::codes::LabProblemCode` lists the refusal codes and `labs::codes::LabErrorCode` the session's
+`errorCode` values (`LAB-RUNTIME`, `LAB-PROVISION`, …); both are schemas in the API document, so the
+apps' generated types name every value and their message tables (`Record<code, text>`) stop
+compiling when a code is added without a text. Drivers and the orchestrator now pass a
+`LabErrorCode`, not a string (`DriverError::Failed`, `EnvironmentStatus::Failed`). A 404 for an
+unknown template, lesson or enrollment keeps `not-found`; 402 keeps `plan-required`.
+
+LAB_RUNTIME stays a session code: when the lab runtime is broken a start is still accepted and
+queued (D-135: the pool is marked unhealthy and the session waits), and a session whose environment
+cannot be made ends in `error` with `errorCode` `LAB-RUNTIME`. Refusing starts while the runtime is
+down would turn a short outage into refusals the learner must retry by hand.
+
+`lab-template-unpublished` tells a learner that a template id exists as a draft or archived
+version. Template ids are not secret (lessons and the seed files name them), so nothing private is
+given away; the alternative (`not-found` for both) hides why a lab that was on the page a minute ago
+cannot start.
+
+— Why: the owner's answer to D-163. One status meant two or three reasons (503: paused or queue
+full; 409: live session, passed, no extensions, not usable), and the apps showed one text for all.
+— Reverse: drop the `Coded` wrapping in the labs adapters; the status and generic code are
+unchanged, and the apps fall back on the status when no code matches (frontend D-W4.5).

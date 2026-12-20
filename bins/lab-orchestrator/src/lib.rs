@@ -15,7 +15,8 @@ use std::time::{Duration, Instant};
 
 use labs::app::LabSettings;
 use labs::driver::{
-    DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ProvisionRequest,
+    DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, LabErrorCode,
+    ProvisionRequest,
 };
 use labs::events::{LabEventKind, LabNudge};
 use labs::keys::RedisKeys;
@@ -91,19 +92,19 @@ enum Work {
 /// A setup or environment failure: the support code for the session, the cause for the log.
 #[derive(Debug)]
 struct Failure {
-    code: String,
+    code: LabErrorCode,
     cause: anyhow::Error,
 }
 
-fn failure(code: &str, cause: impl Into<anyhow::Error>) -> Failure {
+fn failure(code: LabErrorCode, cause: impl Into<anyhow::Error>) -> Failure {
     Failure {
-        code: code.to_owned(),
+        code,
         cause: cause.into(),
     }
 }
 
 /// A driver error: its own support code when it gives one (`DriverError::Failed`), else `code`.
-fn driver_failure(code: &str, error: DriverError) -> Failure {
+fn driver_failure(code: LabErrorCode, error: DriverError) -> Failure {
     match error {
         DriverError::Failed { code, message } => Failure {
             code,
@@ -519,12 +520,14 @@ impl Orchestrator {
 
     /// `Ok(false)`: the session left `provisioning` meanwhile (stopped).
     async fn build_session(&self, row: &SessionRow) -> Result<bool, Failure> {
-        let kind = row.kind().map_err(|e| failure("LAB-STATE", e))?;
-        let driver = self.driver(kind).map_err(|e| failure("LAB-DRIVER", e))?;
+        let kind = row.kind().map_err(|e| failure(LabErrorCode::LabState, e))?;
+        let driver = self
+            .driver(kind)
+            .map_err(|e| failure(LabErrorCode::LabDriver, e))?;
         let template = self
             .template(&row.template_id, row.template_version)
             .await
-            .map_err(|e| failure("LAB-TEMPLATE", e))?;
+            .map_err(|e| failure(LabErrorCode::LabTemplate, e))?;
         let mut steps: Vec<ProvisioningStep> =
             serde_json::from_value(row.provisioning.clone()).unwrap_or_else(|_| steps_pending());
         if steps.is_empty() {
@@ -533,13 +536,13 @@ impl Orchestrator {
         let save = |steps: Vec<ProvisioningStep>| async move {
             self.save_steps(row.id, &steps)
                 .await
-                .map_err(|e| failure("LAB-DB", e))
+                .map_err(|e| failure(LabErrorCode::LabDb, e))
         };
 
         // The environment.
         let handle = match &row.environment {
             Some(value) => serde_json::from_value::<EnvironmentHandle>(value.clone())
-                .map_err(|e| failure("LAB-HANDLE", e))?,
+                .map_err(|e| failure(LabErrorCode::LabHandle, e))?,
             None => {
                 mark(
                     &mut steps,
@@ -560,14 +563,17 @@ impl Orchestrator {
                 let handle = driver
                     .provision(&request)
                     .await
-                    .map_err(|e| driver_failure("LAB-PROVISION", e))?;
+                    .map_err(|e| driver_failure(LabErrorCode::LabProvision, e))?;
                 sqlx::query("UPDATE labs.sessions SET environment = $2, pool = $3 WHERE id = $1")
                     .bind(row.id)
-                    .bind(serde_json::to_value(&handle).map_err(|e| failure("LAB-HANDLE", e))?)
+                    .bind(
+                        serde_json::to_value(&handle)
+                            .map_err(|e| failure(LabErrorCode::LabHandle, e))?,
+                    )
                     .bind(&handle.pool)
                     .execute(&self.inner.pool)
                     .await
-                    .map_err(|e| failure("LAB-DB", e))?;
+                    .map_err(|e| failure(LabErrorCode::LabDb, e))?;
                 handle
             }
         };
@@ -590,20 +596,20 @@ impl Orchestrator {
             let seeds = self
                 .seeds(row.id, &template)
                 .await
-                .map_err(|e| failure("LAB-SEED", e))?;
+                .map_err(|e| failure(LabErrorCode::LabSeed, e))?;
             let builtins = Builtins::new(self.inner.settings.registry.clone(), row.id);
             for step in &template.setup {
                 let commands = setup::commands(kind, step, &seeds, &builtins)
-                    .map_err(|e| failure("LAB-SETUP", e))?;
+                    .map_err(|e| failure(LabErrorCode::LabSetup, e))?;
                 for command in commands {
                     let output = driver
                         .exec_for_checker(&handle, &command)
                         .await
-                        .map_err(|e| failure("LAB-SETUP", e))?;
+                        .map_err(|e| failure(LabErrorCode::LabSetup, e))?;
                     if output.exit_code != 0 || output.timed_out {
                         // The program only: arguments and output may hold seeded values.
                         return Err(failure(
-                            "LAB-SETUP",
+                            LabErrorCode::LabSetup,
                             anyhow::anyhow!(
                                 "setup command {:?} exited with {} (timed out: {})",
                                 command.argv.first(),
@@ -618,7 +624,7 @@ impl Orchestrator {
         mark(&mut steps, ProvisioningStepKey::Terminal, StepState::Done);
         self.ready(row, &template, &steps, kind)
             .await
-            .map_err(|e| failure("LAB-DB", e))
+            .map_err(|e| failure(LabErrorCode::LabDb, e))
     }
 
     /// Polls the driver until the environment is ready; marks the steps it reports.
@@ -633,7 +639,7 @@ impl Orchestrator {
             match driver
                 .status(handle)
                 .await
-                .map_err(|e| failure("LAB-STATUS", e))?
+                .map_err(|e| failure(LabErrorCode::LabStatus, e))?
             {
                 EnvironmentStatus::Ready => break,
                 EnvironmentStatus::Provisioning(key) => {
@@ -644,7 +650,7 @@ impl Orchestrator {
                             && !self
                                 .save_steps(*id, steps)
                                 .await
-                                .map_err(|e| failure("LAB-DB", e))?
+                                .map_err(|e| failure(LabErrorCode::LabDb, e))?
                         {
                             return Ok(false);
                         }
@@ -656,13 +662,16 @@ impl Orchestrator {
                 }
                 EnvironmentStatus::Gone => {
                     return Err(failure(
-                        "LAB-GONE",
+                        LabErrorCode::LabGone,
                         anyhow::anyhow!("the environment is gone"),
                     ));
                 }
             }
             if Instant::now() > deadline {
-                return Err(failure("LAB-TIMEOUT", anyhow::anyhow!("not ready in time")));
+                return Err(failure(
+                    LabErrorCode::LabTimeout,
+                    anyhow::anyhow!("not ready in time"),
+                ));
             }
             tokio::time::sleep(self.inner.settings.status_every).await;
         }
@@ -671,7 +680,7 @@ impl Orchestrator {
             if !self
                 .save_steps(id, steps)
                 .await
-                .map_err(|e| failure("LAB-DB", e))?
+                .map_err(|e| failure(LabErrorCode::LabDb, e))?
             {
                 return Ok(false);
             }

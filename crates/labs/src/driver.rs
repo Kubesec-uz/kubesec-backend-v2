@@ -21,6 +21,7 @@ use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
+pub use crate::codes::LabErrorCode;
 use crate::session::ProvisioningStepKey;
 use crate::template::{EnvironmentKind, EnvironmentOptions, Resources};
 
@@ -68,7 +69,7 @@ pub enum EnvironmentStatus {
     /// Creation failed; `code` goes to the session's `errorCode` (`LAB-…`).
     Failed {
         /// Support code.
-        code: String,
+        code: LabErrorCode,
     },
     /// No such environment (destroyed, or never created).
     Gone,
@@ -194,7 +195,7 @@ pub enum DriverError {
     #[error("{code}: {message}")]
     Failed {
         /// Support code.
-        code: String,
+        code: LabErrorCode,
         /// For logs, never for browsers.
         message: String,
     },
