@@ -1638,6 +1638,12 @@ against the real lab cluster (`bins/lab-checker/tests/real.rs`, `#[ignore]`):
 - A probe pod waits 3 s after Ready. kindnet began enforcing NetworkPolicy on a new pod about
   1.7 s after it was Ready; until then its traffic was open. This is a note for the vcluster
   driver's probe pods (W1); the test's stand-in driver does it.
+- logs-find-crash runs its service as `User=nobody` instead of `DynamicUser=yes`. In a systemd
+  container (ubi9-init under rootless Podman), `DynamicUser` failed with status 217/USER, and
+  `nobody` exists on every distribution the containerdisks project publishes.
+  `bins/lab-checker/tests/real_linux.rs` (`#[ignore]`) runs the lab's setup and checks on that
+  container, since KubeVirt cannot run here (D-147). It covers the journal entry the learner
+  reads, a wrong solution (40), and two right ones (100); each check takes about 0.1 s.
 
 Until W1's driver is merged, the stand-in plays the session on the lab cluster: the lab's
 namespace becomes `w2-<n>-team-a`, commands run with the host's `kubectl`, and probes are busybox
@@ -1647,4 +1653,5 @@ pods.
   connection is blocked, under the 20 s stop.
 — Why: each change fixes a result that was wrong on the real cluster: an `error`, a failed pull,
 or a false pass.
-— Reverse: `GUARD_SECONDS` in `bins/lab-checker/src/grade.rs`; the image paths in `labs/*.yaml`.
+— Reverse: `GUARD_SECONDS` in `bins/lab-checker/src/grade.rs`; the image paths and the unit's
+user in `labs/*.yaml`.
