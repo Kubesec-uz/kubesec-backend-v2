@@ -7,7 +7,8 @@
 //! Configuration besides the shared database and Redis settings: `KUBESEC_LABS_DRIVER` (`fake` or
 //! `real`), `KUBESEC_LABS_REGISTRY` (the registry mirror, for `{registry}`; required with `real`),
 //! `KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG` (this service's own lab-cluster credentials, with
-//! `real`), `KUBESEC_LABS_REAP_SECONDS` (default 60).
+//! `real`; the vcluster driver's other settings are in `lab_drivers::vcluster::VclusterConfig`,
+//! D-136), `KUBESEC_LABS_REAP_SECONDS` (default 60).
 //!
 //! Commands: `serve` (default), `healthcheck` (exit 0 when the orchestrator is ready).
 #![forbid(unsafe_code)]

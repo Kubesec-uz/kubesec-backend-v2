@@ -1,0 +1,70 @@
+controlPlane:
+  distro:
+    k8s:
+      enabled: true
+      securityContext:
+        allowPrivilegeEscalation: false
+        capabilities:
+          drop: [ALL]
+        runAsNonRoot: true
+        runAsUser: 12345
+        runAsGroup: 12345
+  statefulSet:
+    image:
+      repository: loft-sh/vcluster-oss
+    resources:
+      limits:
+        cpu: "1"
+        memory: 1Gi
+        ephemeral-storage: 2Gi
+      requests:
+        cpu: 200m
+        memory: 256Mi
+        ephemeral-storage: 256Mi
+    security:
+      podSecurityContext:
+        fsGroup: 12345
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containerSecurityContext:
+        allowPrivilegeEscalation: false
+        runAsUser: 12345
+        runAsGroup: 12345
+        runAsNonRoot: true
+        capabilities:
+          drop: [ALL]
+    persistence:
+      volumeClaim:
+        enabled: false
+sync:
+  toHost:
+    pods:
+      runtimeClassName: gvisor
+rbac:
+  clusterRole:
+    enabled: false
+policies:
+  podSecurityStandard: baseline
+  resourceQuota:
+    enabled: false
+  limitRange:
+    enabled: false
+  networkPolicy:
+    enabled: true
+    workload:
+      publicEgress:
+        enabled: false
+      egress:
+        - to:
+            - namespaceSelector:
+                matchLabels:
+                  kubernetes.io/metadata.name: kubesec-lab-registry
+              podSelector:
+                matchLabels:
+                  app.kubernetes.io/name: lab-registry
+          ports:
+            - protocol: TCP
+              port: 5000
+exportKubeConfig:
+  server: https://vcluster:443

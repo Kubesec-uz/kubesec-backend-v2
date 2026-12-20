@@ -3141,10 +3141,16 @@ name = "lab-drivers"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "async-trait",
+ "futures",
  "k8s-openapi",
  "kube",
  "labs",
+ "rustls",
+ "serde_json",
  "tokio",
+ "tracing",
+ "uuid",
 ]
 
 [[package]]

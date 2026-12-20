@@ -1584,3 +1584,62 @@ being read as an option. `systemd-cat -t` sets the journal's `SYSLOG_IDENTIFIER`
 found with `journalctl -t <unit>` (and with `grep` in the file); `journalctl -u` matches the unit
 that logged, which is the transient unit of the command — authors should hint at `-t` or the file.
 — Reverse: `bins/lab-orchestrator/src/setup.rs` is the only mapping.
+
+### D-134
+DECISION (2026-12-20, step 13 W1) — The `vcluster` driver (`crates/lab-drivers/src/vcluster/`)
+creates per environment a host namespace `lab-<id>` (label `kubesec.dev/lab-environment=<id>`)
+and in it, by server-side apply: RoleBindings for the three services' ClusterRoles (its own for
+the user a SelfSubjectReview names), a ResourceQuota (the template's CPU and memory plus a fixed
+3 CPU / 2 GiB for the platform's pods; no NodePort or LoadBalancer), a LimitRange (container
+defaults the quota needs), a default-deny NetworkPolicy and one for the toolbox (control plane
+8443 and host DNS only), the vcluster 0.38.1 chart rendered once (`render.sh` → `chart.json`:
+rootless, no PVC, OSS image, `sync.toHost.pods.runtimeClassName: gvisor`, no ClusterRole, the
+chart's NetworkPolicies with public egress off and the registry mirror added, Pod Security
+`baseline` inside), and a toolbox pod (Pod Security `restricted`, no token, the virtual cluster's
+admin kubeconfig from `vc-vcluster`). `status` drives the rest: once the control plane and the
+toolbox answer, the toolbox applies the learner's ServiceAccount (cluster-admin of the virtual
+cluster only), its token Secret and the shell pod (non-root, no automounted token, exactly the
+learner's token at the in-cluster path); `Ready` is the synced shell pod ready.
+`exec_for_checker` runs in the toolbox over `pods/exec` (`timeout -s KILL`, output cut at 1 MiB;
+`Learner` → `kubectl --as=system:serviceaccount:default:learner`; a probe →
+`kubectl run --rm -i` with the labels and no token; `Sandbox` is refused); `attach_terminal` is a
+TTY exec into `shell-x-default-x-vcluster`; `destroy` deletes the namespace; `list` reads the
+label; `pools` is one pool (`KUBESEC_LABS_K8S_POOL`, capacity `KUBESEC_LABS_K8S_CAPACITY`, 4)
+healthy when the API answers and the `gvisor` RuntimeClass exists. Why: one namespace per session
+makes every limit, policy and RoleBinding go with one delete; applying a rendered chart keeps helm
+out of the services. Docs: docs/labs-notes.md (vcluster, kube-rs, Network policies), read
+2026-12-20. — Reverse: the driver module; `render.sh` for another chart version.
+
+### D-135
+DECISION (2026-12-20, step 13 W1) — Pod Security: environment namespaces enforce `baseline` and
+warn and audit `restricted`, because the learner's own workloads are synced into them and lab
+workloads (images running as root) must run, contained by gVisor; the platform's pods there (the
+vcluster control plane and its init container, the toolbox) are written to `restricted` and a unit
+test checks them; the learner's pods meet `baseline` inside the virtual cluster too. gVisor: no
+learner pod ever runs without the `gvisor` RuntimeClass (vcluster sets it on every synced pod; a
+shell without it is `LAB-RUNTIME`). Where runsc cannot start a sandbox (this machine: no cpuset
+controller for rootless kind), the shell pod stays `PodReadyToStartContainers=False`; after 90 s
+the environment fails with `LAB-RUNTIME` and the pool reports unhealthy for 10 minutes, so
+sessions wait in the queue rather than fail one by one. Locally, `k8s` labs therefore use the fake
+driver until the owner delegates cpuset. Docs: https://kubernetes.io/docs/concepts/security/pod-security-standards/,
+https://gvisor.dev/docs/user_guide/compatibility/ (2026-12-20). — Reverse: `restricted`
+enforcement would refuse most lab images; revisit with rootless-image templates only.
+
+### D-136
+DECISION (2026-12-20, step 13 W1) — Lab-cluster credentials: each service has its own kubeconfig,
+`KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG`, `KUBESEC_LAB_CHECKER_KUBECONFIG`,
+`KUBESEC_LAB_GATEWAY_KUBECONFIG` (the role's variable, read by `lab_drivers::build("real", role)`
+with `KUBESEC_LABS_REGISTRY`; optional `KUBESEC_LABS_SHELL_IMAGE`, `KUBESEC_LABS_TOOLBOX_IMAGE`
+(default `{registry}/alpine/k8s:1.36.8`), `KUBESEC_LABS_PROBE_IMAGE`
+(`{registry}/library/busybox:1.37`)). The orchestrator's rights are kubesec-deploy
+`lab-cluster/rbac/orchestrator.yaml`: cluster-wide only namespaces, RoleBinding create and `bind`
+on the three per-namespace ClusterRoles, and `get` on the gvisor RuntimeClass; everything else in
+`kubesec-lab-environment`, bound per namespace (it holds the chart's syncer Role, which RBAC
+requires to create it); a ValidatingAdmissionPolicy refuses its writes outside labelled `lab-*`
+namespaces. The driver retries an apply for 3 s on 403/404/422 while the API server's caches learn
+a new namespace and RoleBinding. New crate: `rustls` (already in the tree, now direct) to install
+aws-lc-rs as the process provider before the first kube connection, because the workspace enables
+both ring and aws-lc-rs and rustls then refuses to choose (the first connection panicked).
+Docs: https://kubernetes.io/docs/reference/access-authn-authz/rbac/,
+https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/ (2026-12-20).
+— Reverse: the driver's configuration and orchestrator.yaml.
