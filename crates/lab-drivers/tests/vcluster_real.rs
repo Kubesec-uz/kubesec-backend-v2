@@ -238,3 +238,293 @@ async fn a_learner_shell_runs_under_gvisor_and_takes_a_terminal() {
     drop(terminal);
     destroy(&driver, &env).await;
 }
+
+/// The lab cluster's admin, for what the test itself sets up (the probe below); the driver keeps
+/// its own least-privilege kubeconfig. `KUBESEC_LAB_KUBECONFIG`, default the one `make lab-cluster`
+/// writes.
+fn admin_kubeconfig() -> String {
+    std::env::var("KUBESEC_LAB_KUBECONFIG").unwrap_or_else(|_| {
+        format!(
+            "{}/code/Kubesec/.work/lab-cluster/kubeconfig",
+            std::env::var("HOME").unwrap()
+        )
+    })
+}
+
+fn admin(args: &[&str], stdin: Option<&str>) -> String {
+    use std::io::Write as _;
+    let mut child = std::process::Command::new("kubectl")
+        .env("KUBECONFIG", admin_kubeconfig())
+        .args(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("kubectl on PATH");
+    if let Some(input) = stdin {
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+    }
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "kubectl {args:?}: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn namespace(env: &EnvironmentHandle) -> String {
+    env.data["namespace"].as_str().unwrap().to_owned()
+}
+
+/// The pod IP of the session's virtual control plane.
+fn control_plane_ip(namespace: &str) -> String {
+    admin(
+        &[
+            "-n",
+            namespace,
+            "get",
+            "pod",
+            "-l",
+            "release=vcluster",
+            "-o",
+            "jsonpath={.items[0].status.podIP}",
+        ],
+        None,
+    )
+}
+
+async fn up(driver: &VclusterDriver) -> EnvironmentHandle {
+    let env = driver.provision(&request()).await.unwrap();
+    let start = Instant::now();
+    while !checker_ready(driver, &env).await {
+        assert!(
+            start.elapsed() < Duration::from_secs(300),
+            "the toolbox never answered"
+        );
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    env
+}
+
+/// The learner's network position, without gVisor: what a learner's pod may reach is decided by
+/// the NetworkPolicies of its namespace (selected by label), not by its runtime. vcluster labels
+/// every pod it syncs `vcluster.loft.sh/managed-by=vcluster`, which its `vc-work-vcluster` policy
+/// selects, and the driver's `kubesec-default-deny` selects every pod. A probe pod under that label
+/// could be deleted by vcluster's syncer (it owns what carries its label), so the test copies
+/// `vc-work-vcluster` as it is in the namespace onto the probe's own label: the same rules, read
+/// from the cluster. The probe runs busybox under runc, created by the test with the admin
+/// kubeconfig. Two sessions, so that one can try the other.
+#[tokio::test]
+#[ignore = "needs the lab cluster (KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG, KUBESEC_LAB_KUBECONFIG, KUBESEC_LABS_REGISTRY)"]
+async fn a_learners_pod_reaches_its_own_cluster_and_nothing_else() {
+    let driver = driver();
+    let registry = std::env::var("KUBESEC_LABS_REGISTRY").unwrap();
+    let a = up(&driver).await;
+    let b = up(&driver).await;
+    let (ns_a, ns_b) = (namespace(&a), namespace(&b));
+
+    // The learner workloads' policy, onto the probe's label.
+    let mut policy: serde_json::Value = serde_json::from_str(&admin(
+        &[
+            "-n",
+            &ns_a,
+            "get",
+            "networkpolicy",
+            "vc-work-vcluster",
+            "-o",
+            "json",
+        ],
+        None,
+    ))
+    .unwrap();
+    policy["metadata"] = serde_json::json!({"name": "test-learner-probe", "namespace": ns_a});
+    policy["spec"]["podSelector"] =
+        serde_json::json!({"matchLabels": {"kubesec.test/probe": "learner"}});
+    admin(&["apply", "-f", "-"], Some(&policy.to_string()));
+    let pod = serde_json::json!({
+        "apiVersion": "v1",
+        "kind": "Pod",
+        "metadata": {"name": "test-learner-probe", "namespace": ns_a, "labels": {"kubesec.test/probe": "learner"}},
+        "spec": {
+            "automountServiceAccountToken": false,
+            "terminationGracePeriodSeconds": 0,
+            "securityContext": {"runAsNonRoot": true, "runAsUser": 65534, "seccompProfile": {"type": "RuntimeDefault"}},
+            "containers": [{
+                "name": "probe",
+                "image": format!("{registry}/library/busybox:1.37"),
+                "command": ["sleep", "600"],
+                "securityContext": {"allowPrivilegeEscalation": false, "capabilities": {"drop": ["ALL"]}},
+            }],
+        },
+    });
+    admin(&["apply", "-f", "-"], Some(&pod.to_string()));
+    admin(
+        &[
+            "-n",
+            &ns_a,
+            "wait",
+            "pod/test-learner-probe",
+            "--for=condition=Ready",
+            "--timeout=120s",
+        ],
+        None,
+    );
+
+    let node_ip = admin(
+        &[
+            "get",
+            "nodes",
+            "-o",
+            "jsonpath={.items[0].status.addresses[?(@.type==\"InternalIP\")].address}",
+        ],
+        None,
+    );
+    let api_service = admin(
+        &[
+            "-n",
+            "default",
+            "get",
+            "service",
+            "kubernetes",
+            "-o",
+            "jsonpath={.spec.clusterIP}",
+        ],
+        None,
+    );
+    let dns_service = admin(
+        &[
+            "-n",
+            "kube-system",
+            "get",
+            "service",
+            "kube-dns",
+            "-o",
+            "jsonpath={.spec.clusterIP}",
+        ],
+        None,
+    );
+    let (own_api, other_api) = (control_plane_ip(&ns_a), control_plane_ip(&ns_b));
+    let registry_host = registry.split(':').next().unwrap().to_owned();
+    let open = |host: &str, port: &str| -> bool {
+        let out = std::process::Command::new("kubectl")
+            .env("KUBECONFIG", admin_kubeconfig())
+            .args([
+                "-n",
+                &ns_a,
+                "exec",
+                "test-learner-probe",
+                "--",
+                "timeout",
+                "6",
+                "nc",
+                "-z",
+                "-w",
+                "4",
+                host,
+                port,
+            ])
+            .output()
+            .unwrap();
+        out.status.success()
+    };
+    let cases = [
+        // Controls: what a learner needs, so a closed port below means the policy closed it.
+        (
+            "its own virtual cluster's API",
+            own_api.as_str(),
+            "8443",
+            true,
+        ),
+        ("the registry mirror", registry_host.as_str(), "5000", true),
+        // What a learner must not reach.
+        ("the cloud metadata address", "169.254.169.254", "80", false),
+        (
+            "the host cluster's API (Service)",
+            api_service.as_str(),
+            "443",
+            false,
+        ),
+        (
+            "the host cluster's API (node)",
+            node_ip.as_str(),
+            "6443",
+            false,
+        ),
+        ("the node's kubelet", node_ip.as_str(), "10250", false),
+        ("the host cluster's DNS", dns_service.as_str(), "53", false),
+        (
+            "another session's virtual cluster",
+            other_api.as_str(),
+            "8443",
+            false,
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (what, host, port, expected) in cases {
+        let got = open(host, port);
+        println!(
+            "{what} ({host}:{port}): {}",
+            if got { "open" } else { "closed" }
+        );
+        if got != expected {
+            wrong.push(what);
+        }
+    }
+
+    // The credentials: the toolbox's kubeconfig (secret vc-vcluster) and the services' tokens
+    // live in the host namespace; a learner, admin of the virtual cluster at most, sees neither.
+    // The status call applies the learner's objects (as in the first test); wait for them.
+    let whoami = exec(ExecPrincipal::Learner, &["kubectl", "auth", "whoami"]);
+    let start = Instant::now();
+    loop {
+        driver.status(&a).await.unwrap();
+        if driver
+            .exec_for_checker(&a, &whoami)
+            .await
+            .unwrap()
+            .exit_code
+            == 0
+        {
+            break;
+        }
+        assert!(start.elapsed() < Duration::from_secs(60), "no learner");
+        tokio::time::sleep(Duration::from_secs(2)).await;
+    }
+    for resource in ["secrets", "pods", "serviceaccounts"] {
+        let list = exec(
+            ExecPrincipal::Learner,
+            &["kubectl", "get", resource, "-A", "-o", "name"],
+        );
+        let out = driver.exec_for_checker(&a, &list).await.unwrap();
+        let seen = String::from_utf8_lossy(&out.stdout).into_owned();
+        let refused = String::from_utf8_lossy(&out.stderr).contains("Forbidden");
+        println!(
+            "the learner lists {resource}: {}",
+            if out.exit_code == 0 {
+                format!("{} names", seen.split_whitespace().count())
+            } else {
+                String::from_utf8_lossy(&out.stderr).trim().to_owned()
+            }
+        );
+        assert!(out.exit_code == 0 || refused, "{out:?}");
+        for name in [
+            "vc-vcluster",
+            "toolbox",
+            "lab-orchestrator",
+            "lab-checker",
+            "terminal-gateway",
+        ] {
+            assert!(!seen.contains(name), "the learner sees {name}: {seen}");
+        }
+    }
+
+    destroy(&driver, &a).await;
+    destroy(&driver, &b).await;
+    assert!(wrong.is_empty(), "not as expected: {wrong:?}");
+}
