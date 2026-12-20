@@ -147,4 +147,7 @@ pub trait ClassroomQueries: Send + Sync + 'static {
     async fn class_names(&self, ids: &[Uuid]) -> anyhow::Result<Vec<(Uuid, String)>>;
     /// Students of a class.
     async fn students(&self, class: Uuid) -> anyhow::Result<Vec<Uuid>>;
+    /// Whether the user is a teacher of a class (not archived) that has this lesson assigned,
+    /// or the whole course it belongs to (the comments a teacher may hide, D-117).
+    async fn teaches_lesson(&self, user: Uuid, course: Uuid, lesson: Uuid) -> anyhow::Result<bool>;
 }

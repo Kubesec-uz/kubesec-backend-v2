@@ -6,6 +6,7 @@ pub(crate) mod exports;
 pub(crate) mod http;
 pub(crate) mod live;
 pub(crate) mod live_youtube;
+pub(crate) mod moderation;
 pub(crate) mod payments;
 pub(crate) mod progress;
 pub(crate) mod users;

@@ -616,6 +616,19 @@ impl CatalogQueries for PgCatalog {
         .await?;
         Ok(found)
     }
+
+    async fn lesson_visible(&self, lesson_id: Uuid) -> anyhow::Result<bool> {
+        let found = sqlx::query_scalar!(
+            r#"SELECT EXISTS (
+                SELECT 1 FROM catalog.lessons l
+                JOIN catalog.courses c ON c.id = l.course_id
+                WHERE l.id = $1 AND c.status = 'published') AS "found!""#,
+            lesson_id
+        )
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(found)
+    }
 }
 
 #[cfg(test)]

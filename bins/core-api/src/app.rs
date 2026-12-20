@@ -240,6 +240,7 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         assessment_editor: Arc::new(assessment),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
+        classroom: Arc::new(classroom::PgClassroom::new(pool.clone())),
         live: Arc::new(
             live::PgLive::new(pool.clone(), deps.live.clone())
                 .with_classroom(Arc::new(classroom::PgClassroom::new(pool.clone()))),

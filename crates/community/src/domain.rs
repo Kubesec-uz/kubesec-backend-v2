@@ -57,10 +57,12 @@ pub enum Target {
     },
     /// A forum thread.
     Thread(Uuid),
+    /// A lesson of a published course (D-117).
+    Lesson(Uuid),
 }
 
 impl Target {
-    /// Parses `article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`.
+    /// Parses `article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`.
     pub fn parse(input: &str) -> Option<Self> {
         let (kind, rest) = input.split_once(':')?;
         match kind {
@@ -73,6 +75,7 @@ impl Target {
                 })
             }
             "thread" => Uuid::parse_str(rest).ok().map(Target::Thread),
+            "lesson" => Uuid::parse_str(rest).ok().map(Target::Lesson),
             _ => None,
         }
     }
@@ -83,6 +86,7 @@ impl Target {
             Target::Article(_) => "article",
             Target::Doc { .. } => "doc",
             Target::Thread(_) => "thread",
+            Target::Lesson(_) => "lesson",
         }
     }
 
@@ -91,7 +95,7 @@ impl Target {
         match self {
             Target::Article(slug) => slug.clone(),
             Target::Doc { group, slug } => format!("{group}/{slug}"),
-            Target::Thread(id) => id.hyphenated().to_string(),
+            Target::Thread(id) | Target::Lesson(id) => id.hyphenated().to_string(),
         }
     }
 }
@@ -143,6 +147,9 @@ mod tests {
         assert_eq!((doc.kind(), doc.key()), ("doc", "asoslar/pod".to_owned()));
         let thread = Target::parse(&format!("thread:{id}")).unwrap();
         assert_eq!(thread.key(), id.to_string());
+        let lesson = Target::parse(&format!("lesson:{id}")).unwrap();
+        assert_eq!(lesson, Target::Lesson(id));
+        assert_eq!(Target::Lesson(id).key(), id.to_string());
         for bad in [
             "",
             "article:",
@@ -150,6 +157,7 @@ mod tests {
             "doc:only-group",
             "doc:a/b/c",
             "thread:not-a-uuid",
+            "lesson:intro",
             "course:k8s",
             "article:../x",
         ] {

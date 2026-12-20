@@ -75,6 +75,16 @@
         }
       },
       {
+        "name": "moderator",
+        "description": "Hides any forum thread, reply or comment",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "staff"
+          ]
+        }
+      },
+      {
         "name": "kubesec-admin",
         "description": "Full admin access (AUTH_ADMIN_ROLE in the admin frontend)",
         "composite": true,

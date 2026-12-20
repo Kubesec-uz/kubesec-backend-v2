@@ -8,7 +8,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use catalog::app::CatalogQueries;
-use platform::auth::AuthUser;
+use platform::auth::{AuthUser, MaybeUser};
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use platform::pagination::{Page, PageQuery};
@@ -122,6 +122,8 @@ pub struct ThreadDetail {
     pub replies: i64,
     /// Creation time (RFC 3339).
     pub created_at: String,
+    /// Hidden by a moderator. Only its author still gets a hidden thread, and nobody can reply.
+    pub hidden: bool,
 }
 
 /// Thread list filters.
@@ -227,26 +229,30 @@ async fn create_thread(
             body: row.body,
             replies: row.replies,
             created_at: rfc3339(row.created_at),
+            hidden: row.hidden,
         }),
     ))
 }
 
-/// One thread.
+/// One thread. Its author also gets it after a moderator hid it (`hidden`).
 #[utoipa::path(
     get, path = "/api/v1/threads/{id}", tag = "community",
+    security((), ("bearer" = [])),
     params(("id" = Uuid, Path, description = "Thread id")),
     responses(
         (status = 200, description = "The thread", body = ThreadDetail),
-        (status = 404, description = "No such thread", body = Problem, content_type = PROBLEM),
+        (status = 401, description = "Invalid token", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such thread, or hidden and not the caller's", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn get_thread(
     State(state): State<CommunityState>,
+    MaybeUser(viewer): MaybeUser,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<ThreadDetail>> {
     let row = state
         .db
-        .thread(id)
+        .thread(id, viewer.map(|v| v.id))
         .await?
         .ok_or_else(|| ApiError::not_found("thread"))?;
     let names = state.names(std::iter::once(row.author_id)).await?;
@@ -258,6 +264,7 @@ async fn get_thread(
         body: row.body,
         replies: row.replies,
         created_at: rfc3339(row.created_at),
+        hidden: row.hidden,
     }))
 }
 
@@ -273,13 +280,15 @@ pub struct Comment {
     pub text: String,
     /// Creation time (RFC 3339).
     pub created_at: String,
+    /// Hidden by a moderator: only its author still gets it, so the page can say so.
+    pub hidden: bool,
 }
 
 /// Comment list query.
 #[derive(Debug, Clone, Default, Deserialize, IntoParams)]
 #[into_params(parameter_in = Query)]
 pub struct CommentQuery {
-    /// `article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`.
+    /// `article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`.
     pub target: String,
     /// Cursor from the previous page.
     pub cursor: Option<String>,
@@ -293,23 +302,27 @@ fn parse_target(raw: &str) -> Result<Target, ApiError> {
         ApiError::field(
             "target",
             "format",
-            "target must be article:{slug}, doc:{group}/{slug} or thread:{id}",
+            "target must be article:{slug}, doc:{group}/{slug}, thread:{id} or lesson:{id}",
         )
     })
 }
 
-/// Comments on an article, docs page or thread, oldest first. An unknown target has none.
+/// Comments on an article, docs page, thread or lesson, oldest first. An unknown target has none.
+/// Comments a moderator hid are left out, except the caller's own (`hidden`).
 #[utoipa::path(
     get, path = "/api/v1/comments", tag = "community",
+    security((), ("bearer" = [])),
     params(CommentQuery),
     responses(
         (status = 200, description = "A page of comments", body = Page<Comment>),
         (status = 400, description = "Missing target", body = Problem, content_type = PROBLEM),
+        (status = 401, description = "Invalid token", body = Problem, content_type = PROBLEM),
         (status = 422, description = "Invalid target, cursor or limit", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn list_comments(
     State(state): State<CommunityState>,
+    MaybeUser(viewer): MaybeUser,
     ApiQuery(query): ApiQuery<CommentQuery>,
 ) -> ApiResult<Json<Page<Comment>>> {
     let target = parse_target(&query.target)?;
@@ -320,7 +333,12 @@ async fn list_comments(
     let limit = page.limit()?;
     let rows = state
         .db
-        .comments(&target, page.after_id()?, page.fetch_limit()?)
+        .comments(
+            &target,
+            page.after_id()?,
+            page.fetch_limit()?,
+            viewer.map(|v| v.id),
+        )
         .await?;
     let rows = Page::from_rows(rows, limit, |r| vec![r.id.to_string()]);
     let names = state.names(rows.items.iter().map(|r| r.author_id)).await?;
@@ -329,6 +347,7 @@ async fn list_comments(
         id: r.id,
         text: r.text,
         created_at: rfc3339(r.created_at),
+        hidden: r.hidden,
     })))
 }
 
@@ -336,14 +355,15 @@ async fn list_comments(
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct NewComment {
-    /// `article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`.
+    /// `article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`.
     pub target: String,
     /// Text, 1–5 000 characters.
     pub text: String,
 }
 
-/// Comments on a published article, a published docs page or a visible thread. At most 30 per
-/// user and hour. A reply to someone else's thread notifies its author.
+/// Comments on a published article, a published docs page, a visible thread or a lesson of a
+/// published course. At most 30 per user and hour. A reply to someone else's thread notifies its
+/// author.
 #[utoipa::path(
     post, path = "/api/v1/comments", tag = "community",
     security(("bearer" = [])),
@@ -351,7 +371,7 @@ pub struct NewComment {
     responses(
         (status = 201, description = "Created", body = Comment),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such article, page or thread", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such article, page, thread or lesson", body = Problem, content_type = PROBLEM),
         (status = 422, description = "Invalid target or text", body = Problem, content_type = PROBLEM),
         (status = 429, description = "Too many comments", body = Problem, content_type = PROBLEM),
     )
@@ -374,6 +394,12 @@ async fn create_comment(
         Target::Doc { group, slug } => {
             if !state.catalog.doc_visible(group, slug).await? {
                 return Err(ApiError::not_found("docs page"));
+            }
+            None
+        }
+        Target::Lesson(id) => {
+            if !state.catalog.lesson_visible(*id).await? {
+                return Err(ApiError::not_found("lesson"));
             }
             None
         }
@@ -401,6 +427,7 @@ async fn create_comment(
             id: row.id,
             text: row.text,
             created_at: rfc3339(row.created_at),
+            hidden: row.hidden,
         }),
     ))
 }

@@ -184,6 +184,7 @@ fn app_with_live(
         assessment_editor: Arc::new(assessment::PgAssessment::new(pool.clone())),
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
+        classroom: Arc::new(classroom::PgClassroom::new(pool.clone())),
         live: Arc::new(live::PgLive::new(pool.clone(), providers)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
@@ -208,6 +209,7 @@ pub async fn setup_with_youtube(youtube: impl FnOnce(&PgPool) -> Option<YoutubeA
         &billing::MIGRATOR,
         &certificates::MIGRATOR,
         &community::MIGRATOR,
+        &classroom::MIGRATOR,
         &live::MIGRATOR,
         &admin::MIGRATOR,
     ])

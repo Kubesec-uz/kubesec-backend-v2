@@ -191,6 +191,8 @@ pub trait CatalogQueries: Send + Sync + 'static {
     async fn article_visible(&self, slug: &str) -> anyhow::Result<bool>;
     /// Whether a docs page is published (comment targets).
     async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool>;
+    /// Whether a lesson belongs to a published course (comment targets).
+    async fn lesson_visible(&self, lesson_id: Uuid) -> anyhow::Result<bool>;
 }
 
 /// A course as the admin sees it.

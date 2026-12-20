@@ -4,6 +4,8 @@
 use std::sync::Arc;
 
 use axum::http::{Method, StatusCode};
+use catalog::domain::ContentStatus;
+use catalog::testing::{NewCourse, insert_course};
 use community::app::{CommunityModeration as _, CommunityQueries as _};
 use community::{CommunityState, PgCommunity};
 use platform::testing::{TestClient, TestDb, TestIssuer, test_db};
@@ -277,11 +279,18 @@ async fn comments_need_a_visible_target() {
     doc(&ctx.db.pool, "asoslar", "pod", "published").await;
     doc(&ctx.db.pool, "ichki", "reja", "draft").await;
     let thread = ctx.thread(user, "Mavzu sarlavhasi", "cks").await;
+    let course = insert_course(&ctx.db.pool, &NewCourse::sample("ochiq")).await;
+    let draft = insert_course(
+        &ctx.db.pool,
+        &NewCourse::sample("yopiq").status(ContentStatus::Draft),
+    )
+    .await;
 
     for target in [
         "article:rbac-eng-kam-huquq".to_owned(),
         "doc:asoslar/pod".to_owned(),
         format!("thread:{thread}"),
+        format!("lesson:{}", course.lesson_ids[0]),
     ] {
         let res = ctx
             .post(
@@ -300,6 +309,8 @@ async fn comments_need_a_visible_target() {
         "doc:ichki/reja".to_owned(),
         "doc:asoslar/yoq".to_owned(),
         format!("thread:{}", Uuid::now_v7()),
+        format!("lesson:{}", draft.lesson_ids[0]),
+        format!("lesson:{}", Uuid::now_v7()),
     ] {
         let res = ctx
             .post(
@@ -312,6 +323,7 @@ async fn comments_need_a_visible_target() {
     }
     for body in [
         json!({"target": "course:k8s", "text": "x"}),
+        json!({"target": "lesson:intro", "text": "x"}),
         json!({"target": "article:rbac-eng-kam-huquq", "text": " "}),
         json!({"target": "article:rbac-eng-kam-huquq", "text": "x".repeat(5001)}),
     ] {
@@ -468,6 +480,118 @@ async fn hidden_content_disappears() {
         )
         .await;
     assert_eq!(refused.status, StatusCode::NOT_FOUND);
+}
+
+/// Hidden content stays readable for its author, marked hidden, and for nobody else.
+#[tokio::test]
+async fn authors_still_see_what_a_moderator_hid() {
+    let ctx = setup().await;
+    let author = profile(&ctx.db.pool, "[MUALLIF]").await;
+    let replier = profile(&ctx.db.pool, "[JAVOB]").await;
+    let moderator = Uuid::now_v7();
+    let thread = ctx.thread(author, "Savol sarlavhasi", "cks").await;
+    let target = format!("thread:{thread}");
+    let mut ids = Vec::new();
+    for text in ["birinchi", "ikkinchi"] {
+        let res = ctx
+            .post(
+                "/api/v1/comments",
+                replier,
+                json!({"target": target, "text": text}),
+            )
+            .await;
+        assert_eq!(res.json["hidden"], false);
+        ids.push(Uuid::parse_str(res.json["id"].as_str().unwrap()).unwrap());
+    }
+    let mut conn = ctx.db.pool.acquire().await.unwrap();
+    assert!(
+        ctx.store
+            .hide_comment(&mut conn, ids[0], moderator)
+            .await
+            .unwrap()
+    );
+
+    let list = |who: Option<Uuid>| {
+        let token = who.map(|id| ctx.issuer.token(id, &[]));
+        let uri = format!("/api/v1/comments?target={target}");
+        let client = &ctx.client;
+        async move { client.get(&uri, token.as_deref()).await.json }
+    };
+    let texts = |page: &Value| -> Vec<(String, bool)> {
+        page["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| {
+                (
+                    c["text"].as_str().unwrap().to_owned(),
+                    c["hidden"].as_bool().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let mine = list(Some(replier)).await;
+    assert_eq!(
+        texts(&mine),
+        [
+            ("birinchi".to_owned(), true),
+            ("ikkinchi".to_owned(), false)
+        ]
+    );
+    for other in [None, Some(author)] {
+        assert_eq!(
+            texts(&list(other).await),
+            [("ikkinchi".to_owned(), false)],
+            "{other:?}"
+        );
+    }
+    // The count of replies stays the visible one, for the author too.
+    let token = ctx.issuer.token(replier, &[]);
+    let detail = ctx
+        .client
+        .get(&format!("/api/v1/threads/{thread}"), Some(&token))
+        .await;
+    assert_eq!(detail.json["replies"], 1);
+    assert_eq!(detail.json["hidden"], false);
+
+    assert!(
+        ctx.store
+            .hide_thread(&mut conn, thread, moderator)
+            .await
+            .unwrap()
+    );
+    let own = ctx.issuer.token(author, &[]);
+    let seen = ctx
+        .client
+        .get(&format!("/api/v1/threads/{thread}"), Some(&own))
+        .await;
+    assert_eq!(seen.status, StatusCode::OK);
+    assert_eq!(seen.json["hidden"], true);
+    assert_eq!(seen.json["title"], "Savol sarlavhasi");
+    for other in [None, Some(ctx.issuer.token(replier, &[]))] {
+        let gone = ctx
+            .client
+            .get(&format!("/api/v1/threads/{thread}"), other.as_deref())
+            .await;
+        assert_eq!(gone.status, StatusCode::NOT_FOUND);
+    }
+    let forum = ctx.client.get("/api/v1/threads", Some(&own)).await;
+    assert_eq!(forum.json["items"], json!([]));
+    // Nobody replies to a hidden thread, its author neither.
+    let refused = ctx
+        .post(
+            "/api/v1/comments",
+            author,
+            json!({"target": target, "text": "yana"}),
+        )
+        .await;
+    assert_eq!(refused.status, StatusCode::NOT_FOUND);
+    // A broken token is refused, not taken for a visitor.
+    let broken = ctx
+        .client
+        .get(&format!("/api/v1/threads/{thread}"), Some("x.y.z"))
+        .await;
+    assert_eq!(broken.status, StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

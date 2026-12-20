@@ -399,7 +399,8 @@ else's thread emits `thread.replied`. Events have no admin API yet (seeded; mana
 Simplest model that matches the design and resists spam. — Limits are constants in `domain.rs`.
 
 ### D-44
-*Note (2026-12-20, D-115):* the two hide routes also admit the `teacher` role.
+*Note (2026-12-20, D-115, corrected by D-117):* the two hide routes also admit the realm role
+`moderator`, and teachers for comments on the lessons of their classes.
 DECISION (overnight) — Admin API: every `/api/v1/admin/*` route needs the realm role `kubesec-admin`
 (401 without a token, 403 without the role). The admin module reads and changes other modules only
 through admin traits added to their `app` (`AccountsAdmin`, `BillingAdmin`, `CatalogAdmin`,
@@ -1097,6 +1098,7 @@ password link, end sessions, the person's first call (`e2e::admin_routes_work_wi
 list from Keycloak; then migration `accounts/0004_roles.sql` and the two writers can go.
 
 ### D-115
+*Corrected by D-117 (2026-12-20): teachers no longer moderate the whole forum.*
 DECISION (2026-12-20, follow-up "Community") — Teachers moderate the forum with the
 administrators. They use the existing routes: `POST /api/v1/admin/threads/{id}/hide` and
 `POST /api/v1/admin/comments/{id}/hide` admit the realm role `teacher` as well as `kubesec-admin`,
@@ -1184,3 +1186,63 @@ nothing. Mutations caught:
 
 — To reverse: remove the `BootstrapAdmin::from_env` block in `bins/core-api/src/main.rs`; the
 variables then do nothing.
+
+### D-117
+DECISION (2026-12-20, correction to D-115) — Forum moderation needs a role of its own, and a
+teacher moderates only inside their classes.
+- **`moderator`:** a new realm role. Its composite includes `staff`, so its holders sign in with a
+  one-time code, as all staff do. In the admin app it is one more role in the user's role editor
+  (`accounts::identity::Role::Moderator`). Moderators and administrators hide any thread, reply or
+  comment.
+- **Teachers** hide only comments on a lesson that is assigned to one of their classes, either the
+  lesson itself or its whole course. To count, the teacher must have the `teacher` realm role and
+  be a teacher of that class (owner or co-teacher), and the class must not be archived. Teachers
+  hide no threads and no replies, and no comments on articles or docs pages.
+- **Lesson comments are new:** the comment target `lesson:{id}`, on lessons of published courses
+  (community migration `0002`). Lessons had no comments before, so the teacher rule would have had
+  nothing to act on. The web app shows them under the lesson, after the previous/next links, as
+  the Docs board places its comments.
+- **Content inside classes** needed no change. Students do not post in the class feed (D-72), only
+  teachers delete announcements, and the lesson's teacher moderates a live lesson's chat (D-73).
+- **The rule lives in one place,** `admin/src/adapters/moderation.rs`. It serves the two hide routes
+  and a new read, `GET /api/v1/admin/comments/rights?target=…` → `{ hide }`, which any signed-in
+  user may call. The web app asks it only for teachers on lesson pages. For moderators and
+  administrators it decides from the roles in the session.
+- **Answers:** a caller without any of these roles gets 403 before anything is looked up. A
+  moderating caller gets 404 for an unknown comment, and a teacher outside the rule gets 403.
+- **Audit:** the entry keeps the right used, `details.as` = `administrator` | `moderator` |
+  `class-teacher`. Comments also keep what they were on (`details.on`, e.g. `lesson:{id}`).
+- **Authors see what was hidden:** `GET /comments` returns the caller's own hidden comments with
+  `hidden: true`, and `GET /threads/{id}` returns a hidden thread to its author only, with
+  `hidden: true`. Nobody can reply to a hidden thread. Everybody else gets nothing, as before.
+  Counts stay the visible ones.
+
+— Why: the owner's correction, "don't give every teacher forum-wide moderation". The classroom
+module answers the class question (`ClassroomQueries::teaches_lesson`), and the catalog gives the
+lesson's course, so the admin module adds no table.
+— Limits:
+- Lesson comments can be read by anyone with the API, as article comments can. Writing them needs
+  sign-in and a published course, not an enrolment. The lesson page itself is only for enrolled
+  learners, so a teacher sees the comments there after enrolling in the course.
+- Realms imported before this change do not have the role: runbook, section 8.
+- `moderator` does not moderate live chats.
+
+Tests:
+- `crates/admin/tests/it/moderation.rs`, the permission matrix: 13 kinds of caller × 7 kinds of
+  content, through both hide routes and the rights read. It also checks the audit entries and the
+  answers for unknown and invalid targets.
+- `community::authors_still_see_what_a_moderator_hid` and the lesson cases of
+  `comments_need_a_visible_target`.
+- Live, in `make test-keycloak`: an account with only `moderator` has `staff`.
+
+Mutations caught:
+- archived classes counted;
+- any class member counted;
+- a lesson assignment covering its whole course;
+- teachers forum-wide (D-115 as it was);
+- no `teacher` realm role needed;
+- a rights read that ignores classes;
+- lists and threads that ignore the viewer.
+
+— To reverse: put `moderator` back to `teacher` in `Caller::from_request_parts`, which gives
+D-115's rule. Lesson comments stay until the target and migration `0002` are removed.

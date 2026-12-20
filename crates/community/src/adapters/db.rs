@@ -10,7 +10,7 @@ use crate::SCHEMA;
 use crate::app::{CommunityModeration, CommunityQueries, ThreadReplied};
 use crate::domain::{COMMENTS_PER_HOUR, EventKind, THREADS_PER_HOUR, Target};
 
-/// A visible thread.
+/// A thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ThreadRow {
     /// Id.
@@ -27,9 +27,11 @@ pub struct ThreadRow {
     pub replies: i64,
     /// Creation time.
     pub created_at: OffsetDateTime,
+    /// Hidden by a moderator (only its author reads it then).
+    pub hidden: bool,
 }
 
-/// A visible comment.
+/// A comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommentRow {
     /// Id.
@@ -40,6 +42,8 @@ pub struct CommentRow {
     pub text: String,
     /// Creation time.
     pub created_at: OffsetDateTime,
+    /// Hidden by a moderator (only its author reads it then).
+    pub hidden: bool,
 }
 
 /// An event.
@@ -116,22 +120,29 @@ impl PgCommunity {
                 body: String::new(),
                 replies: r.replies,
                 created_at: r.created_at,
+                hidden: false,
             })
             .collect())
     }
 
-    /// A visible thread with its body.
-    pub async fn thread(&self, id: Uuid) -> anyhow::Result<Option<ThreadRow>> {
+    /// A thread with its body: a visible one, or a hidden one when `viewer` is its author.
+    pub async fn thread(
+        &self,
+        id: Uuid,
+        viewer: Option<Uuid>,
+    ) -> anyhow::Result<Option<ThreadRow>> {
         let row = sqlx::query!(
             r#"
             SELECT t.id, t.author_id, t.title, t.tag, t.body, t.created_at,
+                   t.hidden_at IS NOT NULL AS "hidden!",
                    (SELECT count(*) FROM community.comments c
                     WHERE c.target_kind = 'thread' AND c.target_key = t.id::text
                       AND c.hidden_at IS NULL) AS "replies!"
             FROM community.threads t
-            WHERE t.id = $1 AND t.hidden_at IS NULL
+            WHERE t.id = $1 AND (t.hidden_at IS NULL OR t.author_id = $2)
             "#,
-            id
+            id,
+            viewer
         )
         .fetch_optional(&self.pool)
         .await?;
@@ -143,6 +154,7 @@ impl PgCommunity {
             body: r.body,
             replies: r.replies,
             created_at: r.created_at,
+            hidden: r.hidden,
         }))
     }
 
@@ -195,6 +207,7 @@ impl PgCommunity {
             body: body.to_owned(),
             replies: 0,
             created_at: row.created_at,
+            hidden: false,
         }))
     }
 
@@ -209,19 +222,22 @@ impl PgCommunity {
         Ok(author)
     }
 
-    /// Up to `fetch` visible comments on `target`, oldest first, newer than `after`.
+    /// Up to `fetch` comments on `target`, oldest first, newer than `after`: the visible ones and
+    /// the hidden ones of `viewer`.
     pub async fn comments(
         &self,
         target: &Target,
         after: Option<Uuid>,
         fetch: i64,
+        viewer: Option<Uuid>,
     ) -> anyhow::Result<Vec<CommentRow>> {
         let rows = sqlx::query_as!(
             CommentRow,
             r#"
-            SELECT id, author_id, text, created_at
+            SELECT id, author_id, text, created_at, hidden_at IS NOT NULL AS "hidden!"
             FROM community.comments
-            WHERE target_kind = $1 AND target_key = $2 AND hidden_at IS NULL
+            WHERE target_kind = $1 AND target_key = $2
+              AND (hidden_at IS NULL OR author_id = $5)
               AND ($3::uuid IS NULL OR id > $3)
             ORDER BY id
             LIMIT $4
@@ -229,7 +245,8 @@ impl PgCommunity {
             target.kind(),
             target.key(),
             after,
-            fetch
+            fetch,
+            viewer
         )
         .fetch_all(&self.pool)
         .await?;
@@ -267,7 +284,7 @@ impl PgCommunity {
             r#"
             INSERT INTO community.comments (id, target_kind, target_key, author_id, text)
             VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, author_id, text, created_at
+            RETURNING id, author_id, text, created_at, false AS "hidden!"
             "#,
             Uuid::now_v7(),
             target.kind(),
@@ -339,6 +356,20 @@ impl CommunityQueries for PgCommunity {
 
 #[async_trait::async_trait]
 impl CommunityModeration for PgCommunity {
+    async fn comment_target(&self, id: Uuid) -> anyhow::Result<Option<Target>> {
+        let row = sqlx::query!(
+            "SELECT target_kind, target_key FROM community.comments WHERE id = $1",
+            id
+        )
+        .fetch_optional(&self.pool)
+        .await?;
+        row.map(|r| {
+            Target::parse(&format!("{}:{}", r.target_kind, r.target_key))
+                .ok_or_else(|| anyhow::anyhow!("comment {id} has a target that does not parse"))
+        })
+        .transpose()
+    }
+
     async fn hide_thread(
         &self,
         conn: &mut sqlx::PgConnection,

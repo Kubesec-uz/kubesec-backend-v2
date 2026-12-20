@@ -1,6 +1,6 @@
 //! The admin app's API. Every route needs the `kubesec-admin` realm role, except hiding forum
-//! threads and comments, which teachers may do too (D-115); every mutation is written to the
-//! audit log.
+//! threads and comments (moderators, and teachers within their classes: D-117, in
+//! [`super::moderation`]); every mutation is written to the audit log.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -10,16 +10,16 @@ use accounts::app::{AccountsAdmin, AccountsQueries};
 use accounts::identity::{IdentityAdmin, IdentityError};
 use assessment::app::{AssessmentAdmin, AssessmentEditor};
 use axum::Json;
-use axum::extract::{FromRequestParts, State};
+use axum::extract::State;
 use axum::http::StatusCode;
-use axum::http::request::Parts;
 use billing::app::{BillingAdmin, RefundGateway};
 use billing::domain::OrderStatus;
 use catalog::app::{ArticleEditor, CatalogAdmin, CatalogQueries, CourseEditor};
 use certificates::app::CertificatesAdmin;
+use classroom::app::ClassroomQueries;
 use community::app::CommunityModeration;
 use learning::app::{LearningQueries, LessonVerification};
-use platform::auth::{AdminUser, AuthUser};
+use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use platform::pagination::{Page, PageQuery};
@@ -33,7 +33,9 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
-use super::{articles, courses, exams, exports, live, live_youtube, payments, progress, users};
+use super::{
+    articles, courses, exams, exports, live, live_youtube, moderation, payments, progress, users,
+};
 use crate::settings::AdminSettings;
 
 /// The other modules, through their admin traits.
@@ -70,6 +72,8 @@ pub struct AdminPorts {
     pub certificates: Arc<dyn CertificatesAdmin>,
     /// Community moderation.
     pub community: Arc<dyn CommunityModeration>,
+    /// Class membership and assignments: which lessons' comments a teacher may hide.
+    pub classroom: Arc<dyn ClassroomQueries>,
     /// Live lessons.
     pub live: Arc<dyn LiveAdmin>,
 }
@@ -212,29 +216,12 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(settings))
         .routes(routes!(audit))
         .routes(routes!(revoke_certificate))
-        .routes(routes!(hide_thread))
-        .routes(routes!(hide_comment))
+        .routes(routes!(moderation::hide_thread))
+        .routes(routes!(moderation::hide_comment))
+        .routes(routes!(moderation::comment_rights))
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";
-/// The realm role of teachers, who moderate the forum with the administrators (D-115).
-const TEACHER_ROLE: &str = "teacher";
-
-/// A caller who may hide forum threads and comments: a teacher or an administrator (D-115).
-struct Moderator(AuthUser);
-
-impl<S: Send + Sync> FromRequestParts<S> for Moderator {
-    type Rejection = ApiError;
-
-    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, Self::Rejection> {
-        let user = AuthUser::from_request_parts(parts, state).await?;
-        if user.has_role(TEACHER_ROLE) {
-            return Ok(Self(user));
-        }
-        let AdminUser(admin) = AdminUser::from_request_parts(parts, state).await?;
-        Ok(Self(admin))
-    }
-}
 const OVERVIEW_MONTHS: i32 = 12;
 const RECENT_EVENTS: i64 = 10;
 const REASON_MAX: usize = 500;
@@ -520,70 +507,6 @@ async fn revoke_certificate(
             format!("certificate:{id}"),
             json!({ "reason": reason }),
         )
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Hides a forum thread (teachers and administrators).
-#[utoipa::path(
-    post, path = "/api/v1/admin/threads/{id}/hide", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Thread id")),
-    responses(
-        (status = 204, description = "Hidden"),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Neither a teacher nor an administrator", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such thread, or already hidden", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn hide_thread(
-    State(state): State<AdminState>,
-    Moderator(moderator): Moderator,
-    ApiPath(id): ApiPath<Uuid>,
-) -> ApiResult<StatusCode> {
-    let mut change = state.db.change(moderator.id).await?;
-    let changed = state
-        .ports
-        .community
-        .hide_thread(change.conn(), id, moderator.id)
-        .await?;
-    if !changed {
-        return Err(ApiError::not_found("thread"));
-    }
-    change
-        .commit("thread.hide", format!("thread:{id}"), json!({}))
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-/// Hides a comment on a thread, an article or a docs page (teachers and administrators).
-#[utoipa::path(
-    post, path = "/api/v1/admin/comments/{id}/hide", tag = "admin",
-    security(("bearer" = [])),
-    params(("id" = Uuid, Path, description = "Comment id")),
-    responses(
-        (status = 204, description = "Hidden"),
-        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Neither a teacher nor an administrator", body = Problem, content_type = PROBLEM),
-        (status = 404, description = "No such comment, or already hidden", body = Problem, content_type = PROBLEM),
-    )
-)]
-async fn hide_comment(
-    State(state): State<AdminState>,
-    Moderator(moderator): Moderator,
-    ApiPath(id): ApiPath<Uuid>,
-) -> ApiResult<StatusCode> {
-    let mut change = state.db.change(moderator.id).await?;
-    let changed = state
-        .ports
-        .community
-        .hide_comment(change.conn(), id, moderator.id)
-        .await?;
-    if !changed {
-        return Err(ApiError::not_found("comment"));
-    }
-    change
-        .commit("comment.hide", format!("comment:{id}"), json!({}))
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

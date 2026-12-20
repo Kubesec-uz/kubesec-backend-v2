@@ -463,12 +463,79 @@
         ]
       }
     },
+    "/api/v1/admin/comments/rights": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Whether the caller may hide the comments on a target, so that pages show \"hide\" only where it\nworks. Any signed-in user may ask.",
+        "operationId": "comment_rights",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "description": "`article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The caller's rights",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentRights"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Missing target",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid target",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/comments/{id}/hide": {
       "post": {
         "tags": [
           "admin"
         ],
-        "summary": "Hides a comment on a thread, an article or a docs page (teachers and administrators).",
+        "summary": "Hides a comment: a thread's reply or a comment on an article, docs page or lesson. Moderators\nand administrators hide any; a teacher only those on a lesson assigned to a class they teach\n(the lesson itself or its whole course; archived classes do not count).",
         "operationId": "hide_comment",
         "parameters": [
           {
@@ -497,7 +564,7 @@
             }
           },
           "403": {
-            "description": "Neither a teacher nor an administrator",
+            "description": "Not allowed to hide this comment",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3860,7 +3927,7 @@
         "tags": [
           "admin"
         ],
-        "summary": "Hides a forum thread (teachers and administrators).",
+        "summary": "Hides a forum thread (moderators and administrators).",
         "operationId": "hide_thread",
         "parameters": [
           {
@@ -3889,7 +3956,7 @@
             }
           },
           "403": {
-            "description": "Neither a teacher nor an administrator",
+            "description": "Neither a moderator nor an administrator",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -6851,13 +6918,13 @@
         "tags": [
           "community"
         ],
-        "summary": "Comments on an article, docs page or thread, oldest first. An unknown target has none.",
+        "summary": "Comments on an article, docs page, thread or lesson, oldest first. An unknown target has none.\nComments a moderator hid are left out, except the caller's own (`hidden`).",
         "operationId": "list_comments",
         "parameters": [
           {
             "name": "target",
             "in": "query",
-            "description": "`article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`.",
+            "description": "`article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`.",
             "required": true,
             "schema": {
               "type": "string"
@@ -6906,6 +6973,16 @@
               }
             }
           },
+          "401": {
+            "description": "Invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Invalid target, cursor or limit",
             "content": {
@@ -6916,13 +6993,19 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
       },
       "post": {
         "tags": [
           "community"
         ],
-        "summary": "Comments on a published article, a published docs page or a visible thread. At most 30 per\nuser and hour. A reply to someone else's thread notifies its author.",
+        "summary": "Comments on a published article, a published docs page, a visible thread or a lesson of a\npublished course. At most 30 per user and hour. A reply to someone else's thread notifies its\nauthor.",
         "operationId": "create_comment",
         "requestBody": {
           "content": {
@@ -6956,7 +7039,7 @@
             }
           },
           "404": {
-            "description": "No such article, page or thread",
+            "description": "No such article, page, thread or lesson",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11366,7 +11449,7 @@
         "tags": [
           "community"
         ],
-        "summary": "One thread.",
+        "summary": "One thread. Its author also gets it after a moderator hid it (`hidden`).",
         "operationId": "get_thread",
         "parameters": [
           {
@@ -11391,8 +11474,18 @@
               }
             }
           },
+          "401": {
+            "description": "Invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "404": {
-            "description": "No such thread",
+            "description": "No such thread, or hidden and not the caller's",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -11401,7 +11494,13 @@
               }
             }
           }
-        }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
       }
     },
     "/api/v1/webhooks/click/complete": {
@@ -14724,7 +14823,8 @@
         "required": [
           "id",
           "text",
-          "createdAt"
+          "createdAt",
+          "hidden"
         ],
         "properties": {
           "authorName": {
@@ -14738,6 +14838,10 @@
             "type": "string",
             "description": "Creation time (RFC 3339)."
           },
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden by a moderator: only its author still gets it, so the page can say so."
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -14746,6 +14850,19 @@
           "text": {
             "type": "string",
             "description": "Text (plain text)."
+          }
+        }
+      },
+      "CommentRights": {
+        "type": "object",
+        "description": "What the caller may do with the comments on a target.",
+        "required": [
+          "hide"
+        ],
+        "properties": {
+          "hide": {
+            "type": "boolean",
+            "description": "Whether `POST /api/v1/admin/comments/{id}/hide` would accept the caller for them."
           }
         }
       },
@@ -17743,7 +17860,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "`article:{slug}`, `doc:{group}/{slug}` or `thread:{id}`."
+            "description": "`article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`."
           },
           "text": {
             "type": "string",
@@ -18424,7 +18541,8 @@
               "required": [
                 "id",
                 "text",
-                "createdAt"
+                "createdAt",
+                "hidden"
               ],
               "properties": {
                 "authorName": {
@@ -18437,6 +18555,10 @@
                 "createdAt": {
                   "type": "string",
                   "description": "Creation time (RFC 3339)."
+                },
+                "hidden": {
+                  "type": "boolean",
+                  "description": "Hidden by a moderator: only its author still gets it, so the page can say so."
                 },
                 "id": {
                   "type": "string",
@@ -19397,6 +19519,7 @@
           "content-editor",
           "lab-operator",
           "support",
+          "moderator",
           "kubesec-admin"
         ]
       },
@@ -19627,7 +19750,8 @@
           "tag",
           "body",
           "replies",
-          "createdAt"
+          "createdAt",
+          "hidden"
         ],
         "properties": {
           "authorName": {
@@ -19644,6 +19768,10 @@
           "createdAt": {
             "type": "string",
             "description": "Creation time (RFC 3339)."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden by a moderator. Only its author still gets a hidden thread, and nobody can reply."
           },
           "id": {
             "type": "string",

@@ -43,6 +43,7 @@ dependencies = [
  "billing",
  "catalog",
  "certificates",
+ "classroom",
  "community",
  "learning",
  "live",

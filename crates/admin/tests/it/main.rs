@@ -11,5 +11,6 @@ mod exams;
 mod exports;
 mod live_lessons;
 mod live_youtube;
+mod moderation;
 mod payments;
 mod users;

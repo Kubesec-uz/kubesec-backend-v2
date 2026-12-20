@@ -91,6 +91,10 @@ impl ClassroomQueries for FakeClassroom {
             .map(|((_, user), _)| *user)
             .collect())
     }
+
+    async fn teaches_lesson(&self, _: Uuid, _: Uuid, _: Uuid) -> anyhow::Result<bool> {
+        Ok(false)
+    }
 }
 
 pub struct Ctx {

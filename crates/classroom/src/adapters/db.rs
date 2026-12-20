@@ -896,4 +896,21 @@ impl ClassroomQueries for PgClassroom {
         let mut conn = self.pool.acquire().await?;
         students_in(&mut conn, class).await
     }
+
+    async fn teaches_lesson(&self, user: Uuid, course: Uuid, lesson: Uuid) -> anyhow::Result<bool> {
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (
+                SELECT 1 FROM classroom.assignments a
+                JOIN classroom.classes c ON c.id = a.class_id AND c.archived_at IS NULL
+                JOIN classroom.members m ON m.class_id = a.class_id
+                     AND m.user_id = $1 AND m.role = 'teacher'
+                WHERE (a.target_kind = 'course' AND a.course_id = $2)
+                   OR (a.target_kind = 'lesson' AND a.target_id = $3))",
+        )
+        .bind(user)
+        .bind(course)
+        .bind(lesson)
+        .fetch_one(&self.pool)
+        .await?)
+    }
 }

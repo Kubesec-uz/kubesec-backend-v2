@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                SELECT 1 FROM catalog.lessons l\n                JOIN catalog.courses c ON c.id = l.course_id\n                WHERE l.id = $1 AND c.status = 'published') AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "9d8de5ecab8ce585eae8a7704041dbc74aa55701dcf531d9e27281c4bee327fa"
+}

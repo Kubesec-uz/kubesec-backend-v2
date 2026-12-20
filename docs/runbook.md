@@ -298,3 +298,25 @@ When something goes wrong:
 - **An `admin.bootstrap` entry stays `pending` with the target `user:new`.** A start stopped while
   it waited for Keycloak. If Keycloak has an account with that address, delete it in the console
   and restart core-api.
+
+## 8. Realm roles added after the realm was imported
+
+Keycloak imports `infra/keycloak/realm-kubesec.json` only when the realm does not exist. A realm
+imported before 2026-12-20 lacks the role `moderator` (D-117). Without it, giving the role in the
+admin app fails, and nobody but the administrators can hide forum threads. Add it once, either in
+the Keycloak console or with `kcadm.sh`:
+
+1. Console: realm `kubesec` → Realm roles → Create role. Name `moderator`, description "Hides any
+   forum thread, reply or comment". Save. Then Action → Add associated roles → `staff`.
+2. Or `kcadm.sh` on the Keycloak host, after `kcadm.sh config credentials` for an administrator of
+   the `master` realm:
+
+   ```sh
+   kcadm.sh create roles -r kubesec -s name=moderator \
+     -s 'description=Hides any forum thread, reply or comment'
+   kcadm.sh add-roles -r kubesec --rname moderator --rolename staff
+   ```
+
+`staff` must be in the role, because the sign-in flow asks staff for a one-time code. Check it: a
+user with only `moderator` shows `staff` among the effective roles (Users → the user → Role
+mapping, without "Hide inherited roles").

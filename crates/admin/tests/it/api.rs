@@ -391,7 +391,7 @@ async fn certificates_are_revoked_and_content_hidden_with_audit() {
             .status,
         StatusCode::NOT_FOUND
     );
-    assert!(forum.thread(thread).await.unwrap().is_none());
+    assert!(forum.thread(thread, None).await.unwrap().is_none());
 
     assert_eq!(
         audit_actions(pool).await,
@@ -411,95 +411,6 @@ async fn certificates_are_revoked_and_content_hidden_with_audit() {
         .get(&format!("/api/v1/admin/audit?limit=2&cursor={cursor}"))
         .await;
     assert_eq!(rest.json["items"][0]["action"], "certificate.revoke");
-}
-
-/// D-115: teachers hide forum threads and comments with the administrators; the audit log names
-/// the teacher. Other staff roles may not, and the rest of the admin API stays closed to teachers.
-#[tokio::test]
-async fn teachers_hide_threads_and_comments_too() {
-    let ctx = setup().await;
-    let pool = &ctx.db.pool;
-    let author = profile(pool, "Ali Valiyev", "ali@example.test").await;
-    let forum = community::PgCommunity::new(pool.clone());
-    let thread = match forum
-        .create_thread(author, "Spam mavzusi", "[MATN]", "spam")
-        .await
-        .unwrap()
-    {
-        community::Posted::Stored(row) => row.id,
-        community::Posted::RateLimited => panic!("rate limited"),
-    };
-    let target = community::domain::Target::Thread(thread);
-    let comment = match forum
-        .create_comment(author, &target, Some(author), "spam")
-        .await
-        .unwrap()
-    {
-        community::Posted::Stored(row) => row.id,
-        community::Posted::RateLimited => panic!("rate limited"),
-    };
-    let hide = |uri: String, roles: &'static [&'static str], who: Uuid| {
-        let token = ctx.issuer.token(who, roles);
-        let client = &ctx.client;
-        async move {
-            client
-                .json(Method::POST, &uri, Some(&token), None)
-                .await
-                .status
-        }
-    };
-
-    let support = Uuid::now_v7();
-    assert_eq!(
-        hide(
-            format!("/api/v1/admin/comments/{comment}/hide"),
-            &["support"],
-            support
-        )
-        .await,
-        StatusCode::FORBIDDEN
-    );
-    let teacher = Uuid::now_v7();
-    assert_eq!(
-        hide(
-            format!("/api/v1/admin/comments/{comment}/hide"),
-            &["teacher"],
-            teacher
-        )
-        .await,
-        StatusCode::NO_CONTENT
-    );
-    assert_eq!(
-        hide(
-            format!("/api/v1/admin/threads/{thread}/hide"),
-            &["teacher"],
-            teacher
-        )
-        .await,
-        StatusCode::NO_CONTENT
-    );
-    assert!(forum.thread(thread).await.unwrap().is_none());
-    let teacher_token = ctx.issuer.token(teacher, &["teacher"]);
-    assert_eq!(
-        ctx.client
-            .get("/api/v1/admin/audit", Some(&teacher_token))
-            .await
-            .status,
-        StatusCode::FORBIDDEN
-    );
-
-    let actors: Vec<(String, Uuid)> =
-        sqlx::query_as("SELECT action, actor_id FROM admin.audit_log ORDER BY id")
-            .fetch_all(pool)
-            .await
-            .unwrap();
-    assert_eq!(
-        actors,
-        [
-            ("comment.hide".to_owned(), teacher),
-            ("thread.hide".to_owned(), teacher)
-        ]
-    );
 }
 
 #[tokio::test]

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, author_id, text, created_at\n            FROM community.comments\n            WHERE target_kind = $1 AND target_key = $2 AND hidden_at IS NULL\n              AND ($3::uuid IS NULL OR id > $3)\n            ORDER BY id\n            LIMIT $4\n            ",
+  "query": "\n            INSERT INTO community.comments (id, target_kind, target_key, author_id, text)\n            VALUES ($1, $2, $3, $4, $5)\n            RETURNING id, author_id, text, created_at, false AS \"hidden!\"\n            ",
   "describe": {
     "columns": [
       {
@@ -46,22 +46,30 @@
             "name": "created_at"
           }
         }
+      },
+      {
+        "ordinal": 4,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Text",
         "Text",
         "Uuid",
-        "Int8"
+        "Text"
       ]
     },
     "nullable": [
       false,
       false,
       false,
-      false
+      false,
+      null
     ]
   },
-  "hash": "41bdffd964e07929f8efd9c24fa5a41af0ed0addbbce44c198e28810942be04a"
+  "hash": "84575be9919223c0d5fc970227167e551cbfe2025c315fc330bd16dc1dfc7bea"
 }

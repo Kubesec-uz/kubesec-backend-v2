@@ -17,6 +17,7 @@ assessment.workspace = true
 billing.workspace = true
 catalog.workspace = true
 certificates.workspace = true
+classroom.workspace = true
 community.workspace = true
 learning.workspace = true
 live.workspace = true

@@ -22,6 +22,8 @@ platform::string_enum! {
         LabOperator = "lab-operator",
         /// Reads users for support.
         Support = "support",
+        /// Hides any forum thread, reply or comment (D-117).
+        Moderator = "moderator",
         /// Full access to the admin app.
         KubesecAdmin = "kubesec-admin",
     }

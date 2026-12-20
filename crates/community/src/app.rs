@@ -33,9 +33,13 @@ pub trait CommunityQueries: Send + Sync + 'static {
     async fn thread_title(&self, id: Uuid) -> anyhow::Result<Option<String>>;
 }
 
-/// Hiding content (admin moderation). Hidden content disappears from every public list.
+/// Hiding content (admin moderation). Hidden content disappears from every public list; only
+/// its author still reads it, marked hidden.
 #[async_trait::async_trait]
 pub trait CommunityModeration: Send + Sync + 'static {
+    /// What a comment is attached to (hidden comments included); `None` if there is no such
+    /// comment. Who may hide it depends on this (D-117).
+    async fn comment_target(&self, id: Uuid) -> anyhow::Result<Option<crate::domain::Target>>;
     /// Hides a thread. `false` if there is no such thread or it is already hidden.
     /// Runs in the caller's transaction (the admin module commits it with its audit entry).
     async fn hide_thread(

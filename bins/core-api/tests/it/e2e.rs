@@ -611,6 +611,21 @@ async fn admin_routes_work_without_view_realm() {
         set_roles(json!([])).await;
         assert_eq!(listed().await, json!([]));
         assert_eq!(roles_in_keycloak().await, json!([]));
+        // `moderator` (D-117) exists in the realm and makes its holder staff (a one-time code).
+        set_roles(json!(["moderator"])).await;
+        assert_eq!(roles_in_keycloak().await, json!(["moderator"]));
+        let effective = service_account_json(
+            &keycloak,
+            &format!("/users/{id}/role-mappings/realm/composite"),
+        )
+        .await;
+        let effective: Vec<&str> = effective
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|r| r["name"].as_str())
+            .collect();
+        assert!(effective.contains(&"staff"), "{effective:?}");
         set_roles(json!(["teacher", "support"])).await;
         assert_eq!(listed().await[0]["id"], id.to_string());
         let mut roles = roles_in_keycloak().await.as_array().unwrap().clone();

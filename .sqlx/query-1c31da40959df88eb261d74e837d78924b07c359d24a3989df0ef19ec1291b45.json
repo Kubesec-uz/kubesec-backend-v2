@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT t.id, t.author_id, t.title, t.tag, t.body, t.created_at,\n                   (SELECT count(*) FROM community.comments c\n                    WHERE c.target_kind = 'thread' AND c.target_key = t.id::text\n                      AND c.hidden_at IS NULL) AS \"replies!\"\n            FROM community.threads t\n            WHERE t.id = $1 AND t.hidden_at IS NULL\n            ",
+  "query": "\n            SELECT t.id, t.author_id, t.title, t.tag, t.body, t.created_at,\n                   t.hidden_at IS NOT NULL AS \"hidden!\",\n                   (SELECT count(*) FROM community.comments c\n                    WHERE c.target_kind = 'thread' AND c.target_key = t.id::text\n                      AND c.hidden_at IS NULL) AS \"replies!\"\n            FROM community.threads t\n            WHERE t.id = $1 AND (t.hidden_at IS NULL OR t.author_id = $2)\n            ",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,12 @@
       },
       {
         "ordinal": 6,
+        "name": "hidden!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
         "name": "replies!",
         "type_info": "Int8",
         "origin": "Expression"
@@ -78,6 +84,7 @@
     ],
     "parameters": {
       "Left": [
+        "Uuid",
         "Uuid"
       ]
     },
@@ -88,8 +95,9 @@
       false,
       false,
       false,
+      null,
       null
     ]
   },
-  "hash": "4f62cfbf34002c9a1e8e48db5c9df87588eb951a0a00633b286cbaa0157945eb"
+  "hash": "1c31da40959df88eb261d74e837d78924b07c359d24a3989df0ef19ec1291b45"
 }
