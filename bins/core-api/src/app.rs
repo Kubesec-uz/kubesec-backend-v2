@@ -148,11 +148,21 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 },
             )),
         )
-        .merge(labs::router().with_state(labs_state(deps)?.with_checks(
-            deps.pool.clone(),
-            deps.redis.clone(),
-            &deps.config.redis_prefix,
-        )))
+        .merge(
+            labs::router().with_state(
+                labs_state(deps)?
+                    .with_checks(
+                        deps.pool.clone(),
+                        deps.redis.clone(),
+                        &deps.config.redis_prefix,
+                    )
+                    .with_terminal(labs::TerminalTickets::new(
+                        deps.pool.clone(),
+                        deps.redis.clone(),
+                        &deps.config.redis_prefix,
+                    )),
+            ),
+        )
         .merge(live::router().with_state(live_state(
             deps,
             Arc::new(accounts_db),

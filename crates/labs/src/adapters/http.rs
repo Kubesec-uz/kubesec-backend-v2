@@ -29,6 +29,7 @@ use uuid::Uuid;
 use super::checks::CheckRuns;
 use super::db::{ExtendRefusal, NewSession, PgLabs, SessionRow, StartRefusal, TemplateRow};
 use super::stream::{Notifier, SessionEvents};
+use super::terminal_ticket::{TerminalTickets, TicketCaller};
 use super::view;
 use crate::app::LabsConfig;
 use crate::check::{CheckRequest, CheckRun};
@@ -112,6 +113,8 @@ pub struct LabsState {
     pub(crate) admin_role: String,
     /// Check runs (W2); `None` until wired (those routes then answer 503).
     pub checks: Option<CheckRuns>,
+    /// Terminal tickets (W3); `None` answers 501.
+    pub terminal: Option<TerminalTickets>,
 }
 
 impl LabsState {
@@ -133,7 +136,14 @@ impl LabsState {
             ports,
             admin_role: admin_role.into(),
             checks: None,
+            terminal: None,
         }
+    }
+
+    /// Adds terminal tickets (the labs tables and Redis).
+    pub fn with_terminal(mut self, tickets: TerminalTickets) -> Self {
+        self.terminal = Some(tickets);
+        self
     }
 
     /// Adds the check runs over the database and Redis (`KUBESEC_REDIS_PREFIX`).
@@ -822,9 +832,17 @@ async fn lab_check_history(
     )
 )]
 async fn lab_terminal_ticket(
-    State(_state): State<LabsState>,
-    _user: AuthUser,
-    ApiPath(_id): ApiPath<Uuid>,
+    State(state): State<LabsState>,
+    caller: TicketCaller,
+    ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<TerminalTicket>> {
-    Err(not_built("terminal ticket"))
+    let tickets = state
+        .terminal
+        .as_ref()
+        .ok_or_else(|| not_built("terminal ticket"))?;
+    Ok(Json(
+        tickets
+            .issue(&state.config.terminal_public_url, &caller, id)
+            .await?,
+    ))
 }

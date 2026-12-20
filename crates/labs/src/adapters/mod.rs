@@ -8,4 +8,5 @@ pub(crate) mod admin;
 pub mod db;
 pub(crate) mod stream;
 pub mod templates;
+pub mod terminal_ticket;
 pub(crate) mod view;

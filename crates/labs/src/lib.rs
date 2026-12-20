@@ -26,6 +26,7 @@ pub use adapters::http::{LabsPorts, LabsRedis};
 pub use adapters::templates::{
     PgLabTemplates, SEED_LABS, TemplateRefusal, can_become as template_can_become, import_seed_labs,
 };
+pub use adapters::terminal_ticket::{TICKETS_PER_MINUTE, TerminalTickets};
 
 /// The terminal socket's control messages. The socket is terminal-gateway's, not core-api's, so no
 /// route carries them; they are added to the API document for the browser's types.
