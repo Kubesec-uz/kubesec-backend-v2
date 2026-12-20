@@ -56,6 +56,13 @@ redis = { version = "1.8", features = ["tokio-comp", "connection-manager"] }
 kube = { version = "5.3", features = ["ws", "runtime"] }
 k8s-openapi = { version = "0.29", features = ["v1_33"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "std"] }
+# The KubeVirt driver's tunnel (D-166): a WebSocket upgrade with KubeVirt's own subprotocol, which
+# kube's `Client::connect` cannot send, made as kube makes it (the versions kube already uses).
+http = "1"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+# SSH to lab machines (D-166): ed25519 and curve25519 always, ciphers from aws-lc-rs, nothing else.
+russh = { version = "0.66", default-features = false, features = ["aws-lc-rs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_urlencoded = "0.7"

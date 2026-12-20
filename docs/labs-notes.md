@@ -309,6 +309,69 @@ Machines (from these pages; nothing here ran):
   (kubesec-deploy `lab-cluster/rbac/checker.yaml`).
   https://kubevirt.io/user-guide/cluster_admin/authorization/
 
+## The KubeVirt driver (D-166)
+
+Read on 2026-12-20, from KubeVirt v1.10.0's source. `RAW` stands for
+`https://raw.githubusercontent.com/kubevirt/kubevirt/v1.10.0`. The facts below are what
+`crates/lab-drivers/src/linux/kubevirt/` relies on.
+
+**The port-forward tunnel**, `GET /apis/subresources.kubevirt.io/v1/namespaces/{ns}/virtualmachineinstances/{name}/portforward/{port}/tcp`:
+- It is a WebSocket upgrade. The client offers the subprotocol `plain.kubevirt.io`, and virt-api's
+  Upgrader echoes it (`RAW/staging/src/kubevirt.io/client-go/subresources/constants.go`,
+  `.../kubevirt/typed/core/v1/websocket.go`).
+- Each write is one binary message holding the raw bytes, with no channel byte. The reader drops
+  other data messages, and a close is EOF (`websocket.go`: `binaryWriter`, `binaryReader`).
+- virt-api decodes the WebSocket itself on this path. It pings every second ("keep alive"), and its
+  read deadline of one minute is extended only by pongs. A client that does not answer pings loses
+  the tunnel after about a minute (`RAW/pkg/virt-api/rest/streamer.go`, `keepAliveClientStream`).
+  tokio-tungstenite queues the pong when it reads a ping and sends it on its next read or flush, so
+  the driver's reader keeps polling while a session is open.
+- virt-api fetches, validates and dials before it upgrades. A refusal is therefore a plain HTTP
+  error with a JSON `Status` body: 400 when the VMI is not running or not on the pod network, 409
+  when it is paused, 404 when it is not found, and 500 "dialing VM" when the machine does not answer
+  (`streamer.go`, `RAW/pkg/virt-api/rest/portforward.go`, `dialers.go`). The driver retries 500,
+  502 and 503, and treats 404 as gone.
+- virt-api dials the virt-launcher pod's IP from its own pod in namespace `kubevirt`. The guest's
+  own address is never used (`RAW/pkg/virt-api/rest/dialers.go`, `resolveTargetIP`). virt-api pods
+  carry `kubevirt.io: virt-api` (`RAW/pkg/virt-operator/resource/generate/components/deployments.go`),
+  and a VMI's labels are copied to its launcher pod (`RAW/pkg/virt-controller/services/template.go`).
+  So the machine's NetworkPolicy admits TCP 22 from exactly those pods.
+- The RBAC verb is `get`: the authorizer maps GET and HEAD on the subresource to `get`
+  (`RAW/pkg/virt-api/rest/authorizer.go`), and the shipped admin and edit roles grant `get`
+  (`RAW/pkg/virt-operator/resource/generate/rbac/cluster.go`). The user guide's custom-role example
+  (https://kubevirt.io/user-guide/user_workloads/accessing_virtual_machines/) says `update`; the
+  source wins.
+- The containerdisks project verifies every image it publishes by logging in over SSH through this
+  same tunnel on port 22 (https://github.com/kubevirt/containerdisks, `pkg/tests/ssh.go`).
+
+**The serial console, and why the terminal does not use it.** A new console connection closes the
+previous one without a close frame (`RAW/pkg/virt-handler/rest/console.go`, `newStopChan`). The
+console carries no window size.
+
+**The machine:**
+- The masquerade binding has to be named. Without `interfaces` the default is bridge
+  (https://kubevirt.io/user-guide/network/interfaces_and_networks/).
+- cloud-init `secretRef`: the Secret's key is `userdata` or `userData` (`RAW/pkg/cloud-init/cloud-init.go`).
+- Images are `quay.io/containerdisks/<name>:<tag>` on fixed release tags. ubuntu (26.04, 24.04,
+  22.04), centos-stream (10, 9) and almalinux (10, 9) have no `latest` tag at all; fedora and debian
+  do, and it moves (quay.io tag API).
+- Resources: with no limits set and no ResourceQuota limits, KubeVirt sets none. A memory limit "has
+  to be more than memory requests + overhead", and only the 32Mi default overhead is published
+  (https://kubevirt.io/user-guide/compute/resources_requests_and_limits/).
+- Readiness: a `readinessProbe` with `tcpSocket` on the VMI
+  (https://kubevirt.io/user-guide/user_workloads/liveness_and_readiness_probes/).
+
+**Inside the machine** (cloud-init and systemd man pages, read for D-166):
+- cloud-init: `ssh_pwauth: false`, `disable_root: true`, `ssh_deletekeys: true`, `ssh_keys` with
+  `ed25519_private` and `ed25519_public` (the per-environment host key), and `users` (giving a list
+  replaces the image's default user). https://cloudinit.readthedocs.io/en/latest/reference/modules.html
+- `systemd-run --pipe --wait`: "If systemd-run waits for the service to terminate, the return value
+  will be propagated from the service". `--collect` and `-p` take unit properties: `User=`,
+  `MemoryMax=`, `MemorySwapMax=`, `RuntimeMaxSec=`, `NoNewPrivileges=`, `PrivateTmp=`,
+  `ProtectSystem=strict`, `ProtectHome=read-only`
+  (https://www.freedesktop.org/software/systemd/man/latest/systemd-run.html, `systemd.exec.html`,
+  `systemd.resource-control.html`, `systemd.service.html`).
+
 ## Template parsing: YAML with positions, JSON Schema, regex (W2)
 
 - saphyr 0.4.1 (YAML 1.2): `MarkedYaml::load_from_str(&str) -> Result<Vec<MarkedYaml>, ScanError>`
@@ -404,8 +467,10 @@ terminal-gateway's socket (D-155 to D-157). Read 2026-12-20.
   `pods/exec`. https://kubernetes.io/docs/reference/command-line-tools-reference/feature-gates/
 - KubeVirt's serial console is the subresource `virtualmachineinstances/console` in
   `subresources.kubevirt.io`, verb `get` (VNC: `virtualmachineinstances/vnc`, `get`;
-  port-forward: `virtualmachineinstances/portforward`, `update`), as in KubeVirt's sample role.
-  https://kubevirt.io/user-guide/user_workloads/accessing_virtual_machines/ (D-158)
+  port-forward: `virtualmachineinstances/portforward`, `get` in KubeVirt's source and shipped roles;
+  the user guide's sample role says `update`).
+  https://kubevirt.io/user-guide/user_workloads/accessing_virtual_machines/ (D-158). Since D-166,
+  the gateway uses port-forward (SSH), not the console.
 
 ## Metrics exporter (W1)
 

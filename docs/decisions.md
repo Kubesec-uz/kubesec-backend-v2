@@ -2180,3 +2180,199 @@ cannot start.
 full; 409: live session, passed, no extensions, not usable), and the apps showed one text for all.
 — Reverse: drop the `Coded` wrapping in the labs adapters; the status and generic code are
 unchanged, and the apps fall back on the status when no code matches (frontend D-W4.5).
+
+### D-166
+DECISION (2026-12-20, step 13 follow-up 3) — The `linux` driver is written:
+`crates/lab-drivers/src/linux/kubevirt/`. It is chosen with `KUBESEC_LABS_LINUX_DRIVER=kubevirt`; the
+default stays `fake`, so nothing changes until a lab host exists (D-167). It uses each service's own
+kubeconfig (D-136). It was built from KubeVirt v1.10.0's documentation and source (the facts are in
+`docs/labs-notes.md`, "The KubeVirt driver") and is unit-tested here, but has not yet run against
+KubeVirt.
+
+**What each environment gets:**
+- A namespace `lab-<id>`, labelled with the environment and with `kubesec.dev/lab-driver: kubevirt`,
+  under Pod Security `restricted` ("KubeVirt VMs are designed to work with the restricted PSL",
+  https://kubevirt.io/user-guide/architecture/general_technical_review/).
+- vcluster's self and service bindings and its default-deny policy.
+- A NetworkPolicy that lets only virt-api reach the machine's TCP 22: namespace `kubevirt` by
+  `kubernetes.io/metadata.name`, which "the Kubernetes control plane sets ... on all namespaces"
+  (https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/#automatic-labelling),
+  and pods labelled `kubevirt.io: virt-api`. virt-api dials the launcher pod's IP itself.
+- A cloud-init Secret.
+- One VMI `lab`:
+  - its disk is a containerDisk from `quay.io/containerdisks`: 11 images on fixed release tags, never
+    `latest` (ubuntu, centos-stream and almalinux have no such tag);
+  - cloud-init NoCloud reads the Secret's key `userdata`;
+  - the interface is masquerade, set explicitly because the default is bridge;
+  - virtio disks, an rng device, and no graphics;
+  - a tcpSocket readiness probe on port 22;
+  - resources come from the template: cores = ceil(millicores / 1000), memory as both the guest
+    amount and the request, and a CPU limit equal to the template's CPU. There is no memory limit: it
+    "has to be more than memory requests + overhead", and KubeVirt publishes no formula for the
+    overhead (https://kubevirt.io/user-guide/compute/resources_requests_and_limits/).
+
+**Status** comes from the VMI's phase and its Ready condition:
+
+| VMI | Status |
+|---|---|
+| Running and Ready | ready |
+| Running, not Ready | the network step |
+| Failed | `LAB-RUNTIME` |
+| Succeeded, or the VMI is gone | gone |
+
+**SSH for everything.** Commands and the terminal both use SSH through `portforward/22/tcp`.
+
+How the tunnel behaves:
+- It is a WebSocket with subprotocol `plain.kubevirt.io`; every write is one binary message.
+- virt-api pings every second and drops the tunnel after a minute without pongs, so the reader
+  answers pings.
+- Refusals come as an HTTP Status before the upgrade.
+
+Why not the alternatives:
+- KubeVirt has no exec subresource.
+- The serial console has no window size, and a second connection closes the first. So D-147's
+  console terminal is dropped.
+
+**Users in the machine**, made by cloud-init:
+- `kubesec`, the platform: password-free sudo; its key is held by lab-orchestrator and lab-checker.
+- `student`, the learner: also sudo; its key is held by terminal-gateway.
+- `kubesec-sandbox`: no login and no home.
+
+Password login and root login are off, and the image's old host keys are deleted.
+
+How each principal runs a command:
+- **Checker**: `sudo -n -- timeout -s KILL N argv`.
+- **Learner**: the same, through `runuser -u student`.
+- **Sandbox**: `systemd-run --pipe --wait --collect`, with `User=kubesec-sandbox`,
+  `MemoryMax=256M`, `MemorySwapMax=0`, `RuntimeMaxSec`, `NoNewPrivileges`, `PrivateTmp`,
+  `ProtectSystem=strict` and `ProtectHome=read-only` (the systemd-run and systemd.exec man pages).
+
+Arguments are POSIX-quoted.
+
+**The host key is pinned.** The orchestrator makes an ed25519 host key per environment. The private
+half goes to the machine through the cloud-init Secret. The public half goes both into a Secret
+annotation, so a retried provision reuses it, and into the handle (`data.hostKey`). The checker and
+the gateway accept only that key, and they never read the Secret: their roles cannot.
+
+**Keys and settings.** Keys come from one file per variable, each read only by the services that
+need it:
+
+| Variable | Read by |
+|---|---|
+| `KUBESEC_LABS_LINUX_CHECKER_KEY` | orchestrator, checker |
+| `KUBESEC_LABS_LINUX_LEARNER_PUBLIC_KEY` | orchestrator |
+| `KUBESEC_LABS_LINUX_LEARNER_KEY` | gateway |
+
+Only unencrypted OpenSSH ed25519 keys are accepted. A missing or wrong key stops the service at
+start.
+
+Other settings:
+- `KUBESEC_LABS_LINUX_CAPACITY` (4);
+- `KUBESEC_LABS_LINUX_IMAGE_PREFIX` (`quay.io/containerdisks`);
+- `KUBESEC_LABS_KUBEVIRT_NAMESPACE` (`kubevirt`).
+
+**Pool health** is three things: the API server answers, the KubeVirt CR's `Available` condition
+holds, and the environments are counted by the driver label.
+
+vcluster's `list` now selects `kubesec.dev/lab-driver!=kubevirt`. A `!=` selector also matches
+objects without the key
+(https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors), so the
+two drivers never reap each other's namespaces. The shared server-side apply code moved to
+`crate::apply`.
+
+**Rights** (kubesec-deploy `lab-cluster/rbac/`):
+- **Orchestrator**: VMIs `get`, `create`, `patch`; `virtualmachineinstances/portforward` `get`;
+  `kubevirts` `get` (resourceNames `kubevirt`).
+- **Checker**: only portforward `get`. Its VMI `get`, `list` and `watch` from D-147 are removed,
+  because it never reads VMIs.
+- **Gateway**: portforward `get`, replacing D-158's VMI `get` and `console`.
+
+The verb is `get`. virt-api's authorizer maps a GET on the subresource to `get`, and the shipped
+admin and edit roles grant `get`. The user guide's custom-role example says `update`.
+
+**Dependency.** russh 0.66 (Apache-2.0), with `default-features = false, features = ["aws-lc-rs"]`.
+aws-lc-rs was already in the lockfile, so there is no second crypto backend. http, hyper and
+hyper-util handle the upgrade. That adds 46 crates to Cargo.lock and no new duplicate versions.
+`cargo deny check` and `cargo audit` pass with no new findings.
+
+**Accepted risk.** The learner has root in their own machine, because the labs need `sudo`
+(journalctl, systemctl). So they can change what the checker reads and pass a check without doing
+the task. The checks run only in that machine, and only the lab score trusts them.
+
+**Warm pool.** The orchestrator's warm pool (D-132) works unchanged: a warm VM gets the learner key
+and its own host key, and setup runs when a session claims it. `access.warm_pool` for linux
+templates stays as D-147 proposed until `make test-labs-kubevirt` on the host gives the boot time.
+
+**Tests.**
+- 47 unit tests in lab-drivers:
+  - objects;
+  - tunnel framing, including the replies to pings;
+  - SSH command lines and quoting;
+  - an SSH server in the test process, reached over the tunnel: exit codes, stdin and stderr, a
+    refused host key, a refused user key, and PTY resize.
+- The KubeVirt tests, run 40 times in a row: 0 failures.
+- `#[ignore]` tests for the host, run by `make test-labs-kubevirt`:
+  - `crates/lab-drivers/tests/kubevirt_real.rs`: three drivers and one VM. It covers principals,
+    the timeout, the sandbox's memory and write limits, no egress, the terminal's size, `list`,
+    `pools` and `destroy`.
+  - `bins/lab-checker/tests/real_kubevirt.rs`: the logs-find-crash seed lab from start to end.
+
+— Why: the owner's item 3: KubeVirt is developed against a separate lab host, and the driver is
+written from the docs with unit tests, ready to verify there. SSH serves both commands and the
+terminal: one transport, documented by KubeVirt, and the one the containerdisks project uses to
+verify every image it publishes.
+— Reverse: `KUBESEC_LABS_LINUX_DRIVER=fake` (the default) puts linux labs back on the simulated
+driver; nothing else depends on the KubeVirt module.
+
+### D-167
+DECISION (2026-12-20, step 13 follow-up 3) — The laptop never runs the lab cluster as root (the
+owner). KubeVirt and gVisor are developed against a **lab host**: a bare-metal server with a
+single-node kubeadm cluster, set up as kubesec-deploy `docs/lab-host.md` describes, and reached with
+`LAB_KUBECONFIG`.
+
+**`make lab-cluster LAB_KUBECONFIG=<admin kubeconfig>`** runs `lab-cluster/remote.sh`, which:
+1. refuses the laptop's kind cluster and a server that does not answer;
+2. checks that every node is Ready and that there is a default StorageClass;
+3. applies the RuntimeClass, the registry mirror and `rbac/*.yaml`;
+4. installs KubeVirt (`install.sh` with `LAB_KUBEVIRT_REMOTE=1`, which skips the laptop's checks);
+5. writes `../.work/lab-remote/`: one kubeconfig per service (a TokenRequest token, 7 days), the two
+   SSH key pairs (made once) and `lab.env`.
+
+The scripts only read the admin kubeconfig. They copy it for the run and remove the copy afterwards
+(D-136).
+
+**File modes.** The files in `lab-remote/` are mode 644, inside a mode-700 directory. Measured: a
+rootless Podman container running as 65532 (the backend images' user) cannot read a bind-mounted file
+of mode 600 or 640 owned by the host user, and can read one of mode 644. The directory keeps other
+users of the laptop out.
+
+**`make up LAB_KUBECONFIG=...`** adds `compose.lab.yaml`. lab-orchestrator, lab-checker and
+terminal-gateway get `KUBESEC_LABS_DRIVER=real`, `KUBESEC_LABS_LINUX_DRIVER=kubevirt`, and only their
+own kubeconfig and keys, as read-only mounts. core-api does not change.
+
+**`make lab-cluster-verify LAB_KUBECONFIG=...`** runs the same checks on the host. A `kubevirt` line
+(the CR is Available, and a node is labelled `kubevirt.io/schedulable=true`) replaces the laptop's
+`/dev/kvm` line. The rbac line now expects the gateway to have port-forward and no console.
+
+**Choices in the guide**, each from the project's own docs:
+- **Kubernetes 1.37**, not 1.38: KubeVirt 1.10 and Calico 3.33 stop at 1.37.
+- **containerd** from the distribution, with one merged config. gVisor's quick start would overwrite
+  `SystemdCgroup`. The merged file was validated with `containerd config dump` on containerd 2.3.4.
+- **gVisor**: the pinned tarball and the repository's `runsc.toml` on both distributions. It runs on
+  systrap; KVM, which gVisor recommends on bare metal, waits for a measurement.
+- **Calico** with pod range 10.244.0.0/16, because Calico's default 192.168.0.0/16 often overlaps a
+  home network.
+- **firewalld off**, as Calico requires. The host must not be reachable from the internet.
+- **SELinux enforcing** on Fedora. KubeVirt needs container-selinux 2.170.0 or newer, and that
+  policy already labels `/opt/local-path-provisioner` for containers.
+- **No libvirt** on Ubuntu hosts, because of AppArmor.
+- **local-path-provisioner** v0.0.39 as the default StorageClass, as kind has.
+
+**Measured on the laptop the same day.** With `cpuset` delegated, gVisor still fails in the rootless
+kind node: "configuring device cgroup: loading device filter: operation not permitted".
+`lab-cluster/verify.sh` reports this as BLOCKED. Learner pods never run without gVisor or cgroups
+instead (D-125), so k8s labs also wait for the lab host.
+
+— Why: the owner's item 3.
+— Reverse: leave `LAB_KUBECONFIG` unset; everything works as before, against kind and the fake
+driver.

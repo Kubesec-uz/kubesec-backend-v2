@@ -35,4 +35,6 @@ platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
 # tests/real.rs: a stand-in driver that runs the host's kubectl against the lab cluster.
 async-trait.workspace = true
+# tests/real_kubevirt.rs: the seed lab's setup exactly as lab-orchestrator runs it.
+lab-orchestrator = { path = "../lab-orchestrator" }
 tokio = { workspace = true, features = ["process"] }

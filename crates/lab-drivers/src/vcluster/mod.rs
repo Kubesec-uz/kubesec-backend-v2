@@ -24,13 +24,9 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use k8s_openapi::api::apps::v1::Deployment;
-use k8s_openapi::api::authentication::v1::SelfSubjectReview;
 use k8s_openapi::api::core::v1::{Namespace, Pod};
 use k8s_openapi::api::node::v1::RuntimeClass;
-use kube::api::{
-    Api, ApiResource, DeleteParams, DynamicObject, GroupVersionKind, ListParams, Patch,
-    PatchParams, PostParams,
-};
+use kube::api::{Api, DeleteParams, ListParams, Patch, PatchParams};
 use serde_json::{Value, json};
 use tokio::sync::OnceCell;
 use uuid::Uuid;
@@ -44,7 +40,8 @@ use labs::session::ProvisioningStepKey;
 use labs::template::EnvironmentKind;
 
 use crate::Role;
-use objects::{ENVIRONMENT_LABEL, HOST_SHELL_POD, MANAGER, TOOLBOX};
+use crate::apply::{DRIVER_LABEL, failed, is_not_found, other};
+use objects::{ENVIRONMENT_LABEL, HOST_SHELL_POD, TOOLBOX};
 
 /// How long a pool stays unhealthy after gVisor failed to start a sandbox.
 pub const RUNTIME_BACKOFF: Duration = Duration::from_secs(600);
@@ -58,8 +55,6 @@ const INNER_APPLY_TIMEOUT: Duration = Duration::from_secs(60);
 const INNER_APPLIED: &str = "kubesec.dev/shell-applied-at";
 /// Re-apply the learner's objects when the shell pod has not appeared this long after.
 const INNER_RETRY: Duration = Duration::from_secs(30);
-/// Attempts per object while caches catch up with a new namespace (300 ms apart).
-const APPLY_ATTEMPTS: u32 = 10;
 
 /// Configuration, from the environment ([`VclusterConfig::from_env`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -142,51 +137,6 @@ impl std::fmt::Debug for VclusterDriver {
     }
 }
 
-fn other(error: impl Into<anyhow::Error>) -> DriverError {
-    DriverError::Other(error.into())
-}
-
-fn failed(code: LabErrorCode, message: impl std::fmt::Display) -> DriverError {
-    DriverError::Failed {
-        code,
-        message: message.to_string(),
-    }
-}
-
-fn is_not_found(error: &kube::Error) -> bool {
-    matches!(error, kube::Error::Api(status) if status.code == 404)
-}
-
-/// The API resource of an object to apply, from its `apiVersion` and `kind`.
-fn resource_of(object: &Value) -> Result<(ApiResource, bool), DriverError> {
-    let api_version = object["apiVersion"].as_str().unwrap_or_default();
-    let kind = object["kind"].as_str().unwrap_or_default();
-    let (group, version) = api_version.split_once('/').unwrap_or(("", api_version));
-    let (plural, namespaced) = match kind {
-        "Namespace" => ("namespaces", false),
-        "NetworkPolicy" => ("networkpolicies", true),
-        "ServiceAccount" => ("serviceaccounts", true),
-        "Secret" => ("secrets", true),
-        "ConfigMap" => ("configmaps", true),
-        "Role" => ("roles", true),
-        "RoleBinding" => ("rolebindings", true),
-        "Service" => ("services", true),
-        "Deployment" => ("deployments", true),
-        "StatefulSet" => ("statefulsets", true),
-        "ResourceQuota" => ("resourcequotas", true),
-        "LimitRange" => ("limitranges", true),
-        "Pod" => ("pods", true),
-        other => {
-            return Err(failed(
-                LabErrorCode::LabProvision,
-                format!("cannot apply a {other}"),
-            ));
-        }
-    };
-    let gvk = GroupVersionKind::gvk(group, version, kind);
-    Ok((ApiResource::from_gvk_with_plural(&gvk, plural), namespaced))
-}
-
 fn condition(pod: &Pod, kind: &str) -> Option<bool> {
     let conditions = pod.status.as_ref()?.conditions.as_ref()?;
     conditions
@@ -228,56 +178,13 @@ impl VclusterDriver {
     async fn username(&self) -> Result<String, DriverError> {
         let client = self.client().await?;
         self.username
-            .get_or_try_init(|| async move {
-                let reviews: Api<SelfSubjectReview> = Api::all(client);
-                let review = reviews
-                    .create(&PostParams::default(), &SelfSubjectReview::default())
-                    .await
-                    .map_err(other)?;
-                review
-                    .status
-                    .and_then(|s| s.user_info)
-                    .and_then(|u| u.username)
-                    .ok_or_else(|| {
-                        failed(
-                            LabErrorCode::LabProvision,
-                            "SelfSubjectReview without a username",
-                        )
-                    })
-            })
+            .get_or_try_init(|| crate::apply::username(client))
             .await
             .cloned()
     }
 
     async fn apply(&self, object: &Value) -> Result<(), DriverError> {
-        let client = self.client().await?;
-        let (resource, namespaced) = resource_of(object)?;
-        let name = object["metadata"]["name"].as_str().unwrap_or_default();
-        let api: Api<DynamicObject> = if namespaced {
-            let namespace = object["metadata"]["namespace"].as_str().unwrap_or_default();
-            Api::namespaced_with(client, namespace, &resource)
-        } else {
-            Api::all_with(client, &resource)
-        };
-        let params = PatchParams::apply(MANAGER).force();
-        let mut attempt = 1;
-        loop {
-            match api.patch(name, &params, &Patch::Apply(object)).await {
-                Ok(_) => return Ok(()),
-                // Right after the namespace and the orchestrator's RoleBinding are created, the
-                // API server's RBAC and admission caches may not know them yet (403, 404, 422).
-                Err(kube::Error::Api(status))
-                    if attempt < APPLY_ATTEMPTS && matches!(status.code, 403 | 404 | 422) =>
-                {
-                    attempt += 1;
-                    tokio::time::sleep(Duration::from_millis(300)).await;
-                }
-                Err(e) => {
-                    let message = format!("{} {name}: {e}", resource.kind);
-                    return Err(failed(LabErrorCode::LabProvision, message));
-                }
-            }
-        }
+        crate::apply::apply(&self.client().await?, object).await
     }
 
     fn handle(&self, id: Uuid) -> EnvironmentHandle {
@@ -307,8 +214,14 @@ impl VclusterDriver {
 
     async fn environments(&self) -> Result<Vec<Namespace>, DriverError> {
         let namespaces: Api<Namespace> = Api::all(self.client().await?);
+        // Every environment namespace but the KubeVirt driver's (`!=` also matches namespaces
+        // without the label: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/#label-selectors).
+        let selector = format!(
+            "{ENVIRONMENT_LABEL},{DRIVER_LABEL}!={}",
+            crate::linux::kubevirt::objects::DRIVER
+        );
         let list = namespaces
-            .list(&ListParams::default().labels(ENVIRONMENT_LABEL))
+            .list(&ListParams::default().labels(&selector))
             .await
             .map_err(other)?;
         Ok(list.items)
@@ -584,6 +497,7 @@ impl EnvironmentDriver for VclusterDriver {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::apply::resource_of;
 
     fn lookup(pairs: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let pairs: Vec<(String, String)> = pairs

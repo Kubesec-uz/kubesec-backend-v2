@@ -1,6 +1,6 @@
 //! The real environment drivers (step 13 contract, D-119, D-125), apart from `labs` so that
 //! core-api and the worker never compile a cluster client: `vcluster` for `k8s` labs (W1) and the
-//! `linux` driver (W2, chosen from the docs). lab-orchestrator, lab-checker and terminal-gateway
+//! `linux` driver, KubeVirt (W2's choice from the docs, D-166). lab-orchestrator, lab-checker and terminal-gateway
 //! build their drivers here, each with its own credentials.
 #![forbid(unsafe_code)]
 
@@ -10,6 +10,7 @@ use labs::driver::EnvironmentDriver;
 use labs::fake::FakeDriver;
 use labs::template::EnvironmentKind;
 
+mod apply;
 pub mod linux;
 pub mod vcluster;
 
@@ -47,10 +48,10 @@ pub enum Role {
 pub type Drivers = Vec<Arc<dyn EnvironmentDriver>>;
 
 /// The drivers for `KUBESEC_LABS_DRIVER` (`labs::app::LabsConfig::driver`). `fake`: a fake per
-/// kind. `real`: `vcluster` and the `linux` driver configured for the role (W1, W2); where the
-/// `linux` driver cannot run (no `/dev/kvm`), the fake stands in and its sessions are `simulated`.
-/// The vcluster driver reads its configuration from the environment
-/// ([`vcluster::VclusterConfig::from_env`]: the role's kubeconfig variable,
+/// kind. `real`: `vcluster` and the `linux` driver configured for the role (W1, W2); the `linux`
+/// driver is KubeVirt with `KUBESEC_LABS_LINUX_DRIVER=kubevirt` (a lab host with KubeVirt), the fake
+/// otherwise, whose sessions are `simulated` ([`linux::driver`]). Both read their configuration
+/// from the environment ([`vcluster::VclusterConfig::from_env`]: the role's kubeconfig variable,
 /// `KUBESEC_LABS_REGISTRY`, …).
 pub fn build(driver: &str, role: Role) -> anyhow::Result<Drivers> {
     match driver {
@@ -62,7 +63,7 @@ pub fn build(driver: &str, role: Role) -> anyhow::Result<Drivers> {
             let config = vcluster::VclusterConfig::from_env(role)?;
             Ok(vec![
                 Arc::new(vcluster::VclusterDriver::new(config)),
-                linux::driver(role),
+                linux::driver(role)?,
             ])
         }
         other => anyhow::bail!("unknown lab driver {other} (fake or real)"),

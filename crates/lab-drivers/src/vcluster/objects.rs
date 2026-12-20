@@ -34,8 +34,11 @@ pub const HOST_SHELL_POD: &str = "shell-x-default-x-vcluster";
 pub const SHELL_CONTAINER: &str = "shell";
 /// The learner's identity in the virtual cluster, for the checker's `Learner` principal.
 pub const LEARNER_USER: &str = "system:serviceaccount:default:learner";
+use crate::apply::DRIVER_LABEL;
 /// The field manager of every apply.
-pub const MANAGER: &str = "kubesec-lab-orchestrator";
+pub use crate::apply::MANAGER;
+/// This driver's value of [`DRIVER_LABEL`].
+pub const DRIVER: &str = "vcluster";
 
 /// CPU the platform's own pods may use per environment besides the learner's share: the control
 /// plane (limit 1 CPU, `values.yaml`), the toolbox (0.5) and the virtual cluster's CoreDNS.
@@ -79,6 +82,7 @@ pub fn namespace(id: Uuid, template_id: &str, template_version: u32) -> Value {
             "name": namespace_name(id),
             "labels": {
                 ENVIRONMENT_LABEL: id.to_string(),
+                DRIVER_LABEL: DRIVER,
                 "app.kubernetes.io/managed-by": MANAGER,
                 // Learner workloads are synced into this namespace, so it enforces `baseline`;
                 // the platform's own pods are written to `restricted` (D-135).
