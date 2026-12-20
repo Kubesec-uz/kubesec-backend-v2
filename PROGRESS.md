@@ -405,15 +405,27 @@ Since the merges (lead, decisions D-129, D-160–D-163):
 - backend: `make test-labs` (`009b68a`, D-161) with a second right way per k8s seed lab; a test of
   the learner's network position on the real cluster (`68bb88b`, D-162); seed lessons `lab-02`,
   `lab-03` for the k8s seed labs (`466c74d`).
-- `make -k test-labs` here: k8s seed labs 2+2 passed, linux lab on systemd 1 passed, vcluster
-  control plane and network tests passed; the gVisor shell test fails as designed (LAB-RUNTIME).
+- `make test-labs` is three targets (`d5a1af8`), so `make -k` runs every suite. Here: k8s seed
+  labs 4 passed (62.7 s); vcluster control plane and network tests passed, the gVisor shell test
+  fails as designed (LAB-RUNTIME); the linux lab on systemd passed once (15.2 s) and failed twice
+  while images were building ("systemd did not start": the inotify instance limit, 128).
+- Real stack (project `ks13` on 8100/8101, my Podman storage; the user's stack untouched): all 13
+  services healthy, `check.sh` all ok, the seed labs imported (inserted=3, then 0 on restart),
+  terminal Origin check (other origins 403, web origin 101), frontend `528b28e` adds the stack
+  test `e2e/stack/labs.spec.ts`; the whole stack suite 14 passed.
+- Bug found there and fixed in `0526d10`: the orchestrator picked the driver by name only, and
+  both fakes are named `fake`, so linux environments were destroyed through the k8s fake; the
+  reaper then removed them as leftovers about 60 s later and the shared `fake-pool` row flipped
+  kind. It now picks by kind and name; the fakes report pools `fake-k8s` and `fake-linux`; the
+  orchestrator tests run with the production driver order (4 of 6 failed before, 6 of 6 now).
+  Workspace 457 passed, 16 ignored; `make lint` clean.
 
 Flaky, not changed: fixture test `labs.spec.ts:196` (terminal reconnect, the 4409 text) failed
 once in the full suite and passed on retry; 40 of 40 alone. Cause not found; a fix would be a
 guess. Under 16 workers, `labs.spec.ts:247` once ran axe before the page title arrived.
 
-Next: images for the real stack (one at a time), the real-stack run on 8100/8101, `main` in each
-repo, cleanup, report.
+Next: the three lab images again from `0526d10`, check the fix on the stack, `main` in each repo,
+cleanup, report.
 
 ## Step 11 in parts (motion)
 
