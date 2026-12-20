@@ -82,27 +82,39 @@ test-keycloak: .env ## Staff sign-in, real tokens, core-api's Admin API calls wi
 # The development lab cluster: kubesec-deploy's `make lab-cluster` writes its kubeconfigs here.
 LAB_CLUSTER ?= $(abspath ../.work/lab-cluster)
 LABS_REGISTRY ?= 10.96.100.100:5000
+# A separate lab host (D-166; kubesec-deploy docs/lab-host.md): there,
+# `make lab-cluster LAB_KUBECONFIG=<the host's admin kubeconfig>` writes each service's kubeconfig
+# and the SSH keys here. Each driver uses its own service's identity, as in production.
+LAB_REMOTE ?= $(abspath ../.work/lab-remote)
+
+# make test-labs LAB_KUBECONFIG=<the host's admin kubeconfig>: the k8s and vcluster suites on that
+# lab host instead of the local kind cluster (D-171).
+LAB_KUBECONFIG ?=
+ifneq ($(LAB_KUBECONFIG),)
+LAB_ADMIN_KUBECONFIG = $(abspath $(LAB_KUBECONFIG))
+LAB_ORCHESTRATOR_KUBECONFIG = $(LAB_REMOTE)/lab-orchestrator/kubeconfig
+else
+LAB_ADMIN_KUBECONFIG = $(LAB_CLUSTER)/kubeconfig
+LAB_ORCHESTRATOR_KUBECONFIG = $(LAB_CLUSTER)/lab-orchestrator/kubeconfig
+endif
 
 # One target per suite, so that `make -k test-labs` runs all three even when one fails.
 .PHONY: test-labs test-labs-k8s test-labs-linux test-labs-vcluster
-test-labs: test-labs-k8s test-labs-linux test-labs-vcluster ## The labs on the development lab cluster (kubesec-deploy: make lab-cluster; podman for the linux lab)
+test-labs: test-labs-k8s test-labs-linux test-labs-vcluster ## The labs on the development lab cluster, or on a lab host with LAB_KUBECONFIG=... (kubesec-deploy: make lab-cluster; podman for the linux lab)
 
 test-labs-k8s:
-	KUBESEC_LAB_KUBECONFIG=$(LAB_CLUSTER)/kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	KUBESEC_LAB_KUBECONFIG=$(LAB_ADMIN_KUBECONFIG) KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
 	  $(CARGO) test -p lab-checker --test real -- --ignored --nocapture --test-threads 1
 
 test-labs-linux:
 	$(CARGO) test -p lab-checker --test real_linux -- --ignored --nocapture
 
 test-labs-vcluster:
-	KUBESEC_LAB_KUBECONFIG=$(LAB_CLUSTER)/kubeconfig \
-	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_CLUSTER)/lab-orchestrator/kubeconfig KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	KUBESEC_LAB_KUBECONFIG=$(LAB_ADMIN_KUBECONFIG) \
+	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_ORCHESTRATOR_KUBECONFIG) KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
 	  $(CARGO) test -p lab-drivers --test vcluster_real -- --ignored --nocapture --test-threads 1
 
-# The KubeVirt driver on a separate lab host (D-166; kubesec-deploy docs/lab-host.md): there,
-# `make lab-cluster LAB_KUBECONFIG=<the host's admin kubeconfig>` writes each service's kubeconfig
-# and the SSH keys here. Each driver uses its own service's identity, as in production.
-LAB_REMOTE ?= $(abspath ../.work/lab-remote)
+# The KubeVirt driver on the lab host.
 LAB_REMOTE_ENV = \
 	KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG=$(LAB_REMOTE)/lab-orchestrator/kubeconfig \
 	KUBESEC_LAB_CHECKER_KUBECONFIG=$(LAB_REMOTE)/lab-checker/kubeconfig \
@@ -115,6 +127,17 @@ LAB_REMOTE_ENV = \
 test-labs-kubevirt: ## The KubeVirt driver and the linux seed lab on the remote lab host (kubesec-deploy: make lab-cluster LAB_KUBECONFIG=...)
 	$(LAB_REMOTE_ENV) $(CARGO) test -p lab-drivers --test kubevirt_real -- --ignored --nocapture --test-threads 1
 	$(LAB_REMOTE_ENV) $(CARGO) test -p lab-checker --test real_kubevirt -- --ignored --nocapture --test-threads 1
+
+# KUBESEC_CAPACITY_STEPS (default 1,2,4,6) and KUBESEC_CAPACITY_MIX (<k8s>:<linux>, default 2:2) pass
+# through; CAPACITY_TEST picks one test (k8s_environments_at_once, linux_machines_at_once,
+# both_kinds_at_once). The drivers' own limits are lifted so that the host is what gives.
+CAPACITY_TEST ?=
+.PHONY: test-labs-capacity
+test-labs-capacity: ## How many labs the lab host runs at once before provisioning slows down (LAB_KUBECONFIG=...; minutes per round)
+	@test -n "$(LAB_KUBECONFIG)" || { echo "LAB_KUBECONFIG=<the lab host's admin kubeconfig> is required"; exit 2; }
+	$(LAB_REMOTE_ENV) KUBESEC_LAB_KUBECONFIG=$(LAB_ADMIN_KUBECONFIG) KUBESEC_LABS_REGISTRY=$(LABS_REGISTRY) \
+	KUBESEC_LABS_K8S_CAPACITY=99 KUBESEC_LABS_LINUX_CAPACITY=99 \
+	  $(CARGO) test -p lab-drivers --test capacity_real -- --ignored --nocapture --test-threads 1 $(CAPACITY_TEST)
 
 .PHONY: test-clean
 test-clean: ## Remove the test containers and their volumes (after a plain `cargo test`)

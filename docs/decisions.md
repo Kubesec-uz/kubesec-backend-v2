@@ -2638,3 +2638,144 @@ timer needs no root and fits the "nothing outside the workspace" rule: the owner
 — Reverse: `make lab-tokens-timer-remove`. Put the token back inside each kubeconfig
 (`user: { token: … }`), and mount the files instead of the directories. A service then needs a new
 kubeconfig, and a restart, every 7 days.
+
+### D-171
+DECISION (2026-12-21, step 14) — The lab host can also be k3s on Rocky Linux 10 or RHEL 10, beside
+the kubeadm path on Fedora or Ubuntu. The owner's test VM runs it: k3s v1.37.4+k3s1, Calico v3.33.1,
+gVisor release-20261214.0, KubeVirt v1.10.0, SELinux enforcing (kubesec-deploy `docs/lab-host.md`,
+"The k3s path"; every command run there is in `docs/lab-host-install-log.md`).
+
+**Versions.** k3s v1.37.4+k3s1 was the `stable` channel's release on 2026-12-21
+(`update.k3s.io/v1-release/channels`). Kubernetes 1.37 also fits KubeVirt 1.10 ("built for Kubernetes
+v1.37 and additionally supported for the previous two versions") and Calico 3.33 (tested on 1.35 to
+1.37). k3s brings containerd 2.3.8-k3s1, runc 1.6.0 and local-path-provisioner v0.0.38.
+
+**SELinux.** k3s's install script picks its SELinux package by major version and gives EL10 the EL9
+build (`install.sh` at v1.37.4+k3s1: anything not 7 or 8 gets `el9`). k3s-selinux has an EL10 policy
+(`policy/centos10`), published so far only in k3s's testing channel: `k3s-selinux-1.7-5.el10`, signed
+by "Rancher (CI)" (fingerprint 75E0 BA1C D351 351D FCEF CA96 BE7A D0BA C850 F11B). The host installs
+it from its own repository file, with `INSTALL_K3S_SKIP_SELINUX_RPM=true`. That flag also skips the
+script's `chcon`, so `restorecon /usr/local/bin/k3s` follows. Without it systemd could not execute
+the binary (`user_tmp_t`). k3s's `selinux: true` turns on containerd's `enable_selinux`. RHEL 10
+needs `kernel-modules-extra` (k3s requirements).
+
+**Configuration.** `flannel-backend: none` and `disable-network-policy` (Calico's k3s install),
+the kubeadm path's ranges (pods 10.244.0.0/16, Services 10.96.0.0/12, DNS 10.96.0.10, so the
+registry mirror keeps 10.96.100.100). Disabled: `traefik`, `servicelb`, and `runtimes`, which
+otherwise creates RuntimeClasses for runtimes the host lacks (crun, nvidia, wasm...). gVisor is
+added through k3s's containerd template, `config-v3.toml.tmpl` with `{{ template "base" . }}`. The
+registry mirror is `registries.yaml`, with `http://` endpoints. local-path-provisioner is k3s's own,
+and the default StorageClass.
+
+**Calico's MTU is set, not detected.** With SELinux labels the operator runs in `container_t` and
+may not read `/var/lib/calico/mtu`, so `tigerastatus calico` stayed Degraded. A Calico maintainer's
+workaround (calico#7851) is an explicit MTU: 1450, Calico's "physical network MTU size minus 50"
+for VXLAN over a 1500-byte link. The kubeadm path gets the same setting, because it now labels
+containers too (D-173).
+
+**Measured on the test host** (8 vCPU / 19 GiB Rocky Linux 10.3 VM with nested VT-x, 2026-12-21):
+- k3s started in 9 s; calico-node was ready 42 s after `custom-resources.yaml`, the node Ready at 46 s.
+- `make lab-cluster LAB_KUBECONFIG=…`: exit 0 in 253 s, on the second run. The first ran out of the
+  registry's 300 s rollout wait while the mirror's image came from Docker Hub (D-172); remote.sh now
+  waits 900 s.
+- `make lab-cluster-verify`: 7 of 7 PASS in 60 s (hostfw, kubevirt, kvm, mirror, gvisor, netpol,
+  rbac). The kvm line is new: every VM node offers `devices.kubevirt.io/kvm`, and KubeVirt's
+  `useEmulation` is off.
+- `make test-labs LAB_KUBECONFIG=…`: 8 passed in 506 s. k8s seed labs 4/4, linux on the laptop's
+  Podman 1/1, vcluster 3/3: control plane 19.7 s, toolbox 34.0 s, learner shell Ready 165.7 s on the
+  first, cold run, destroyed in 11 s. A learner pod reached its own virtual cluster and the mirror,
+  and nothing else of eight targets.
+
+— Why: the owner's VM runs Rocky Linux 10, and the brief asked for k3s there. k3s saves the
+kubeadm steps (packages, containerd, the pause image), and its config file holds what the kubeadm
+path spreads over three files.
+— Reverse: the kubeadm path (steps 2 to 9) on Fedora or Ubuntu. On EL10, switch the repository file
+to `rpm.rancher.io/k3s/stable` once a stable EL10 k3s-selinux exists.
+
+### D-172
+DECISION (2026-12-21, step 14) — The lab host has no IPv6, and its distribution firewall now holds
+the host at every boot until Calico's rules are back. Both gaps were found and closed on the k3s
+host; the kubeadm path gets the same steps (kubesec-deploy `docs/lab-host.md`, steps 2 and 7).
+
+**IPv6.** Calico filters IPv4 only here (an IPv4 pool, Felix's IPv6 support off), but every
+interface with IPv6 on has a link-local address. Measured: from the laptop, the host's link-local
+address answered on 22, 6443, 10250 and 5473; from a pod, the host's side of its veth
+(`fe80::ecee:eeff:feee:eeee`: Calico gives every `cali*` interface the MAC ee:ee:ee:ee:ee:ee)
+answered on the same four ports. Fix: NetworkManager's `ipv6.method disabled` on the host's
+connection, plus `net.ipv6.conf.{all,default}.disable_ipv6 = 1` ("default" covers interfaces created
+later, so every new `cali*` veth; kernel ip-sysctl). After it, every probe timed out. `make
+lab-cluster-verify` now probes that address from a pod (line `netpol`). Pods still have a link-local
+address of their own and a route for fe80::/64, so the probe really leaves the pod.
+
+**The boot gap.** Netfilter rules do not survive a reboot. With firewalld off, as Calico asks, 27 s
+of each boot had no filter, and 10250 answered from the LAN for 19 s (44.0 to 63.3 s after the
+reboot). So firewalld stays enabled with only Calico's two openings (SSH from ADMIN_NET, 6443 from
+PLATFORM_NET), and two units from `lab-cluster/host/` hand over:
+- `kubesec-firewall-handover.service` waits until `cali-failsafe-in`, `cali-th-any-interface-at-all`
+  and `cali-pi-gnp/kubesec-lab-host` are in `ip filter`, then stops firewalld or ufw.
+- `kubesec-firewall-ready.service` holds `network-pre.target` until `firewall-cmd --state` succeeds.
+  systemd counts firewalld started at its D-Bus name, 0.9 to 2.4 s before its rules load; in one boot
+  10250 and 5473 answered for 0.8 s in between. ufw's unit is already a oneshot before
+  `network-pre.target`.
+Measured after both: 0 of 508 probes of 10250 and 5473 through a reboot got an answer.
+
+**The first hand-over** uses the same unit: started before `custom-resources.yaml`, it stops firewalld
+as soon as Calico's chains exist. Probes before and after found the same ports filtered.
+
+**The FelixConfiguration wait was wrong.** The guide waited for the operator to create
+FelixConfiguration `default` before applying the host firewall. The operator only logs "Waiting for an
+Installation" until `custom-resources.yaml` exists, so the wait ran out after 300 s. The guide now
+waits for Calico's CRDs to be Established and creates `default` itself with server-side apply. The
+operator declares only its own fields (health and VXLAN ports, nftables mode, cluster routes, route
+table range, BPF: operator v1.44.1 `felixconfig.go`), never the failsafe ports, and the narrowed
+ports stayed through every reboot.
+
+**A Service with no endpoints hangs from the host.** Calico's `cali-OUTPUT` runs before kube-proxy's
+`KUBE-SERVICES` in `OUTPUT`, so a connection from the host to such an address is not refused: a probe
+got nothing in 8 s. containerd tries the mirror first, so until the mirror runs, each Docker Hub pull
+waits for that attempt to time out. The busybox helper took 2 min 38 s and the mirror's own image
+about 2.5 min. Only fresh hosts see it.
+
+— Why: the host runs learners' code and must never be without a firewall (D-169). Each gap was
+measured from outside before it was closed, and measured again after.
+— Reverse: drop the sysctl file and set `ipv6.method` back to `auto` only with Calico's IPv6 pool and
+host endpoint rules for IPv6. Without the units, `systemctl disable --now firewalld` brings back the
+27-second gap.
+
+### D-173
+DECISION (2026-12-21, step 14) — On a lab host whose containerd labels containers for SELinux,
+gVisor's shim runs runsc through a wrapper, `lab-cluster/host/kubesec-runsc`. The wrapper empties
+`process.selinuxLabel` in the bundle's `config.json`, then runs the real runsc with the same
+arguments. The shim option is `binary_name` in `runsc.toml`. The kubeadm path now sets containerd's
+`enable_selinux = true` too, because without it no container gets a label.
+
+**The conflict.** With k3s's `selinux: true`, every gVisor pod failed: "OCI runtime create failed:
+FetchSpec failed: reading spec: SELinux is not supported: system_u:system_r:container_t:s0:c252,c667".
+- runsc rejects any spec with a process label (`runsc/specutils` `ValidateSpec`, release-20261214.0),
+  with no flag to skip that.
+- containerd v2.3.8 has `enable_selinux` once, for all runtimes. Its only per-runtime label change is
+  a KVM label for Kata (`modifyProcessLabel`). A container is left unlabelled only when privileged.
+- gVisor's FAQ: "Since gVisor does not support setting SELinux labels, you can disable SELinux
+  specifically for the new container" (Docker's `label=disable`). Its CRI-O guide turns SELinux off
+  for the whole runtime.
+
+**Options weighed.**
+- SELinux off in containerd (k3s `selinux: false`): every runc pod loses its label, KubeVirt's
+  virt-launcher (the learners' VMs) among them.
+- Confining gVisor's sandbox in `container_engine_t` (the FAQ, for gVisor inside a container): the
+  policy denies `/usr/local/bin/runsc` as an entrypoint of that domain (`runcon` failed with
+  Permission denied). It would need a policy module of our own; not done.
+- The wrapper: `label=disable` for gVisor's containers and no others. Chosen.
+
+**Measured.** gVisor's shim, gofer and sandbox run in `container_runtime_t`. runc pods keep
+`container_t` with categories of their own: registry `c79,c325`, CoreDNS `c308,c904`, local-path
+`c16,c514`. The registry's volume is labelled with its pod's pair. No AVC denials. `make
+lab-cluster-verify` line `gvisor` PASS. The learner shell of the vcluster tests runs under gVisor.
+The wrapper rewrote a sample spec into valid JSON, left the mount label alone, and passed every
+argument through (also for `--bundle=`); `exec` has no bundle and is passed through untouched.
+
+— Why: gVisor is the learners' boundary in `k8s` labs, and SELinux the extra layer around runc pods.
+The wrapper keeps both where each works. gVisor's pods lose a label that runsc never applied anyway.
+— Reverse: remove `binary_name` from `runsc.toml` and set k3s `selinux: false` (or drop
+`enable_selinux`): gVisor works without the wrapper, and no container is labelled. Revisit when
+runsc accepts labels, or with a policy module for its sandbox (open question).
