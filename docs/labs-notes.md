@@ -335,7 +335,19 @@ Read on 2026-12-20, from KubeVirt v1.10.0's source. `RAW` stands for
   own address is never used (`RAW/pkg/virt-api/rest/dialers.go`, `resolveTargetIP`). virt-api pods
   carry `kubevirt.io: virt-api` (`RAW/pkg/virt-operator/resource/generate/components/deployments.go`),
   and a VMI's labels are copied to its launcher pod (`RAW/pkg/virt-controller/services/template.go`).
-  So the machine's NetworkPolicy admits TCP 22 from exactly those pods.
+  So the machine's NetworkPolicy admits TCP 22 from exactly those pods, and the ports of the
+  template's outside checks (D-168).
+- The masquerade binding passes every port to the guest when the interface lists no `ports`: "If
+  the ports section is missing, all ports forwarded into the VM"
+  (https://kubevirt.io/user-guide/network/interfaces_and_networks/, read 2026-12-20). The
+  driver's interface lists none, so the NetworkPolicy alone decides which ports virt-api reaches.
+- An outside check (D-168) uses the same tunnel to the check's port. The upgrade means the
+  machine accepted the connection. virt-api's 500 with "dialing VM" means it refused it
+  (`dialers.go`: `k8serrors.NewInternalError(fmt.Errorf("dialing VM: %w", err))`, made before the
+  upgrade). Other refusals are the check's error, and 404 means the machine is gone. virt-api's
+  `net.Dial` sets no timeout of its own, so a port behind a dropping firewall gives no answer at
+  all. The driver then opens port 22 the same way, and reads the port as closed only if SSH
+  answers.
 - The RBAC verb is `get`: the authorizer maps GET and HEAD on the subresource to `get`
   (`RAW/pkg/virt-api/rest/authorizer.go`), and the shipped admin and edit roles grant `get`
   (`RAW/pkg/virt-operator/resource/generate/rbac/cluster.go`). The user guide's custom-role example
@@ -418,6 +430,12 @@ Every check becomes commands through `EnvironmentDriver::exec_for_checker`
   `curl -sS -o - -w "\n%{http_code}" --max-time 5 -X <method> <url>`;
   `timeout 5 bash -c 'exec 3<>"/dev/tcp/$0/$1"' <host> <port>`; `timeout 6 getent ahosts <name>`;
   `stat -c "%a %U %G" <path>`; `head -c 1048576 <path>`; scripts as `ExecPrincipal::Sandbox`.
+- `linux`, `http` and `tcp` checks `from: outside` (D-168): no command. The driver opens a
+  connection to the machine's port from outside it (`EnvironmentDriver::connect_outside`, 5 s);
+  `tcp` asks only whether it opens, and `http` sends `METHOD <path> HTTP/1.1` with `Host:
+  machine:<port>`, `User-Agent: kubesec-lab-checker` and `Connection: close` (hyper's HTTP/1.1
+  client, 5 s) and reads up to 64 Ki characters of the body. The fake driver answers what
+  `FakeDriver::listen` scripts; unscripted ports are closed.
 - `k8s`, in the checker's pod with the virtual cluster's admin kubeconfig: `kubectl get
   <kind>[.<version>.<group>] [-n <ns> | -A] [<name>] [-l <selector>] -o json --ignore-not-found`;
   `kubectl create -f -` as `ExecPrincipal::Learner` (impersonated), then `kubectl delete -f -

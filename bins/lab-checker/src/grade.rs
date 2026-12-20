@@ -7,17 +7,25 @@
 //! `linux` runs `systemctl`, `curl`, `bash` (`/dev/tcp`), `getent`, `stat` and `head` as root on the
 //! machine; `k8s` runs `kubectl` in the checker's pod and `nc`, `nslookup`, `wget` (busybox) in
 //! probe pods.
+//!
+//! `http` and `tcp` checks `from: outside` (`linux`, D-168) run nothing in the machine: the driver
+//! opens a connection to the machine's port from outside it
+//! ([`EnvironmentDriver::connect_outside`]), and the checker speaks HTTP/1.1 over it itself, so
+//! the learner's root cannot change what it sees.
 
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
+use http_body_util::BodyExt as _;
+use hyper_util::rt::TokioIo;
 use labs::check::{
     AnswerMatch, CheckResult, CheckSpec, CheckStatus, Collect, DnsExpect, FieldExpect, FileExpect,
-    HttpExpect, ProbeAction, ProbeOutcome, ResourceExpect, ScriptCase, ScriptLimits, ServiceExpect,
+    HttpExpect, MACHINE, OUTSIDE, OutsideUrl, ProbeAction, ProbeOutcome, ResourceExpect,
+    ScriptCase, ScriptLimits, ServiceExpect,
 };
 use labs::driver::{
-    DriverError, EnvironmentDriver, EnvironmentHandle, ExecOutput, ExecPrincipal, ExecRequest,
-    ExecTarget,
+    Connection, DriverError, EnvironmentDriver, EnvironmentHandle, ExecOutput, ExecPrincipal,
+    ExecRequest, ExecTarget,
 };
 use labs::seed::{self, Builtins};
 use labs::template::{Check, EnvironmentKind};
@@ -38,8 +46,10 @@ const GUARD_SECONDS: u64 = PROBE_SECONDS + 1;
 /// was open (measured on the lab cluster, 2026-12-20; D-148). Probe pods are new for each command,
 /// so they wait first.
 pub const PROBE_WAIT: &str = r#"sleep 3; exec "$@""#;
-/// Body bytes an `http` check reads.
+/// Body characters an `http` check reads.
 const BODY_LIMIT: usize = 64 * 1024;
+/// The checker's `User-Agent` on outside `http` checks.
+const USER_AGENT: &str = "kubesec-lab-checker";
 
 /// What a check needs besides its spec.
 #[derive(Debug, Clone)]
@@ -396,10 +406,11 @@ impl Runner<'_> {
     ) -> Result<Verdict, Undecided> {
         let url = self.fill(url)?;
         let method = method.unwrap_or("GET").to_uppercase();
-        let target = self.vantage(from).await?;
         let seconds = PROBE_SECONDS.to_string();
         let (status, body) = match self.ctx.kind {
+            _ if from == Some(OUTSIDE) => self.fetch_outside(&url, &method).await?,
             EnvironmentKind::Linux => {
+                let target = self.vantage(from).await?;
                 let out = self
                     .exec(
                         target,
@@ -431,6 +442,7 @@ impl Runner<'_> {
                         "k8s http checks support GET only".to_owned(),
                     ));
                 }
+                let target = self.vantage(from).await?;
                 let out = self
                     .exec(
                         target,
@@ -475,8 +487,46 @@ impl Runner<'_> {
         Ok(Ok(()))
     }
 
-    /// Whether a TCP connection to `host:port` opens from the vantage point.
+    /// An outside `http` request ([`OUTSIDE`]): the status (`None` when the machine did not
+    /// answer, or not with HTTP, within [`PROBE_SECONDS`]) and the start of the body.
+    async fn fetch_outside(
+        &self,
+        url: &str,
+        method: &str,
+    ) -> Result<(Option<u16>, String), Undecided> {
+        let target = labs::check::outside_url(url)
+            .map_err(|error| Undecided::Broken(format!("outside url {url}: {error}")))?;
+        let seconds = Duration::from_secs(PROBE_SECONDS);
+        let Some(connection) = self
+            .driver
+            .connect_outside(self.ctx.env, target.port, seconds)
+            .await?
+        else {
+            return Ok((None, String::new()));
+        };
+        Ok(
+            match tokio::time::timeout(seconds, fetch(connection, &target, method)).await {
+                Ok(Ok((status, body))) => (Some(status), body),
+                Ok(Err(error)) => {
+                    tracing::debug!(%url, error = %format!("{error:#}"), "no HTTP answer");
+                    (None, String::new())
+                }
+                Err(_) => (None, String::new()),
+            },
+        )
+    }
+
+    /// Whether a TCP connection to `host:port` opens from the vantage point; [`OUTSIDE`]: whether
+    /// the machine's port accepts a connection from outside it.
     async fn connects(&self, host: &str, port: u16, from: Option<&str>) -> Result<bool, Undecided> {
+        if from == Some(OUTSIDE) {
+            let seconds = Duration::from_secs(PROBE_SECONDS);
+            return Ok(self
+                .driver
+                .connect_outside(self.ctx.env, port, seconds)
+                .await?
+                .is_some());
+        }
         let host = self.fill(host)?;
         let target = self.vantage(from).await?;
         let seconds = PROBE_SECONDS.to_string();
@@ -849,6 +899,54 @@ impl Runner<'_> {
             ))
         })
     }
+}
+
+/// One HTTP/1.1 request over `connection` to the machine (`Host: machine[:port]`, `Connection:
+/// close`): the status and the body's first [`BODY_LIMIT`] characters at most.
+async fn fetch(
+    connection: Box<dyn Connection>,
+    target: &OutsideUrl,
+    method: &str,
+) -> anyhow::Result<(u16, String)> {
+    let (mut sender, driving) =
+        hyper::client::conn::http1::handshake(TokioIo::new(connection)).await?;
+    let driving = tokio::spawn(driving);
+    let host = match target.port {
+        80 => MACHINE.to_owned(),
+        port => format!("{MACHINE}:{port}"),
+    };
+    let request = http::Request::builder()
+        .method(method)
+        .uri(target.target.as_str())
+        .header(http::header::HOST, host)
+        .header(http::header::USER_AGENT, USER_AGENT)
+        .header(http::header::CONNECTION, "close")
+        .body(http_body_util::Empty::<hyper::body::Bytes>::new())?;
+    let response = sender.send_request(request).await;
+    let response = match response {
+        Ok(response) => response,
+        Err(error) => {
+            driving.abort();
+            return Err(error.into());
+        }
+    };
+    let status = response.status().as_u16();
+    let mut body = response.into_body();
+    let mut bytes = Vec::new();
+    // UTF-8 takes at most 4 bytes a character.
+    while bytes.len() < 4 * BODY_LIMIT {
+        match body.frame().await {
+            Some(Ok(frame)) => {
+                if let Some(data) = frame.data_ref() {
+                    bytes.extend_from_slice(data);
+                }
+            }
+            // A body cut short still has its status and what came of it.
+            Some(Err(_)) | None => break,
+        }
+    }
+    driving.abort();
+    Ok((status, String::from_utf8_lossy(&bytes).into_owned()))
 }
 
 /// `kubectl get` resource argument: `kind` for the core group, else `kind.version.group`.

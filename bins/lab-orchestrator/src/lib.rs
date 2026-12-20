@@ -559,6 +559,7 @@ impl Orchestrator {
                     template_version: template.version,
                     resources: template.resources.clone(),
                     options: template.environment.clone(),
+                    outside_ports: template.outside_ports(),
                 };
                 let handle = driver
                     .provision(&request)
@@ -1009,6 +1010,7 @@ impl Orchestrator {
                         template_version: template.version,
                         resources: template.resources.clone(),
                         options: template.environment.clone(),
+                        outside_ports: template.outside_ports(),
                     })
                     .await?;
                 sqlx::query(

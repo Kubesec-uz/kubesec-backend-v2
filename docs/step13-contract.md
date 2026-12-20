@@ -77,6 +77,12 @@ After the JSON Schema, the validator (W2) checks, each error with its line and c
 - by kind: `k8s` only: `apply`, `wait`, `k8s_resource`, `policy`, `behaviour_probe` with
   `create`; `linux` only: `write_log`, `start_service`, `stop_service`, `enable_service`,
   `disable_service`, `service`;
+- `from`: `namespace/pod` in `k8s` labs; in `linux` labs absent or `outside`, on `http` and `tcp`
+  only. An outside URL is `http://machine[:port]/…` and an outside `tcp` host is `machine`, with a
+  literal port (D-168);
+- `linux`: the checks the learner's root cannot fake (`answer` on a seed drawn per session,
+  `http` and `tcp` `from: outside`) reach `pass_points`, and the checks that run in the machine
+  cannot make up for a missing one (D-168; how to write them: [lab-templates.md](lab-templates.md));
 - `resources`: quantities in Kubernetes notation, within the pool's limits (W1 gives the limits);
 - the `version` is the number the save gives it (D-120).
 
@@ -120,7 +126,9 @@ values, the driver's handle and the pool never reach a browser; administrators s
 ### Checks
 
 The checker never runs anything through the learner's shell and never reads files the learner
-could fake when a behaviour check can decide. Per run: the checks in template order, each with a
+could fake when a behaviour check can decide. In a `linux` lab the learner is root in the machine,
+so whatever the checker runs there can lie; the points that pass a lab come from checks that run
+nothing there (D-168, [lab-templates.md](lab-templates.md)). Per run: the checks in template order, each with a
 timeout (10 s unless the check says otherwise), `check_progress` after each, `check_done` at the
 end. A run that cannot reach the environment ends `error` and gives no points. Logged per run: the
 session, each check's status and duration; never answers or seeds.

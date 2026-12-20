@@ -7,12 +7,12 @@
 //!   (https://kubevirt.io/user-guide/architecture/general_technical_review/, read 2026-12-20), so a
 //!   learner never gets a privileged pod; the learner has no Kubernetes identity at all;
 //! - the RoleBindings of the checker, the gateway and the orchestrator itself, as for vcluster;
-//! - a default-deny NetworkPolicy and [`ssh_policy`]: only virt-api reaches the machine, and only
-//!   on port 22. The port-forward tunnel starts in the virt-api pod and dials the launcher pod's
-//!   IP (KubeVirt v1.10.0 `pkg/virt-api/rest/dialers.go`), and VMI labels are copied to that pod,
-//!   so a policy selects the machine by them
-//!   (https://kubevirt.io/user-guide/network/networkpolicy/). No egress: a lab machine reaches
-//!   nothing;
+//! - a default-deny NetworkPolicy and [`ingress_policy`]: only virt-api reaches the machine, and
+//!   only on port 22 and the ports the template's outside checks name (D-168). The port-forward
+//!   tunnel starts in the virt-api pod and dials the launcher pod's IP (KubeVirt v1.10.0
+//!   `pkg/virt-api/rest/dialers.go`), and VMI labels are copied to that pod, so a policy selects
+//!   the machine by them (https://kubevirt.io/user-guide/network/networkpolicy/). No egress: a lab
+//!   machine reaches nothing;
 //! - the Secret with the machine's cloud-init user data ([`user_data`]);
 //! - the VirtualMachineInstance [`VMI`] ([`machine`]).
 
@@ -33,7 +33,7 @@ pub use crate::apply::DRIVER_LABEL;
 pub const DRIVER: &str = "kubevirt";
 /// The machine's name in its namespace, and its hostname (the learner's prompt is `student@lab`).
 pub const VMI: &str = "lab";
-/// The label of the machine (and of its launcher pod) that [`ssh_policy`] selects.
+/// The label of the machine (and of its launcher pod) that [`ingress_policy`] selects.
 pub const MACHINE_LABEL: &str = "kubesec.dev/lab-machine";
 /// The Secret holding the user data.
 pub const CLOUD_INIT_SECRET: &str = "lab-cloud-init";
@@ -102,14 +102,23 @@ pub fn namespace(id: Uuid, template_id: &str, template_version: u32) -> Value {
     })
 }
 
-/// Lets virt-api, and nothing else, reach the machine's SSH port (the default-deny policy closes
-/// the rest). `kubevirt_namespace` is where KubeVirt runs (`kubevirt` by its manifests); its
+/// Lets virt-api, and nothing else, reach the machine's SSH port and the ports its template's
+/// outside checks connect to (`outside_ports`, D-168); the default-deny policy closes the rest.
+/// Only principals allowed `virtualmachineinstances/portforward` in the namespace (the platform's
+/// three services) can make virt-api connect. `kubevirt_namespace` is where KubeVirt runs (`kubevirt` by its manifests); its
 /// virt-api pods carry `kubevirt.io: virt-api` (KubeVirt v1.10.0 `deployments.go`).
-pub fn ssh_policy(namespace: &str, kubevirt_namespace: &str) -> Value {
+pub fn ingress_policy(namespace: &str, kubevirt_namespace: &str, outside_ports: &[u16]) -> Value {
+    let ports: std::collections::BTreeSet<u16> = std::iter::once(SSH_PORT)
+        .chain(outside_ports.iter().copied())
+        .collect();
+    let ports: Vec<Value> = ports
+        .into_iter()
+        .map(|port| json!({"protocol": "TCP", "port": port}))
+        .collect();
     json!({
         "apiVersion": "networking.k8s.io/v1",
         "kind": "NetworkPolicy",
-        "metadata": {"name": "kubesec-lab-ssh", "namespace": namespace},
+        "metadata": {"name": "kubesec-lab-ingress", "namespace": namespace},
         "spec": {
             "podSelector": {"matchLabels": {MACHINE_LABEL: VMI}},
             "policyTypes": ["Ingress"],
@@ -120,7 +129,7 @@ pub fn ssh_policy(namespace: &str, kubevirt_namespace: &str) -> Value {
                     },
                     "podSelector": {"matchLabels": {"kubevirt.io": "virt-api"}},
                 }],
-                "ports": [{"protocol": "TCP", "port": SSH_PORT}],
+                "ports": ports,
             }],
         },
     })
@@ -319,8 +328,8 @@ mod tests {
     }
 
     #[test]
-    fn only_virt_api_reaches_the_machine_and_only_on_ssh() {
-        let policy = ssh_policy("lab-x", "kubevirt");
+    fn only_virt_api_reaches_the_machine_and_only_on_its_ports() {
+        let policy = ingress_policy("lab-x", "kubevirt", &[]);
         let spec = &policy["spec"];
         assert_eq!(spec["podSelector"]["matchLabels"][MACHINE_LABEL], VMI);
         assert_eq!(spec["policyTypes"], json!(["Ingress"]));
@@ -337,6 +346,17 @@ mod tests {
             "virt-api"
         );
         assert_eq!(rules[0]["ports"], json!([{"protocol": "TCP", "port": 22}]));
+        // The outside checks' ports, sorted and once each, and SSH.
+        let policy = ingress_policy("lab-x", "kubevirt", &[8080, 22, 443, 8080]);
+        assert_eq!(
+            policy["spec"]["ingress"][0]["ports"],
+            json!([
+                {"protocol": "TCP", "port": 22},
+                {"protocol": "TCP", "port": 443},
+                {"protocol": "TCP", "port": 8080}
+            ])
+        );
+        assert_eq!(policy["spec"]["ingress"][0]["from"], rules[0]["from"]);
         // The machine carries the label the policy selects.
         let vmi = machine("lab-x", Uuid::nil(), "i", &resources("1", "1Gi")).unwrap();
         assert_eq!(vmi["metadata"]["labels"][MACHINE_LABEL], VMI);

@@ -13,7 +13,7 @@ use saphyr::{LoadableYamlNode as _, MarkedYaml, Scalar, YamlData};
 use serde_json::Value;
 
 use crate::app::{TemplateError, TemplateValidation};
-use crate::check::{AnswerMatch, CheckSpec, ProbeAction};
+use crate::check::{self, AnswerMatch, CheckSpec, MACHINE, OUTSIDE, ProbeAction};
 use crate::seed::{self, BUILTIN_NAMES, Builtins};
 use crate::template::{EnvironmentKind, LabTemplate, SetupStep};
 
@@ -314,6 +314,7 @@ fn rules(
     }
     regexes(template, positions, errors);
     kinds(template, positions, errors);
+    outside(template, positions, errors);
     resources(template, positions, errors);
     manifests(template, positions, errors)
 }
@@ -534,15 +535,120 @@ fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templat
             | CheckSpec::Dns { from, .. } => from.as_ref(),
             _ => None,
         };
-        if let Some(from) = from
-            && kind == EnvironmentKind::K8s
-            && from
-                .split_once('/')
-                .is_none_or(|(ns, pod)| ns.is_empty() || pod.is_empty() || pod.contains('/'))
-        {
-            errors.push(positions.error(&format!("/checks/{i}/from"), "`from` is `namespace/pod`"));
+        let Some(from) = from else { continue };
+        let at = format!("/checks/{i}/from");
+        match kind {
+            EnvironmentKind::K8s if from == OUTSIDE => errors.push(positions.error(
+                &at,
+                "`from: outside` is for `linux` labs; a `k8s` check starts in a probe pod \
+                 (`namespace/pod`)",
+            )),
+            EnvironmentKind::K8s
+                if from.split_once('/').is_none_or(|(ns, pod)| {
+                    ns.is_empty() || pod.is_empty() || pod.contains('/')
+                }) =>
+            {
+                errors.push(positions.error(&at, "`from` is `namespace/pod`"));
+            }
+            EnvironmentKind::Linux if from != OUTSIDE || !check.spec.is_outside() => {
+                errors.push(positions.error(
+                    &at,
+                    "in a `linux` lab, `from` is `outside`, on `http` and `tcp` checks only \
+                     (without it the check runs in the machine)",
+                ));
+            }
+            _ => {}
         }
     }
+}
+
+/// Outside checks name the machine, by a port written as a number (D-168).
+fn outside(template: &LabTemplate, positions: &Positions, errors: &mut Vec<TemplateError>) {
+    for (i, check) in template.checks.iter().enumerate() {
+        if !check.spec.is_outside() {
+            continue;
+        }
+        match &check.spec {
+            CheckSpec::Http { url, .. } => {
+                if let Err(message) = check::outside_url(url) {
+                    errors.push(positions.error(&format!("/checks/{i}/url"), message));
+                }
+            }
+            CheckSpec::Tcp { host, .. } if host != MACHINE => errors.push(positions.error(
+                &format!("/checks/{i}/host"),
+                format!("an outside check names the machine as `{MACHINE}`, not `{host}`"),
+            )),
+            _ => {}
+        }
+    }
+    linux_points(template, positions, errors);
+}
+
+/// A `linux` learner is root in their machine and can make every check that runs there pass
+/// (D-166). So a `linux` lab reaches `pass_points` with checks that hold against root
+/// ([`CheckSpec::holds_against_root`]), and the rest cannot make up for one of those that failed
+/// (D-168).
+fn linux_points(template: &LabTemplate, positions: &Positions, errors: &mut Vec<TemplateError>) {
+    let pass = template.pass_points;
+    if template.kind != EnvironmentKind::Linux || pass == 0 {
+        return;
+    }
+    let (sound, inside): (Vec<_>, Vec<_>) = template
+        .checks
+        .iter()
+        .partition(|check| check.spec.holds_against_root(&template.seed));
+    let sound_points: u32 = sound.iter().map(|check| check.points).sum();
+    if sound_points < pass {
+        errors.push(positions.error(
+            "/pass_points",
+            format!(
+                "a `linux` lab reaches pass_points ({pass}) with checks the learner's root cannot \
+                 fake, and these give {sound_points}: `answer` checks whose `expect` uses a seed \
+                 drawn per session, and `http` or `tcp` checks `from: outside`. Checks that run in \
+                 the machine (service, file, …) only support them"
+            ),
+        ));
+        return;
+    }
+    let inside_points: u32 = inside.iter().map(|check| check.points).sum();
+    // `pass` is at most `sound_points` here: at most 50 checks of 1 000 points (the schema).
+    let best = best_below(sound.iter().map(|check| check.points), pass);
+    if best.saturating_add(inside_points) >= pass {
+        errors.push(positions.error(
+            "/pass_points",
+            format!(
+                "checks that run in the machine give {inside_points} points, and the learner's \
+                 root can make them pass: with them, outside checks worth only {best} would reach \
+                 pass_points ({pass}). Keep the checks in the machine under {} points in all, or \
+                 raise pass_points",
+                pass - best
+            ),
+        ));
+    }
+}
+
+/// The largest sum of some of `points` that is below `limit` (0 when none is).
+fn best_below(points: impl Iterator<Item = u32>, limit: u32) -> u32 {
+    let limit = limit as usize;
+    let mut reachable = vec![false; limit];
+    if let Some(zero) = reachable.first_mut() {
+        *zero = true;
+    }
+    for value in points {
+        let value = value as usize;
+        if value == 0 || value >= limit {
+            continue;
+        }
+        for sum in (value..limit).rev() {
+            if reachable[sum - value] {
+                reachable[sum] = true;
+            }
+        }
+    }
+    reachable
+        .iter()
+        .rposition(|&yes| yes)
+        .map_or(0, |sum| u32::try_from(sum).unwrap_or(0))
 }
 
 /// CPU in millicores (`"500m"`, `"1"`, `"1.5"`).
@@ -737,12 +843,155 @@ mod tests {
         assert_eq!(memory_mib("1Gi"), Some(1024));
         assert_eq!(memory_mib("512Mi"), Some(512));
         let source = format!(
-            "{}tasks: [{{ id: t, text: x, checks: [a] }}]\nchecks: [{{ id: a, type: answer, prompt: P, expect: x, points: 1 }}]\npass_points: 1\n",
+            "{}seed: {{ x: \"{{rand:4}}\" }}\ntasks: [{{ id: t, text: x, checks: [a] }}]\nchecks: [{{ id: a, type: answer, prompt: P, expect: \"{{x}}\", points: 1 }}]\npass_points: 1\n",
             BASE.replace("cpu: \"1\"", "cpu: \"16\"")
                 .replace("1Gi", "64Gi")
         );
         let found = errors(&source);
         assert_eq!(found.len(), 2, "{found:#?}");
+    }
+
+    /// A `linux` template with `checks` (YAML flow lines) and `pass_points`, each check in a task.
+    fn linux(seed: &str, checks: &[&str], pass: u32) -> String {
+        let ids: Vec<String> = checks
+            .iter()
+            .map(|check| {
+                let id = check.split("id: ").nth(1).unwrap_or("");
+                id[..id.find(',').unwrap_or(id.len())].to_owned()
+            })
+            .collect();
+        format!(
+            "{BASE}seed: {{ {seed} }}\ntasks: [{{ id: t, text: x, checks: [{}] }}]\nchecks:\n{}\npass_points: {pass}\n",
+            ids.join(", "),
+            checks
+                .iter()
+                .map(|check| format!("  - {{ {check} }}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    }
+
+    const ANSWER: &str = "id: a, type: answer, prompt: P, expect: \"{code}\", points: 40";
+    const OUTSIDE_HTTP: &str = "id: h, type: http, from: outside, url: \"http://machine:8080/health\", \
+                                expect: { status: 200 }, points: 50";
+    const SERVICE: &str = "id: s, type: service, unit: u, expect: { active: true }, points: 10";
+
+    fn messages(source: &str) -> Vec<String> {
+        match validate(source) {
+            Ok(_) => Vec::new(),
+            Err(found) => found
+                .into_iter()
+                .map(|e| format!("{} {}", e.path.unwrap_or_default(), e.message))
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_linux_lab_passes_on_checks_root_cannot_fake() {
+        let seed = "code: \"{rand:5}\"";
+        assert_eq!(
+            messages(&linux(seed, &[ANSWER, OUTSIDE_HTTP, SERVICE], 90)),
+            Vec::<String>::new()
+        );
+        let valid = validate(&linux(seed, &[ANSWER, OUTSIDE_HTTP, SERVICE], 90)).unwrap();
+        assert_eq!(valid.template.outside_ports(), [8080]);
+
+        // The service check is needed to pass: root could fake it.
+        let found = messages(&linux(seed, &[ANSWER, OUTSIDE_HTTP, SERVICE], 100));
+        assert!(
+            found.len() == 1 && found[0].contains("these give 90"),
+            "{found:#?}"
+        );
+        // The same seed without a generator is shareable: the answer does not count.
+        let found = messages(&linux(
+            "code: \"ERR-1\"",
+            &[ANSWER, OUTSIDE_HTTP, SERVICE],
+            90,
+        ));
+        assert!(found[0].contains("these give 50"), "{found:#?}");
+        // At 70, the outside http check (50) and a faked service check (30) would pass without
+        // the answer.
+        let heavy = SERVICE.replace("points: 10", "points: 30");
+        let found = messages(&linux(seed, &[ANSWER, OUTSIDE_HTTP, &heavy], 70));
+        assert!(
+            found.len() == 1
+                && found[0].contains("give 30 points")
+                && found[0].contains("outside checks worth only 50")
+                && found[0].contains("under 20 points"),
+            "{found:#?}"
+        );
+        // A check of the machine from inside it counts as in the machine.
+        let inside = "id: h, type: http, url: \"http://localhost:8080/health\", \
+                      expect: { status: 200 }, points: 50";
+        let found = messages(&linux(seed, &[ANSWER, inside, SERVICE], 90));
+        assert!(found[0].contains("these give 40"), "{found:#?}");
+    }
+
+    #[test]
+    fn outside_checks_name_the_machine_by_a_literal_port() {
+        let seed = "code: \"{rand:5}\", port: \"{int:8000-8999}\"";
+        let has = |checks: &[&str], needle: &str| {
+            let found = messages(&linux(seed, checks, 40));
+            assert!(
+                found.iter().any(|m| m.contains(needle)),
+                "{needle} not in {found:#?}"
+            );
+        };
+        has(
+            &[
+                ANSWER,
+                &OUTSIDE_HTTP.replace("machine:8080", "localhost:8080"),
+            ],
+            "/checks/1/url an outside URL names the machine as `machine`, not `localhost:8080`",
+        );
+        has(
+            &[ANSWER, &OUTSIDE_HTTP.replace("8080", "{port}")],
+            "the port `{port}` is not a number",
+        );
+        has(
+            &[ANSWER, &OUTSIDE_HTTP.replace("http://", "https://")],
+            "plain HTTP",
+        );
+        has(
+            &[
+                ANSWER,
+                "id: t, type: tcp, from: outside, host: localhost, port: 22, expect: { open: true }, points: 1",
+            ],
+            "/checks/1/host an outside check names the machine",
+        );
+        // The schema allows `outside` on http and tcp only.
+        has(
+            &[
+                ANSWER,
+                "id: d, type: dns, from: outside, name: x, expect: { resolves: true }, points: 1",
+            ],
+            "/checks/1/from ",
+        );
+        has(
+            &[
+                ANSWER,
+                &OUTSIDE_HTTP.replace("from: outside", "from: team-a/test"),
+            ],
+            "`from` is `outside`",
+        );
+        let k8s = linux(seed, &[ANSWER, OUTSIDE_HTTP], 40).replace("kind: linux", "kind: k8s");
+        let found = messages(&k8s);
+        assert!(
+            found
+                .iter()
+                .any(|m| m.contains("`from: outside` is for `linux` labs")),
+            "{found:#?}"
+        );
+    }
+
+    #[test]
+    fn the_best_sum_below_a_limit() {
+        assert_eq!(best_below([40, 50].into_iter(), 90), 50);
+        assert_eq!(best_below([40, 50].into_iter(), 91), 90);
+        assert_eq!(best_below([25, 25, 25, 25].into_iter(), 75), 50);
+        assert_eq!(best_below([100].into_iter(), 90), 0);
+        assert_eq!(best_below([0, 3].into_iter(), 1), 0);
+        assert_eq!(best_below(std::iter::empty(), 0), 0);
     }
 
     #[test]

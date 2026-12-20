@@ -441,8 +441,8 @@
         },
         "from": {
           "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
-          "description": "k8s: namespace/pod of the probe's vantage point"
+          "pattern": "^(outside|[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?)$",
+          "description": "k8s: namespace/pod of the probe's vantage point; linux: outside, the checker connects to the machine from outside it (host machine)"
         },
         "method": {
           "enum": [
@@ -517,8 +517,8 @@
         },
         "from": {
           "type": "string",
-          "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?$",
-          "description": "k8s: namespace/pod of the probe's vantage point"
+          "pattern": "^(outside|[a-z0-9]([-a-z0-9]*[a-z0-9])?/[a-z0-9]([-.a-z0-9]*[a-z0-9])?)$",
+          "description": "k8s: namespace/pod of the probe's vantage point; linux: outside, the checker connects to the machine from outside it (host machine)"
         },
         "expect": {
           "type": "object",

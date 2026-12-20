@@ -1,0 +1,136 @@
+# Writing lab templates
+
+This guide is for people who write lab templates, in the admin editor or as `labs/*.yaml`. The
+format itself is `api/lab-template.schema.json`. The rules a schema cannot state are in
+[step13-contract.md](step13-contract.md), "Templates". The validator checks both whenever a template
+is validated or saved, and gives each error with its line and column.
+
+Most of this guide is about one thing: what a check can prove when the learner controls the machine
+it looks at.
+
+## The threat: the learner is root in a `linux` machine
+
+A `linux` lab gives each learner a virtual machine of their own (the KubeVirt driver, D-166). The
+learner has `sudo`, because the labs need it (`journalctl`, `systemctl`). So inside that machine
+the learner can change anything:
+
+- replace or wrap the programs the checker runs there: `systemctl`, `curl`, `stat`, `head`,
+  `getent`, `bash`. A two-line script named `systemctl` placed first on the `PATH` makes every
+  service look `active`;
+- edit any file the checker reads, and its mode and owner;
+- see the commands the checker runs (the checker logs in over SSH as the platform's user
+  `kubesec` and uses `sudo`), and answer them as they like.
+
+The learner cannot reach the checker's credentials: the SSH key stays with lab-checker, and the
+machine's host key is pinned per environment. But the output of any command that runs in the
+machine is the learner's to decide. A check that trusts that output can be passed without doing the
+task. `bins/lab-checker/tests/real_linux.rs` shows exactly that with a fake `systemctl`.
+
+`k8s` labs differ. The checker reads the virtual cluster's API server, and the learner cannot
+rewrite that. Behaviour probes there run in probe pods the platform starts. The rules below are for
+`linux` labs.
+
+## Checks the learner's root cannot fake
+
+| Check | Where it runs | Holds against root |
+|---|---|---|
+| `answer` whose `expect` uses a seed drawn per session (`"{error_id}"`, with `error_id: "ERR-{rand:5}"`) | nowhere: the value is compared on the platform | **yes**: the seed is drawn per session and kept outside the machine. The learner must find the value, and one learner's answer is wrong for everyone else |
+| `answer` with a fixed value, or a seed without a generator (`code: "ERR-1"`) | nowhere | no: the value is the same for everyone and can be shared |
+| `http` and `tcp` with `from: outside` | outside the machine: the checker connects to the machine's port over the network | **yes**: the machine must really answer. Nothing runs in it except its network stack and the program that answers |
+| `http`, `tcp`, `dns`, `behaviour_probe` without `from` | in the machine (`curl`, `bash`, `getent`) | no |
+| `service` | in the machine (`systemctl`) | no |
+| `file` | in the machine (`stat`, `head`) | no |
+| `script_test` | in the machine, as an unprivileged user | no: root controls the machine around the script |
+
+A third kind of check would also hold: state the platform reads from its own side, such as the
+machine's state as KubeVirt reports it. No check type reads such state yet. When one is added, it
+counts with the checks marked **yes**.
+
+## The rules the validator enforces (`linux`)
+
+1. **The pass comes from checks root cannot fake.** The points of the **yes** checks must reach
+   `pass_points`:
+
+   ```
+   a `linux` lab reaches pass_points (90) with checks the learner's root cannot fake, and these
+   give 40: …
+   ```
+
+2. **In-machine checks cannot stand in for a missing one.** Take any set of **yes** checks that
+   stays below `pass_points`. Adding every in-machine check's points to it must still stay below
+   `pass_points`. If it does not, a learner who fakes the in-machine checks passes without one of
+   the checks that matter:
+
+   ```
+   checks that run in the machine give 30 points, and the learner's root can make them pass:
+   with them, outside checks worth only 50 would reach pass_points (70). Keep the checks in the
+   machine under 20 points in all, or raise pass_points
+   ```
+
+3. **Outside checks name the machine.** In a `linux` lab, `from` is either absent (the check runs
+   in the machine) or `outside`, and `outside` is allowed only on `http` and `tcp`.
+   - An outside `http` URL is `http://machine[:port][/path][?query]`: plain HTTP, with the host
+     `machine`.
+   - An outside `tcp` check has `host: machine`.
+   - The port is a number, never a placeholder. The driver opens exactly these ports to the
+     checker when it creates the machine, before any seed is drawn.
+   - The path and the query may use placeholders.
+
+In-machine checks still have a place. They give precise feedback ("payment-api xizmati
+ishlamayapti."), and they lead the learner to the fix. Give them few points.
+
+## Writing an outside check
+
+```yaml
+- id: responds
+  type: http
+  from: outside
+  url: "http://machine:8080/health"
+  expect: { status: 200, body_matches: "^ok" }
+  points: 50
+```
+
+- **The service must listen on the network.** A service bound to `127.0.0.1` cannot be reached
+  from outside, and the check fails, just as it would for any client. Set up the lab's services
+  on `0.0.0.0`, or on the machine's own address. If the task is "make it reachable", the outside
+  check is the one that proves it.
+- **The request.** `METHOD <path> HTTP/1.1` with `Host: machine:<port>` (just `machine` on port
+  80), `User-Agent: kubesec-lab-checker` and `Connection: close`. The checker waits 5 s for the
+  connection and 5 s for the answer, and reads the first 64 Ki characters of the body. No answer,
+  or an answer that is not HTTP, fails with "… manzili javob bermadi."
+- **`tcp` with `open: false`** proves that a port is closed to the network: a firewall lab. A
+  port that refuses the connection is closed. A port that does not answer at all, because a
+  firewall drops the packets, is closed only if the machine's SSH port answers through the same
+  path. Otherwise the platform's path may be at fault, and the check ends in `error` with no
+  points.
+- **How it reaches the machine.** On KubeVirt, the connection goes through the VMI's
+  `portforward` subresource. virt-api connects from its pod to the launcher pod's address, and the
+  masquerade binding passes the connection to the machine. The machine sees it as a connection
+  from the network, so its own firewall applies. See D-168 and `docs/labs-notes.md`.
+
+## An example: `logs-find-crash`
+
+```yaml
+seed:
+  error_id: "ERR-{rand:5}"
+checks:
+  - { id: found-cause, type: answer, prompt: "Xato ID", expect: "{error_id}", points: 40 }
+  - { id: fixed, type: service, unit: payment-api, expect: { active: true }, points: 10 }
+  - { id: responds, type: http, from: outside, url: "http://machine:8080/health",
+      expect: { status: 200, body_matches: "^ok" }, points: 50 }
+pass_points: 90
+```
+
+- The **yes** checks give 40 + 50 = 90, which reaches `pass_points` (rule 1).
+- The largest set of **yes** checks below 90 is worth 50. Adding the in-machine 10 gives 60, still
+  below 90 (rule 2). A learner who fakes `systemctl` and types the right id gets 50 points, and
+  fails.
+- The service listens on `0.0.0.0:8080`, so the outside check reaches it.
+
+## Changing a template
+
+A saved version never changes. Saving makes the next version (D-120), and sessions keep the
+version they started on. A seed lab in `labs/` gets a new `version:` in its file whenever its
+content changes. core-api inserts that version as a draft at start (D-127). With
+`KUBESEC_DEV_AUTOPUBLISH_LABS=true`, it is published only when the template has no published
+version yet. In a database that already has one, publish the new version in the admin.

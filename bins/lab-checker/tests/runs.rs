@@ -120,7 +120,7 @@ impl World {
         &self.db.pool
     }
 
-    /// A `ready` lesson session of `template` on the fake, with its seeds.
+    /// A `ready` lesson session of `template`'s newest version on the fake, with its seeds.
     async fn session(&self, template: &str, kind: &str, seed: Value) -> Uuid {
         let id = Uuid::now_v7();
         let env = EnvironmentHandle {
@@ -133,7 +133,8 @@ impl World {
             "INSERT INTO labs.sessions (id, user_id, template_id, template_version, purpose,
                  lesson_id, course_id, kind, state, environment, pool, simulated, ready_at,
                  expires_at)
-             VALUES ($1, $2, $3, 1, 'lesson', $4, $5, $6, 'ready', $7, 'fake-pool', true, now(),
+             VALUES ($1, $2, $3, (SELECT max(version) FROM labs.templates WHERE id = $3),
+                     'lesson', $4, $5, $6, 'ready', $7, 'fake-pool', true, now(),
                      now() + interval '45 minutes')",
         )
         .bind(id)
@@ -448,14 +449,18 @@ async fn stale_and_broken_runs_end_once_and_free_the_session() {
 
 // --- logs-find-crash (linux) ----------------------------------------------------------------------
 
-/// The machine after the learner brought payment-api back.
+/// The machine after the learner brought payment-api back: systemd says so, and /health answers
+/// on port 8080 from outside the machine (as python3 -m http.server does).
 fn fixed_machine(driver: &FakeDriver, enabled: bool) {
     driver.answer(&["systemctl", "is-active", "payment-api"], ok("active\n"));
     driver.answer(
         &["systemctl", "is-enabled", "payment-api"],
         ok(if enabled { "enabled\n" } else { "disabled\n" }),
     );
-    driver.answer(&["curl"], ok("{\"status\":\"ok\"}\n200"));
+    driver.listen(
+        8080,
+        "HTTP/1.0 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Length: 3\r\n\r\nok\n",
+    );
 }
 
 #[tokio::test]
@@ -535,6 +540,40 @@ async fn logs_find_crash_fails_with_a_wrong_id_and_says_so() {
         "«Xato ID» uchun javob noto'g'ri. Qayta tekshirib ko'ring."
     );
     assert!(!said.contains("7Q2ZK"));
+    assert_eq!(w.state(session).await, "failed");
+    assert_eq!(w.verified().await, None);
+}
+
+#[tokio::test]
+async fn logs_find_crash_is_not_passed_by_a_machine_that_lies() {
+    let w = world().await;
+    let session = w
+        .session("logs-find-crash", "linux", json!({"error_id": "ERR-7Q2ZK"}))
+        .await;
+    // Root made everything the checker runs in the machine say "fixed" (a fake systemctl, a
+    // fake curl), but payment-api does not answer on the network.
+    w.linux
+        .answer(&["systemctl", "is-active", "payment-api"], ok("active\n"));
+    w.linux.answer(&["curl"], ok("ok\n200"));
+    let run = w.graded(session, json!({"found-cause": "ERR-7Q2ZK"})).await;
+    assert_eq!(run["points"], 50, "{run}");
+    assert_eq!(run["passed"], false);
+    assert_eq!(
+        statuses(&run),
+        [
+            ("found-cause".to_owned(), "passed".to_owned()),
+            ("fixed".to_owned(), "passed".to_owned()),
+            ("responds".to_owned(), "failed".to_owned())
+        ]
+    );
+    assert_eq!(
+        message(&run, "responds"),
+        "http://machine:8080/health manzili javob bermadi."
+    );
+    assert!(
+        w.linux.commands().iter().all(|c| c[0] != "curl"),
+        "the outside check runs nothing in the machine"
+    );
     assert_eq!(w.state(session).await, "failed");
     assert_eq!(w.verified().await, None);
 }

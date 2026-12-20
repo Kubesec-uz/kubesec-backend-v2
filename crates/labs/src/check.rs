@@ -2,10 +2,28 @@
 //! lab-checker returns ([`CheckResult`], [`CheckRun`]). Every check inspects state or behaviour from
 //! outside the learner's reach, with the checker's credentials (`driver::ExecPrincipal`); nothing
 //! the learner's shell reports is trusted, and typed commands are never graded.
+//!
+//! A `linux` learner is root in their machine (D-166), so whatever the checker runs there
+//! (`systemctl`, `curl`, `stat`) can be made to lie. Only some checks hold against that root
+//! ([`CheckSpec::holds_against_root`], D-168): a seeded `answer`, and `http` or `tcp` checks
+//! [`OUTSIDE`] the machine. A `linux` template reaches its `pass_points` with those
+//! (docs/lab-templates.md).
+
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
+
+use crate::seed;
+use crate::template::SeedSpec;
+
+/// `from: outside` (`linux`): the checker connects to the machine from outside it, as a client on
+/// the network would, through the driver ([`crate::driver::EnvironmentDriver::connect_outside`]).
+/// Nothing in the machine takes part but its network stack and the program that answers.
+pub const OUTSIDE: &str = "outside";
+/// The host an outside check names: the lab machine (`http://machine:8080/health`).
+pub const MACHINE: &str = "machine";
 
 /// A check's type and its own fields (`type:` in the YAML).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -34,7 +52,7 @@ pub enum CheckSpec {
         /// The action.
         action: ProbeAction,
         /// `k8s`: where it starts, `namespace/pod` of a probe pod the driver runs with the labels of
-        /// that pod (`team-a/test`); `linux`: unused.
+        /// that pod (`team-a/test`); `linux`: none (the probe runs in the machine).
         #[serde(default)]
         from: Option<String>,
         /// `create`: the object(s) to create, as the learner would (impersonated by the checker).
@@ -49,11 +67,13 @@ pub enum CheckSpec {
         #[serde(default)]
         message_matches: Option<String>,
     },
-    /// An HTTP request from inside the environment, by the checker.
+    /// An HTTP request by the checker: from inside the environment, or ([`OUTSIDE`]) from outside
+    /// a `linux` machine.
     Http {
-        /// URL.
+        /// URL. `from: outside`: `http://machine[:port]/path` ([`outside_url`]).
         url: String,
-        /// `k8s`: probe pod `namespace/pod`; default the checker's own pod.
+        /// `k8s`: probe pod `namespace/pod`, default the checker's own pod; `linux`: [`OUTSIDE`],
+        /// default the machine itself.
         #[serde(default)]
         from: Option<String>,
         /// Method, default `GET`.
@@ -62,9 +82,10 @@ pub enum CheckSpec {
         /// Expected answer.
         expect: HttpExpect,
     },
-    /// A TCP connection from inside the environment, by the checker.
+    /// A TCP connection by the checker: from inside the environment, or ([`OUTSIDE`]) from outside
+    /// a `linux` machine.
     Tcp {
-        /// Host.
+        /// Host; `from: outside`: [`MACHINE`].
         host: String,
         /// Port.
         port: u16,
@@ -78,7 +99,7 @@ pub enum CheckSpec {
     Dns {
         /// Name to resolve.
         name: String,
-        /// As for `http`.
+        /// `k8s`: as for `http`; `linux`: none (a lookup runs in the machine).
         #[serde(default)]
         from: Option<String>,
         /// Expected result.
@@ -125,6 +146,84 @@ pub enum CheckSpec {
         /// A Rego module in `package lab` defining the set `deny` (each entry a message).
         rego: String,
     },
+}
+
+impl CheckSpec {
+    /// Whether it starts outside a `linux` machine: `http` or `tcp` with `from: outside`.
+    pub fn is_outside(&self) -> bool {
+        match self {
+            Self::Http { from, .. } | Self::Tcp { from, .. } => from.as_deref() == Some(OUTSIDE),
+            _ => false,
+        }
+    }
+
+    /// The machine's port an outside check connects to (`None` for other checks, and for an
+    /// outside URL the validator refuses).
+    pub fn outside_port(&self) -> Option<u16> {
+        if !self.is_outside() {
+            return None;
+        }
+        match self {
+            Self::Http { url, .. } => outside_url(url).ok().map(|url| url.port),
+            Self::Tcp { port, .. } => Some(*port),
+            _ => None,
+        }
+    }
+
+    /// Whether a `linux` learner's root cannot make it pass without doing the task (D-168): an
+    /// `answer` whose expected value uses a seed drawn per session (the value is kept outside the
+    /// machine, and shared answers do not work), or an outside `http` or `tcp` check (the machine
+    /// must really answer on the network). Everything else runs in the machine, where root can
+    /// replace the programs the checker calls.
+    pub fn holds_against_root(&self, seeds: &BTreeMap<String, SeedSpec>) -> bool {
+        match self {
+            Self::Answer { expect, .. } => seed::placeholders(expect)
+                .into_iter()
+                .any(|name| seeds.get(name).is_some_and(|spec| seed::is_drawn(spec))),
+            other => other.is_outside(),
+        }
+    }
+}
+
+/// Where an outside `http` check goes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutsideUrl {
+    /// The machine's port (80 when the URL names none).
+    pub port: u16,
+    /// Path and query, as sent in the request line (`/` at least).
+    pub target: String,
+}
+
+/// Reads an outside `http` check's URL: `http://machine[:port][/path][?query]`. Plain HTTP only
+/// (the checker reads the status and the body; a TLS port is a `tcp` check), the host is
+/// [`MACHINE`] and the port a number, never a placeholder: the driver opens the port to the
+/// checker when it creates the machine, before seeds exist. A fragment is dropped, as clients do.
+pub fn outside_url(url: &str) -> Result<OutsideUrl, String> {
+    let rest = url
+        .strip_prefix("http://")
+        .ok_or_else(|| format!("an outside URL is plain HTTP: `http://{MACHINE}:port/path`"))?;
+    let rest = rest.split_once('#').map_or(rest, |(before, _)| before);
+    let end = rest.find(['/', '?']).unwrap_or(rest.len());
+    let (authority, target) = rest.split_at(end);
+    let port = match authority.split_once(':') {
+        None if authority == MACHINE => 80,
+        Some((MACHINE, port)) => port
+            .parse::<u16>()
+            .ok()
+            .filter(|port| *port != 0)
+            .ok_or_else(|| format!("the port `{port}` is not a number from 1 to 65535"))?,
+        _ => {
+            return Err(format!(
+                "an outside URL names the machine as `{MACHINE}`, not `{authority}`"
+            ));
+        }
+    };
+    let target = match target.chars().next() {
+        None => "/".to_owned(),
+        Some('?') => format!("/{target}"),
+        Some(_) => target.to_owned(),
+    };
+    Ok(OutsideUrl { port, target })
 }
 
 platform::string_enum! {
@@ -416,4 +515,85 @@ pub struct CheckRequest {
     /// fail with a message asking for the value.
     #[serde(default)]
     pub answers: std::collections::BTreeMap<String, String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn outside(url: &str) -> Result<(u16, String), String> {
+        outside_url(url).map(|url| (url.port, url.target))
+    }
+
+    #[test]
+    fn an_outside_url_names_the_machine_and_a_literal_port() {
+        assert_eq!(
+            outside("http://machine:8080/health"),
+            Ok((8080, "/health".into()))
+        );
+        assert_eq!(outside("http://machine"), Ok((80, "/".into())));
+        assert_eq!(outside("http://machine?a=1"), Ok((80, "/?a=1".into())));
+        assert_eq!(
+            outside("http://machine:81/p/{token}?q=1#frag"),
+            Ok((81, "/p/{token}?q=1".into()))
+        );
+        for bad in [
+            "https://machine/",
+            "http://localhost:8080/",
+            "http://user@machine/",
+            "http://machine:{port}/",
+            "http://machine:0/",
+            "http://machine:70000/",
+            "machine:8080",
+        ] {
+            assert!(outside(bad).is_err(), "{bad}");
+        }
+    }
+
+    fn spec(yaml: &str) -> CheckSpec {
+        serde_json::from_value(serde_json::from_str::<serde_json::Value>(yaml).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn only_seeded_answers_and_outside_probes_hold_against_root() {
+        let seeds = BTreeMap::from([
+            ("error_id".to_owned(), "ERR-{rand:5}".to_owned()),
+            ("fixed".to_owned(), "ERR-12345".to_owned()),
+        ]);
+        let holds = |json: &str| spec(json).holds_against_root(&seeds);
+        assert!(holds(
+            r#"{"type":"answer","prompt":"P","expect":"id {error_id}"}"#
+        ));
+        assert!(!holds(
+            r#"{"type":"answer","prompt":"P","expect":"{fixed}"}"#
+        ));
+        assert!(!holds(
+            r#"{"type":"answer","prompt":"P","expect":"{session}"}"#
+        ));
+        assert!(!holds(r#"{"type":"answer","prompt":"P","expect":"42"}"#));
+        assert!(holds(
+            r#"{"type":"http","from":"outside","url":"http://machine:8080/","expect":{"status":200}}"#
+        ));
+        assert!(!holds(
+            r#"{"type":"http","url":"http://localhost:8080/","expect":{"status":200}}"#
+        ));
+        assert!(holds(
+            r#"{"type":"tcp","from":"outside","host":"machine","port":22,"expect":{"open":true}}"#
+        ));
+        assert!(!holds(
+            r#"{"type":"service","unit":"payment-api","expect":{"active":true}}"#
+        ));
+        assert!(!holds(r#"{"type":"file","path":"/etc/x","expect":{}}"#));
+
+        let tcp = spec(
+            r#"{"type":"tcp","from":"outside","host":"machine","port":6379,"expect":{"open":false}}"#,
+        );
+        assert_eq!(tcp.outside_port(), Some(6379));
+        let http =
+            spec(r#"{"type":"http","from":"outside","url":"http://machine/health","expect":{}}"#);
+        assert_eq!(http.outside_port(), Some(80));
+        let inside =
+            spec(r#"{"type":"tcp","host":"localhost","port":5432,"expect":{"open":true}}"#);
+        assert_eq!(inside.outside_port(), None);
+    }
 }

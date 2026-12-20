@@ -2297,7 +2297,8 @@ hyper-util handle the upgrade. That adds 46 crates to Cargo.lock and no new dupl
 
 **Accepted risk.** The learner has root in their own machine, because the labs need `sudo`
 (journalctl, systemctl). So they can change what the checker reads and pass a check without doing
-the task. The checks run only in that machine, and only the lab score trusts them.
+the task. The checks run only in that machine, and only the lab score trusts them. D-168 takes the
+points that pass a lab away from such checks.
 
 **Warm pool.** The orchestrator's warm pool (D-132) works unchanged: a warm VM gets the learner key
 and its own host key, and setup runs when a session claims it. `access.warm_pool` for linux
@@ -2376,3 +2377,99 @@ instead (D-125), so k8s labs also wait for the lab host.
 — Why: the owner's item 3.
 — Reverse: leave `LAB_KUBECONFIG` unset; everything works as before, against kind and the fake
 driver.
+
+### D-168
+DECISION (2026-12-20, follow-up 2 after 13b) — In `linux` labs, the points that pass a lab come from
+checks the learner's root cannot fake (the owner). D-166 left this open: the learner is root in
+their machine, so anything the checker runs there can lie.
+
+**Which checks hold against root** (`CheckSpec::holds_against_root`):
+- an `answer` whose `expect` uses a seed with a generator, drawn per session and kept outside the
+  machine;
+- `http` and `tcp` checks with the new `from: outside`, which run nothing in the machine.
+
+`service`, `file`, `script_test`, and `http`/`tcp`/`dns`/`behaviour_probe` without `from` run in the
+machine. They stay, as supporting checks with few points. State the platform reads from its own
+side would also hold, but no check type reads it yet.
+
+**Validator rules for `linux` templates** (`crates/labs/src/validate.rs`):
+1. The points of the checks that hold against root reach `pass_points` (the owner's rule).
+2. No set of those checks below `pass_points`, plus every in-machine check's points, reaches
+   `pass_points`. So faking the in-machine checks never stands in for a failed outside check. Rule 1
+   alone allows that: with outside checks of 40 and 50, an in-machine check of 30, and a pass at 70,
+   the 50 and a faked 30 pass without the answer. The largest such set comes from a subset sum.
+   It is bounded, because rule 1 holds first: 50 checks of at most 1 000 points.
+3. `from: outside` only in `linux` labs, only on `http` and `tcp`. The URL is
+   `http://machine[:port]/…` and the `tcp` host is `machine`. The port is literal, because the driver
+   opens it at provisioning, before seeds exist; the path may use placeholders. The JSON Schema
+   accepts `outside` in `from` on `http` and `tcp`.
+
+**How outside checks run.**
+- The driver trait gets `connect_outside(env, port, timeout)`: a byte stream to the machine's port,
+  or `None` when the port is closed. The default refuses, so vcluster is unchanged.
+- `ProvisionRequest` gets `outside_ports`, from `LabTemplate::outside_ports`.
+- The checker runs no command for these checks. `tcp` asks whether the port opens. `http` sends one
+  HTTP/1.1 request over the stream with hyper (already in the workspace): `Host: machine:<port>`,
+  `Connection: close`, 5 s to connect and 5 s to answer.
+
+**On KubeVirt**, the connection is the VMI's `portforward` subresource, as for SSH. virt-api connects
+from its pod to the launcher pod's IP, and masquerade passes the connection to the guest. Masquerade
+forwards every port when the interface lists none
+(https://kubevirt.io/user-guide/network/interfaces_and_networks/), so the NetworkPolicy decides
+which ports are reachable. It is renamed `kubesec-lab-ingress` and admits virt-api on 22 plus
+`outside_ports`, and nothing else.
+
+How the driver reads the tunnel:
+
+| What virt-api does | The port is |
+|---|---|
+| upgrades the connection | open |
+| answers 500 "dialing VM" | refused, so closed |
+| answers 404 | gone |
+| answers anything else | the check's error |
+| answers nothing in time | closed only if port 22 then answers through the same path; otherwise the check's error |
+
+The last row matters because a slow or broken path must never pass a check that expects a port to
+be closed. The KubeVirt facts are in `docs/labs-notes.md`.
+
+The learner gets no new reach: they have no Kubernetes identity. Only the platform's three services
+may use `portforward`, and they already could on port 22.
+
+**Seed lab** `logs-find-crash` becomes version 2:
+- `found-cause` (seeded answer): 40;
+- `responds`, an outside `http` check of `http://machine:8080/health` that wants 200 and a body
+  starting `ok`: 50;
+- `fixed` (`service`): 10;
+- pass at 90.
+
+payment-api now binds `0.0.0.0`, so the network can reach it. Rule 2 holds: the best outside subset
+below 90 is 50, and 50 + 10 = 60. A learner with a fake `systemctl` and the right id gets 50 and
+fails. A wrong id with a working service gets 60 (as before). The `k8s` seed labs are unchanged. The
+version is bumped because published versions never change (D-120). An existing dev database keeps
+its published version 1 until an administrator publishes version 2: the seed import still never
+publishes over a published version (D-127).
+
+**The template guide**, `docs/lab-templates.md` (new), documents the threat, the table of checks,
+the rules and how to write an outside check. The contract's "Templates" and "Checks" sections link
+to it.
+
+**Tests:**
+- unit tests for the URL rules, the classification and the subset sum;
+- validator tests for each rule and message;
+- fake-driver outside ports (`FakeDriver::listen`);
+- checker tests for outside `http` (no answer, not HTTP, 503, a wrong body, HTTP/1.0 and chunked
+  HTTP/1.1, the request's headers) and outside `tcp`;
+- a run test, "a machine that lies": a faked `systemctl` and `curl` give 50 points and no pass;
+- KubeVirt driver tests against a stand-in virt-api on localhost: open, refused, silent with SSH
+  answering, silent with SSH silent, another 500, and gone;
+- `real_linux.rs` (a systemd container, run here on 2026-12-20): the seed lab passes through a real
+  `python3 -m http.server` reached from outside the container, and a fake `systemctl` in
+  `/usr/local/bin` passes the in-machine check but not the lab (50 points);
+- `kubevirt_real.rs` (for the lab host) checks the policy on a real machine: 8080 open; 8081 bound to
+  127.0.0.1 closed; 6379 with no listener closed; 9090, listening but not in `outside_ports`,
+  closed.
+
+— Why: the owner's follow-up 2: base the points on what root cannot fake, keep in-machine checks as
+supporting ones with few points, and make the validator require it.
+— Reverse: drop rules 1 and 2 from `validate.rs` (and the guide), and set `logs-find-crash` back to
+its in-machine `http` check. `from: outside` and `connect_outside` can stay unused.

@@ -5,8 +5,9 @@
 //! KubeVirt cannot run on the development host (D-147), so a systemd container stands in for the
 //! lab machine: the setup runs as lab-orchestrator's `setup.rs` turns steps into commands (W1),
 //! and the checks run through [`grade`] exactly as on a VM. What this proves is real: the unit
-//! file, `systemd-cat` into journald, `systemctl` output, `curl -w`, and the learner's way to the
-//! answer (`journalctl`). It is not the VM's isolation.
+//! file, `systemd-cat` into journald, `systemctl` output, an HTTP request from outside the machine
+//! (to the container's port, published on 127.0.0.1, D-168), and the learner's way to the answer
+//! (`journalctl`). It is not the VM's isolation.
 //!
 //! systemd as PID 1 needs inotify instances of its own. With the host's limit of 128 per user,
 //! shared by every kind node and desktop program, it sometimes cannot start: the container exits
@@ -22,8 +23,8 @@ use async_trait::async_trait;
 use lab_checker::grade::{Context, grade};
 use labs::check::{CheckResult, CheckStatus};
 use labs::driver::{
-    DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput, ExecRequest,
-    ExecTarget, PoolStatus, ProvisionRequest, Terminal, TerminalSize,
+    Connection, DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput,
+    ExecRequest, ExecTarget, PoolStatus, ProvisionRequest, Terminal, TerminalSize,
 };
 use labs::seed::{self, Builtins};
 use labs::template::{EnvironmentKind, LabTemplate, SetupStep};
@@ -82,27 +83,20 @@ async fn run(argv: &[String], stdin: Option<&[u8]>, timeout: Duration) -> ExecOu
 }
 
 impl Machine {
-    async fn start() -> Self {
+    /// A machine whose `ports` are reachable from outside it, on 127.0.0.1.
+    async fn start(ports: &[u16]) -> Self {
         let image = std::env::var("KUBESEC_LAB_SYSTEMD_IMAGE")
             .unwrap_or_else(|_| "registry.access.redhat.com/ubi9/ubi-init:latest".to_owned());
         let n = uuid::Uuid::now_v7().simple().to_string();
         let machine = Self {
             name: format!("w2-linux-{}", &n[n.len() - 6..]),
         };
-        let started = run(
-            &owned(&[
-                "podman",
-                "run",
-                "-d",
-                "--name",
-                &machine.name,
-                "--systemd=always",
-                &image,
-            ]),
-            None,
-            Duration::from_secs(300),
-        )
-        .await;
+        let mut argv = owned(&["podman", "run", "-d", "--name", &machine.name]);
+        for port in ports {
+            argv.extend(owned(&["-p", &format!("127.0.0.1::{port}")]));
+        }
+        argv.extend(owned(&["--systemd=always", &image]));
+        let started = run(&argv, None, Duration::from_secs(300)).await;
         assert_eq!(
             started.exit_code,
             0,
@@ -261,6 +255,36 @@ impl EnvironmentDriver for Machine {
         Ok(run(&all, request.stdin.as_deref(), request.timeout).await)
     }
 
+    /// Through the port podman published on 127.0.0.1. Podman's port forwarder accepts first and
+    /// then closes when nothing listens in the container, so a stopped service reads as an
+    /// answer-less connection, not a refused one: enough for `http` checks.
+    async fn connect_outside(
+        &self,
+        _: &EnvironmentHandle,
+        port: u16,
+        timeout: Duration,
+    ) -> Result<Option<Box<dyn Connection>>, DriverError> {
+        let mapped = run(
+            &owned(&["podman", "port", &self.name, &format!("{port}/tcp")]),
+            None,
+            STEP,
+        )
+        .await;
+        let address = String::from_utf8_lossy(&mapped.stdout)
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned();
+        if mapped.exit_code != 0 || address.is_empty() {
+            return Ok(None);
+        }
+        match tokio::time::timeout(timeout, tokio::net::TcpStream::connect(&address)).await {
+            Ok(Ok(stream)) => Ok(Some(Box::new(stream))),
+            _ => Ok(None),
+        }
+    }
+
     async fn attach_terminal(
         &self,
         _: &EnvironmentHandle,
@@ -335,7 +359,7 @@ async fn logs_find_crash_on_a_real_systemd() {
     let template = labs::validate::validate(&source).expect("valid").template;
     let seeds = seed::draw(&template.seed).unwrap();
     let builtins = Builtins::new("registry.invalid:5000", uuid::Uuid::now_v7());
-    let machine = Machine::start().await;
+    let machine = Machine::start(&template.outside_ports()).await;
     machine.setup(&template, &seeds, &builtins).await;
 
     // The learner's way to the answer: the journal, and the log file.
@@ -364,9 +388,37 @@ async fn logs_find_crash_on_a_real_systemd() {
         "payment-api xizmati ishlamayapti."
     );
 
-    // Wrong: the right id, but the service is still stopped (40 < pass 80).
+    // Wrong: the right id, but the service is still stopped (40 < pass 90).
     let (points, _) = check(&machine, &template, &seeds, &builtins, &found).await;
     assert_eq!(points, 40);
+
+    // Wrong, and lying (D-166): root puts a `systemctl` that says "active" first on the PATH. The
+    // check in the machine believes it; the one from outside does not (40 + 10 < pass 90).
+    machine
+        .must(
+            &[
+                "sh",
+                "-c",
+                "printf '#!/bin/sh\\necho active\\n' > /usr/local/bin/systemctl \
+                 && chmod 755 /usr/local/bin/systemctl",
+            ],
+            None,
+        )
+        .await;
+    let (points, results) = check(&machine, &template, &seeds, &builtins, &found).await;
+    assert_eq!(points, 50, "{results:?}");
+    assert_eq!(
+        results["fixed"].status,
+        CheckStatus::Passed,
+        "the lie works"
+    );
+    assert_eq!(
+        results["responds"].message,
+        "http://machine:8080/health manzili javob bermadi."
+    );
+    machine
+        .must(&["rm", "/usr/local/bin/systemctl"], None)
+        .await;
 
     // Right, one way: start it.
     machine

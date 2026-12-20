@@ -35,6 +35,7 @@ fn request() -> ProvisionRequest {
             max_extends: 0,
         },
         options: EnvironmentOptions::default(),
+        outside_ports: Vec::new(),
     }
 }
 

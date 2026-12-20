@@ -429,3 +429,262 @@ async fn the_terminal_is_a_pty_shell_that_follows_the_window() {
     assert_eq!(seen.pty, Some(("xterm-256color".to_owned(), 120, 40)));
     assert_eq!(seen.sizes, [(100, 30)]);
 }
+
+// --- connections from outside the machine (D-168) -------------------------------------------------
+
+/// What the stand-in virt-api does with a port-forward to a port.
+#[derive(Debug, Clone, Copy)]
+enum Port {
+    /// Upgrades; the machine then answers one HTTP request.
+    Serves,
+    /// virt-api's 500: it could not connect (KubeVirt v1.10.0 `dialers.go`).
+    Refuses,
+    /// Another 500.
+    Fails,
+    /// Never answers.
+    Hangs,
+}
+
+/// A stand-in API server with virt-api behind it, on 127.0.0.1: port-forwards to the machine of
+/// `namespace` do what `port` says; any other path is 404, as for a machine that is gone.
+async fn virt_api(namespace: String, port: fn(u16) -> Port) -> kube::Client {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        while let Ok((stream, _)) = listener.accept().await {
+            let namespace = namespace.clone();
+            tokio::spawn(async move { answer(stream, &namespace, port).await });
+        }
+    });
+    // As `crate::client`: with the whole workspace built, rustls has two providers to choose from.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+    let config = kube::Config::new(format!("http://{address}").parse().unwrap());
+    kube::Client::try_from(config).unwrap()
+}
+
+async fn answer(mut stream: tokio::net::TcpStream, namespace: &str, port: fn(u16) -> Port) {
+    use futures::{SinkExt as _, StreamExt as _};
+    use tokio_tungstenite::tungstenite::Message;
+    use tokio_tungstenite::tungstenite::handshake::derive_accept_key;
+    use tokio_tungstenite::tungstenite::protocol::Role as WsRole;
+
+    let mut head = Vec::new();
+    let mut buf = [0u8; 1024];
+    while !head.windows(4).any(|w| w == b"\r\n\r\n") {
+        match stream.read(&mut buf).await {
+            Ok(0) | Err(_) => return,
+            Ok(n) => head.extend_from_slice(&buf[..n]),
+        }
+    }
+    let head = String::from_utf8_lossy(&head).into_owned();
+    let path = head
+        .split_whitespace()
+        .nth(1)
+        .unwrap_or_default()
+        .to_owned();
+    let key = head
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("sec-websocket-key")
+                .then(|| value.trim().to_owned())
+        })
+        .unwrap_or_default();
+    let prefix = format!(
+        "/apis/subresources.kubevirt.io/v1/namespaces/{namespace}/virtualmachineinstances/{VMI}/portforward/"
+    );
+    let asked = path
+        .strip_prefix(&prefix)
+        .and_then(|rest| rest.strip_suffix("/tcp"))
+        .and_then(|number| number.parse::<u16>().ok());
+    let Some(asked) = asked else {
+        return refuse(
+            stream,
+            404,
+            "virtualmachineinstances.kubevirt.io \"lab\" not found",
+        )
+        .await;
+    };
+    match port(asked) {
+        Port::Serves => {
+            let upgrade = format!(
+                "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\
+                 Sec-WebSocket-Accept: {}\r\nSec-WebSocket-Protocol: {}\r\n\r\n",
+                derive_accept_key(key.as_bytes()),
+                tunnel::PROTOCOL
+            );
+            if stream.write_all(upgrade.as_bytes()).await.is_err() {
+                return;
+            }
+            let mut ws =
+                tokio_tungstenite::WebSocketStream::from_raw_socket(stream, WsRole::Server, None)
+                    .await;
+            let mut request = Vec::new();
+            while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match ws.next().await {
+                    Some(Ok(Message::Binary(bytes))) => request.extend_from_slice(&bytes),
+                    Some(Ok(_)) => {}
+                    _ => return,
+                }
+            }
+            let reply = format!(
+                "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nok {}\n",
+                String::from_utf8_lossy(&request)
+                    .lines()
+                    .next()
+                    .unwrap_or_default()
+            );
+            let _ = ws.send(Message::binary(reply.into_bytes())).await;
+            let _ = ws.close(None).await;
+        }
+        Port::Refuses => {
+            let message = format!(
+                "Internal error occurred: dialing VM: dial tcp 10.244.0.9:{asked}: connect: \
+                 connection refused"
+            );
+            refuse(stream, 500, &message).await;
+        }
+        Port::Fails => refuse(stream, 500, "Internal error occurred: no launcher pod").await,
+        Port::Hangs => tokio::time::sleep(Duration::from_secs(30)).await,
+    }
+}
+
+/// A Kubernetes `Status` refusal, and the connection closed.
+async fn refuse(mut stream: tokio::net::TcpStream, code: u16, message: &str) {
+    let body = serde_json::json!({
+        "kind": "Status", "apiVersion": "v1", "metadata": {}, "status": "Failure",
+        "message": message, "code": code,
+    })
+    .to_string();
+    let reason = if code == 404 {
+        "Not Found"
+    } else {
+        "Internal Server Error"
+    };
+    let reply = format!(
+        "HTTP/1.1 {code} {reason}\r\nContent-Type: application/json\r\nContent-Length: {}\r\n\
+         Connection: close\r\n\r\n{body}",
+        body.len()
+    );
+    let _ = stream.write_all(reply.as_bytes()).await;
+    let _ = stream.shutdown().await;
+}
+
+/// The checker's driver with a machine whose ports do what `port` says.
+async fn outside(port: fn(u16) -> Port) -> (KubevirtDriver, EnvironmentHandle) {
+    let config = KubevirtConfig::from_lookup(
+        Role::Checker,
+        &lookup(&[
+            ("KUBESEC_LAB_CHECKER_KUBECONFIG", "/unused"),
+            (CHECKER_KEY, "/unused"),
+        ]),
+    )
+    .unwrap();
+    let id = Uuid::now_v7();
+    let client = virt_api(namespace_name(id), port).await;
+    let driver = KubevirtDriver::with_client(config, Keys::default(), client);
+    let env = driver.handle(id, None);
+    (driver, env)
+}
+
+const WAIT: Duration = Duration::from_millis(500);
+
+#[tokio::test]
+async fn an_open_port_is_a_stream_to_the_machine() {
+    let (driver, env) = outside(|_| Port::Serves).await;
+    let mut stream = driver
+        .connect_outside(&env, 8080, WAIT)
+        .await
+        .unwrap()
+        .expect("open");
+    stream
+        .write_all(b"GET /health HTTP/1.1\r\nHost: machine:8080\r\n\r\n")
+        .await
+        .unwrap();
+    let mut reply = String::new();
+    stream.read_to_string(&mut reply).await.unwrap();
+    assert_eq!(
+        reply,
+        "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n\r\nok GET /health HTTP/1.1\n"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_or_silent_port_is_closed() {
+    let (driver, env) = outside(|port| match port {
+        8080 => Port::Refuses,
+        _ => Port::Serves,
+    })
+    .await;
+    assert!(
+        driver
+            .connect_outside(&env, 8080, WAIT)
+            .await
+            .unwrap()
+            .is_none()
+    );
+
+    // Silent, while SSH answers through the same path: the machine drops the packets.
+    let (driver, env) = outside(|port| match port {
+        SSH_PORT => Port::Serves,
+        _ => Port::Hangs,
+    })
+    .await;
+    assert!(
+        driver
+            .connect_outside(&env, 6379, WAIT)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[tokio::test]
+async fn a_path_that_does_not_work_is_never_read_as_a_closed_port() {
+    // Nothing answers, SSH neither: the check cannot decide.
+    let (driver, env) = outside(|_| Port::Hangs).await;
+    let error = driver
+        .connect_outside(&env, 6379, WAIT)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&error, DriverError::Failed { code: LabErrorCode::LabExec, message }
+            if message.contains("nor did SSH")),
+        "{error}"
+    );
+    // Another failure of virt-api.
+    let (driver, env) = outside(|_| Port::Fails).await;
+    let error = driver
+        .connect_outside(&env, 8080, WAIT)
+        .await
+        .err()
+        .unwrap();
+    assert!(
+        matches!(&error, DriverError::Failed { code: LabErrorCode::LabExec, message }
+            if message.contains("no launcher pod")),
+        "{error}"
+    );
+    // The machine is gone.
+    let (driver, _) = outside(|_| Port::Serves).await;
+    let other = driver.handle(Uuid::now_v7(), None);
+    assert!(matches!(
+        driver.connect_outside(&other, 8080, WAIT).await,
+        Err(DriverError::Gone)
+    ));
+}
+
+#[test]
+fn only_virt_apis_dial_failure_means_a_refused_port() {
+    let refused =
+        "Internal error occurred: dialing VM: dial tcp 10.244.0.9:22: connect: connection refused";
+    assert!(port_refused(
+        http::StatusCode::INTERNAL_SERVER_ERROR,
+        refused
+    ));
+    assert!(!port_refused(http::StatusCode::BAD_GATEWAY, refused));
+    assert!(!port_refused(
+        http::StatusCode::INTERNAL_SERVER_ERROR,
+        "Internal error occurred: something else"
+    ));
+}

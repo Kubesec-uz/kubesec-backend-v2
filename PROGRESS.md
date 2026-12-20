@@ -33,6 +33,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 12. Classrooms and Live | **done**, merged into `main` (fast-forward) on 2026-12-19 | backend `9875b95`…`31e12db`, (this file); frontend `2dca44b`…`e26273a`; deploy `1270cf4` |
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
+| 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | in progress on `wip/step-13c` | see below |
 
 ## Step 10 (done)
 
@@ -502,6 +503,37 @@ make lab-cluster-verify LAB_KUBECONFIG=../.work/lab-host/admin.conf
 ```
 
 The last command prints the VM boot time, which sizes the warm pool.
+
+## Follow-ups after 13b (13c)
+
+Brief: (1) `docs/lab-host.md` must not turn the host firewall off: the rules Calico, Kubernetes and
+KubeVirt need, from their docs, a version that keeps the host firewall on, and the host on its own
+network segment; (2) the D-166 mitigation: in every linux seed lab the points rest on checks the
+learner's root cannot fake, with a validator rule and the threat in the template guide; (3) a
+documented way to renew the lab services' 7-day tokens: a make target in a systemd user timer on
+the laptop, and a note on how the services get credentials on the lab host. Branch `wip/step-13c`
+in the repos it touches.
+
+| Item | Status | Commits |
+| --- | --- | --- |
+| 1. A firewall that stays on | to do | |
+| 2. Linux points root cannot fake (D-168) | done | backend (this commit) |
+| 3. Token renewal | to do | |
+
+2. **Points root cannot fake.**
+   - `http` and `tcp` checks take `from: outside`. The checker then reaches the machine's port
+     from outside it, through the driver's new `connect_outside`; on KubeVirt that is the VMI's
+     port-forward, the same path SSH takes. It runs nothing in the machine.
+   - The validator wants the checks that hold against root (seeded `answer`, outside `http` and
+     `tcp`) to reach `pass_points`. It also wants the in-machine checks unable to make up for a
+     missing one.
+   - `logs-find-crash` is version 2: answer 40, outside `/health` 50, `service` 10, pass 90.
+     payment-api binds `0.0.0.0`.
+   - The guide is the new `docs/lab-templates.md`.
+   - Measured: a systemd container with a fake `systemctl` passes the in-machine check and gets 50
+     points, no pass. With the real service, 100.
+   - An existing dev database keeps its published version 1 of the lab until an administrator
+     publishes version 2.
 
 ## Step 11 in parts (motion)
 

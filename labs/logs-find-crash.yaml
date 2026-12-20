@@ -2,8 +2,13 @@
 # about: the learner finds the error id in the journal or the log file (any method works, the id
 # is seeded per session, so answers cannot be shared) and brings the service back. Tested end to
 # end in bins/lab-checker/tests/runs.rs (two solutions and a wrong one).
+#
+# Version 2 (D-168): the learner is root in the machine and could make anything the checker runs
+# there lie, so the points rest on what root cannot fake: the seeded answer (40) and /health
+# answering on the network, checked from outside the machine (50). The unit's state, read in the
+# machine, only supports them (10): faked, it cannot make up for either.
 id: logs-find-crash
-version: 1
+version: 2
 title: "Xizmat nega qulagan?"
 description: "payment-api xizmati to'xtab qolgan. Sababini toping va xizmatni qayta ishga tushiring."
 kind: linux
@@ -12,7 +17,8 @@ resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_e
 seed:
   error_id: "ERR-{rand:5}"
 setup:
-  # payment-api: a small HTTP service on port 8080 whose /health answers 200 while it runs.
+  # payment-api: a small HTTP service on port 8080 whose /health answers 200 while it runs. It
+  # listens on every address, as a service does, so the checker reaches it from outside.
   - write_file:
       path: /opt/payment-api/health
       content: "ok\n"
@@ -23,7 +29,7 @@ setup:
         Description=payment-api (KubeSec lab)
 
         [Service]
-        ExecStart=/usr/bin/python3 -m http.server 8080 --bind 127.0.0.1 --directory /opt/payment-api
+        ExecStart=/usr/bin/python3 -m http.server 8080 --bind 0.0.0.0 --directory /opt/payment-api
         User=nobody
 
         [Install]
@@ -41,8 +47,9 @@ tasks:
     checks: [fixed, responds]
 checks:
   - { id: found-cause, type: answer, prompt: "Xato ID", expect: "{error_id}", points: 40 }
-  - { id: fixed, type: service, unit: payment-api, expect: { active: true }, points: 40 }
-  - { id: responds, type: http, url: "http://localhost:8080/health", expect: { status: 200 }, points: 20 }
+  - { id: fixed, type: service, unit: payment-api, expect: { active: true }, points: 10 }
+  - { id: responds, type: http, from: outside, url: "http://machine:8080/health",
+      expect: { status: 200, body_matches: "^ok" }, points: 50 }
 hints:
   - "journalctl yoki /var/log ichiga qarang"
-pass_points: 80
+pass_points: 90

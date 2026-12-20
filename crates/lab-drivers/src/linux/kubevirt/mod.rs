@@ -32,8 +32,8 @@ use tokio::sync::OnceCell;
 use uuid::Uuid;
 
 use labs::driver::{
-    DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput, ExecRequest,
-    LabErrorCode, PoolStatus, ProvisionRequest, Terminal, TerminalSize,
+    Connection, DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput,
+    ExecRequest, LabErrorCode, PoolStatus, ProvisionRequest, Terminal, TerminalSize,
 };
 use labs::template::EnvironmentKind;
 
@@ -55,6 +55,25 @@ const CONNECT_TIMEOUT: Duration = Duration::from_secs(20);
 const CONNECT_ATTEMPTS: u32 = 3;
 /// The KubeVirt custom resource, as KubeVirt's `kubevirt-cr.yaml` names it.
 const KUBEVIRT_CR: &str = "kubevirt";
+/// What virt-api's refusal says when it could not connect to the machine's port: KubeVirt v1.10.0
+/// `pkg/virt-api/rest/dialers.go`, `k8serrors.NewInternalError(fmt.Errorf("dialing VM: %w", err))`,
+/// an HTTP 500 before the upgrade.
+const DIAL_FAILED: &str = "dialing VM";
+
+/// What became of a connection to a port of the machine, from outside it.
+enum Reached {
+    /// It opened.
+    Open(Box<dyn Connection>),
+    /// The machine refused it (virt-api could not connect).
+    Refused,
+    /// Nothing answered in time.
+    Silent,
+}
+
+/// Whether a refusal of the tunnel means the machine's port refused the connection.
+fn port_refused(status: http::StatusCode, message: &str) -> bool {
+    status == http::StatusCode::INTERNAL_SERVER_ERROR && message.contains(DIAL_FAILED)
+}
 
 /// Configuration, from the environment ([`KubevirtConfig::from_env`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -264,6 +283,17 @@ impl KubevirtDriver {
         }
     }
 
+    /// A driver that uses `client` (tests: a stand-in API server).
+    #[cfg(test)]
+    fn with_client(config: KubevirtConfig, keys: Keys, client: kube::Client) -> Self {
+        Self {
+            config,
+            keys,
+            client: OnceCell::new_with(Some(client)),
+            username: OnceCell::new(),
+        }
+    }
+
     async fn client(&self) -> Result<kube::Client, DriverError> {
         self.client
             .get_or_try_init(|| crate::client(&self.config.kubeconfig))
@@ -344,6 +374,32 @@ impl KubevirtDriver {
         )
         .await?;
         Ok(public)
+    }
+
+    /// A connection to `port` of the machine from outside it: virt-api connects from its pod to
+    /// the launcher pod's address, and the masquerade binding passes it to the machine (D-168).
+    async fn reach(
+        &self,
+        client: &kube::Client,
+        namespace: &str,
+        port: u16,
+        timeout: Duration,
+    ) -> Result<Reached, DriverError> {
+        let open = tunnel::portforward(client, namespace, VMI, port);
+        match tokio::time::timeout(timeout, open).await {
+            Err(_) => Ok(Reached::Silent),
+            Ok(Ok(stream)) => Ok(Reached::Open(Box::new(stream))),
+            Ok(Err(TunnelError::Refused { status, .. })) if status.as_u16() == 404 => {
+                Err(DriverError::Gone)
+            }
+            Ok(Err(TunnelError::Refused { status, message })) if port_refused(status, &message) => {
+                Ok(Reached::Refused)
+            }
+            Ok(Err(e)) => Err(failed(
+                LabErrorCode::LabExec,
+                format!("port {port} from outside the machine: {e}"),
+            )),
+        }
     }
 
     /// An SSH session on the machine as `user`, through the port-forward tunnel.
@@ -443,7 +499,11 @@ impl EnvironmentDriver for KubevirtDriver {
         apply(&client, &self_binding(&name, &self.username().await?)).await?;
         for object in service_bindings(&name).into_iter().chain([
             default_deny(&name),
-            objects::ssh_policy(&name, &self.config.kubevirt_namespace),
+            objects::ingress_policy(
+                &name,
+                &self.config.kubevirt_namespace,
+                &request.outside_ports,
+            ),
         ]) {
             apply(&client, &object).await?;
         }
@@ -486,6 +546,30 @@ impl EnvironmentDriver for KubevirtDriver {
         let output = ssh::exec(&session, request).await;
         session.close().await;
         output
+    }
+
+    /// Through the port-forward subresource, which the checker may use and the learner cannot. A
+    /// port that does not answer in time reads as closed only when SSH answers through the same
+    /// path: otherwise a slow or broken path would pass a check that expects the port closed.
+    async fn connect_outside(
+        &self,
+        env: &EnvironmentHandle,
+        port: u16,
+        timeout: Duration,
+    ) -> Result<Option<Box<dyn Connection>>, DriverError> {
+        let client = self.client().await?;
+        let namespace = namespace_name(env.environment_id);
+        match self.reach(&client, &namespace, port, timeout).await? {
+            Reached::Open(stream) => Ok(Some(stream)),
+            Reached::Refused => Ok(None),
+            Reached::Silent => match self.reach(&client, &namespace, SSH_PORT, timeout).await? {
+                Reached::Open(_) => Ok(None),
+                Reached::Refused | Reached::Silent => Err(failed(
+                    LabErrorCode::LabExec,
+                    format!("port {port} did not answer from outside the machine, nor did SSH"),
+                )),
+            },
+        }
     }
 
     async fn attach_terminal(

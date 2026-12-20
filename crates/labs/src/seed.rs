@@ -178,6 +178,13 @@ fn walk(spec: &str, mut each: impl FnMut(Generator, &mut String)) -> Result<Stri
     Ok(out)
 }
 
+/// Whether a seed is drawn per session: it has at least one generator. A seed without one is the
+/// same text in every session, so an answer built on it can be shared.
+pub fn is_drawn(spec: &str) -> bool {
+    let mut drawn = false;
+    walk(spec, |_, _| drawn = true).is_ok() && drawn
+}
+
 /// Checks every seed spec of a template (for the validator).
 pub fn check(specs: &BTreeMap<String, SeedSpec>) -> Result<(), (String, SeedError)> {
     for (name, spec) in specs {
@@ -273,5 +280,14 @@ mod tests {
             );
             assert!(draw(&specs).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn a_seed_without_a_generator_is_not_drawn() {
+        assert!(is_drawn("ERR-{rand:5}"));
+        assert!(is_drawn("{int:1-9}"));
+        assert!(!is_drawn("ERR-12345"), "the same in every session");
+        assert!(!is_drawn("{ x }"), "braces as text");
+        assert!(!is_drawn("{rand:0}"), "not a generator");
     }
 }

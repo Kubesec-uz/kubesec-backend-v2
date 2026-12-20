@@ -1,20 +1,21 @@
 //! A driver without any cluster (step 13 contract, D-125): for tests, CI and frontend development,
 //! and for `linux` labs on a machine without `/dev/kvm` (the session then says so; isolation is
 //! never weakened instead). Environments are ready at once; the checker's commands get the answers
-//! a test scripts with [`FakeDriver::answer`] (unscripted ones succeed with no output); the terminal
-//! echoes input after a prompt. Each process has its own fake: one that did not make an environment
+//! a test scripts with [`FakeDriver::answer`] (unscripted ones succeed with no output); a port
+//! reached from outside answers what [`FakeDriver::listen`] scripts (unscripted ones are closed);
+//! the terminal echoes input after a prompt. Each process has its own fake: one that did not make an environment
 //! still accepts its handle (read from `labs.sessions`) until it destroys it itself.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use async_trait::async_trait;
-use tokio::io::{AsyncWriteExt, duplex};
+use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 use tokio::sync::mpsc;
 
 use crate::driver::{
-    DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput, ExecRequest,
-    PoolStatus, ProvisionRequest, Terminal, TerminalSize,
+    Connection, DriverError, EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecOutput,
+    ExecRequest, PoolStatus, ProvisionRequest, Terminal, TerminalSize,
 };
 use crate::template::EnvironmentKind;
 
@@ -39,6 +40,12 @@ struct World {
     answers: Vec<(Vec<String>, ExecOutput)>,
     /// Every command run, in order (for assertions).
     log: Vec<Vec<String>>,
+    /// Ports that accept connections from outside, with what they answer.
+    listening: BTreeMap<u16, Vec<u8>>,
+    /// Every port reached from outside, in order (for assertions).
+    outside: Vec<u16>,
+    /// What each answered connection from outside sent, up to its blank line.
+    requests: Vec<String>,
 }
 
 /// The fake driver. Clones share one world.
@@ -70,6 +77,29 @@ impl FakeDriver {
     /// Every command the checker or the setup ran, in order.
     pub fn commands(&self) -> Vec<Vec<String>> {
         self.world().log.clone()
+    }
+
+    /// From now on, `port` accepts connections from outside the machine: each reads the request
+    /// up to its blank line (or the end), gets `response` as written, and is closed.
+    pub fn listen(&self, port: u16, response: &str) {
+        self.world()
+            .listening
+            .insert(port, response.as_bytes().to_vec());
+    }
+
+    /// From now on, `port` refuses connections from outside (as every port does at first).
+    pub fn close_port(&self, port: u16) {
+        self.world().listening.remove(&port);
+    }
+
+    /// Every port the checker reached from outside, in order.
+    pub fn outside_connections(&self) -> Vec<u16> {
+        self.world().outside.clone()
+    }
+
+    /// What each connection to a listening port sent before its answer, in order.
+    pub fn outside_requests(&self) -> Vec<String> {
+        self.world().requests.clone()
     }
 
     /// Ids of the live environments.
@@ -170,6 +200,45 @@ impl EnvironmentDriver for FakeDriver {
         Ok(answer.unwrap_or_else(|| ok("")))
     }
 
+    async fn connect_outside(
+        &self,
+        env: &EnvironmentHandle,
+        port: u16,
+        _timeout: std::time::Duration,
+    ) -> Result<Option<Box<dyn Connection>>, DriverError> {
+        let response = {
+            let mut world = self.world();
+            if !world.is_live(env) {
+                return Err(DriverError::Gone);
+            }
+            world.outside.push(port);
+            world.listening.get(&port).cloned()
+        };
+        let Some(response) = response else {
+            return Ok(None);
+        };
+        let (client, mut server) = duplex(64 * 1024);
+        let world = Arc::clone(&self.world);
+        tokio::spawn(async move {
+            let mut request = Vec::new();
+            let mut buf = [0u8; 1024];
+            while request.len() < 64 * 1024 && !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                match server.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => request.extend_from_slice(&buf[..n]),
+                }
+            }
+            world
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .requests
+                .push(String::from_utf8_lossy(&request).into_owned());
+            let _ = server.write_all(&response).await;
+            let _ = server.shutdown().await;
+        });
+        Ok(Some(Box::new(client)))
+    }
+
     async fn attach_terminal(
         &self,
         env: &EnvironmentHandle,
@@ -244,6 +313,7 @@ mod tests {
                 max_extends: 2,
             },
             options: EnvironmentOptions::default(),
+            outside_ports: Vec::new(),
         }
     }
 
@@ -296,6 +366,54 @@ mod tests {
         driver.destroy(&env).await.unwrap();
         assert_eq!(driver.status(&env).await.unwrap(), EnvironmentStatus::Gone);
         assert!(driver.list().await.unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn ports_answer_from_outside_as_scripted() {
+        let driver = FakeDriver::new(EnvironmentKind::Linux, 1);
+        let env = driver.provision(&request()).await.unwrap();
+        let wait = Duration::from_secs(1);
+        assert!(
+            driver
+                .connect_outside(&env, 8080, wait)
+                .await
+                .unwrap()
+                .is_none(),
+            "closed at first"
+        );
+
+        driver.listen(8080, "HTTP/1.0 200 OK\r\n\r\nok\n");
+        let mut connection = driver
+            .connect_outside(&env, 8080, wait)
+            .await
+            .unwrap()
+            .expect("open");
+        connection
+            .write_all(b"GET /health HTTP/1.1\r\nHost: machine\r\n\r\n")
+            .await
+            .unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).await.unwrap();
+        assert_eq!(answer, "HTTP/1.0 200 OK\r\n\r\nok\n");
+        assert_eq!(
+            driver.outside_requests(),
+            ["GET /health HTTP/1.1\r\nHost: machine\r\n\r\n"]
+        );
+
+        driver.close_port(8080);
+        assert!(
+            driver
+                .connect_outside(&env, 8080, wait)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(driver.outside_connections(), [8080, 8080, 8080]);
+        driver.destroy(&env).await.unwrap();
+        assert!(matches!(
+            driver.connect_outside(&env, 8080, wait).await,
+            Err(DriverError::Gone)
+        ));
     }
 
     #[tokio::test]

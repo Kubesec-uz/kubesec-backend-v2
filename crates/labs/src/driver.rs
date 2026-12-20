@@ -41,6 +41,10 @@ pub struct ProvisionRequest {
     pub resources: Resources,
     /// Version or image.
     pub options: EnvironmentOptions,
+    /// `linux`: the machine's ports its template's outside checks connect to
+    /// ([`crate::template::LabTemplate::outside_ports`]); the driver opens them to the checker's
+    /// path ([`EnvironmentDriver::connect_outside`]) and to nothing else. Empty for `k8s`.
+    pub outside_ports: Vec<u16>,
 }
 
 /// A driver's reference to a live environment, stored in `labs.sessions.environment`. Opaque to
@@ -136,6 +140,11 @@ pub struct ExecOutput {
     pub timed_out: bool,
 }
 
+/// A byte stream to a port of a machine ([`EnvironmentDriver::connect_outside`]).
+pub trait Connection: AsyncRead + AsyncWrite + Send + Unpin {}
+
+impl<T: AsyncRead + AsyncWrite + Send + Unpin> Connection for T {}
+
 /// A terminal size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TerminalSize {
@@ -227,6 +236,28 @@ pub trait EnvironmentDriver: Send + Sync + 'static {
         env: &EnvironmentHandle,
         request: &ExecRequest,
     ) -> Result<ExecOutput, DriverError>;
+
+    /// Opens a TCP connection to `port` of a `linux` machine from outside it, as a client on the
+    /// network reaches it (outside checks, D-168): nothing in the machine takes part but its network
+    /// stack and the program that answers, so the learner's root cannot make it say what is not so.
+    /// `Ok(None)`: the machine refused the connection or did not answer within `timeout`, which a
+    /// client outside reads as a closed port. Only ports in [`ProvisionRequest::outside_ports`]
+    /// are reachable. Drivers without machines refuse it.
+    async fn connect_outside(
+        &self,
+        env: &EnvironmentHandle,
+        port: u16,
+        timeout: Duration,
+    ) -> Result<Option<Box<dyn Connection>>, DriverError> {
+        let _ = (env, port, timeout);
+        Err(DriverError::Failed {
+            code: LabErrorCode::LabExec,
+            message: format!(
+                "the {} driver opens no connections from outside a machine",
+                self.name()
+            ),
+        })
+    }
 
     /// Attaches a terminal to the learner's shell.
     async fn attach_terminal(

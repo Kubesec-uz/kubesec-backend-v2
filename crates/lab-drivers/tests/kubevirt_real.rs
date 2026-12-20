@@ -42,6 +42,9 @@ fn request() -> ProvisionRequest {
             kubernetes_version: None,
             image: std::env::var("KUBESEC_LAB_TEST_IMAGE").ok(),
         },
+        // Outside connections (D-168): 8080 answers on every address, 8081 on 127.0.0.1 only,
+        // 6379 has no listener; 9090 answers but is not named here, so the policy closes it.
+        outside_ports: vec![8080, 8081, 6379],
     }
 }
 
@@ -190,6 +193,65 @@ async fn the_machine_works(
     );
     let out = checker.exec_for_checker(env, &write_home).await.unwrap();
     assert_ne!(out.exit_code, 0, "{out:?}");
+
+    // From outside the machine (D-168): the ports the request names, through virt-api.
+    for (port, bind) in [(8080, "0.0.0.0"), (8081, "127.0.0.1"), (9090, "0.0.0.0")] {
+        let unit = format!("--unit=kubesec-test-{port}");
+        let port = port.to_string();
+        must(
+            checker,
+            env,
+            exec(
+                ExecPrincipal::Checker,
+                &[
+                    "systemd-run",
+                    &unit,
+                    "/usr/bin/python3",
+                    "-m",
+                    "http.server",
+                    &port,
+                    "--bind",
+                    bind,
+                    "--directory",
+                    "/root",
+                ],
+                30,
+            ),
+        )
+        .await;
+    }
+    let outside = Duration::from_secs(5);
+    let mut stream = None;
+    for _ in 0..20 {
+        stream = checker.connect_outside(env, 8080, outside).await.unwrap();
+        if stream.is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
+    }
+    let mut stream = stream.expect("8080 opens from outside");
+    stream
+        .write_all(b"GET /seeded HTTP/1.0\r\nHost: machine:8080\r\n\r\n")
+        .await
+        .unwrap();
+    let mut reply = String::new();
+    tokio::time::timeout(Duration::from_secs(10), stream.read_to_string(&mut reply))
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        reply.starts_with("HTTP/1.0 200") && reply.ends_with("a seeded value\n"),
+        "{reply}"
+    );
+    for port in [8081, 6379, 9090] {
+        let asked = Instant::now();
+        let reached = checker.connect_outside(env, port, outside).await.unwrap();
+        assert!(reached.is_none(), "{port} is open from outside");
+        eprintln!(
+            "port {port} closed from outside in {} ms",
+            asked.elapsed().as_millis()
+        );
+    }
 
     // No egress: the machine reaches nothing (the default-deny NetworkPolicy).
     let out = checker

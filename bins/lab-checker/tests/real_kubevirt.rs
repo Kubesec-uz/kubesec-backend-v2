@@ -194,6 +194,7 @@ async fn logs_find_crash_on_a_kubevirt_machine() {
         template_version: template.version,
         resources: template.resources.clone(),
         options: template.environment.clone(),
+        outside_ports: template.outside_ports(),
     };
     let started = Instant::now();
     let env = orchestrator.provision(&request).await.unwrap();

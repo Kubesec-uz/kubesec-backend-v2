@@ -36,6 +36,7 @@ async fn lab(kind: EnvironmentKind) -> Lab {
                 max_extends: 0,
             },
             options: EnvironmentOptions::default(),
+            outside_ports: Vec::new(),
         })
         .await
         .unwrap();
@@ -193,6 +194,73 @@ async fn http_tcp_and_dns_on_a_machine() {
         ok("10.1.2.3 STREAM db.internal\n"),
     );
     passed(&lab.run(&dns, &[]).await);
+}
+
+#[tokio::test]
+async fn http_and_tcp_from_outside_the_machine() {
+    let lab = lab(EnvironmentKind::Linux).await;
+    let http = check(json!({"id": "h", "type": "http", "from": "outside",
+                            "url": "http://machine:8080/health?from={error_id}",
+                            "expect": {"status": 200, "body_matches": "^ok"}, "points": 50}));
+    let silent = "http://machine:8080/health?from=ERR-AB12C manzili javob bermadi.";
+    failed_with(&lab.run(&http, &[]).await, silent);
+    lab.driver.listen(8080, "SSH-2.0-OpenSSH_9.9\r\n");
+    failed_with(&lab.run(&http, &[]).await, silent);
+    lab.driver.listen(
+        8080,
+        "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 4\r\n\r\ndown",
+    );
+    failed_with(
+        &lab.run(&http, &[]).await,
+        "http://machine:8080/health?from=ERR-AB12C so'roviga kutilgan javob kelmadi (holat kodi \
+         503).",
+    );
+    lab.driver.listen(8080, "HTTP/1.0 200 OK\r\n\r\nnot ok\n");
+    failed_with(
+        &lab.run(&http, &[]).await,
+        "http://machine:8080/health?from=ERR-AB12C javob berdi, lekin javob mazmuni talabga mos \
+         emas.",
+    );
+    // python3 -m http.server answers HTTP/1.0 and closes; a chunked HTTP/1.1 body reads too.
+    lab.driver
+        .listen(8080, "HTTP/1.0 200 OK\r\nContent-Length: 3\r\n\r\nok\n");
+    passed(&lab.run(&http, &[]).await);
+    lab.driver.listen(
+        8080,
+        "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\n\r\n",
+    );
+    passed(&lab.run(&http, &[]).await);
+    let sent = lab.driver.outside_requests();
+    let last = sent.last().unwrap().to_lowercase();
+    assert!(
+        last.starts_with(
+            "get /health?from=ERR-AB12C http/1.1\r\n"
+                .to_lowercase()
+                .as_str()
+        ) && last.contains("host: machine:8080\r\n")
+            && last.contains("connection: close\r\n")
+            && last.contains("user-agent: kubesec-lab-checker\r\n"),
+        "{last}"
+    );
+
+    let tcp = check(
+        json!({"id": "t", "type": "tcp", "from": "outside", "host": "machine",
+                           "port": 6379, "expect": {"open": false}, "points": 5}),
+    );
+    passed(&lab.run(&tcp, &[]).await);
+    lab.driver.listen(6379, "");
+    failed_with(
+        &lab.run(&tcp, &[]).await,
+        "machine:6379 ga ulanish hali ham ochiq.",
+    );
+    assert!(
+        lab.driver.commands().is_empty(),
+        "nothing ran in the machine"
+    );
+    assert_eq!(
+        lab.driver.outside_connections(),
+        [8080, 8080, 8080, 8080, 8080, 8080, 6379, 6379]
+    );
 }
 
 #[tokio::test]

@@ -245,6 +245,17 @@ impl LabTemplate {
     pub fn max_points(&self) -> u32 {
         self.checks.iter().map(|check| check.points).sum()
     }
+
+    /// The machine's ports its outside checks connect to, sorted, each once: the driver opens them
+    /// to the checker's path when it creates the machine (D-168).
+    pub fn outside_ports(&self) -> Vec<u16> {
+        let ports: std::collections::BTreeSet<u16> = self
+            .checks
+            .iter()
+            .filter_map(|check| check.spec.outside_port())
+            .collect();
+        ports.into_iter().collect()
+    }
 }
 
 #[cfg(test)]

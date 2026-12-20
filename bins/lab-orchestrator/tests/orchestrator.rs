@@ -352,6 +352,7 @@ async fn the_reaper_removes_what_no_live_session_holds() {
                 max_extends: 0,
             },
             options: EnvironmentOptions::default(),
+            outside_ports: Vec::new(),
         })
         .await
         .unwrap();

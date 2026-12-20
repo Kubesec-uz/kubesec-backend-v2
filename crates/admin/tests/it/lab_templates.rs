@@ -7,7 +7,10 @@ use serde_json::{Value, json};
 use crate::common::{audit_outcomes, setup};
 
 const TEMPLATES: &str = "/api/v1/admin/labs/templates";
-const LOGS: &str = include_str!("../../../../labs/logs-find-crash.yaml");
+/// The seed lab as a new template: the file is its version 2 (D-168), and a new template starts at 1.
+static LOGS: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
+    include_str!("../../../../labs/logs-find-crash.yaml").replace("version: 2", "version: 1")
+});
 
 fn source(yaml: &str) -> Option<Value> {
     Some(json!({ "source": yaml }))
@@ -21,7 +24,7 @@ async fn the_editor_validates_with_positions_and_gets_the_schema() {
     assert_eq!(schema.json["title"], "KubeSec lab template");
 
     let ok = ctx
-        .post(&format!("{TEMPLATES}/validate"), source(LOGS))
+        .post(&format!("{TEMPLATES}/validate"), source(&LOGS))
         .await;
     assert_eq!(ok.status, StatusCode::OK);
     assert_eq!(ok.json, json!({"valid": true, "errors": [], "objects": 0}));
@@ -33,7 +36,7 @@ async fn the_editor_validates_with_positions_and_gets_the_schema() {
     assert_eq!(found.json["valid"], false);
     let error = &found.json["errors"][0];
     assert_eq!(error["path"], "/kind", "{}", found.json);
-    assert_eq!(error["line"], 9);
+    assert_eq!(error["line"], 14);
     assert_eq!(error["column"], 7);
 
     let learner = ctx.issuer.token(uuid::Uuid::now_v7(), &[]);
@@ -47,17 +50,17 @@ async fn the_editor_validates_with_positions_and_gets_the_schema() {
 #[tokio::test]
 async fn versions_are_numbered_by_the_save_and_published_one_at_a_time() {
     let ctx = setup().await;
-    let made = ctx.post(TEMPLATES, source(LOGS)).await;
+    let made = ctx.post(TEMPLATES, source(&LOGS)).await;
     assert_eq!(made.status, StatusCode::CREATED, "{}", made.json);
     assert_eq!(made.json["id"], "logs-find-crash");
     assert_eq!(made.json["version"], 1);
     assert_eq!(made.json["status"], "draft");
-    let taken = ctx.post(TEMPLATES, source(LOGS)).await;
+    let taken = ctx.post(TEMPLATES, source(&LOGS)).await;
     assert_eq!(taken.status, StatusCode::CONFLICT, "the id is taken");
     assert_eq!(taken.json["code"], "lab-template-exists");
 
     let one = format!("{TEMPLATES}/logs-find-crash");
-    let same = ctx.send(Method::PUT, &one, source(LOGS)).await;
+    let same = ctx.send(Method::PUT, &one, source(&LOGS)).await;
     assert_eq!(same.status, StatusCode::UNPROCESSABLE_ENTITY);
     assert_eq!(same.json["errors"][0]["field"], "/version", "{}", same.json);
     assert!(
@@ -213,12 +216,24 @@ async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development()
     let dev = setup().await;
     assert_eq!(labs::import_seed_labs(&dev.db.pool, true).await.unwrap(), 3);
     let listed = dev.get(TEMPLATES).await.json;
-    assert!(
-        listed
-            .as_array()
-            .unwrap()
-            .iter()
-            .all(|t| t["status"] == "published" && t["publishedVersion"] == 1),
-        "{listed}"
+    let published: Vec<(&str, &str, u64)> = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|t| {
+            (
+                t["id"].as_str().unwrap(),
+                t["status"].as_str().unwrap(),
+                t["publishedVersion"].as_u64().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        published,
+        [
+            ("logs-find-crash", "published", 2),
+            ("netpol-default-deny", "published", 1),
+            ("pss-fix-privileged", "published", 1)
+        ]
     );
 }
