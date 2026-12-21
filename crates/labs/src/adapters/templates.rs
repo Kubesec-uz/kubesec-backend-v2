@@ -135,7 +135,7 @@ impl LabTemplates for PgLabTemplates {
                    ) FILTER (WHERE passed_at IS NOT NULL AND ready_at IS NOT NULL)
                        AS median_seconds
             FROM labs.sessions
-            WHERE purpose = 'lesson' AND queued_at > now() - interval '30 days'
+            WHERE purpose IN ('lesson', 'catalogue') AND queued_at > now() - interval '30 days'
             GROUP BY template_id
             "#
         )

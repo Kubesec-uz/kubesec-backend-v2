@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT template_id AS \"template_id!\",\n                   count(*) FILTER (WHERE ended_at IS NOT NULL) AS \"ended!\",\n                   count(*) FILTER (WHERE ended_at IS NOT NULL AND passed_at IS NOT NULL)\n                       AS \"passed!\",\n                   percentile_cont(0.5) WITHIN GROUP (\n                       ORDER BY extract(epoch FROM passed_at - ready_at)::float8\n                   ) FILTER (WHERE passed_at IS NOT NULL AND ready_at IS NOT NULL)\n                       AS median_seconds\n            FROM labs.sessions\n            WHERE purpose = 'lesson' AND queued_at > now() - interval '30 days'\n            GROUP BY template_id\n            ",
+  "query": "\n            SELECT template_id AS \"template_id!\",\n                   count(*) FILTER (WHERE ended_at IS NOT NULL) AS \"ended!\",\n                   count(*) FILTER (WHERE ended_at IS NOT NULL AND passed_at IS NOT NULL)\n                       AS \"passed!\",\n                   percentile_cont(0.5) WITHIN GROUP (\n                       ORDER BY extract(epoch FROM passed_at - ready_at)::float8\n                   ) FILTER (WHERE passed_at IS NOT NULL AND ready_at IS NOT NULL)\n                       AS median_seconds\n            FROM labs.sessions\n            WHERE purpose IN ('lesson', 'catalogue') AND queued_at > now() - interval '30 days'\n            GROUP BY template_id\n            ",
   "describe": {
     "columns": [
       {
@@ -43,5 +43,5 @@
       null
     ]
   },
-  "hash": "1b69abc8f90b32f6ae314198aef3cd9adeea6383bb9b04b6873082e5fbf7a798"
+  "hash": "c25c28aa1ad82f7ddc4756c2a71715b1df7282205386329506b6ce22e9ad79a5"
 }

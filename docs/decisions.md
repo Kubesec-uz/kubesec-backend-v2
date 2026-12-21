@@ -3514,7 +3514,8 @@ own, without a lesson.
   plan check, the daily minutes, the one-live-session limit and the e-mail check apply as for any
   session. A template that is neither a playground nor a catalogue lab still answers 422
   `lab-lesson-required`. Catalogue sessions run checks like lesson sessions. The admin template
-  figures (median minutes, pass rate) now count catalogue sessions as well as lesson sessions.
+  figures (median minutes, pass rate) now count catalogue sessions as well as lesson sessions,
+  in both `GET /admin/labs` and `GET /admin/labs/templates`.
 
 — Why: one request gives the page its numbers without a waterfall. Deriving status, environment
 and course from data that already exists needs no new fields in the 51 lab files and no admin

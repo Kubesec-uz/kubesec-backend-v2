@@ -219,3 +219,52 @@ async fn settings_are_validated_audited_and_pause_the_queue() {
         ]
     );
 }
+
+/// The overview's and the template list's figures count the ended lesson and catalogue sessions
+/// of the last 30 days: one passed 30 minutes after it was ready, one did not. A playground
+/// session and one of 40 days ago are left out. (The overview's pass rate was a `numeric` and
+/// failed to decode as soon as one counted session had ended.)
+#[tokio::test]
+async fn the_template_figures_count_ended_lesson_and_catalogue_sessions() {
+    let ctx = setup().await;
+    let user = profile(&ctx.db.pool, "Learner", "learner@example.test").await;
+    let ended = |purpose: &'static str, lesson: Option<Uuid>, passed: bool, days_ago: i32| {
+        sqlx::query(
+            "INSERT INTO labs.sessions (id, user_id, template_id, template_version, purpose, \
+                 lesson_id, kind, state, queued_at, ready_at, passed_at, ended_at, end_reason) \
+             VALUES ($1, $2, 'k8s-play', 1, $3, $4, 'k8s', 'stopped', \
+                 now() - make_interval(days => $5, hours => 3), \
+                 now() - make_interval(days => $5, hours => 2), \
+                 CASE WHEN $6 THEN now() - make_interval(days => $5, hours => 2) \
+                     + interval '30 minutes' END, \
+                 now() - make_interval(days => $5, hours => 1), 'stopped')",
+        )
+        .bind(Uuid::new_v4())
+        .bind(user)
+        .bind(purpose)
+        .bind(lesson)
+        .bind(days_ago)
+        .bind(passed)
+        .execute(&ctx.db.pool)
+    };
+    ended("lesson", Some(Uuid::new_v4()), true, 0)
+        .await
+        .unwrap();
+    ended("catalogue", None, false, 0).await.unwrap();
+    ended("playground", None, false, 0).await.unwrap();
+    ended("lesson", Some(Uuid::new_v4()), false, 40)
+        .await
+        .unwrap();
+
+    let (status, overview) = ctx.send(Method::GET, "/api/v1/admin/labs", None).await;
+    assert_eq!(status, StatusCode::OK, "{overview}");
+    let (status, listed) = ctx
+        .send(Method::GET, "/api/v1/admin/labs/templates", None)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{listed}");
+    for template in [&overview["templates"][0], &listed[0]] {
+        assert_eq!(template["id"], "k8s-play");
+        assert_eq!(template["passRate"], 50, "{template}");
+        assert_eq!(template["medianMinutes"], 30, "{template}");
+    }
+}

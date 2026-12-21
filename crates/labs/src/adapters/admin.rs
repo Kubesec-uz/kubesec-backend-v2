@@ -95,8 +95,8 @@ impl LabsState {
                      FROM labs.sessions s WHERE s.template_id = t.id AND s.purpose IN ('lesson', 'catalogue') \
                      AND s.passed_at > now() - interval '30 days' AND s.ready_at IS NOT NULL) \
                      AS median_minutes, \
-                    (SELECT 100.0 * count(*) FILTER (WHERE s.passed_at IS NOT NULL) \
-                            / NULLIF(count(*), 0) \
+                    (SELECT (100.0 * count(*) FILTER (WHERE s.passed_at IS NOT NULL) \
+                            / NULLIF(count(*), 0))::float8 \
                      FROM labs.sessions s WHERE s.template_id = t.id AND s.purpose IN ('lesson', 'catalogue') \
                      AND s.ended_at > now() - interval '30 days') AS pass_rate \
              FROM labs.templates t \
