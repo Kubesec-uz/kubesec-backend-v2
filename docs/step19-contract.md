@@ -124,11 +124,12 @@ put questions in their final report.
 
 | Worker | Branch | Owns |
 |---|---|---|
-| W1 web | frontend `wip/19-web` | `apps/web/**` (except `messages/ru.json` and `messages/en.json`), `packages/ui/**`, `e2e/**` except `e2e/api/admin.ts`, `e2e/api/labs-admin.ts` and the admin specs; the a11y and overflow specs for both apps |
+| W1 web routing | frontend `wip/19-web` | `apps/web/app/**`, `apps/web/proxy.ts`, `apps/web/i18n/**`, `apps/web/next.config.ts`, `apps/web/lib/routes.ts`, every `next/link` and `next/navigation` import in web and `packages/ui`; `e2e/**` except `e2e/api/admin.ts`, `e2e/api/labs-admin.ts`, the admin specs and the sign-in stack spec; the a11y and overflow specs for both apps |
+| W6 web texts | frontend `wip/19-webtext` | `apps/web/components/**`, `apps/web/lib/**` (except `routes.ts`), `packages/ui/**` texts; hard-coded strings, formatters, problem texts and `lang` on content in web and `packages/ui` |
 | W2-ru, W2-en | frontend `wip/19-ru`, `wip/19-en` | `apps/{web,admin}/messages/{ru,en}.json` only |
 | W3a API | backend `wip/19-api` | `platform` (except `i18n.rs`, which is the lead's), `accounts`, `notifications`, `certificates`, `admin` exports, problem texts in every crate, the mailer; migrations in `accounts`, `notifications`, `certificates` and `admin` |
 | W3b content | backend `wip/19-content` | the content model in `catalog` and `labs` (migrations, adapters, HTTP fields); the summary endpoint (a new file) |
-| W4 theme | frontend and backend `wip/19-theme` | frontend `apps/auth-theme/**` and the theme entries in `packages/i18n/src/cli/review.ts`; backend `infra/keycloak/**` and the realm section of `docs/runbook.md` |
+| W4 theme | frontend and backend `wip/19-theme` | frontend `apps/auth-theme/**`, the theme entries in `packages/i18n/src/cli/review.ts` and a new stack spec for sign-in and e-mail languages; backend `infra/keycloak/**` and the realm section of `docs/runbook.md` |
 | W5 admin | frontend `wip/19-admin` | `apps/admin/**` (except `messages/ru.json` and `messages/en.json`), `e2e/api/admin.ts`, `e2e/api/labs-admin.ts`, the admin specs |
 
 - W1 and W5 add Uzbek keys only to `uz.json`. They rename or remove existing keys only when they
@@ -142,7 +143,7 @@ put questions in their final report.
 
 - Backend: lead D-198 to D-199, W3a D-200 to D-209, W3b D-210 to D-214, W4 D-215 to D-219.
 - Frontend: lead D-19.1 to D-19.9, W1 D-19.10 to D-19.19, W5 D-19.20 to D-19.29, W4 D-19.30 to
-  D-19.39.
+  D-19.39, W6 D-19.40 to D-19.49.
 - Use only what you need. The format is the existing one.
 
 ## How workers run things
