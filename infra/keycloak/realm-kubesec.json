@@ -14,7 +14,9 @@
   "emailTheme": "kubesec",
   "internationalizationEnabled": true,
   "supportedLocales": [
-    "uz"
+    "uz",
+    "ru",
+    "en"
   ],
   "defaultLocale": "uz",
   "bruteForceProtected": true,

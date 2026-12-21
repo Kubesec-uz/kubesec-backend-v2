@@ -320,3 +320,49 @@ the Keycloak console or with `kcadm.sh`:
 `staff` must be in the role, because the sign-in flow asks staff for a one-time code. Check it: a
 user with only `moderator` shows `staff` among the effective roles (Users → the user → Role
 mapping, without "Hide inherited roles").
+
+## 9. Realm languages added after the realm was imported
+
+Since step 19 the realm offers Uzbek, Russian and English: `supportedLocales` is `["uz", "ru",
+"en"]` and `defaultLocale` stays `uz` (D-215). As in section 8, Keycloak imports
+`infra/keycloak/realm-kubesec.json` only when the realm does not exist, so a realm imported
+before 2026-12-22 still offers Uzbek alone. Its sign-in pages then ignore `ui_locales=ru` and
+`ui_locales=en`, show no language switcher, and send every e-mail in Uzbek.
+
+1. Deploy the sign-in theme of step 19 first (the `kubesec-auth-theme.jar` with
+   `messages_ru` and `messages_en`). With an older theme, Russian and English pages mix in
+   Uzbek texts, and Russian and English e-mails come in the server's stock wording.
+2. Change the realm, either in the Keycloak console or with `kcadm.sh`:
+   - Console: realm `kubesec` → Realm settings → Localization. Internationalization stays on.
+     Supported locales: `uz`, `ru`, `en`. Default locale: `uz`. Save.
+   - Or `kcadm.sh` on the Keycloak host, after `kcadm.sh config credentials --server <URL>
+     --realm master --user <admin>` (it asks for the password unless `--password` or the
+     `KC_CLI_PASSWORD` variable gives it):
+
+     ```sh
+     kcadm.sh update realms/kubesec \
+       -s internationalizationEnabled=true \
+       -s 'supportedLocales=["uz","ru","en"]' \
+       -s defaultLocale=uz
+     kcadm.sh get realms/kubesec --fields internationalizationEnabled,supportedLocales,defaultLocale
+     ```
+
+     `update` reads the realm, merges the `-s` values into it and sends it back, so nothing else
+     changes. A `-s` value is read as JSON, which makes the list a list; `uz` is not JSON and
+     goes as text.
+3. Check: open the site's sign-in in Russian (`/ru/login`). The page is in Russian, and its
+   switcher shows "Oʻzbekcha", "Русский", "English". A password reset asked for there arrives
+   in Russian.
+
+Keycloak picks a language in this order: the choice on the sign-in page, the user's `locale` attribute, the app's `ui_locales`, the cookie,
+`Accept-Language`, then the realm's default. A choice on the page also becomes the user's
+`locale` when they sign in. E-mails use the same order, so an account without a `locale`
+gets them in the page's language or in Uzbek.
+
+Sources (Keycloak 26.8.2, read 2026-12-22): the Server Administration Guide's Admin CLI chapter,
+sections "Authenticating", "Basic operations and resource URIs" and "Realm operations → Updating
+a realm" (<https://www.keycloak.org/docs/latest/server_admin/index.html#admin-cli>; source
+`docs/documentation/server_admin/topics/admin-cli.adoc` at tag `26.8.2`), and "Enabling
+internationalization" with "User locale selection"
+(<https://www.keycloak.org/docs/latest/server_admin/index.html#_user_locale_selection>; source
+`topics/realms/proc-configuring-internationalization.adoc`).
