@@ -3464,3 +3464,91 @@ credentials and no new platform component, and the session's network boundary al
 isolation an unauthenticated push needs.
 — Reverse: an SSH or HTTP smart server with per-session credentials (another image, keys in the
 session); the labs' checks stay the same, only the URL and setup change.
+
+### D-191
+DECISION (2026-12-21, step 15, the learners' lab catalogue) — `/play` gets a "Topshiriqli lablar"
+tab, fed by one learner endpoint, `GET /api/v1/labs/catalogue`. A catalogue lab now starts on its
+own, without a lesson.
+- **The design.** The brief asks for the page "exactly as the new Labs design board". That board
+  was not found: not in `~/code/Kubesec/design`, not in `kubesec-ui-design-v2.3.zip` (it has
+  Playgrounds, Lab and LabStates only), not in the user's claude.ai artifacts, and not in the
+  step 13 boards. The Figma connector needs the user's authorisation. The page is therefore built
+  from the brief's text in the v2.3 design system (the Playgrounds and Dashboard boards' hero,
+  tab strip, cards, badges and segmented controls). It should be checked against the board once
+  the board is available.
+- **One answer for the tab** (`LabCatalogue`):
+  - `stats`:
+    - passed and total catalogue labs;
+    - labs in progress;
+    - `monthPoints`, the KUBE points catalogue labs earned this UTC month (D-192);
+    - `dailyMinutes`, the daily limit (`daily_minutes_per_user`);
+    - `minutesLeftToday`, from the same `seconds_left_today` the start check uses.
+  - `active`: the caller's newest live session (any purpose but `test_run`) as a `LabSession`, for
+    the banner.
+  - `tracks`: the tracks with published labs, in D-181's order. Each has its labs (easy first,
+    then shorter first), passed/total, and `course`.
+  - `upcoming`: the tracks with no published lab yet ("Tez orada").
+- **Which labs.** A catalogue lab is a published template that has a `catalogue` part and is not a
+  playground. Its catalogue status (`ready`/`draft`) decides only what the dev stack publishes
+  (D-188). A draft that an administrator publishes by hand is offered like any other lab.
+- **Status per learner**, over their `lesson` and `catalogue` sessions of the template:
+  - `passed` ("Bajarildi"): a session passed;
+  - `in_progress` ("Jarayonda"): a session exists and none passed;
+  - `new` ("Yangi"): no session.
+
+  `sessionId` is the newest live session of that lab, so "Davom etish" opens it. Without one, the
+  button starts a new session.
+- **Environment on the card.**
+  - A `linux` session is "Linux".
+  - A `k8s` session of the k8s-basics, k8s-security, OpenTofu or observability track is
+    "Kubernetes".
+  - Any other `k8s` session (Bash, Git) is "Konteyner": the learner works in the shell
+    container.
+
+  `template::environment` holds the rule.
+- **"Kurs sifatida o'tish".** A track links the published course whose lab lessons run the most
+  of the track's labs. A tie goes to the first course in catalog order. Without such a course
+  there is no link. `CatalogQueries::published_course_labs` gives the lessons.
+- **Starting.** `POST /labs/sessions` without `lessonId` starts a playground as before, and now
+  also a catalogue lab, with the new purpose `catalogue` (migration 0005 widens the check). The
+  plan check, the daily minutes, the one-live-session limit and the e-mail check apply as for any
+  session. A template that is neither a playground nor a catalogue lab still answers 422
+  `lab-lesson-required`. Catalogue sessions run checks like lesson sessions. The admin template
+  figures (median minutes, pass rate) now count catalogue sessions as well as lesson sessions.
+
+— Why: one request gives the page its numbers without a waterfall. Deriving status, environment
+and course from data that already exists needs no new fields in the 51 lab files and no admin
+screen. Letting catalogue labs start on their own is what a catalogue is for. A learner must not
+need a course to practise.
+— Reverse: drop the route and the `catalogue` arm of the start handler (sessions already started
+keep their purpose; the check constraint can stay). The course link or the environment can become
+explicit fields of `catalogue` if the derived rules turn out wrong.
+
+### D-192
+DECISION (2026-12-21, step 15) — The first pass of a catalogue lab earns KUBE points by
+difficulty: easy 20, medium 30 (a lesson's lab is 30), hard 50 (`Difficulty::kube_points`).
+- **Once per learner and lab.** The checker records the first pass of a `catalogue` session in
+  `labs.awards` (primary key user and template), in the pass's own transaction. Only when that
+  insert adds a row does it write `lab.passed` to `labs.outbox` (`api/events/lab.passed.v1`). So
+  a second pass, a pass of a newer version, or two sessions racing earn nothing more.
+- **Gamification** consumes `lab.passed` like `lesson.completed`:
+  - it credits `points` with reason `lab.passed`;
+  - it grants `first-lab` and counts the day towards the streak;
+  - it updates the leaderboards.
+
+  The worker now relays the `labs` outbox.
+- **No double counting with lessons.** A lesson's lab keeps earning its lesson's 30 points through
+  `lesson.completed`, and its pass does not award the catalogue points. A pass in a lesson still
+  shows the lab as "Bajarildi" in the catalogue.
+- **"Kube ball from labs this month"** is the sum of `labs.awards` since the start of the UTC
+  month (the month gamification's leaderboard uses). The labs module answers it from its own table
+  and never reads gamification's schema. The ledger gets the same amounts once the relay delivers
+  the event.
+- `/me/stats` `labs` still counts verified lab lessons (learning). Counting catalogue passes there
+  too is left for later.
+
+— Why: the stats row shows KUBE from labs, so passing a lab has to earn KUBE that the leaderboard
+also counts; a number only the catalogue shows would mislead. The difficulty scale keeps a medium
+lab equal to a lesson's lab. A table of awards makes the "once" rule hold under retries and races.
+— Reverse: stop emitting `lab.passed` (the checker's `award_first_pass` call). The ledger keeps
+what it credited; delete the `lab.passed` rows to take them back, then rebuild the leaderboards.

@@ -1,7 +1,7 @@
 //! What other modules may use.
 //!
-//! Gamification has no events of its own in Phase 1. It consumes `lesson.completed` and
-//! `exam.passed`, and implements `assessment::app::PointsLookup` (see the adapters).
+//! Gamification has no events of its own in Phase 1. It consumes `lesson.completed`,
+//! `lab.passed` and `exam.passed`, and implements `assessment::app::PointsLookup` (see the adapters).
 
 use uuid::Uuid;
 

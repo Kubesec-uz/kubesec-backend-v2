@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use crate::app::{
-    CatalogQueries, CourseOutline, CourseSummary, LabContent, LessonBody, LessonOutline,
+    CatalogQueries, CourseLab, CourseOutline, CourseSummary, LabContent, LessonBody, LessonOutline,
     ModuleOutline,
 };
 use crate::domain::{
@@ -555,6 +555,26 @@ impl CatalogQueries for PgCatalog {
             row.lab_template,
             body,
         )))
+    }
+
+    async fn published_course_labs(&self) -> anyhow::Result<Vec<CourseLab>> {
+        let rows: Vec<(String, String, String)> = sqlx::query_as(
+            "SELECT c.slug, c.title, l.lab_template \
+             FROM catalog.lessons l JOIN catalog.courses c ON c.id = l.course_id \
+             WHERE c.status = 'published' AND l.kind = 'lab' AND l.lab_template IS NOT NULL \
+             ORDER BY coalesce(c.featured_rank, $1), c.id, l.position, l.id",
+        )
+        .bind(UNRANKED)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(|(course_slug, course_title, template)| CourseLab {
+                course_slug,
+                course_title,
+                template,
+            })
+            .collect())
     }
 
     async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody> {

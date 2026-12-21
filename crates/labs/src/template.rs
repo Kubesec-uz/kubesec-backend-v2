@@ -130,6 +130,51 @@ platform::string_enum! {
     }
 }
 
+impl Difficulty {
+    /// KUBE points the first pass of a catalogue lab earns (D-192). A lesson's lab earns the
+    /// lesson's points instead (gamification, `lesson_points`: 30).
+    pub fn kube_points(self) -> u32 {
+        match self {
+            Difficulty::Easy => 20,
+            Difficulty::Medium => 30,
+            Difficulty::Hard => 50,
+        }
+    }
+}
+
+platform::string_enum! {
+    /// What the learner works in, as the catalogue names it (D-191).
+    pub enum LabEnvironment {
+        /// Their own virtual cluster: kubectl, manifests, tofu against the cluster.
+        Kubernetes = "kubernetes",
+        /// A shell in a container (a `k8s` session whose track is not about Kubernetes).
+        Container = "container",
+        /// A Linux machine of its own (`linux` sessions).
+        Linux = "linux",
+    }
+}
+
+impl Track {
+    /// Whether the track's labs are about the cluster itself (`k8s` sessions of other tracks give
+    /// the learner a container's shell).
+    pub fn is_kubernetes(self) -> bool {
+        matches!(
+            self,
+            Track::K8sBasics | Track::K8sSecurity | Track::Opentofu | Track::Observability
+        )
+    }
+}
+
+/// The environment a learner sees on a catalogue card: the session kind, and for `k8s` sessions
+/// the track (D-191).
+pub fn environment(kind: EnvironmentKind, track: Track) -> LabEnvironment {
+    match kind {
+        EnvironmentKind::Linux => LabEnvironment::Linux,
+        EnvironmentKind::K8s if track.is_kubernetes() => LabEnvironment::Kubernetes,
+        EnvironmentKind::K8s => LabEnvironment::Container,
+    }
+}
+
 /// A lab's place in the catalogue (D-181).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]

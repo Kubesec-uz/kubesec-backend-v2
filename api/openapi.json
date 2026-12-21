@@ -8518,6 +8518,42 @@
         ]
       }
     },
+    "/api/v1/labs/catalogue": {
+      "get": {
+        "tags": [
+          "labs"
+        ],
+        "summary": "The lab catalogue for the caller.",
+        "operationId": "lab_catalogue",
+        "responses": {
+          "200": {
+            "description": "The catalogue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabCatalogue"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/labs/playgrounds": {
       "get": {
         "tags": [
@@ -8636,7 +8672,7 @@
             }
           },
           "422": {
-            "description": "The lesson's lab is another template (`lab-lesson-mismatch`), or a lesson is missing (`lab-lesson-required`)",
+            "description": "The lesson's lab is another template (`lab-lesson-mismatch`), or a lesson is missing for a template that is neither a playground nor a catalogue lab (`lab-lesson-required`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15501,6 +15537,194 @@
           }
         }
       },
+      "CatalogueLab": {
+        "type": "object",
+        "description": "One lab of the catalogue.",
+        "required": [
+          "templateId",
+          "title",
+          "description",
+          "track",
+          "difficulty",
+          "environment",
+          "estimatedMinutes",
+          "points",
+          "plan",
+          "locked",
+          "status",
+          "tags"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "What the learner is asked to do."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/Difficulty",
+            "description": "Difficulty."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/LabEnvironment",
+            "description": "What the learner works in."
+          },
+          "estimatedMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "About how long it takes, in minutes.",
+            "minimum": 0
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "The caller's plan does not include it (starting answers 402)."
+          },
+          "plan": {
+            "$ref": "#/components/schemas/Plan",
+            "description": "Lowest plan that may start it."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "KUBE points its first pass earns.",
+            "minimum": 0
+          },
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The caller's live session of it, to continue."
+          },
+          "status": {
+            "$ref": "#/components/schemas/CatalogueLabStatus",
+            "description": "Where the caller is with it."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Topic tags."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Template id: `POST /labs/sessions` with it (no lesson) starts the lab."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track",
+            "description": "Track."
+          }
+        }
+      },
+      "CatalogueLabStatus": {
+        "type": "string",
+        "description": "Where the caller is with a lab, over their lesson and catalogue sessions.",
+        "enum": [
+          "passed",
+          "in_progress",
+          "new"
+        ]
+      },
+      "CatalogueStats": {
+        "type": "object",
+        "description": "The caller's numbers on the catalogue.",
+        "required": [
+          "passed",
+          "total",
+          "inProgress",
+          "monthPoints",
+          "dailyMinutes",
+          "minutesLeftToday"
+        ],
+        "properties": {
+          "dailyMinutes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lab minutes a learner may use per day (UTC).",
+            "minimum": 0
+          },
+          "inProgress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Catalogue labs started and not passed.",
+            "minimum": 0
+          },
+          "minutesLeftToday": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lab minutes the caller has left today.",
+            "minimum": 0
+          },
+          "monthPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "KUBE points catalogue labs earned this calendar month (UTC; D-192).",
+            "minimum": 0
+          },
+          "passed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Catalogue labs the caller passed.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Catalogue labs.",
+            "minimum": 0
+          }
+        }
+      },
+      "CatalogueTrack": {
+        "type": "object",
+        "description": "One track of the catalogue.",
+        "required": [
+          "track",
+          "passed",
+          "total",
+          "labs"
+        ],
+        "properties": {
+          "course": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TrackCourse",
+                "description": "The published course with most of the track's labs as lessons, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "labs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueLab"
+            },
+            "description": "Its labs: easy first, then shorter first."
+          },
+          "passed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its labs the caller passed.",
+            "minimum": 0
+          },
+          "total": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its labs.",
+            "minimum": 0
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track",
+            "description": "The track."
+          }
+        }
+      },
       "ChatAuthor": {
         "type": "object",
         "description": "Who wrote something.",
@@ -17370,6 +17594,15 @@
           }
         }
       },
+      "Difficulty": {
+        "type": "string",
+        "description": "How hard a lab is, for ordering and filtering the catalogue.",
+        "enum": [
+          "easy",
+          "medium",
+          "hard"
+        ]
+      },
       "DocBlock": {
         "oneOf": [
           {
@@ -18390,6 +18623,46 @@
           }
         }
       },
+      "LabCatalogue": {
+        "type": "object",
+        "description": "The catalogue of `/play` for the caller.",
+        "required": [
+          "stats",
+          "tracks",
+          "upcoming"
+        ],
+        "properties": {
+          "active": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LabSession",
+                "description": "The caller's newest live session (any lab, test runs aside), to go back to."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "stats": {
+            "$ref": "#/components/schemas/CatalogueStats",
+            "description": "The caller's numbers."
+          },
+          "tracks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueTrack"
+            },
+            "description": "Tracks with published labs, in track order; labs easiest first."
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Track"
+            },
+            "description": "Tracks with no published lab yet (\"Tez orada\"), in track order."
+          }
+        }
+      },
       "LabContent": {
         "type": "object",
         "description": "Content of a lab lesson.",
@@ -18461,6 +18734,15 @@
             "description": "Task title."
           }
         }
+      },
+      "LabEnvironment": {
+        "type": "string",
+        "description": "What the learner works in, as the catalogue names it (D-191).",
+        "enum": [
+          "kubernetes",
+          "container",
+          "linux"
+        ]
       },
       "LabErrorCode": {
         "type": "string",
@@ -22072,7 +22354,8 @@
         "enum": [
           "lesson",
           "playground",
-          "test_run"
+          "test_run",
+          "catalogue"
         ]
       },
       "SessionState": {
@@ -22164,7 +22447,7 @@
               "null"
             ],
             "format": "uuid",
-            "description": "The lab lesson it is for. Required unless the template is a playground; the lesson must\nbe a lab of a course the caller is enrolled in, and its `templateId` must be this one."
+            "description": "The lab lesson it is for. Required unless the template is a playground or a catalogue lab\n(then the session counts for the catalogue, D-191); the lesson must be a lab of a course\nthe caller is enrolled in, and its `templateId` must be this one."
           },
           "templateId": {
             "type": "string",
@@ -22436,7 +22719,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "Median minutes from ready to pass over the last 30 days, when there were passes.",
+            "description": "Median minutes from ready to pass (lesson and catalogue sessions) over the last 30 days,\nwhen there were passes.",
             "minimum": 0
           },
           "passRate": {
@@ -22445,7 +22728,7 @@
               "null"
             ],
             "format": "int32",
-            "description": "Percent of ended lesson sessions of the last 30 days that passed, when there were any.",
+            "description": "Percent of ended lesson and catalogue sessions of the last 30 days that passed, when there\nwere any.",
             "minimum": 0
           },
           "playground": {
@@ -22782,6 +23065,40 @@
           "key": {
             "type": "string",
             "description": "Key, e.g. `payme`."
+          }
+        }
+      },
+      "Track": {
+        "type": "string",
+        "description": "The ten tracks of the lab catalogue (D-181). Each lab chooses its environment kind (D-186):\nbash-scripting and git labs run in `k8s` sessions as well as in `linux` machines.",
+        "enum": [
+          "linux-basics",
+          "bash-scripting",
+          "git",
+          "containers",
+          "networking",
+          "k8s-basics",
+          "k8s-security",
+          "ansible",
+          "opentofu",
+          "observability"
+        ]
+      },
+      "TrackCourse": {
+        "type": "object",
+        "description": "A course that teaches a track's labs as lessons.",
+        "required": [
+          "slug",
+          "title"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Course slug (`/courses/{slug}`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Course title."
           }
         }
       },

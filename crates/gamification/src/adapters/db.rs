@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use assessment::app::{ExamPassed, PointsLookup};
 use catalog::domain::LessonKind;
+use labs::app::LabPassed;
 use learning::app::LessonCompleted;
 
 use super::leaderboard::Leaderboard;
@@ -138,9 +139,9 @@ async fn streak_after(conn: &mut PgConnection, user: Uuid, day: Date) -> anyhow:
     Ok(streak_ending(&days, day))
 }
 
-/// Grants points and achievements for `lesson.completed` and `exam.passed`, then updates the
-/// leaderboard. Idempotent: the inbox claim and `source_event_id UNIQUE` make replays no-ops;
-/// the leaderboard write sets totals (it does not add).
+/// Grants points and achievements for `lesson.completed`, `lab.passed` (D-192) and `exam.passed`,
+/// then updates the leaderboard. Idempotent: the inbox claim and `source_event_id UNIQUE` make
+/// replays no-ops; the leaderboard write sets totals (it does not add).
 #[derive(Debug, Clone)]
 pub struct PointsConsumer {
     db: PgGamification,
@@ -175,6 +176,20 @@ impl PointsConsumer {
                 }
             }
             e.user_id
+        } else if event.kind == LabPassed::TYPE {
+            let e: LabPassed = event.decode()?;
+            if claim(&mut tx, SCHEMA, self.name(), event.id).await? {
+                // A pass with no points (a future difficulty without them) credits nothing.
+                if let Ok(amount @ 1..) = i32::try_from(e.points) {
+                    credit(&mut tx, e.user_id, amount, "lab.passed", event.id).await?;
+                }
+                award(&mut tx, e.user_id, "first-lab", event.id).await?;
+                let day = event.occurred_at.date();
+                if streak_after(&mut tx, e.user_id, day).await? >= STREAK_DAYS {
+                    award(&mut tx, e.user_id, "streak-7", event.id).await?;
+                }
+            }
+            e.user_id
         } else if event.kind == ExamPassed::TYPE {
             let e: ExamPassed = event.decode()?;
             if claim(&mut tx, SCHEMA, self.name(), event.id).await? {
@@ -198,7 +213,7 @@ impl EventHandler for PointsConsumer {
     }
 
     fn event_types(&self) -> &'static [&'static str] {
-        &[LessonCompleted::TYPE, ExamPassed::TYPE]
+        &[LessonCompleted::TYPE, LabPassed::TYPE, ExamPassed::TYPE]
     }
 
     fn handle<'a>(&'a self, event: &'a EventEnvelope) -> BoxFuture<'a, anyhow::Result<()>> {

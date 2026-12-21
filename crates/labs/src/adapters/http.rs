@@ -279,6 +279,7 @@ pub fn router() -> OpenApiRouter<LabsState> {
     OpenApiRouter::new()
         .routes(routes!(lesson_labs))
         .routes(routes!(lab_playgrounds))
+        .routes(routes!(super::catalogue::lab_catalogue))
         .routes(routes!(start_lab_session))
         .routes(routes!(my_lab_sessions))
         .routes(routes!(lab_session))
@@ -444,7 +445,7 @@ async fn lab_playgrounds(
         (status = 403, description = "The caller's e-mail is not confirmed (`email-unverified`)", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such template, lab lesson or enrollment (`not-found`), or the template has no published version (`lab-template-unpublished`)", body = Problem, content_type = PROBLEM),
         (status = 409, description = "The caller already has a live session (`lab-active-exists`; GET /me/labs/sessions?live=true)", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "The lesson's lab is another template (`lab-lesson-mismatch`), or a lesson is missing (`lab-lesson-required`)", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "The lesson's lab is another template (`lab-lesson-mismatch`), or a lesson is missing for a template that is neither a playground nor a catalogue lab (`lab-lesson-required`)", body = Problem, content_type = PROBLEM),
         (status = 429, description = "The caller's lab minutes for today are used up (`lab-daily-limit`)", body = Problem, content_type = PROBLEM),
         (status = 503, description = "New sessions are paused (`lab-paused`), or the queue is full (`lab-queue-full`)", body = Problem, content_type = PROBLEM),
     )
@@ -479,6 +480,8 @@ async fn start_lab_session(
             (SessionPurpose::Lesson, Some(lesson), Some(course.id))
         }
         None if template.spec.playground => (SessionPurpose::Playground, None, None),
+        // A catalogue lab starts on its own from `/play` (D-191).
+        None if template.spec.catalogue.is_some() => (SessionPurpose::Catalogue, None, None),
         None => {
             return Err(
                 LabProblemCode::LabLessonRequired.on(ApiError::Unprocessable(

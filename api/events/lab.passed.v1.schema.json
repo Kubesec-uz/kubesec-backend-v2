@@ -1,0 +1,155 @@
+{
+  "$defs": {
+    "Actor": {
+      "description": "Who caused the event.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "kind": {
+              "const": "user"
+            }
+          },
+          "required": [
+            "kind",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "provider"
+            },
+            "name": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "properties": {
+            "kind": {
+              "const": "system"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "Difficulty": {
+      "description": "How hard a lab is, for ordering and filtering the catalogue.",
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ],
+      "type": "string"
+    },
+    "Track": {
+      "description": "The ten tracks of the lab catalogue (D-181). Each lab chooses its environment kind (D-186):\nbash-scripting and git labs run in `k8s` sessions as well as in `linux` machines.",
+      "enum": [
+        "linux-basics",
+        "bash-scripting",
+        "git",
+        "containers",
+        "networking",
+        "k8s-basics",
+        "k8s-security",
+        "ansible",
+        "opentofu",
+        "observability"
+      ],
+      "type": "string"
+    }
+  },
+  "$id": "urn:kubesec:event:lab.passed:v1",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "description": "Outbox event envelope { id, type, version, occurredAt, actor, data } (spec §6).",
+  "properties": {
+    "actor": {
+      "$ref": "#/$defs/Actor"
+    },
+    "data": {
+      "description": "`lab.passed`: a learner passed a catalogue lab for the first time (D-192), so it earns its\nKUBE points. Emitted once per learner and lab (`labs.awards`), never for lessons' labs (their\nlesson's `lesson.completed` counts), playgrounds or test runs.",
+      "properties": {
+        "difficulty": {
+          "$ref": "#/$defs/Difficulty",
+          "description": "The lab's difficulty."
+        },
+        "points": {
+          "description": "KUBE points to credit ([`Difficulty::kube_points`]).",
+          "format": "int32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "sessionId": {
+          "description": "The session that passed.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "templateId": {
+          "description": "The lab (template id).",
+          "type": "string"
+        },
+        "track": {
+          "$ref": "#/$defs/Track",
+          "description": "The lab's track."
+        },
+        "userId": {
+          "description": "Learner.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "userId",
+        "templateId",
+        "sessionId",
+        "track",
+        "difficulty",
+        "points"
+      ],
+      "type": "object"
+    },
+    "id": {
+      "description": "Event id (UUIDv7); consumers dedupe by it.",
+      "format": "uuid",
+      "type": "string"
+    },
+    "occurredAt": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "type": {
+      "const": "lab.passed"
+    },
+    "version": {
+      "const": 1
+    }
+  },
+  "required": [
+    "id",
+    "type",
+    "version",
+    "occurredAt",
+    "actor",
+    "data"
+  ],
+  "title": "lab.passed (version 1)",
+  "type": "object"
+}

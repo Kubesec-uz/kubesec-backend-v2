@@ -81,6 +81,15 @@ fn exam(user: Uuid) -> EventEnvelope {
     )
 }
 
+fn lab_passed(user: Uuid, difficulty: &str, points: u32) -> EventEnvelope {
+    envelope(
+        "lab.passed",
+        json!({"userId": user, "templateId": "git-first-commit", "sessionId": Uuid::now_v7(),
+               "track": "git", "difficulty": difficulty, "points": points}),
+        OffsetDateTime::now_utc(),
+    )
+}
+
 async fn profile(ctx: &Ctx, user: Uuid, name: &str, public: bool) {
     sqlx::query(
         "INSERT INTO accounts.profiles (id, display_name, profile_public) VALUES ($1, $2, $3)",
@@ -106,6 +115,40 @@ async fn earned(ctx: &Ctx, user: Uuid) -> Vec<String> {
         .filter(|a| !a["earnedAt"].is_null())
         .map(|a| a["code"].as_str().unwrap().to_owned())
         .collect()
+}
+
+#[tokio::test]
+async fn a_catalogue_lab_earns_its_points_once() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let passed = lab_passed(user, "hard", 50);
+    ctx.consumer.handle(&passed).await.unwrap();
+    ctx.consumer.handle(&passed).await.unwrap(); // replay
+    // Labs emit one event per learner and lab; another lab earns its own points.
+    ctx.consumer
+        .handle(&lab_passed(user, "easy", 20))
+        .await
+        .unwrap();
+
+    let token = ctx.issuer.token(user, &[]);
+    let stats = ctx.client.get("/api/v1/me/stats", Some(&token)).await;
+    assert_eq!(stats.json["kube"], 70);
+    assert_eq!(earned(&ctx, user).await, ["first-lab"]);
+    let rows: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT reason, amount FROM gamification.points_ledger ORDER BY created_at, id",
+    )
+    .fetch_all(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [("lab.passed".to_owned(), 50), ("lab.passed".to_owned(), 20)]
+    );
+    let board = ctx
+        .client
+        .get("/api/v1/leaderboard?period=month", Some(&token))
+        .await;
+    assert_eq!(board.json["me"], json!({"rank": 1, "kube": 70}));
 }
 
 #[tokio::test]

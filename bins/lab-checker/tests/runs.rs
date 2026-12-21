@@ -122,6 +122,19 @@ impl World {
 
     /// A `ready` lesson session of `template`'s newest version on the fake, with its seeds.
     async fn session(&self, template: &str, kind: &str, seed: Value) -> Uuid {
+        let id = self.session_for(template, kind, seed).await;
+        sqlx::query("UPDATE labs.sessions SET purpose = 'lesson', lesson_id = $2, course_id = $3 WHERE id = $1")
+            .bind(id)
+            .bind(self.lesson)
+            .bind(self.course)
+            .execute(self.pool())
+            .await
+            .unwrap();
+        id
+    }
+
+    /// A `ready` catalogue session (no lesson, D-191) of `template`'s newest version on the fake.
+    async fn session_for(&self, template: &str, kind: &str, seed: Value) -> Uuid {
         let id = Uuid::now_v7();
         let env = EnvironmentHandle {
             driver: "fake".to_owned(),
@@ -134,14 +147,12 @@ impl World {
                  lesson_id, course_id, kind, state, environment, pool, simulated, ready_at,
                  expires_at)
              VALUES ($1, $2, $3, (SELECT max(version) FROM labs.templates WHERE id = $3),
-                     'lesson', $4, $5, $6, 'ready', $7, 'fake-pool', true, now(),
+                     'catalogue', NULL, NULL, $4, 'ready', $5, 'fake-pool', true, now(),
                      now() + interval '45 minutes')",
         )
         .bind(id)
         .bind(self.learner)
         .bind(template)
-        .bind(self.lesson)
-        .bind(self.course)
         .bind(kind)
         .bind(serde_json::to_value(&env).unwrap())
         .execute(self.pool())
@@ -637,6 +648,43 @@ async fn pss_fix_privileged_passes_two_ways() {
         2,
         "the probe is created as the learner each run"
     );
+}
+
+#[tokio::test]
+async fn a_catalogue_lab_earns_its_kube_points_on_the_first_pass_only() {
+    let w = world().await;
+    for _ in 0..2 {
+        let session = w.session_for("pss-fix-privileged", "k8s", json!({})).await;
+        w.k8s.answer(&["kubectl", "create"], failed(1, REFUSED));
+        team_a_pods(&w.k8s, None);
+        let run = w.graded(session, json!({})).await;
+        assert_eq!(run["passed"], true, "{run}");
+        assert_eq!(w.state(session).await, "passed");
+        sqlx::query("UPDATE labs.sessions SET state = 'stopped', ended_at = now() WHERE id = $1")
+            .bind(session)
+            .execute(w.pool())
+            .await
+            .unwrap();
+    }
+    let awards: Vec<(String, i32)> =
+        sqlx::query_as("SELECT template_id, points FROM labs.awards WHERE user_id = $1")
+            .bind(w.learner)
+            .fetch_all(w.pool())
+            .await
+            .unwrap();
+    assert_eq!(
+        awards,
+        [("pss-fix-privileged".to_owned(), 20)],
+        "easy: 20 KUBE"
+    );
+    let events: Vec<serde_json::Value> =
+        sqlx::query_scalar("SELECT payload FROM labs.outbox WHERE type = 'lab.passed'")
+            .fetch_all(w.pool())
+            .await
+            .unwrap();
+    assert_eq!(events.len(), 1, "one event for two passes");
+    assert_eq!(events[0]["data"]["track"], "k8s-security");
+    assert_eq!(w.verified().await, None, "no lesson is involved");
 }
 
 #[tokio::test]

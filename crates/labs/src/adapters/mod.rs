@@ -5,6 +5,7 @@ pub mod http;
 
 // Sessions, limits, the session view and the event stream (W1).
 pub(crate) mod admin;
+pub(crate) mod catalogue;
 pub mod db;
 pub(crate) mod stream;
 pub mod templates;

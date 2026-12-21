@@ -103,6 +103,14 @@ fn documents() -> Vec<(String, Value, Value)> {
             lesson_kind: catalog::domain::LessonKind::Lab,
             course_completed: false,
         }),
+        document(&labs::app::LabPassed {
+            user_id: id(),
+            template_id: "git-first-commit".to_owned(),
+            session_id: id(),
+            track: labs::template::Track::Git,
+            difficulty: labs::template::Difficulty::Easy,
+            points: 20,
+        }),
         document(&assessment::app::ExamSubmitted {
             user_id: id(),
             exam_id: id(),

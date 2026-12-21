@@ -2,11 +2,12 @@
 //! learner and admin routes) and lab-orchestrator share these queries, so a session ends, and its
 //! minutes are counted, the same way whoever ends it.
 
+use platform::outbox::Actor;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
-use crate::app::{LabSettings, TemplateStatus};
+use crate::app::{LabPassed, LabSettings, TemplateStatus};
 use crate::check::{CheckResult, CheckRun, CheckRunState};
 use crate::session::{EndReason, SessionPurpose, SessionState};
 use crate::template::{EnvironmentKind, LabTemplate};
@@ -95,6 +96,56 @@ impl SessionRow {
     pub fn kind(&self) -> anyhow::Result<EnvironmentKind> {
         platform::vocab::decode(&self.kind)
     }
+}
+
+/// A user's record of one lab, over their lesson and catalogue sessions (D-191).
+#[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
+pub struct LabProgressRow {
+    /// Template id.
+    pub template_id: String,
+    /// A session of it passed.
+    pub passed: bool,
+    /// Their newest live session of it.
+    pub live_session: Option<Uuid>,
+}
+
+/// Records the first pass of a catalogue lab by its learner and, the first time only, writes
+/// `lab.passed` to the outbox, in the caller's transaction (D-192). `None` when the lab is not in
+/// the catalogue or the learner was awarded it before.
+pub async fn award_first_pass(
+    conn: &mut PgConnection,
+    session: Uuid,
+    user: Uuid,
+    template: &LabTemplate,
+) -> anyhow::Result<Option<LabPassed>> {
+    let Some(catalogue) = &template.catalogue else {
+        return Ok(None);
+    };
+    let points = catalogue.difficulty.kube_points();
+    let inserted = sqlx::query(
+        "INSERT INTO labs.awards (user_id, template_id, session_id, points) \
+         VALUES ($1, $2, $3, $4) ON CONFLICT (user_id, template_id) DO NOTHING",
+    )
+    .bind(user)
+    .bind(&template.id)
+    .bind(session)
+    .bind(i32::try_from(points)?)
+    .execute(&mut *conn)
+    .await?
+    .rows_affected();
+    if inserted == 0 {
+        return Ok(None);
+    }
+    let event = LabPassed {
+        user_id: user,
+        template_id: template.id.clone(),
+        session_id: session,
+        track: catalogue.track,
+        difficulty: catalogue.difficulty,
+        points,
+    };
+    platform::outbox::enqueue(conn, crate::SCHEMA, Actor::User { id: user }, &event).await?;
+    Ok(Some(event))
 }
 
 /// A template version as the sessions need it.
@@ -430,6 +481,68 @@ impl PgLabs {
         .bind(lesson)
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    // --- the learners' catalogue (D-191) -----------------------------------------------------
+
+    /// The labs of the catalogue: published templates with a `catalogue` part, playgrounds
+    /// excluded.
+    pub async fn catalogue_templates(&self) -> anyhow::Result<Vec<TemplateRow>> {
+        let raw: Vec<RawTemplate> = sqlx::query_as(
+            "SELECT id, version, status, spec FROM labs.templates \
+             WHERE status = 'published' AND NOT playground AND spec -> 'catalogue' IS NOT NULL \
+             ORDER BY id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        raw.into_iter().map(TemplateRow::try_from).collect()
+    }
+
+    /// The user's record of each lab they ever started for a lesson or from the catalogue.
+    pub async fn lab_progress(&self, user: Uuid) -> anyhow::Result<Vec<LabProgressRow>> {
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT template_id, bool_or(passed_at IS NOT NULL) AS passed, \
+                    (array_agg(id ORDER BY queued_at DESC, id DESC) \
+                        FILTER (WHERE state IN {LIVE_STATES}))[1] AS live_session \
+             FROM labs.sessions WHERE user_id = $1 AND purpose IN ('lesson', 'catalogue') \
+             GROUP BY template_id"
+        )))
+        .bind(user)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// The user's newest live session, test runs aside.
+    pub async fn active_session(&self, user: Uuid) -> anyhow::Result<Option<SessionRow>> {
+        Ok(sqlx::query_as(sqlx::AssertSqlSafe(format!(
+            "SELECT {SESSION_COLUMNS} FROM labs.sessions \
+             WHERE user_id = $1 AND purpose <> 'test_run' AND state IN {LIVE_STATES} \
+             ORDER BY queued_at DESC, id DESC LIMIT 1"
+        )))
+        .bind(user)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// KUBE points the user's catalogue labs earned this calendar month (UTC, as gamification's
+    /// monthly leaderboard counts).
+    pub async fn month_points(&self, user: Uuid) -> anyhow::Result<u32> {
+        let points: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(points), 0)::bigint FROM labs.awards \
+             WHERE user_id = $1 \
+               AND awarded_at >= date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'",
+        )
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u32::try_from(points)?)
+    }
+
+    /// Whole minutes of lab time the user has left today, never below 0.
+    pub async fn minutes_left_today(&self, user: Uuid, daily_minutes: u32) -> anyhow::Result<u32> {
+        let mut conn = self.pool.acquire().await?;
+        let seconds = seconds_left_today(&mut conn, user, daily_minutes).await?;
+        Ok(u32::try_from(seconds.max(0) / 60)?)
     }
 
     /// 1-based place of a queued session among the queued sessions of its kind, oldest first.

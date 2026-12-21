@@ -48,6 +48,7 @@ pub fn producer_schemas() -> Vec<Schema> {
         community::SCHEMA,
         classroom::SCHEMA,
         live::SCHEMA,
+        labs::SCHEMA,
     ]
 }
 

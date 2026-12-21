@@ -92,12 +92,12 @@ impl LabsState {
                     p.version AS published_version, \
                     (SELECT percentile_cont(0.5) WITHIN GROUP \
                         (ORDER BY extract(epoch FROM s.passed_at - s.ready_at) / 60) \
-                     FROM labs.sessions s WHERE s.template_id = t.id AND s.purpose = 'lesson' \
+                     FROM labs.sessions s WHERE s.template_id = t.id AND s.purpose IN ('lesson', 'catalogue') \
                      AND s.passed_at > now() - interval '30 days' AND s.ready_at IS NOT NULL) \
                      AS median_minutes, \
                     (SELECT 100.0 * count(*) FILTER (WHERE s.passed_at IS NOT NULL) \
                             / NULLIF(count(*), 0) \
-                     FROM labs.sessions s WHERE s.template_id = t.id AND s.purpose = 'lesson' \
+                     FROM labs.sessions s WHERE s.template_id = t.id AND s.purpose IN ('lesson', 'catalogue') \
                      AND s.ended_at > now() - interval '30 days') AS pass_rate \
              FROM labs.templates t \
              LEFT JOIN labs.templates p ON p.id = t.id AND p.status = 'published' \

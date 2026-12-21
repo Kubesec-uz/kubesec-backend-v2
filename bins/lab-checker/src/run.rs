@@ -348,6 +348,20 @@ impl Checker {
         if moved && passed && session.purpose == SessionPurpose::Lesson {
             self.verify(&mut tx, session).await?;
         }
+        // The first pass of a catalogue lab earns its KUBE points (`lab.passed`, D-192).
+        if moved && passed && session.purpose == SessionPurpose::Catalogue {
+            let awarded = labs::store::award_first_pass(
+                &mut tx,
+                claimed.session,
+                session.user,
+                &session.template,
+            )
+            .await?;
+            if let Some(event) = awarded {
+                tracing::info!(session = %claimed.session, points = event.points,
+                               "first pass of a catalogue lab: KUBE points awarded");
+            }
+        }
         tx.commit().await?;
         self.metrics.ran(if passed { "passed" } else { "failed" });
         tracing::info!(run = %claimed.id, session = %claimed.session, points, passed,

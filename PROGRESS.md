@@ -688,6 +688,22 @@ The answers to report section 5, same rules (no push).
   LAB_KUBECONFIG=…/admin.conf` for all 50 k8s labs on image 2026.12.21.3 (the 30 ready ones
   passed on 2026.12.21.2), then set each status from the report.
 
+## Step 15: the learners' lab catalogue (2026-12-21)
+
+Brief: `/play` gets the tab "Topshiriqli lablar" (stats, active session, filters, one section per
+track, "Tez orada"). The "Labs" design board the brief names was not found (D-191), so the page
+follows the brief in the v2.3 design system.
+
+- **Backend** (D-191, D-192):
+  - `GET /api/v1/labs/catalogue`: stats, the active session, tracks with labs, upcoming tracks;
+  - catalogue labs start without a lesson (purpose `catalogue`, migration 0005);
+  - the first pass earns KUBE by difficulty (20/30/50), once per learner and lab
+    (`labs.awards`, event `lab.passed`, consumed by gamification; the worker relays `labs`);
+  - the admin template figures count catalogue sessions too.
+- **Tests:** labs `learner_catalogue` (3), catalogue unit tests (2), gamification (1), lab-checker
+  runs (1). Workspace: 530 passed, 0 failed, 24 ignored.
+- **Frontend:** see kubesec-frontend PROGRESS.md, step 15.
+
 ## Backlog: before production
 
 - **Own workload images** (the owner's answer 4). busybox and nginx come from Docker Hub through the

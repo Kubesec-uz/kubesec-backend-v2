@@ -90,6 +90,9 @@ platform::string_enum! {
         Playground = "playground",
         /// An administrator's test run of a template version: never counts.
         TestRun = "test_run",
+        /// A catalogue lab started from `/play` without a lesson: the first pass of each lab
+        /// earns its KUBE points (D-192).
+        Catalogue = "catalogue",
     }
 }
 
@@ -249,8 +252,9 @@ pub struct LabSession {
 pub struct StartSession {
     /// Template id. Its published version starts.
     pub template_id: String,
-    /// The lab lesson it is for. Required unless the template is a playground; the lesson must
-    /// be a lab of a course the caller is enrolled in, and its `templateId` must be this one.
+    /// The lab lesson it is for. Required unless the template is a playground or a catalogue lab
+    /// (then the session counts for the catalogue, D-191); the lesson must be a lab of a course
+    /// the caller is enrolled in, and its `templateId` must be this one.
     pub lesson_id: Option<Uuid>,
 }
 

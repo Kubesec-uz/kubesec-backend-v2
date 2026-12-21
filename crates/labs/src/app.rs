@@ -1,13 +1,41 @@
 //! What other modules use (step 13 contract): the admin crate's lab routes call [`LabsAdmin`] and
 //! [`LabTemplates`]; core-api builds [`LabsConfig`] from the environment. The views here are the
-//! admin API's bodies.
+//! admin API's bodies. Gamification consumes [`LabPassed`].
 
+use platform::outbox::DomainEvent;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
 
 use crate::session::{LabSession, SessionPurpose, SessionState};
-use crate::template::EnvironmentKind;
+use crate::template::{Difficulty, EnvironmentKind, Track};
+
+/// `lab.passed`: a learner passed a catalogue lab for the first time (D-192), so it earns its
+/// KUBE points. Emitted once per learner and lab (`labs.awards`), never for lessons' labs (their
+/// lesson's `lesson.completed` counts), playgrounds or test runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LabPassed {
+    /// Learner.
+    pub user_id: Uuid,
+    /// The lab (template id).
+    pub template_id: String,
+    /// The session that passed.
+    pub session_id: Uuid,
+    /// The lab's track.
+    pub track: Track,
+    /// The lab's difficulty.
+    pub difficulty: Difficulty,
+    /// KUBE points to credit ([`Difficulty::kube_points`]).
+    pub points: u32,
+}
+
+impl DomainEvent for LabPassed {
+    const TYPE: &'static str = "lab.passed";
+    fn aggregate(&self) -> String {
+        format!("lab:{}", self.template_id)
+    }
+}
 
 platform::string_enum! {
     /// Where a template version is.
@@ -78,9 +106,11 @@ pub struct TemplateSummary {
     pub published_version: Option<u32>,
     /// Code of the course whose lab lessons use it (the board's "Kurs"), if any.
     pub course_code: Option<String>,
-    /// Median minutes from ready to pass over the last 30 days, when there were passes.
+    /// Median minutes from ready to pass (lesson and catalogue sessions) over the last 30 days,
+    /// when there were passes.
     pub median_minutes: Option<u32>,
-    /// Percent of ended lesson sessions of the last 30 days that passed, when there were any.
+    /// Percent of ended lesson and catalogue sessions of the last 30 days that passed, when there
+    /// were any.
     pub pass_rate: Option<u32>,
 }
 

@@ -111,6 +111,18 @@ pub struct CourseSummary {
     pub lessons: i64,
 }
 
+/// A lab lesson of a published course and the lab template it runs: the lab catalogue's "take the
+/// track as a course" link (labs, D-191).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CourseLab {
+    /// Course slug.
+    pub course_slug: String,
+    /// Course title.
+    pub course_title: String,
+    /// The lesson's lab template id.
+    pub template: String,
+}
+
 /// Content of a lab lesson.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
@@ -183,6 +195,8 @@ pub trait CatalogQueries: Send + Sync + 'static {
     async fn published_courses(&self, limit: i64) -> anyhow::Result<Vec<CourseSummary>>;
     /// The lab of a course by lesson slug (lab lessons only).
     async fn lab(&self, course_slug: &str, lab_slug: &str) -> anyhow::Result<Option<LabContent>>;
+    /// The lab lessons of published courses that run a lab template, courses in catalog order.
+    async fn published_course_labs(&self) -> anyhow::Result<Vec<CourseLab>>;
     /// The text blocks of a lesson.
     async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody>;
     /// The course a lesson belongs to.
