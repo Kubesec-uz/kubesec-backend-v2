@@ -409,6 +409,24 @@ async fn the_certificate_keeps_the_language_it_was_issued_in() {
     let user = ctx.learner("Ёлкина Эльвира").await;
     speak(user, "ru").await;
     let course = ctx.course("sertifikat-ru").await;
+    // The title is printed in the learner's language when a reviewed translation exists
+    // (catalog D-211); a draft is not used.
+    for (locale, status, title) in [
+        ("ru", "reviewed", "[КУРС] сертификат"),
+        ("en", "draft", "[COURSE] draft"),
+    ] {
+        sqlx::query(
+            "INSERT INTO catalog.course_translations (course_id, locale, status, title)
+             VALUES ($1, $2, $3, $4)",
+        )
+        .bind(course)
+        .bind(locale)
+        .bind(status)
+        .bind(title)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    }
     ctx.complete(user, course).await;
     ctx.issue
         .handle(&lesson_completed(user, course, true))
@@ -425,8 +443,31 @@ async fn the_certificate_keeps_the_language_it_was_issued_in() {
             .await
             .unwrap();
     assert_eq!(issued_in, "ru");
-    let event = ctx.issued_events().await.remove(0);
-    ctx.pdf.handle(&event).await.unwrap();
+    let title: String =
+        sqlx::query_scalar("SELECT course_title FROM certificates.certificates WHERE id = $1")
+            .bind(id)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(title, "[КУРС] сертификат");
+
+    // An English learner of the same course: the draft is not used, the Uzbek title is.
+    let other = ctx.learner("Jane").await;
+    speak(other, "en").await;
+    ctx.complete(other, course).await;
+    ctx.issue
+        .handle(&lesson_completed(other, course, true))
+        .await
+        .unwrap();
+    let (other_id, ..) = ctx.certificates_of(other).await.remove(0);
+    let title: String =
+        sqlx::query_scalar("SELECT course_title FROM certificates.certificates WHERE id = $1")
+            .bind(other_id)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(title, "[KURS] sertifikat-ru");
+    assert!(ctx.pdf.render_one(id).await.unwrap());
     let pdf = ctx.store.get(&format!("certificates/{id}.pdf")).unwrap();
     assert!(pdf.starts_with(b"%PDF-"));
 }

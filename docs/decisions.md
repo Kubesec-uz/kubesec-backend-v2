@@ -3936,8 +3936,8 @@ learner had chosen when it was issued.
 - The font, Libertinus Serif from `typst-assets`, has a glyph for every character of the wording
   in all three languages, in the regular and the bold face. A test checks this against the font's
   coverage. Renders in uz, ru and en (with a Cyrillic name) give no typst warnings.
-- The course title is the catalog's title (Uzbek) until courses have texts in other languages
-  (W3b, D-210 to D-214).
+- The course title is also copied in that language: the course's reviewed translation
+  (`CatalogQueries::course_by_id_in`, D-211), else its Uzbek title.
 
 — Why: the brief asks for the learner's language at issue time, stored with the certificate. A
 document that was handed out should not change.
@@ -3947,7 +3947,9 @@ document that was handed out should not change.
 DECISION (2026-12-22, step 19, worker W3a, from a lead request) — Lab check names and the
 checker's messages are rendered in the request's language.
 - A check without a `title` is named after its type (`labs.check.*`). `{kind}` and `{unit}` stay
-  as written.
+  as written. A reviewed translation names every check itself (D-213), so these names show
+  only while a template has none, and then in the request's language, like the checker's
+  messages.
 - The lab-checker's verdicts are texts (`labs.result.*`, 37 of them).
   - Hosts, ports, URLs, paths, units and kinds are arguments.
   - Each result keeps `message` as the Uzbek sentence and adds `text`, the stored key and

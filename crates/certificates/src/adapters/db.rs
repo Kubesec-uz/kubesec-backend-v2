@@ -215,6 +215,13 @@ impl IssueConsumer {
             .profile(user)
             .await?
             .ok_or_else(|| anyhow::anyhow!("no profile for user {user}"))?;
+        // The course title in the learner's language: its reviewed translation, else Uzbek
+        // (D-205, D-211). Printed as it is now, like the holder's name.
+        let course_title = self
+            .catalog
+            .course_by_id_in(course, profile.locale)
+            .await?
+            .map_or(outline.title, |translated| translated.title);
 
         let mut tx = self.db.pool.begin().await?;
         if !claim(&mut tx, SCHEMA, self.name(), event.id).await? {
@@ -236,7 +243,7 @@ impl IssueConsumer {
             code,
             profile.display_name,
             outline.slug,
-            outline.title,
+            course_title,
             event.id,
             profile.locale.as_str()
         )
