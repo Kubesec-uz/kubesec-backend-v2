@@ -34,7 +34,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
 | 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `b9a671c`, `2c6a7ba`, (this file); deploy `79debba`, `bb9f698` |
-| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks not started (D-176); on `wip/step-14` (not merged) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, (this file); frontend `d81c1de`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `62bf41a` |
+| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2); the owner's answers (part 3) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks wait for the bare-metal host; part 3: answers 1–6 done, tracks 2 and 3 written (20 labs, `draft` until their e2e on the lab host) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, `2906530`, `1b982fb`, (this file); frontend `d81c1de`, `269170e`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `62bf41a`, `2fe8a1d`, `9a263bc`, `ab3fafe` |
 
 ## Step 10 (done)
 
@@ -610,8 +610,8 @@ only.
 | Track | Labs | Ready | Draft | Why not ready |
 | --- | --- | --- | --- | --- |
 | 1 Linux basics | 0 | – | – | not started: linux labs run in lab VMs (KubeVirt), and this VirtualBox lab host cannot run them (D-176) |
-| 2 Bash scripting | 0 | – | – | not started, as track 1: `script_test` runs a script as a throw-away user on a linux machine; vcluster sessions refuse that principal |
-| 3 Git | 0 | – | – | not started, as track 1 |
+| 2 Bash scripting | 10 (3, 4, 3), written in part 3 as `k8s` labs (D-186, D-187) | 0 | 10 | e2e on the lab host not run yet (part 3) |
+| 3 Git | 10 (3, 4, 3), written in part 3 as `k8s` labs (D-190) | 0 | 10 | e2e on the lab host not run yet (part 3) |
 | 4 Docker/Podman | 0 | – | – | not started, as track 1 |
 | 5 Networking | 0 | – | – | not started, as track 1 |
 | 6 Kubernetes basics | 10 (3 easy, 4 medium, 3 hard) | 10 | 0 | – |
@@ -656,6 +656,47 @@ only.
 - **Not done:** the seven linux tracks, 70 labs. Of these only logs-find-crash (track 10) exists,
   as a draft. They need a lab host that runs KubeVirt VMs (bare metal, or a cloud VM with nested
   virtualization), plus a package mirror for offline installs.
+
+## Step 14 part 3: the owner's answers (2026-12-21)
+
+The answers to report section 5, same rules (no push).
+
+| Answer | What was done | Commits |
+| --- | --- | --- |
+| 1. Linux tracks later, on the bare-metal Ryzen server | no VM-dependent labs written; the seven linux tracks wait | – |
+| 2. Environment per lab (amends D-181); tracks 2 and 3 as k8s-shell labs, 10 each | D-186 (kind per lab), D-187 (sandbox pods: `script_test` in k8s, new `probe_script`, `{shell_image}`), D-190 (a Git lab's own `git daemon`); 10 Bash and 10 Git labs with specs; the track image gets git and GNU tools | backend `2906530`, `1b982fb`; deploy `2fe8a1d` |
+| 3. Keep vcluster's baseline; say so in sec-pss-restricted | sec-pss-restricted v3 tells the learner the pod spec is checked against the restricted rules, not the namespace label | backend `2906530` |
+| 4. Own workload images before production | in the backlog below | – |
+| 5. Weekly CI job: rebuild, Trivy, new fixes for kubectl, tofu, nginx | D-189: `.github/workflows/lab-images.yml` and `make lab-images-check` | deploy `9a263bc` |
+| 6. Dev autopublish only `ready` labs | D-188; the stack's labs test publishes logs-find-crash as an admin first | backend `2906530`; deploy `ab3fafe`; frontend `269170e` |
+
+- **Tracks 2 and 3.** 20 labs, each with its spec (two solutions, one wrong), all `draft` with
+  "e2e test not yet run on the lab host". A local pre-check passes all 20: it runs the specs in
+  containers of the track image, with setup, git server and checks as grade.rs grades them. Both
+  solutions reach 100/100 and each wrong one stays below pass on its named check (60 runs). On the
+  lab host only smoke runs happened: bash-hello-args 100/100 through sandbox pods (5 to 7 s a
+  case), and git-first-commit's wrong run failed with the lab's own message.
+- **Why no e2e of record yet.** Two things measured on 2026-12-21:
+  1. The lab VM runs on this laptop (VBoxHeadless, 8 of 22 threads). While the laptop was saturated
+     (the owner's `make images` plus my builds, load 31 to 34), one session drove the guest to load
+     30 to 40 with 33 % `hi`. Operators crash-looped and kubectl timed out at 10 s, so a session took
+     about 350 s instead of about 60 s.
+  2. From 09:46 the owner's kubesec-deploy stack ran with the real driver against the lab host.
+     Its reaper (every 60 s) destroys every environment its database does not hold, so the
+     catalogue test cannot share the host with it, and the stack is not mine to stop.
+- **To finish** (stack down, laptop quiet): `CATALOGUE_SESSIONS=3 make test-labs-catalogue
+  LAB_KUBECONFIG=…/admin.conf` for all 50 k8s labs on image 2026.12.21.3 (the 30 ready ones
+  passed on 2026.12.21.2), then set each status from the report.
+
+## Backlog: before production
+
+- **Own workload images** (the owner's answer 4). busybox and nginx come from Docker Hub through the
+  mirror, pinned by digest (kubesec-deploy `lab-images/workloads.lock`) and scanned, not built by
+  us. Build them like the track image, push them to the lab images registry, and give templates a
+  placeholder for that registry.
+- **The weekly check needs a remote.** kubesec-deploy has none, so `lab-images.yml` has not run on
+  GitHub yet; `make lab-images-check` runs it locally.
+- **The stack's labs test after D-188** has not run against a stack yet.
 
 ## Step 11 in parts (motion)
 

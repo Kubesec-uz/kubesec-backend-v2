@@ -9,11 +9,11 @@ and nothing is pushed.
 
 | Repo | Step 14 commits | Last |
 | --- | --- | --- |
-| kubesec-backend | `5517b63` … `8265f9d`, `f51d1d1` (part 1); `616cb09`, `69cdc2b`, `b6e9298`, `371b6d5`, this report (part 2) | this report |
-| kubesec-frontend | `d81c1de` | `d81c1de` |
-| kubesec-deploy | `47eb38e`, `8dd4b4b`, `3cc5f9f` (part 1); `4d25fa2`, `62bf41a` (part 2) | `62bf41a` |
+| kubesec-backend | `5517b63` … `8265f9d`, `f51d1d1` (part 1); `616cb09`, `69cdc2b`, `b6e9298`, `371b6d5`, `7383933` (part 2); `2906530`, `1b982fb`, this update (the answers) | this update |
+| kubesec-frontend | `d81c1de`; `269170e` (the answers) | `269170e` |
+| kubesec-deploy | `47eb38e`, `8dd4b4b`, `3cc5f9f` (part 1); `4d25fa2`, `62bf41a` (part 2); `2fe8a1d`, `9a263bc`, `ab3fafe`, the install log (the answers) | the install log |
 
-`PROGRESS.md` has the step 14 sections. Decisions D-171 to D-185 are in `docs/decisions.md`. Every
+`PROGRESS.md` has the step 14 sections. Decisions D-171 to D-190 are in `docs/decisions.md`. Every
 command run on the lab host is in kubesec-deploy `docs/lab-host-install-log.md` (201 commands).
 
 **For you:** remove `/etc/sudoers.d/90-kubesec-setup` on the lab host. It gave the setup
@@ -164,6 +164,8 @@ Each catalogue run used 3 sessions at once on the lab host.
 
 ## 5. Open questions
 
+You answered questions 1 to 6 on 2026-12-21; section 7 says what was done.
+
 1. **A lab host for the seven linux tracks (70 labs).** It must run KubeVirt VMs: bare metal, or a
    cloud VM with nested virtualization. Linux tracks also need offline package sources: a dnf/apt
    mirror on the lab host, and Git, Ansible and container images. Which host, and when?
@@ -186,3 +188,64 @@ Each catalogue run used 3 sessions at once on the lab host.
 
 - Remove `/etc/sudoers.d/90-kubesec-setup` on the lab host.
 - Review and merge `wip/step-14` in the three repos when you are ready.
+
+## 7. Your answers (2026-12-21)
+
+| Answer | Done | Where |
+| --- | --- | --- |
+| 1. Linux tracks later, on the Ryzen server | no VM-dependent labs written | – |
+| 2. Environment per lab; Bash and Git as k8s-shell labs | D-186 (kind per lab, amends D-181); D-187 (sandbox pods: `script_test` in k8s sessions, the new `probe_script`, `{shell_image}`); D-190 (each Git lab runs its own `git daemon`); 10 Bash and 10 Git labs with specs; the track image gets git and GNU tools | backend `2906530`, `1b982fb`; deploy `2fe8a1d` |
+| 3. Keep baseline; say so in sec-pss-restricted | v3: the description and task say the pod spec is checked against the restricted rules, not the label | backend `2906530` |
+| 4. Own workload images later | backlog in `PROGRESS.md` | – |
+| 5. Weekly CI job | D-189: `.github/workflows/lab-images.yml` (Mondays 05:17 UTC) and `make lab-images-check`: rebuild, Trivy, newest kubectl/OpenTofu patch, each workload tag's digest, findings with a fix | deploy `9a263bc` |
+| 6. Dev autopublish only `ready` labs | D-188; the stack's labs test publishes logs-find-crash as an admin first | backend `2906530`; deploy `ab3fafe`; frontend `269170e` |
+
+- **Track image** `lab-k8s@sha256:60902c48…` (tag 2026.12.21.3) adds git and git-daemon 2.56.1,
+  GNU coreutils 9.11, grep, sed, gawk, findutils and diffutils, and `/etc/gitconfig`. Trivy:
+  CRITICAL 0, HIGH 16, MEDIUM 11, the same as before (all HIGH in the kubectl and tofu binaries).
+- **The 20 new labs are `draft`.** A local pre-check passes all of them. It runs each spec in
+  containers of the track image: setup, the Git server's `init.sh`, the solutions, and the checks
+  graded as `grade.rs` grades them. Both solutions reach 100/100, and each wrong one stays below pass
+  on its named check (60 runs). On the lab host only smoke runs happened: bash-hello-args 100/100
+  through sandbox pods (5 to 7 s a case), and git-first-commit's wrong run failed with the lab's
+  own message, against the session's `git daemon`.
+- **Why the e2e of record did not run:**
+  1. **The lab VM shares this laptop's CPUs** (VBoxHeadless, 8 of 22 threads). While the laptop
+     was saturated (your `make images` and my builds, load 31 to 34), one session pushed the guest
+     to load 30 to 40 with 33 % hardware-interrupt time. KubeVirt's and Calico's operators
+     crash-looped, and kubectl calls timed out at 10 s: a session took about 350 s, not about 60 s.
+     At rest the guest is at load 2.
+  2. **Your kubesec-deploy stack** has run with the real driver against the lab host since 09:46.
+     Its reaper runs every 60 s and destroys every environment its database does not hold, so
+     it would remove the test's sessions. I did not stop your stack.
+- **Backend checks:** fmt, clippy `-D warnings`, boundaries, workspace tests (523 passed,
+  0 failed, 24 ignored; OpenAPI current), cargo deny and cargo audit: green. **Frontend:** eslint,
+  tsc and prettier of the e2e package are clean; the stack's labs test was not run (no stack of mine
+  was up). **Deploy:** `make test` passes; actionlint and `shellcheck -x` are clean;
+  `make lab-images-check` exits 0 (everything current) and exits 1 on an older kubectl pin.
+
+### To finish the catalogue runs
+
+With your stack down (or on the fake driver) and the laptop quiet:
+
+```sh
+cd kubesec-backend
+CATALOGUE_SESSIONS=3 CATALOGUE_REPORT=/tmp/catalogue.tsv \
+  make test-labs-catalogue LAB_KUBECONFIG=~/code/Kubesec/.work/lab-host/admin.conf
+```
+
+That runs all 50 k8s labs (3 runs each) on image 2026.12.21.3. Set a lab `ready` only if all
+three of its runs pass. The 30 labs that are `ready` passed on 2026.12.21.2, and this run
+re-checks them on the new image. sec-pss-restricted v3 changed only its text.
+
+### Open questions after the answers
+
+1. **The lab host on a laptop.** The e2e is only trustworthy when the laptop is otherwise idle. Is
+   the Ryzen server the place for the catalogue runs too?
+2. **KubeVirt on the VirtualBox host.** It cannot run VMs here (D-176), yet virt-operator and
+   virt-controller crash-loop under load and add to it (virt-operator at 145 % CPU right after a
+   restart). Remove KubeVirt from this host until the Ryzen server takes the linux tracks?
+3. **Sandbox cost.** Each script case starts a gVisor pod (5 to 7 s). A Bash lab grades with 3 to 8
+   pods. That is fine for single learners, but it matters for many learners at once on one host.
+4. **A shared stack and catalogue tests on one host.** The reaper cannot tell a test's
+   environments apart. A per-pool label in the driver's listing would let both run at once.
