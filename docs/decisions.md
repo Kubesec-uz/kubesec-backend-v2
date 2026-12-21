@@ -3793,3 +3793,127 @@ Russian and English; Uzbek stays the default. Realms that exist already change o
 code of ours.
 — Reverse: `supportedLocales` `["uz"]` in the file and, on a running realm, the same `kcadm.sh
 update` with `["uz"]`. Users whose `locale` is `ru` or `en` then get Uzbek, the default.
+### D-210
+DECISION (2026-12-22, step 19, brief "Three languages, phase 1", W3b) — Russian and English
+texts of courses, modules and lessons live in one table per entity:
+`catalog.course_translations`, `catalog.module_translations`, `catalog.lesson_translations`
+(catalog migration 0002), keyed by (entity id, `locale`).
+- The Uzbek texts stay in the entity's own row: they are the source and the fallback. `locale`
+  is `ru` or `en` (a CHECK); there are no Uzbek rows.
+- `status` is `draft` or `reviewed`; `missing` is the absence of a row. Learners get `reviewed`
+  rows only.
+- A row has the same text columns as the source, with the same types and nullability (course:
+  title, blurb, summary, description, topics, outcomes, authors; module: title; lesson: title,
+  short title, body). The title must not be blank. Rows go with their entity (`ON DELETE
+  CASCADE`).
+- Nothing writes these tables yet. Phase 2 adds the editor, and nothing in this step is
+  translated.
+- Not chosen: one generic table (kind, entity id, locale, field, text) has no foreign keys, so
+  deleting an entity leaves orphans. It has no types, and a list would need a pivot. A JSON
+  column on each entity (`{"ru": {…}}`) has no constraints, needs JSON operators to count, and
+  every edit rewrites the entity's row. Columns per language (`title_ru`, `title_en`, …) double
+  every text column, and a fourth language would change every table.
+— Why: typed columns with checks and cascades. A list joins on the primary key (one index
+lookup per row), counting is a plain `count`, and a new language is one CHECK.
+— Reverse: drop the three tables and the `…_in` reads (D-211).
+
+### D-211
+DECISION (2026-12-22, step 19, W3b) — A reader gets each entity's texts as a whole, either in
+the requested language or in Uzbek, and each content object says which.
+- The requested language is `RequestLocale` (`Accept-Language`, else `uz`; D-198). An entity
+  with a `reviewed` translation into it is sent in that language. Otherwise it is sent in Uzbek.
+- Nothing falls back field by field. An empty field in a reviewed translation is sent empty.
+  The phase-2 editor will start a translation as a copy of the Uzbek texts (commands, files and
+  names stay as they are). It will refuse `reviewed` while a field that the Uzbek text has is
+  empty, the same rule that `LessonContent::missing` applies to publishing.
+- Every object that shows an entity's texts has `locale` (the language of the texts sent) and
+  `localeFallback` (true when that is not the requested language). Nested entities carry their
+  own fields: each module and lesson in a course, `module` in a lesson page, a track's
+  `course`. `NextLesson` describes the lesson's title and also has `moduleLocale` for
+  `moduleTitle`.
+- A lesson's body (text blocks, a lab's task) comes from the same row as its title, so the
+  lesson's `locale` covers it.
+- The course search (`q`) matches the Uzbek title, the code, and the title of the translation
+  the reader gets.
+- Changed responses: `GET /courses`, `/courses/{slug}`, `/me/learning`,
+  `/me/learning/courses/{slug}`, `…/lessons/{lesson_slug}`, `/me/recommendations`,
+  `/courses/{slug}/labs/{lab_slug}`, `/labs/catalogue`, `/labs/playgrounds`,
+  `/lessons/{id}/labs`, and every `LabSession` (`POST /labs/sessions`, `/me/labs/sessions`,
+  `/labs/sessions/{id}`, its events, extend and stop). Administrators' views and the test runs
+  keep the Uzbek source.
+- Other modules read through `CatalogQueries::…_in(…, locale)`. The reads without `_in` are
+  default methods that give Uzbek, so admin, certificates, assessment and community are
+  unchanged.
+- A list adds one `LEFT JOIN` on the translation's primary key with `status = 'reviewed'`. An
+  Uzbek reader's join finds nothing.
+- Not chosen: a fallback per field (`coalesce` on each field) is easier for translators. But a
+  reviewed Russian title over an Uzbek description would claim one language for two texts, and
+  the web sets `lang` from `locale` (WCAG 3.1.2). A gate per course, where a course and all its
+  modules and lessons are served in a language only when every part is reviewed, gives a
+  consistent page. But then one missing lesson would hide every reviewed title of the course.
+— Why: the brief's "the API returns the requested locale with a fallback flag", stated for
+each entity, so that every text is labelled with its real language.
+— Reverse: remove the fields and the `…_in` reads, and the handlers read the Uzbek source
+again.
+
+### D-212
+DECISION (2026-12-22, step 19, W3b) — Courses, modules, lessons and lab templates (D-213) get
+translations now. Visual lessons, articles, docs, paths, quizzes and exams do not.
+- There is no visual-lesson model in the backend. A grep finds "visual lesson" only in
+  PROGRESS.md, which leaves the v2.4 VisualLesson board out of scope. There is nothing to
+  translate.
+- Articles, docs pages and groups, learning paths, and quiz and exam questions (assessment)
+  join in phase 2, with the same table shape. They are not on the brief's list, and adding
+  them now would mean more tables and counters with nothing to fill them. Their responses
+  have no `locale` field, which the web reads as `uz` (step19-contract.md, "Text rules").
+- Codes, slugs, tags, covers, lesson kinds and durations are not text. Course authors are part
+  of the course's translation: the names stay as in the source, and the roles are translated.
+— Why: the brief's list, and a model only where content exists.
+— Reverse: a migration per kind, shaped like D-210.
+
+### D-213
+DECISION (2026-12-22, step 19, W3b) — A lab template's translation (`labs.template_translations`,
+labs migration 0006) is keyed by (template id, `locale`) and names the `version` it translates.
+Learners get it only for that version, and only when it fits.
+- The texts are the title, description and category; the tasks (task id → text); the checks
+  (check id → title, prompt, fail message); and the hints. `labs::texts::TemplateTexts::apply`
+  uses the translation only when the version is the one shown and the translation covers every
+  text the template shows: every task, every check's name, every answer check's prompt, a fail
+  message wherever the source has one, the same number of hints, and a category exactly when
+  the source has one. Otherwise the reader gets Uzbek. The version shown is the published one
+  for cards and the catalogue, and the session's own version for a session.
+- The table is keyed by template, not by version. Versions are immutable and every save makes
+  a new one (D-120), and a change to a text should not need a new version that goes through
+  testing again. The `version` column keeps the translation from showing a task that was
+  removed, or from leaving out a task that was added. A version that changes no text still
+  needs a reviewer to confirm the translation again.
+- The messages in check results (written by lab-checker) and the default check names
+  (`view::check_title`) stay Uzbek in this step. The fail messages are stored so that the
+  checker can pick them by the session's language in phase 2.
+- Not chosen: translations inside the YAML would be versioned and reviewed together with the
+  template, but every translation edit would become a new version (draft, testing, published).
+  A hash of the source texts instead of `version` would also cover versions that change no
+  text; phase 2 can add one.
+— Why: lab texts name task and check ids that change between versions. Matching the version
+keeps learners from getting a lab in two languages or with stale tasks.
+— Reverse: drop the table and `texts`; the views read `spec` as before.
+
+### D-214
+DECISION (2026-12-22, step 19, W3b) — `GET /api/v1/admin/translations/summary` returns the
+counters of courses, modules, lessons and lab templates (`labTemplate`), in that order.
+- It is an admin route (`crates/admin/src/adapters/translations.rs`) and needs `AdminUser`
+  (`kubesec-admin`), like the course and lab template editors. The `content-editor` role opens
+  no route yet.
+- `total` counts every entity in every status, because authors may translate before they
+  publish. For each of `ru` and `en`: `draft` and `reviewed` count the rows with that status,
+  and `missing` is `total` minus both.
+- Lab templates count once per id. A reviewed translation counts as `reviewed` only when it
+  names the version that learners start now (the published one, else the newest). A reviewed
+  translation of another version counts as `draft`, since learners do not get it. The counts
+  do not check whether a translation fits (D-213): SQL cannot see which tasks it covers. The
+  phase-2 editor will make a fitting translation a condition of `reviewed`.
+- `CatalogAdmin::translation_counts` and `LabTemplates::translation_counts` give the numbers:
+  one aggregate per kind, with two joins on the primary key. When the lab templates are not
+  wired, the item is left out.
+— Why: the contract's shape, and counters that agree with what learners are served.
+— Reverse: remove the route, the two trait methods and their queries.

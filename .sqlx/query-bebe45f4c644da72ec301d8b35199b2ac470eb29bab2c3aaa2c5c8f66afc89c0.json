@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, slug, code, title, level, tag, cover, status, price_plan, has_certificate,\n                   summary, description, topics, outcomes, authors\n            FROM catalog.courses\n            WHERE ($1::uuid IS NULL OR id = $1) AND ($2::text IS NULL OR slug = $2)\n            ",
+  "query": "\n            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS \"title!\", c.level, c.tag,\n                   c.cover, c.status, c.price_plan, c.has_certificate,\n                   coalesce(t.summary, c.summary) AS \"summary!\",\n                   coalesce(t.description, c.description) AS \"description!\",\n                   coalesce(t.topics, c.topics) AS \"topics!\",\n                   coalesce(t.outcomes, c.outcomes) AS \"outcomes!\",\n                   coalesce(t.authors, c.authors) AS \"authors!\",\n                   t.course_id IS NOT NULL AS \"translated!\"\n            FROM catalog.courses c\n            LEFT JOIN catalog.course_translations t\n              ON t.course_id = c.id AND t.locale = $3 AND t.status = 'reviewed'\n            WHERE ($1::uuid IS NULL OR c.id = $1) AND ($2::text IS NULL OR c.slug = $2)\n            ",
   "describe": {
     "columns": [
       {
@@ -38,14 +38,9 @@
       },
       {
         "ordinal": 3,
-        "name": "title",
+        "name": "title!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "title"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 4,
@@ -115,63 +110,45 @@
       },
       {
         "ordinal": 10,
-        "name": "summary",
+        "name": "summary!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "summary"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 11,
-        "name": "description",
+        "name": "description!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "description"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 12,
-        "name": "topics",
+        "name": "topics!",
         "type_info": "TextArray",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "topics"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 13,
-        "name": "outcomes",
+        "name": "outcomes!",
         "type_info": "TextArray",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "outcomes"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 14,
-        "name": "authors",
+        "name": "authors!",
         "type_info": "Jsonb",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "authors"
-          }
-        }
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 15,
+        "name": "translated!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
         "Uuid",
+        "Text",
         "Text"
       ]
     },
@@ -179,19 +156,20 @@
       false,
       false,
       false,
+      null,
       false,
       false,
       false,
       false,
       false,
       false,
-      false,
-      false,
-      false,
-      false,
-      false,
-      false
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
     ]
   },
-  "hash": "67e6b6253191ff5ba741c169bfd3a6a80eabe1b92e4275318a316bac2c3c474b"
+  "hash": "bebe45f4c644da72ec301d8b35199b2ac470eb29bab2c3aaa2c5c8f66afc89c0"
 }

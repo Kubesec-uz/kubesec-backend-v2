@@ -15,4 +15,5 @@ mod live_lessons;
 mod live_youtube;
 mod moderation;
 mod payments;
+mod translations;
 mod users;

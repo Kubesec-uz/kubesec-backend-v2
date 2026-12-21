@@ -635,7 +635,8 @@ async fn playgrounds_are_listed_and_start_without_a_lesson() {
     assert_eq!(
         res.json,
         json!([{"templateId": "k8s-play", "title": "Kubernetes maydoni", "description": "",
-                "kind": "k8s", "category": "Kubernetes", "plan": "free", "ttlMinutes": 30}])
+                "kind": "k8s", "category": "Kubernetes", "plan": "free", "ttlMinutes": 30,
+                "locale": "uz", "localeFallback": false}])
     );
     let res = ctx
         .start_as(&ctx.token, json!({"templateId": "k8s-play"}))

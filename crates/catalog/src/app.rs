@@ -1,6 +1,7 @@
 //! What other modules may use: read models and the [`CatalogQueries`] trait.
 
 use platform::error::ApiResult;
+use platform::i18n::Locale;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use sqlx::PgConnection;
@@ -9,7 +10,7 @@ use uuid::Uuid;
 
 use crate::domain::{
     ArticleBlock, ArticleStatus, ArticleTag, ContentStatus, CourseTag, Cover, DocBlock, LabBody,
-    LessonContent, LessonKind,
+    LessonContent, LessonKind, TextLocale, TranslatableKind,
 };
 
 /// A lesson in a course outline.
@@ -30,6 +31,10 @@ pub struct LessonOutline {
     pub duration_seconds: Option<i32>,
     /// Number of questions (quiz lessons).
     pub question_count: Option<i32>,
+    /// Language of `title` and `short` (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// A module in a course outline.
@@ -40,6 +45,10 @@ pub struct ModuleOutline {
     pub id: Uuid,
     /// Title.
     pub title: String,
+    /// Language of `title` (D-211); each lesson has its own.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
     /// Lessons in order.
     pub lessons: Vec<LessonOutline>,
 }
@@ -65,6 +74,8 @@ pub struct CourseOutline {
     pub status: ContentStatus,
     /// Whether finishing the course earns a certificate.
     pub has_certificate: bool,
+    /// Language of the course's own texts (D-211); modules and lessons have their own.
+    pub text: TextLocale,
     /// Modules in order.
     pub modules: Vec<ModuleOutline>,
 }
@@ -109,6 +120,8 @@ pub struct CourseSummary {
     pub author: Option<String>,
     /// Number of lessons.
     pub lessons: i64,
+    /// Language of the title (D-211).
+    pub text: TextLocale,
 }
 
 /// A lab lesson of a published course and the lab template it runs: the lab catalogue's "take the
@@ -119,6 +132,8 @@ pub struct CourseLab {
     pub course_slug: String,
     /// Course title.
     pub course_title: String,
+    /// Language of the course title (D-211).
+    pub text: TextLocale,
     /// The lesson's lab template id.
     pub template: String,
 }
@@ -149,10 +164,14 @@ pub struct LabContent {
     pub files: Vec<crate::domain::LabFile>,
     /// Lab template the lab-orchestrator starts (`null` until set).
     pub template: Option<String>,
+    /// Language of the lesson's texts (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 impl LabContent {
-    /// Builds the content from a stored lab body.
+    /// Builds the content from a lab body in the lesson outline's language.
     pub fn from_body(
         course: &CourseOutline,
         lesson: &LessonOutline,
@@ -171,6 +190,8 @@ impl LabContent {
             hint: body.hint,
             files: body.files,
             template,
+            locale: lesson.locale,
+            locale_fallback: lesson.locale_fallback,
         }
     }
 }
@@ -180,25 +201,83 @@ impl LabContent {
 pub struct LessonBody {
     /// Blocks of a text lesson; empty for other kinds.
     pub blocks: Vec<DocBlock>,
+    /// Language of the blocks (D-211).
+    pub text: TextLocale,
 }
 
 /// Catalog reads for other modules.
+///
+/// The `…_in` reads give each entity's texts in the reader's language when it has a reviewed
+/// translation into it, else in Uzbek, and say which (D-211). The others give the Uzbek source
+/// texts, as authors and administrators see them.
 #[async_trait::async_trait]
 pub trait CatalogQueries: Send + Sync + 'static {
-    /// A course by slug, any status.
-    async fn course_by_slug(&self, slug: &str) -> anyhow::Result<Option<CourseOutline>>;
-    /// A course by id, any status.
-    async fn course_by_id(&self, id: Uuid) -> anyhow::Result<Option<CourseOutline>>;
-    /// Summaries of the given courses (unknown ids are skipped).
-    async fn course_summaries(&self, ids: &[Uuid]) -> anyhow::Result<Vec<CourseSummary>>;
-    /// Published courses in catalog order, at most `limit`.
-    async fn published_courses(&self, limit: i64) -> anyhow::Result<Vec<CourseSummary>>;
-    /// The lab of a course by lesson slug (lab lessons only).
-    async fn lab(&self, course_slug: &str, lab_slug: &str) -> anyhow::Result<Option<LabContent>>;
-    /// The lab lessons of published courses that run a lab template, courses in catalog order.
-    async fn published_course_labs(&self) -> anyhow::Result<Vec<CourseLab>>;
-    /// The text blocks of a lesson.
-    async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody>;
+    /// A course by slug, any status, for a reader of `locale`.
+    async fn course_by_slug_in(
+        &self,
+        slug: &str,
+        locale: Locale,
+    ) -> anyhow::Result<Option<CourseOutline>>;
+    /// A course by id, any status, for a reader of `locale`.
+    async fn course_by_id_in(
+        &self,
+        id: Uuid,
+        locale: Locale,
+    ) -> anyhow::Result<Option<CourseOutline>>;
+    /// Summaries of the given courses (unknown ids are skipped), for a reader of `locale`.
+    async fn course_summaries_in(
+        &self,
+        ids: &[Uuid],
+        locale: Locale,
+    ) -> anyhow::Result<Vec<CourseSummary>>;
+    /// Published courses in catalog order, at most `limit`, for a reader of `locale`.
+    async fn published_courses_in(
+        &self,
+        limit: i64,
+        locale: Locale,
+    ) -> anyhow::Result<Vec<CourseSummary>>;
+    /// The lab of a course by lesson slug (lab lessons only), for a reader of `locale`.
+    async fn lab_in(
+        &self,
+        course_slug: &str,
+        lab_slug: &str,
+        locale: Locale,
+    ) -> anyhow::Result<Option<LabContent>>;
+    /// The lab lessons of published courses that run a lab template, courses in catalog order,
+    /// with the course titles for a reader of `locale`.
+    async fn published_course_labs_in(&self, locale: Locale) -> anyhow::Result<Vec<CourseLab>>;
+    /// The text blocks of a lesson, for a reader of `locale`.
+    async fn lesson_body_in(&self, lesson_id: Uuid, locale: Locale) -> anyhow::Result<LessonBody>;
+
+    /// A course by slug, any status (Uzbek source texts).
+    async fn course_by_slug(&self, slug: &str) -> anyhow::Result<Option<CourseOutline>> {
+        self.course_by_slug_in(slug, Locale::Uz).await
+    }
+    /// A course by id, any status (Uzbek source texts).
+    async fn course_by_id(&self, id: Uuid) -> anyhow::Result<Option<CourseOutline>> {
+        self.course_by_id_in(id, Locale::Uz).await
+    }
+    /// Summaries of the given courses (unknown ids are skipped; Uzbek source texts).
+    async fn course_summaries(&self, ids: &[Uuid]) -> anyhow::Result<Vec<CourseSummary>> {
+        self.course_summaries_in(ids, Locale::Uz).await
+    }
+    /// Published courses in catalog order, at most `limit` (Uzbek source texts).
+    async fn published_courses(&self, limit: i64) -> anyhow::Result<Vec<CourseSummary>> {
+        self.published_courses_in(limit, Locale::Uz).await
+    }
+    /// The lab of a course by lesson slug (lab lessons only; Uzbek source texts).
+    async fn lab(&self, course_slug: &str, lab_slug: &str) -> anyhow::Result<Option<LabContent>> {
+        self.lab_in(course_slug, lab_slug, Locale::Uz).await
+    }
+    /// The lab lessons of published courses that run a lab template, courses in catalog order
+    /// (Uzbek source texts).
+    async fn published_course_labs(&self) -> anyhow::Result<Vec<CourseLab>> {
+        self.published_course_labs_in(Locale::Uz).await
+    }
+    /// The text blocks of a lesson (Uzbek source texts).
+    async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody> {
+        self.lesson_body_in(lesson_id, Locale::Uz).await
+    }
     /// The course a lesson belongs to.
     async fn course_of_lesson(&self, lesson_id: Uuid) -> anyhow::Result<Option<Uuid>>;
     /// Whether an article with this slug is visible to readers (comment targets).
@@ -271,6 +350,50 @@ pub trait CatalogAdmin: Send + Sync + 'static {
     async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>>;
     /// One article with its content.
     async fn admin_article(&self, id: Uuid) -> anyhow::Result<Option<AdminArticleDetailRow>>;
+    /// The translation counters of courses, modules and lessons, every status (D-214).
+    async fn translation_counts(&self) -> anyhow::Result<Vec<TranslationKindCounts>>;
+}
+
+/// How many entities of a kind are `missing`, `draft` and `reviewed` in one language.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TranslationCounts {
+    /// Without a translation.
+    pub missing: i64,
+    /// Translated, not reviewed (or, for lab templates, reviewed for an older version).
+    pub draft: i64,
+    /// Reviewed: learners asking for the language get it.
+    pub reviewed: i64,
+}
+
+impl TranslationCounts {
+    /// The counts of `total` entities of which `draft` and `reviewed` have a translation.
+    pub fn of(total: i64, draft: i64, reviewed: i64) -> Self {
+        Self {
+            missing: (total - draft - reviewed).max(0),
+            draft,
+            reviewed,
+        }
+    }
+}
+
+/// The counts per language (Uzbek is the source and always complete).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TranslationLocales {
+    /// Russian.
+    pub ru: TranslationCounts,
+    /// English.
+    pub en: TranslationCounts,
+}
+
+/// The translation counters of one kind of content (D-214).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+pub struct TranslationKindCounts {
+    /// Kind of content.
+    pub kind: TranslatableKind,
+    /// How many exist (every status).
+    pub total: i64,
+    /// Per language.
+    pub locales: TranslationLocales,
 }
 
 /// An article with its content.

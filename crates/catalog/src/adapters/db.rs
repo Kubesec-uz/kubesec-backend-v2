@@ -2,6 +2,7 @@
 
 use std::collections::HashMap;
 
+use platform::i18n::Locale;
 use platform::vocab::{Plan, decode};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -13,7 +14,7 @@ use crate::app::{
 };
 use crate::domain::{
     ArticleBlock, ArticleTag, ContentStatus, CourseTag, Cover, DocBlock, LabBody, LessonKind,
-    PathKind, level_from_db,
+    PathKind, TextLocale, level_from_db,
 };
 
 /// Rank used for courses without a featured rank, so they sort after featured ones.
@@ -44,6 +45,8 @@ pub(crate) struct CourseFilter {
     pub featured: bool,
     pub after: Option<(i32, Uuid)>,
     pub fetch: i64,
+    /// The reader's language.
+    pub locale: Locale,
 }
 
 /// A catalog card row.
@@ -61,6 +64,7 @@ pub(crate) struct CardRow {
     pub author: Option<String>,
     pub video_seconds: i64,
     pub rank: i32,
+    pub text: TextLocale,
 }
 
 /// Course page fields not in the outline.
@@ -134,12 +138,16 @@ impl PgCatalog {
         let (after_rank, after_id) = f.after.map_or((None, None), |(r, id)| (Some(r), Some(id)));
         let rows = sqlx::query!(
             r#"
-            SELECT c.id, c.slug, c.code, c.title, c.level, c.tag, c.cover, c.blurb, c.price_plan,
-                   c.authors -> 0 ->> 'name' AS author,
+            SELECT c.id, c.slug, c.code, coalesce(tr.title, c.title) AS "title!", c.level, c.tag,
+                   c.cover, coalesce(tr.blurb, c.blurb) AS "blurb!", c.price_plan,
+                   coalesce(tr.authors, c.authors) -> 0 ->> 'name' AS author,
                    (SELECT coalesce(sum(l.duration_seconds), 0) FROM catalog.lessons l
                     WHERE l.course_id = c.id) AS "video_seconds!",
-                   coalesce(c.featured_rank, $9) AS "rank!"
+                   coalesce(c.featured_rank, $9) AS "rank!",
+                   tr.course_id IS NOT NULL AS "translated!"
             FROM catalog.courses c
+            LEFT JOIN catalog.course_translations tr
+              ON tr.course_id = c.id AND tr.locale = $12 AND tr.status = 'reviewed'
             WHERE c.status = 'published'
               AND ($1::smallint IS NULL OR c.level = $1)
               AND ($2::text IS NULL OR c.tag = $2)
@@ -150,7 +158,8 @@ impl PgCatalog {
               AND ($5::text IS NULL OR EXISTS (
                     SELECT 1 FROM catalog.course_tags t
                     WHERE t.course_id = c.id AND t.kind = 'cert' AND t.value = $5))
-              AND ($6::text IS NULL OR c.title ILIKE $6 ESCAPE '\' OR c.code ILIKE $6 ESCAPE '\')
+              AND ($6::text IS NULL OR c.title ILIKE $6 ESCAPE '\' OR tr.title ILIKE $6 ESCAPE '\'
+                   OR c.code ILIKE $6 ESCAPE '\')
               AND (NOT $7::bool OR c.featured_rank IS NOT NULL)
               AND ($8::int IS NULL OR (coalesce(c.featured_rank, $9), c.id) > ($8, $10::uuid))
             ORDER BY coalesce(c.featured_rank, $9), c.id
@@ -167,6 +176,7 @@ impl PgCatalog {
             UNRANKED,
             after_id,
             f.fetch,
+            f.locale.as_str(),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -185,25 +195,38 @@ impl PgCatalog {
                     author: r.author,
                     video_seconds: r.video_seconds,
                     rank: r.rank,
+                    text: TextLocale::served(f.locale, r.translated),
                 })
             })
             .collect()
     }
 
+    /// A course with its outline and page texts. Each entity's texts are its reviewed
+    /// `locale` translation when there is one, else the Uzbek source (D-211).
     async fn outline_where(
         &self,
         id: Option<Uuid>,
         slug: Option<&str>,
+        locale: Locale,
     ) -> anyhow::Result<Option<(CourseOutline, PageExtra)>> {
         let Some(c) = sqlx::query!(
             r#"
-            SELECT id, slug, code, title, level, tag, cover, status, price_plan, has_certificate,
-                   summary, description, topics, outcomes, authors
-            FROM catalog.courses
-            WHERE ($1::uuid IS NULL OR id = $1) AND ($2::text IS NULL OR slug = $2)
+            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS "title!", c.level, c.tag,
+                   c.cover, c.status, c.price_plan, c.has_certificate,
+                   coalesce(t.summary, c.summary) AS "summary!",
+                   coalesce(t.description, c.description) AS "description!",
+                   coalesce(t.topics, c.topics) AS "topics!",
+                   coalesce(t.outcomes, c.outcomes) AS "outcomes!",
+                   coalesce(t.authors, c.authors) AS "authors!",
+                   t.course_id IS NOT NULL AS "translated!"
+            FROM catalog.courses c
+            LEFT JOIN catalog.course_translations t
+              ON t.course_id = c.id AND t.locale = $3 AND t.status = 'reviewed'
+            WHERE ($1::uuid IS NULL OR c.id = $1) AND ($2::text IS NULL OR c.slug = $2)
             "#,
             id,
             slug,
+            locale.as_str(),
         )
         .fetch_optional(&self.pool)
         .await?
@@ -211,24 +234,41 @@ impl PgCatalog {
             return Ok(None);
         };
         let modules = sqlx::query!(
-            "SELECT id, title FROM catalog.modules WHERE course_id = $1 ORDER BY position, id",
-            c.id
+            r#"
+            SELECT m.id, coalesce(t.title, m.title) AS "title!",
+                   t.module_id IS NOT NULL AS "translated!"
+            FROM catalog.modules m
+            LEFT JOIN catalog.module_translations t
+              ON t.module_id = m.id AND t.locale = $2 AND t.status = 'reviewed'
+            WHERE m.course_id = $1
+            ORDER BY m.position, m.id
+            "#,
+            c.id,
+            locale.as_str(),
         )
         .fetch_all(&self.pool)
         .await?;
         let lessons = sqlx::query!(
             r#"
-            SELECT id, module_id, slug, kind, title, short_title, duration_seconds, question_count
-            FROM catalog.lessons
-            WHERE course_id = $1
-            ORDER BY position, id
+            SELECT l.id, l.module_id, l.slug, l.kind, coalesce(t.title, l.title) AS "title!",
+                   CASE WHEN t.lesson_id IS NULL THEN l.short_title ELSE t.short_title END
+                     AS short_title,
+                   l.duration_seconds, l.question_count,
+                   t.lesson_id IS NOT NULL AS "translated!"
+            FROM catalog.lessons l
+            LEFT JOIN catalog.lesson_translations t
+              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'
+            WHERE l.course_id = $1
+            ORDER BY l.position, l.id
             "#,
-            c.id
+            c.id,
+            locale.as_str(),
         )
         .fetch_all(&self.pool)
         .await?;
         let mut by_module: HashMap<Uuid, Vec<LessonOutline>> = HashMap::new();
         for l in lessons {
+            let text = TextLocale::served(locale, l.translated);
             by_module
                 .entry(l.module_id)
                 .or_default()
@@ -240,6 +280,8 @@ impl PgCatalog {
                     short: l.short_title,
                     duration_seconds: l.duration_seconds,
                     question_count: l.question_count,
+                    locale: text.locale,
+                    locale_fallback: text.fallback,
                 });
         }
         let outline = CourseOutline {
@@ -252,12 +294,18 @@ impl PgCatalog {
             cover: decode(&c.cover)?,
             status: decode(&c.status)?,
             has_certificate: c.has_certificate,
+            text: TextLocale::served(locale, c.translated),
             modules: modules
                 .into_iter()
-                .map(|m| ModuleOutline {
-                    lessons: by_module.remove(&m.id).unwrap_or_default(),
-                    id: m.id,
-                    title: m.title,
+                .map(|m| {
+                    let text = TextLocale::served(locale, m.translated);
+                    ModuleOutline {
+                        lessons: by_module.remove(&m.id).unwrap_or_default(),
+                        id: m.id,
+                        title: m.title,
+                        locale: text.locale,
+                        locale_fallback: text.fallback,
+                    }
                 })
                 .collect(),
         };
@@ -272,9 +320,13 @@ impl PgCatalog {
         Ok(Some((outline, extra)))
     }
 
-    pub(crate) async fn course_page(&self, slug: &str) -> anyhow::Result<Option<CoursePage>> {
+    pub(crate) async fn course_page(
+        &self,
+        slug: &str,
+        locale: Locale,
+    ) -> anyhow::Result<Option<CoursePage>> {
         Ok(self
-            .outline_where(None, Some(slug))
+            .outline_where(None, Some(slug), locale)
             .await?
             .map(|(outline, extra)| CoursePage {
                 outline,
@@ -450,10 +502,12 @@ fn summary_from(
     status: &str,
     author: Option<String>,
     lessons: i64,
+    text: TextLocale,
 ) -> anyhow::Result<CourseSummary> {
     Ok(CourseSummary {
         author,
         lessons,
+        text,
         id,
         slug,
         code,
@@ -466,23 +520,47 @@ fn summary_from(
 
 #[async_trait::async_trait]
 impl CatalogQueries for PgCatalog {
-    async fn course_by_slug(&self, slug: &str) -> anyhow::Result<Option<CourseOutline>> {
-        Ok(self.outline_where(None, Some(slug)).await?.map(|(o, _)| o))
+    async fn course_by_slug_in(
+        &self,
+        slug: &str,
+        locale: Locale,
+    ) -> anyhow::Result<Option<CourseOutline>> {
+        Ok(self
+            .outline_where(None, Some(slug), locale)
+            .await?
+            .map(|(o, _)| o))
     }
 
-    async fn course_by_id(&self, id: Uuid) -> anyhow::Result<Option<CourseOutline>> {
-        Ok(self.outline_where(Some(id), None).await?.map(|(o, _)| o))
+    async fn course_by_id_in(
+        &self,
+        id: Uuid,
+        locale: Locale,
+    ) -> anyhow::Result<Option<CourseOutline>> {
+        Ok(self
+            .outline_where(Some(id), None, locale)
+            .await?
+            .map(|(o, _)| o))
     }
 
-    async fn course_summaries(&self, ids: &[Uuid]) -> anyhow::Result<Vec<CourseSummary>> {
+    async fn course_summaries_in(
+        &self,
+        ids: &[Uuid],
+        locale: Locale,
+    ) -> anyhow::Result<Vec<CourseSummary>> {
         let rows = sqlx::query!(
             r#"
-            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,
-                   c.authors -> 0 ->> 'name' AS author,
-                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!"
-            FROM catalog.courses c WHERE c.id = ANY($1)
+            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS "title!", c.level,
+                   c.price_plan, c.status,
+                   coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,
+                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!",
+                   t.course_id IS NOT NULL AS "translated!"
+            FROM catalog.courses c
+            LEFT JOIN catalog.course_translations t
+              ON t.course_id = c.id AND t.locale = $2 AND t.status = 'reviewed'
+            WHERE c.id = ANY($1)
             "#,
             ids,
+            locale.as_str(),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -495,23 +573,34 @@ impl CatalogQueries for PgCatalog {
                     &r.status,
                     r.author,
                     r.lessons,
+                    TextLocale::served(locale, r.translated),
                 )
             })
             .collect()
     }
 
-    async fn published_courses(&self, limit: i64) -> anyhow::Result<Vec<CourseSummary>> {
+    async fn published_courses_in(
+        &self,
+        limit: i64,
+        locale: Locale,
+    ) -> anyhow::Result<Vec<CourseSummary>> {
         let rows = sqlx::query!(
             r#"
-            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,
-                   c.authors -> 0 ->> 'name' AS author,
-                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!"
-            FROM catalog.courses c WHERE c.status = 'published'
+            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS "title!", c.level,
+                   c.price_plan, c.status,
+                   coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,
+                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!",
+                   t.course_id IS NOT NULL AS "translated!"
+            FROM catalog.courses c
+            LEFT JOIN catalog.course_translations t
+              ON t.course_id = c.id AND t.locale = $3 AND t.status = 'reviewed'
+            WHERE c.status = 'published'
             ORDER BY coalesce(c.featured_rank, $1), c.id
             LIMIT $2
             "#,
             UNRANKED,
             limit,
+            locale.as_str(),
         )
         .fetch_all(&self.pool)
         .await?;
@@ -524,13 +613,19 @@ impl CatalogQueries for PgCatalog {
                     &r.status,
                     r.author,
                     r.lessons,
+                    TextLocale::served(locale, r.translated),
                 )
             })
             .collect()
     }
 
-    async fn lab(&self, course_slug: &str, lab_slug: &str) -> anyhow::Result<Option<LabContent>> {
-        let Some(course) = self.course_by_slug(course_slug).await? else {
+    async fn lab_in(
+        &self,
+        course_slug: &str,
+        lab_slug: &str,
+        locale: Locale,
+    ) -> anyhow::Result<Option<LabContent>> {
+        let Some(course) = self.course_by_slug_in(course_slug, locale).await? else {
             return Ok(None);
         };
         let Some((_, lesson)) = course
@@ -539,9 +634,18 @@ impl CatalogQueries for PgCatalog {
         else {
             return Ok(None);
         };
+        // The body in the language of the lesson's title: its reviewed translation, if any.
         let row = sqlx::query!(
-            "SELECT lab_template, body FROM catalog.lessons WHERE id = $1",
-            lesson.id
+            r#"
+            SELECT l.lab_template,
+                   CASE WHEN t.lesson_id IS NULL THEN l.body ELSE t.body END AS body
+            FROM catalog.lessons l
+            LEFT JOIN catalog.lesson_translations t
+              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'
+            WHERE l.id = $1
+            "#,
+            lesson.id,
+            lesson.locale.as_str(),
         )
         .fetch_one(&self.pool)
         .await?;
@@ -557,33 +661,48 @@ impl CatalogQueries for PgCatalog {
         )))
     }
 
-    async fn published_course_labs(&self) -> anyhow::Result<Vec<CourseLab>> {
-        let rows: Vec<(String, String, String)> = sqlx::query_as(
-            "SELECT c.slug, c.title, l.lab_template \
+    async fn published_course_labs_in(&self, locale: Locale) -> anyhow::Result<Vec<CourseLab>> {
+        let rows: Vec<(String, String, bool, String)> = sqlx::query_as(
+            "SELECT c.slug, coalesce(t.title, c.title), t.course_id IS NOT NULL, l.lab_template \
              FROM catalog.lessons l JOIN catalog.courses c ON c.id = l.course_id \
+             LEFT JOIN catalog.course_translations t \
+               ON t.course_id = c.id AND t.locale = $2 AND t.status = 'reviewed' \
              WHERE c.status = 'published' AND l.kind = 'lab' AND l.lab_template IS NOT NULL \
              ORDER BY coalesce(c.featured_rank, $1), c.id, l.position, l.id",
         )
         .bind(UNRANKED)
+        .bind(locale.as_str())
         .fetch_all(&self.pool)
         .await?;
         Ok(rows
             .into_iter()
-            .map(|(course_slug, course_title, template)| CourseLab {
-                course_slug,
-                course_title,
-                template,
-            })
+            .map(
+                |(course_slug, course_title, translated, template)| CourseLab {
+                    course_slug,
+                    course_title,
+                    text: TextLocale::served(locale, translated),
+                    template,
+                },
+            )
             .collect())
     }
 
-    async fn lesson_body(&self, lesson_id: Uuid) -> anyhow::Result<LessonBody> {
+    async fn lesson_body_in(&self, lesson_id: Uuid, locale: Locale) -> anyhow::Result<LessonBody> {
         let row = sqlx::query!(
-            "SELECT kind, body FROM catalog.lessons WHERE id = $1",
-            lesson_id
+            r#"
+            SELECT l.kind, CASE WHEN t.lesson_id IS NULL THEN l.body ELSE t.body END AS body,
+                   t.lesson_id IS NOT NULL AS "translated!"
+            FROM catalog.lessons l
+            LEFT JOIN catalog.lesson_translations t
+              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'
+            WHERE l.id = $1
+            "#,
+            lesson_id,
+            locale.as_str(),
         )
         .fetch_optional(&self.pool)
         .await?;
+        let text = TextLocale::served(locale, row.as_ref().is_some_and(|r| r.translated));
         let blocks = match row {
             Some(r) if r.kind == LessonKind::Text.as_str() => match r.body {
                 Some(body) => {
@@ -598,7 +717,7 @@ impl CatalogQueries for PgCatalog {
             },
             _ => Vec::new(),
         };
-        Ok(LessonBody { blocks })
+        Ok(LessonBody { blocks, text })
     }
 
     async fn course_of_lesson(&self, lesson_id: Uuid) -> anyhow::Result<Option<Uuid>> {

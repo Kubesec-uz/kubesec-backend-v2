@@ -721,11 +721,11 @@ async fn dashboard_bookmarks_and_next_lesson() {
     assert_eq!(d["done"][0]["progress"], 100);
     assert_eq!(
         d["saved"],
-        json!([{"slug": "saved", "plan": "pro", "title": "[KURS] saved", "level": 2, "author": "[MUALLIF]", "progress": 0}])
+        json!([{"slug": "saved", "plan": "pro", "title": "[KURS] saved", "level": 2, "author": "[MUALLIF]", "progress": 0, "locale": "uz", "localeFallback": false}])
     );
     assert_eq!(
         d["next"],
-        json!({"courseSlug": "a", "lessonSlug": "reading", "title": "[DARS] reading", "moduleTitle": "[MODUL] 1"})
+        json!({"courseSlug": "a", "lessonSlug": "reading", "title": "[DARS] reading", "moduleTitle": "[MODUL] 1", "locale": "uz", "localeFallback": false, "moduleLocale": "uz"})
     );
     assert_eq!(d["stats"]["courses"], 2);
     assert_eq!(d["stats"]["videoSeconds"], 90);

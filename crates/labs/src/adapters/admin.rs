@@ -3,6 +3,7 @@
 //! `anyhow::Error` (the routes downcast them).
 
 use platform::error::ApiError;
+use platform::i18n::Locale;
 use platform::time_fmt::rfc3339;
 use uuid::Uuid;
 
@@ -227,6 +228,8 @@ impl LabsAdmin for LabsState {
                 lesson_id: None,
                 course_id: None,
             },
+            // Administrators read the Uzbek source texts.
+            Locale::Uz,
         )
         .await
         .map_err(api)
@@ -249,7 +252,7 @@ impl LabsAdmin for LabsState {
             .await
             .map_err(api)?
         {
-            Some(row) => Ok(Some(self.view(&row).await.map_err(api)?)),
+            Some(row) => Ok(Some(self.view(&row, Locale::Uz).await.map_err(api)?)),
             None => Ok(None),
         }
     }

@@ -15,6 +15,7 @@ pub mod seed;
 pub mod session;
 pub mod template;
 pub mod terminal;
+pub mod texts;
 pub mod validate;
 
 mod adapters;

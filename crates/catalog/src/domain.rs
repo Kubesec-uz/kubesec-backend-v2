@@ -1,5 +1,6 @@
 //! Catalog vocabulary and rules that need no I/O.
 
+use platform::i18n::Locale;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
@@ -107,6 +108,58 @@ platform::string_enum! {
         Track = "track",
         /// Certification.
         Cert = "cert",
+    }
+}
+
+platform::string_enum! {
+    /// Review state of a Russian or English translation of a course, module, lesson or lab
+    /// template (D-210). An entity without a translation into a language is `missing` there.
+    pub enum TranslationStatus {
+        /// Written, not checked yet: learners do not get it.
+        Draft = "draft",
+        /// Checked by a reviewer: learners asking for its language get it.
+        Reviewed = "reviewed",
+    }
+}
+
+platform::string_enum! {
+    /// Content with texts per language (the kinds of the translation counters, D-214).
+    pub enum TranslatableKind {
+        /// A course's own texts.
+        Course = "course",
+        /// A module's title.
+        Module = "module",
+        /// A lesson's title, short name and body.
+        Lesson = "lesson",
+        /// A lab template's title, description, tasks, check names and hints.
+        LabTemplate = "labTemplate",
+    }
+}
+
+/// The language of the texts a reader gets for one entity (D-211).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct TextLocale {
+    /// The language of the texts sent.
+    pub locale: Locale,
+    /// True when it is not the language the request asked for.
+    pub fallback: bool,
+}
+
+impl TextLocale {
+    /// The Uzbek source texts, as authors and administrators read them.
+    pub const SOURCE: Self = Self {
+        locale: Locale::Uz,
+        fallback: false,
+    };
+
+    /// For a reader asking for `requested`: the asked-for language when the entity has a reviewed
+    /// translation into it (`translated`), else Uzbek.
+    pub fn served(requested: Locale, translated: bool) -> Self {
+        let locale = if translated { requested } else { Locale::Uz };
+        Self {
+            locale,
+            fallback: locale != requested,
+        }
     }
 }
 
@@ -497,6 +550,19 @@ mod tests {
         assert_eq!(lab(&body).missing(), None);
         assert!(LessonContent::Quiz { questions: 0 }.missing().is_some());
         assert_eq!(LessonContent::Quiz { questions: 1 }.missing(), None);
+    }
+
+    #[test]
+    fn readers_get_a_reviewed_translation_or_uzbek() {
+        let served = |requested, translated| {
+            let text = TextLocale::served(requested, translated);
+            (text.locale, text.fallback)
+        };
+        assert_eq!(served(Locale::Ru, true), (Locale::Ru, false));
+        assert_eq!(served(Locale::Ru, false), (Locale::Uz, true));
+        assert_eq!(served(Locale::En, false), (Locale::Uz, true));
+        assert_eq!(served(Locale::Uz, false), (Locale::Uz, false));
+        assert_eq!(TextLocale::SOURCE, TextLocale::served(Locale::Uz, false));
     }
 
     #[test]

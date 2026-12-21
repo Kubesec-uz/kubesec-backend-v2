@@ -2,6 +2,7 @@
 //! the latest check run. Seeds, `setup`, expected values, the driver's handle and the pool are
 //! never read into it.
 
+use catalog::domain::TextLocale;
 use platform::time_fmt::rfc3339;
 
 use super::db::SessionRow;
@@ -66,10 +67,11 @@ pub(crate) fn tasks(spec: &LabTemplate, run: Option<&CheckRun>) -> Vec<SessionTa
         .collect()
 }
 
-/// The browser's view of a session.
+/// The browser's view of a session; `spec` is in the language `text` names.
 pub(crate) fn session(
     row: &SessionRow,
     spec: &LabTemplate,
+    text: TextLocale,
     last_check: Option<CheckRun>,
     queue_position: Option<u32>,
 ) -> anyhow::Result<LabSession> {
@@ -119,5 +121,7 @@ pub(crate) fn session(
         tasks: tasks(spec, last_check.as_ref()),
         hints: spec.hints.clone(),
         last_check,
+        locale: text.locale,
+        locale_fallback: text.fallback,
     })
 }

@@ -17,6 +17,7 @@ use learning::app::{ConfirmedEmail, Entitlements, LearningQueries};
 use platform::auth::AuthUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::i18n::{Locale, RequestLocale};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -30,7 +31,7 @@ use super::checks::CheckRuns;
 use super::db::{ExtendRefusal, NewSession, PgLabs, SessionRow, StartRefusal, TemplateRow};
 use super::stream::{Notifier, SessionEvents};
 use super::terminal_ticket::{TerminalTickets, TicketCaller};
-use super::view;
+use super::{texts, view};
 use crate::app::LabsConfig;
 use crate::check::{CheckRequest, CheckRun};
 use crate::codes::LabProblemCode;
@@ -184,24 +185,31 @@ impl LabsState {
             .ok_or_else(|| ApiError::not_found("session"))
     }
 
-    /// The browser's view of a session.
-    pub(crate) async fn view(&self, row: &SessionRow) -> ApiResult<LabSession> {
+    /// The browser's view of a session, its template's texts in a reader's language (D-213).
+    pub(crate) async fn view(&self, row: &SessionRow, locale: Locale) -> ApiResult<LabSession> {
         let template = self
             .db
             .template(&row.template_id, row.template_version)
             .await?
             .ok_or_else(|| anyhow::anyhow!("session {} without its template", row.id))?;
-        self.view_with(row, &template.spec).await
+        self.view_with(row, &template.spec, locale).await
     }
 
-    async fn view_with(&self, row: &SessionRow, spec: &LabTemplate) -> ApiResult<LabSession> {
+    /// [`Self::view`] with the session's template version (`spec`, in Uzbek) at hand.
+    async fn view_with(
+        &self,
+        row: &SessionRow,
+        spec: &LabTemplate,
+        locale: Locale,
+    ) -> ApiResult<LabSession> {
+        let (spec, text) = texts::localize(self.db.pool(), spec, locale).await?;
         let last = self.db.last_check_run(row.id).await?;
         let position = if row.state == "queued" {
             Some(self.db.queue_position(row).await?)
         } else {
             None
         };
-        Ok(view::session(row, spec, last, position)?)
+        Ok(view::session(row, &spec, text, last, position)?)
     }
 
     /// The lab lesson `lesson` of a published course the caller is enrolled in on a plan that
@@ -259,9 +267,13 @@ fn start_refused(refusal: StartRefusal) -> ApiError {
     }
 }
 
-/// Creates a session for `user` under the limits, wakes the orchestrator and returns the view.
-/// Administrators' test runs skip the daily minutes (D-121).
-pub(crate) async fn start_session(state: &LabsState, new: NewSession) -> ApiResult<LabSession> {
+/// Creates a session for `user` under the limits, wakes the orchestrator and returns the view in
+/// a reader's language. Administrators' test runs skip the daily minutes (D-121).
+pub(crate) async fn start_session(
+    state: &LabsState,
+    new: NewSession,
+    locale: Locale,
+) -> ApiResult<LabSession> {
     let skip_daily = new.purpose == SessionPurpose::TestRun;
     let row = state
         .db
@@ -271,7 +283,7 @@ pub(crate) async fn start_session(state: &LabsState, new: NewSession) -> ApiResu
     tracing::info!(session = %row.id, template = %row.template_id, purpose = %row.purpose,
         "lab session queued");
     state.notifier.wake_orchestrator().await;
-    state.view(&row).await
+    state.view(&row, locale).await
 }
 
 /// The lab routes (OpenAPI-annotated).
@@ -322,6 +334,12 @@ pub struct LabCard {
     pub session: Option<LabSession>,
     /// The lesson is verified by a passed session of this lab.
     pub passed: bool,
+    /// Language of the template's texts (`title`, `description`, tasks; D-213): the request's
+    /// (`Accept-Language`) when the published version has a reviewed translation into it, else
+    /// `uz`.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// A playground on `/play`.
@@ -342,6 +360,10 @@ pub struct PlaygroundCard {
     pub plan: Plan,
     /// Minutes a session lasts before extensions.
     pub ttl_minutes: u32,
+    /// Language of `title`, `description` and `category` (D-213).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// Filter of the caller's sessions.
@@ -368,6 +390,7 @@ pub struct MySessionsQuery {
 async fn lesson_labs(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<LabCard>>> {
     let (_, template) = state.lesson_lab(user.id, id).await?;
@@ -380,11 +403,11 @@ async fn lesson_labs(
         return Ok(Json(Vec::new()));
     };
     let session = match state.db.lesson_session(user.id, id, &template.id).await? {
-        Some(row) => Some(state.view(&row).await?),
+        Some(row) => Some(state.view(&row, locale).await?),
         None => None,
     };
     let passed = state.db.lesson_passed(user.id, id).await?;
-    let spec = &template.spec;
+    let (spec, text) = texts::localize(state.db.pool(), &template.spec, locale).await?;
     Ok(Json(vec![LabCard {
         template_id: template.id.clone(),
         template_version: u32::try_from(template.version).map_err(anyhow::Error::from)?,
@@ -395,9 +418,11 @@ async fn lesson_labs(
         ttl_minutes: spec.resources.ttl_minutes,
         max_points: spec.max_points(),
         pass_points: spec.pass_points,
-        tasks: view::tasks(spec, None),
+        tasks: view::tasks(&spec, None),
         session,
         passed,
+        locale: text.locale,
+        locale_fallback: text.fallback,
     }]))
 }
 
@@ -413,13 +438,13 @@ async fn lesson_labs(
 async fn lab_playgrounds(
     State(state): State<LabsState>,
     _user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<Vec<PlaygroundCard>>> {
-    let cards = state
-        .db
-        .playgrounds()
+    let playgrounds = state.db.playgrounds().await?;
+    let cards = texts::localize_all(state.db.pool(), playgrounds, locale)
         .await?
         .into_iter()
-        .map(|TemplateRow { id, spec, .. }| PlaygroundCard {
+        .map(|(TemplateRow { id, spec, .. }, text)| PlaygroundCard {
             template_id: id,
             title: spec.title,
             description: spec.description,
@@ -427,6 +452,8 @@ async fn lab_playgrounds(
             category: spec.category,
             plan: spec.access.plan,
             ttl_minutes: spec.resources.ttl_minutes,
+            locale: text.locale,
+            locale_fallback: text.fallback,
         })
         .collect();
     Ok(Json(cards))
@@ -453,6 +480,7 @@ async fn lab_playgrounds(
 async fn start_lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiJson(body): ApiJson<StartSession>,
 ) -> ApiResult<(StatusCode, Json<LabSession>)> {
     if !state.ports.email.confirmed(&user).await? {
@@ -502,6 +530,7 @@ async fn start_lab_session(
             lesson_id,
             course_id,
         },
+        locale,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -520,6 +549,7 @@ async fn start_lab_session(
 async fn my_lab_sessions(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiQuery(query): ApiQuery<MySessionsQuery>,
 ) -> ApiResult<Json<Vec<LabSession>>> {
     let rows = state
@@ -539,7 +569,7 @@ async fn my_lab_sessions(
             specs.insert(key.clone(), template.spec);
         }
         if let Some(spec) = specs.get(&key) {
-            out.push(state.view_with(&row, spec).await?);
+            out.push(state.view_with(&row, spec, locale).await?);
         }
     }
     Ok(Json(out))
@@ -559,10 +589,11 @@ async fn my_lab_sessions(
 async fn lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let row = state.session_of(&user, id, true).await?;
-    Ok(Json(state.view(&row).await?))
+    Ok(Json(state.view(&row, locale).await?))
 }
 
 /// The session's events (Server-Sent Events; `crate::events` has the wire format). The body
@@ -580,6 +611,7 @@ async fn lab_session(
 async fn lab_session_events(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     state.session_of(&user, id, true).await?;
@@ -589,6 +621,7 @@ async fn lab_session_events(
         EventStream {
             state,
             session: id,
+            locale,
             nudges,
             seq: 0,
             done: false,
@@ -603,6 +636,8 @@ async fn lab_session_events(
 struct EventStream {
     state: LabsState,
     session: Uuid,
+    /// The language the stream's opener asked for.
+    locale: Locale,
     nudges: broadcast::Receiver<LabNudge>,
     seq: u64,
     done: bool,
@@ -662,7 +697,7 @@ impl EventStream {
             .ok_or_else(|| anyhow::anyhow!("the session is gone"))?;
         let session = self
             .state
-            .view(&row)
+            .view(&row, self.locale)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let Some(nudge) = nudge else {
@@ -708,6 +743,7 @@ impl EventStream {
 async fn extend_lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let row = state.session_of(&user, id, false).await?;
@@ -739,7 +775,7 @@ async fn extend_lab_session(
         })?;
     state.notifier.nudge(LabEventKind::Extended, id).await;
     state.notifier.wake_orchestrator().await;
-    Ok(Json(state.view_with(&row, &template.spec).await?))
+    Ok(Json(state.view_with(&row, &template.spec, locale).await?))
 }
 
 /// Stops the session and removes its environment (a queued one leaves the queue). Stopping an
@@ -757,18 +793,19 @@ async fn extend_lab_session(
 async fn stop_lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let row = state.session_of(&user, id, false).await?;
     if row.state()?.is_ended() {
-        return Ok(Json(state.view(&row).await?));
+        return Ok(Json(state.view(&row, locale).await?));
     }
     let row = match stop_session(&state, id, EndReason::Stopped).await? {
         Some(row) => row,
         // It ended meanwhile.
         None => state.session_of(&user, id, false).await?,
     };
-    Ok(Json(state.view(&row).await?))
+    Ok(Json(state.view(&row, locale).await?))
 }
 
 /// Stops a live session, tells its streams and wakes the orchestrator (which removes the

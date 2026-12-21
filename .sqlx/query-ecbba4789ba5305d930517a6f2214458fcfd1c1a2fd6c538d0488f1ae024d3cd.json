@@ -1,0 +1,56 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT 'course' AS \"kind!\", count(*) AS \"total!\",\n                   count(*) FILTER (WHERE ru.status = 'draft') AS \"ru_draft!\",\n                   count(*) FILTER (WHERE ru.status = 'reviewed') AS \"ru_reviewed!\",\n                   count(*) FILTER (WHERE en.status = 'draft') AS \"en_draft!\",\n                   count(*) FILTER (WHERE en.status = 'reviewed') AS \"en_reviewed!\"\n            FROM catalog.courses c\n            LEFT JOIN catalog.course_translations ru ON ru.course_id = c.id AND ru.locale = 'ru'\n            LEFT JOIN catalog.course_translations en ON en.course_id = c.id AND en.locale = 'en'\n            UNION ALL\n            SELECT 'module', count(*),\n                   count(*) FILTER (WHERE ru.status = 'draft'),\n                   count(*) FILTER (WHERE ru.status = 'reviewed'),\n                   count(*) FILTER (WHERE en.status = 'draft'),\n                   count(*) FILTER (WHERE en.status = 'reviewed')\n            FROM catalog.modules m\n            LEFT JOIN catalog.module_translations ru ON ru.module_id = m.id AND ru.locale = 'ru'\n            LEFT JOIN catalog.module_translations en ON en.module_id = m.id AND en.locale = 'en'\n            UNION ALL\n            SELECT 'lesson', count(*),\n                   count(*) FILTER (WHERE ru.status = 'draft'),\n                   count(*) FILTER (WHERE ru.status = 'reviewed'),\n                   count(*) FILTER (WHERE en.status = 'draft'),\n                   count(*) FILTER (WHERE en.status = 'reviewed')\n            FROM catalog.lessons l\n            LEFT JOIN catalog.lesson_translations ru ON ru.lesson_id = l.id AND ru.locale = 'ru'\n            LEFT JOIN catalog.lesson_translations en ON en.lesson_id = l.id AND en.locale = 'en'\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "total!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "ru_draft!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "ru_reviewed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "en_draft!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "en_reviewed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "ecbba4789ba5305d930517a6f2214458fcfd1c1a2fd6c538d0488f1ae024d3cd"
+}
