@@ -3966,27 +3966,6 @@ checker's messages are rendered in the request's language.
 — Why: these are the platform's words. A template's words are content, and W3b's content model
 handles them.
 — Reverse: drop `text` and render with Uzbek; old results keep their `message`.
-### D-215
-DECISION (2026-12-22, step 19, brief "Three languages, phase 1") — The realm offers Uzbek,
-Russian and English; Uzbek stays the default. Realms that exist already change once, by hand.
-- `infra/keycloak/realm-kubesec.json`: `internationalizationEnabled` true (as before),
-  `supportedLocales` `["uz", "ru", "en"]`, `defaultLocale` `uz`. The sign-in theme (frontend
-  D-19.30 to D-19.32) has texts for exactly these three, in its pages and in its e-mails.
-- Keycloak imports the file only when the realm is missing, so a running realm needs runbook
-  section 9: `kcadm.sh update realms/kubesec -s 'supportedLocales=["uz","ru","en"]' …` or the
-  console's Localization tab, after the new theme is deployed. The command follows the Admin CLI
-  chapter of the 26.8.2 Server Administration Guide (`update` merges the `-s` values into the
-  realm it reads; a `-s` value is read as JSON).
-- Which language a page or an identity e-mail uses is Keycloak's order ("User locale selection"
-  in the same guide): the choice on the sign-in page, the user's `locale` attribute, the app's
-  `ui_locales`, the cookie, `Accept-Language`, the realm's default. A choice on the page also
-  becomes the user's `locale` when they sign in. The web app sends `ui_locales` (frontend
-  contract), and the profile's language reaches the user's `locale` attribute through core-api
-  (step 19 contract, "Profile"), so the e-mails follow the profile.
-— Why: the brief enables the three languages in the realm; the order is Keycloak's and needs no
-code of ours.
-— Reverse: `supportedLocales` `["uz"]` in the file and, on a running realm, the same `kcadm.sh
-update` with `["uz"]`. Users whose `locale` is `ru` or `en` then get Uzbek, the default.
 ### D-210
 DECISION (2026-12-22, step 19, brief "Three languages, phase 1", W3b) — Russian and English
 texts of courses, modules and lessons live in one table per entity:
@@ -4111,3 +4090,25 @@ counters of courses, modules, lessons and lab templates (`labTemplate`), in that
   wired, the item is left out.
 — Why: the contract's shape, and counters that agree with what learners are served.
 — Reverse: remove the route, the two trait methods and their queries.
+
+### D-215
+DECISION (2026-12-22, step 19, brief "Three languages, phase 1") — The realm offers Uzbek,
+Russian and English; Uzbek stays the default. Realms that exist already change once, by hand.
+- `infra/keycloak/realm-kubesec.json`: `internationalizationEnabled` true (as before),
+  `supportedLocales` `["uz", "ru", "en"]`, `defaultLocale` `uz`. The sign-in theme (frontend
+  D-19.30 to D-19.32) has texts for exactly these three, in its pages and in its e-mails.
+- Keycloak imports the file only when the realm is missing, so a running realm needs runbook
+  section 9: `kcadm.sh update realms/kubesec -s 'supportedLocales=["uz","ru","en"]' …` or the
+  console's Localization tab, after the new theme is deployed. The command follows the Admin CLI
+  chapter of the 26.8.2 Server Administration Guide (`update` merges the `-s` values into the
+  realm it reads; a `-s` value is read as JSON).
+- Which language a page or an identity e-mail uses is Keycloak's order ("User locale selection"
+  in the same guide): the choice on the sign-in page, the user's `locale` attribute, the app's
+  `ui_locales`, the cookie, `Accept-Language`, the realm's default. A choice on the page also
+  becomes the user's `locale` when they sign in. The web app sends `ui_locales` (frontend
+  contract), and the profile's language reaches the user's `locale` attribute through core-api
+  (step 19 contract, "Profile"), so the e-mails follow the profile.
+— Why: the brief enables the three languages in the realm; the order is Keycloak's and needs no
+code of ours.
+— Reverse: `supportedLocales` `["uz"]` in the file and, on a running realm, the same `kcadm.sh
+update` with `["uz"]`. Users whose `locale` is `ru` or `en` then get Uzbek, the default.
