@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT l.kind, CASE WHEN t.lesson_id IS NULL THEN l.body ELSE t.body END AS body,\n                   t.lesson_id IS NOT NULL AS \"translated!\"\n            FROM catalog.lessons l\n            LEFT JOIN catalog.lesson_translations t\n              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'\n            WHERE l.id = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "body",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "translated!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "03cf9f9f96598d1458a23eacd83063a998b3864feed9de873fec07096c33aa04"
+}

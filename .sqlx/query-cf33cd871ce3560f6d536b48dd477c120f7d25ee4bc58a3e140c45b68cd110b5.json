@@ -1,0 +1,43 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT m.id, coalesce(t.title, m.title) AS \"title!\",\n                   t.module_id IS NOT NULL AS \"translated!\"\n            FROM catalog.modules m\n            LEFT JOIN catalog.module_translations t\n              ON t.module_id = m.id AND t.locale = $2 AND t.status = 'reviewed'\n            WHERE m.course_id = $1\n            ORDER BY m.position, m.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.modules",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "translated!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "cf33cd871ce3560f6d536b48dd477c120f7d25ee4bc58a3e140c45b68cd110b5"
+}

@@ -11,6 +11,7 @@ use axum::response::{IntoResponse, Response};
 use platform::auth::AuthUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::i18n::{Locale, RequestLocale};
 use platform::time_fmt::rfc3339;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
@@ -64,9 +65,10 @@ impl LearningState {
         }
     }
 
-    async fn published_course(&self, slug: &str) -> ApiResult<CourseOutline> {
+    /// A published course, its texts for a reader of `locale` (D-211).
+    async fn published_course(&self, slug: &str, locale: Locale) -> ApiResult<CourseOutline> {
         self.catalog
-            .course_by_slug(slug)
+            .course_by_slug_in(slug, locale)
             .await?
             .filter(CourseOutline::is_published)
             .ok_or_else(|| ApiError::not_found("course"))
@@ -86,8 +88,13 @@ impl LearningState {
 
     /// The caller may open the course's lessons: published, enrolled and on a plan that
     /// includes it.
-    async fn open_course(&self, user: Uuid, slug: &str) -> ApiResult<CourseOutline> {
-        let course = self.published_course(slug).await?;
+    async fn open_course(
+        &self,
+        user: Uuid,
+        slug: &str,
+        locale: Locale,
+    ) -> ApiResult<CourseOutline> {
+        let course = self.published_course(slug, locale).await?;
         if self.db.enrollment(user, course.id).await?.is_none() {
             return Err(ApiError::not_found("enrollment"));
         }
@@ -160,7 +167,9 @@ async fn enroll(
     user: AuthUser,
     ApiJson(body): ApiJson<EnrollRequest>,
 ) -> ApiResult<Response> {
-    let course = state.published_course(&body.course_slug).await?;
+    let course = state
+        .published_course(&body.course_slug, Locale::Uz)
+        .await?;
     state.check_plan(user.id, &course).await?;
     let (row, created) = state.db.enroll(user.id, course.id).await?;
     let status = if created {
@@ -188,6 +197,11 @@ pub struct DashboardCourse {
     pub author: Option<String>,
     /// Completion 0–100.
     pub progress: u8,
+    /// Language of `title` and `author` (D-211): the request's (`Accept-Language`) when the course
+    /// has a reviewed translation into it, else `uz`.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// The lesson to continue with.
@@ -202,6 +216,12 @@ pub struct NextLesson {
     pub title: String,
     /// Module title.
     pub module_title: String,
+    /// Language of `title` (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
+    /// Language of `moduleTitle`.
+    pub module_locale: Locale,
 }
 
 /// Totals on the dashboard.
@@ -245,6 +265,7 @@ pub struct MyLearning {
 async fn my_learning(
     State(state): State<LearningState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<MyLearning>> {
     let enrollments = state.db.enrollments(user.id).await?;
     let bookmarks = state.db.bookmarks(user.id).await?;
@@ -253,7 +274,7 @@ async fn my_learning(
     ids.extend(bookmarks.iter().copied());
     let summaries: HashMap<Uuid, _> = state
         .catalog
-        .course_summaries(&ids)
+        .course_summaries_in(&ids, locale)
         .await?
         .into_iter()
         .filter(|s| s.status == catalog::domain::ContentStatus::Published)
@@ -270,6 +291,8 @@ async fn my_learning(
                 completed.get(id).map_or(0, Vec::len),
                 usize::try_from(s.lessons).unwrap_or(0),
             ),
+            locale: s.text.locale,
+            locale_fallback: s.text.fallback,
         })
     };
     let active: Vec<DashboardCourse> = enrollments
@@ -288,7 +311,10 @@ async fn my_learning(
     if let Some(current) = enrollments
         .iter()
         .find(|e| e.completed_at.is_none() && summaries.contains_key(&e.course_id))
-        && let Some(course) = state.catalog.course_by_id(current.course_id).await?
+        && let Some(course) = state
+            .catalog
+            .course_by_id_in(current.course_id, locale)
+            .await?
     {
         let done: HashSet<Uuid> = completed
             .get(&course.id)
@@ -302,6 +328,9 @@ async fn my_learning(
                 lesson_slug: l.slug.clone(),
                 title: l.title.clone(),
                 module_title: m.title.clone(),
+                locale: l.locale,
+                locale_fallback: l.locale_fallback,
+                module_locale: m.locale,
             });
     }
     let stats = DashboardStats {
@@ -342,6 +371,10 @@ pub struct LearnItem {
     pub pending: bool,
     /// Short name for "next: …" links; `null` means use the title.
     pub short: Option<String>,
+    /// Language of `title` and `short` (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 fn item(lesson: &LessonOutline, progress: &HashMap<Uuid, Progress>) -> LearnItem {
@@ -356,6 +389,8 @@ fn item(lesson: &LessonOutline, progress: &HashMap<Uuid, Progress>) -> LearnItem
         done,
         pending,
         short: lesson.short.clone(),
+        locale: lesson.locale,
+        locale_fallback: lesson.locale_fallback,
     }
 }
 
@@ -373,6 +408,10 @@ pub struct LearnModule {
     pub started: bool,
     /// Lessons in order.
     pub items: Vec<LearnItem>,
+    /// Language of `title` (D-211); each lesson says its own.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// The learn page of a course.
@@ -389,6 +428,10 @@ pub struct LearnCourse {
     pub progress: u8,
     /// Modules.
     pub modules: Vec<LearnModule>,
+    /// Language of `title` (D-211); each module and lesson says its own.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// The caller's progress through an enrolled course.
@@ -406,9 +449,10 @@ pub struct LearnCourse {
 async fn learn_course(
     State(state): State<LearningState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(slug): ApiPath<String>,
 ) -> ApiResult<Json<LearnCourse>> {
-    let course = state.open_course(user.id, &slug).await?;
+    let course = state.open_course(user.id, &slug, locale).await?;
     let progress = state.db.course_progress(user.id, course.id).await?;
     let mut total_done = 0;
     let modules = course
@@ -424,6 +468,8 @@ async fn learn_course(
                 progress: percent(done, items.len()),
                 started: done > 0,
                 items,
+                locale: m.locale,
+                locale_fallback: m.locale_fallback,
             }
         })
         .collect();
@@ -433,16 +479,23 @@ async fn learn_course(
         code: course.code,
         title: course.title,
         modules,
+        locale: course.text.locale,
+        locale_fallback: course.text.fallback,
     }))
 }
 
 /// A module reference.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct ModuleRef {
     /// Module id.
     pub id: Uuid,
     /// Title.
     pub title: String,
+    /// Language of `title` (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// A lesson page.
@@ -461,7 +514,7 @@ pub struct LessonView {
     pub position_seconds: i32,
     /// Signed video URL from the media service; `null` until it exists.
     pub playback: Option<String>,
-    /// Content of a text lesson; empty for other kinds.
+    /// Content of a text lesson, in the language of `lesson.locale`; empty for other kinds.
     pub blocks: Vec<DocBlock>,
 }
 
@@ -483,9 +536,10 @@ pub struct LessonView {
 async fn lesson_view(
     State(state): State<LearningState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath((slug, lesson_slug)): ApiPath<(String, String)>,
 ) -> ApiResult<Json<LessonView>> {
-    let course = state.open_course(user.id, &slug).await?;
+    let course = state.open_course(user.id, &slug, locale).await?;
     let progress = state.db.course_progress(user.id, course.id).await?;
     let flat: Vec<_> = course.lessons().collect();
     let index = flat
@@ -498,8 +552,13 @@ async fn lesson_view(
         .and_then(|i| flat.get(i))
         .map(|(_, l)| item(l, &progress));
     let next = flat.get(index + 1).map(|(_, l)| item(l, &progress));
+    // The blocks come from the same translation as the title, so `lesson.locale` covers both.
     let blocks = if lesson.kind == LessonKind::Text {
-        state.catalog.lesson_body(lesson.id).await?.blocks
+        state
+            .catalog
+            .lesson_body_in(lesson.id, locale)
+            .await?
+            .blocks
     } else {
         Vec::new()
     };
@@ -508,6 +567,8 @@ async fn lesson_view(
         module: ModuleRef {
             id: module.id,
             title: module.title.clone(),
+            locale: module.locale,
+            locale_fallback: module.locale_fallback,
         },
         previous,
         next,
@@ -593,7 +654,7 @@ async fn put_progress(
         .await?
         .filter(CourseOutline::is_published)
         .ok_or_else(|| ApiError::not_found("lesson"))?;
-    let course = state.open_course(user.id, &course.slug).await?;
+    let course = state.open_course(user.id, &course.slug, Locale::Uz).await?;
     let lesson = course
         .lessons()
         .map(|(_, l)| l)
@@ -639,7 +700,7 @@ async fn add_bookmark(
     user: AuthUser,
     ApiPath(course_slug): ApiPath<String>,
 ) -> ApiResult<StatusCode> {
-    let course = state.published_course(&course_slug).await?;
+    let course = state.published_course(&course_slug, Locale::Uz).await?;
     state.db.add_bookmark(user.id, course.id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -679,6 +740,7 @@ platform::string_enum! {
 
 /// A recommendation on the dashboard.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct Recommendation {
     /// Kind.
     pub kind: RecommendationKind,
@@ -689,6 +751,10 @@ pub struct Recommendation {
     pub level: u8,
     /// Course slug.
     pub slug: Option<String>,
+    /// Language of `title` (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// Number of recommendations returned.
@@ -707,6 +773,7 @@ const RECOMMENDATIONS: usize = 4;
 async fn recommendations(
     State(state): State<LearningState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<Vec<Recommendation>>> {
     let enrolled: HashSet<Uuid> = state
         .db
@@ -715,7 +782,7 @@ async fn recommendations(
         .into_iter()
         .map(|e| e.course_id)
         .collect();
-    let courses = state.catalog.published_courses(100).await?;
+    let courses = state.catalog.published_courses_in(100, locale).await?;
     let target = courses
         .iter()
         .filter(|c| enrolled.contains(&c.id))
@@ -737,6 +804,8 @@ async fn recommendations(
                 title: c.title,
                 level: c.level,
                 slug: Some(c.slug),
+                locale: c.text.locale,
+                locale_fallback: c.text.fallback,
             })
             .collect(),
     ))
@@ -835,15 +904,16 @@ async fn activity(
 async fn lab(
     State(state): State<LearningState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath((slug, lab_slug)): ApiPath<(String, String)>,
 ) -> ApiResult<Json<LabContent>> {
-    state.open_course(user.id, &slug).await?;
+    state.open_course(user.id, &slug, Locale::Uz).await?;
     if !state.email.confirmed(&user).await? {
         return Err(ApiError::EmailUnverified);
     }
     let lab = state
         .catalog
-        .lab(&slug, &lab_slug)
+        .lab_in(&slug, &lab_slug, locale)
         .await?
         .ok_or_else(|| ApiError::not_found("lab"))?;
     Ok(Json(lab))

@@ -2,6 +2,7 @@
 //! stream send. The orchestrator moves sessions from `queued` to `ready`, the checker between
 //! `ready`, `checking`, `passed` and `failed`; stop, expiry and errors end them.
 
+use platform::i18n::Locale;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -244,6 +245,13 @@ pub struct LabSession {
     pub hints: Vec<String>,
     /// The latest check run.
     pub last_check: Option<CheckRun>,
+    /// Language of the template's texts (`title`, `description`, tasks, check names, `hints`;
+    /// D-213): the request's (`Accept-Language`) when the session's template version has a
+    /// reviewed translation into it, else `uz`. Check results' messages stay as the checker wrote
+    /// them.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// Starts a session.

@@ -285,6 +285,8 @@ pub trait LabTemplates: Send + Sync + 'static {
         version: u32,
         status: TemplateStatus,
     ) -> anyhow::Result<Option<AdminTemplate>>;
+    /// The translation counters of the templates (D-214).
+    async fn translation_counts(&self) -> anyhow::Result<catalog::app::TranslationKindCounts>;
 }
 
 /// Configuration (environment variables) and the defaults the admin settings start from. The

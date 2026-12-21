@@ -5,3 +5,4 @@ pub(crate) mod article_edit;
 pub(crate) mod db;
 pub(crate) mod edit;
 pub(crate) mod http;
+pub(crate) mod translations;
