@@ -249,3 +249,7 @@ re-checks them on the new image. sec-pss-restricted v3 changed only its text.
    pods. That is fine for single learners, but it matters for many learners at once on one host.
 4. **A shared stack and catalogue tests on one host.** The reaper cannot tell a test's
    environments apart. A per-pool label in the driver's listing would let both run at once.
+5. **Hidden cases are per session.** A script in its sandbox pod can reach the learner's shell
+   pod, because the session network allows its own pods. So it could send the seeded inputs out
+   during one grading, and a later script could print answers worked out by hand. Drawing new
+   inputs for every grading would close that gap. It needs seeds per check run, not per session.
