@@ -38,7 +38,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 15. The learners' lab catalogue | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `a81c257`, `b5e7e30`, `c423a21`; frontend `a807904`, `ffe9146` |
 | 16. Design v2.4: /play and the dashboard heatmap; catalogue passes in `/me/stats`; the Bash and Git labs `ready` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `4a165b7`, (this file); frontend `3a24574` |
 | 17. The wordmark's ".uz" in green; the 30 k8s labs rerun on image 2026.12.21.3 | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `6da9c20` (this file); frontend `9beaf28` |
-| 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers); deploy `79163e7`, `0efd60c` (README) |
+| 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers), `4447598`, `e9ad669` (CI run #19); deploy `79163e7`, `0efd60c` (README) |
 
 ## Step 10 (done)
 
@@ -846,6 +846,17 @@ and worker with `cargo run`, web and admin with `pnpm dev`, one `.env`); measure
   - `next dev` no longer writes `AGENTS.md` (D-18.3). This needs `agentRules: false` and
     `experimental.agentUpgrade: false`; with the first alone the file still appeared.
   - The CI build cache waits (backlog).
+- **Frontend CI run #19** (`eb45a76`, 2026-12-22, frontend `4447598`, `e9ad669`): the three
+  Scan jobs failed, for two reasons.
+  - **The upload.** As in this repository on 2026-12-15, the job uploaded to code scanning before
+    its CRITICAL gate, so the gate never ran. The scan job now works like `abf0a10`: the gate
+    first, the SARIF artifact always, and the upload only when `CODE_SCANNING_ENABLED` is
+    `true` (frontend D-18.5). This is inferred: the run's logs could not be read from here.
+  - **One CRITICAL in all three images.** It is `cross-spawn` 7.0.6 (CVE-2026-137199) in the
+    npm 10.9.9 that `node:22.24.0-alpine` bundles. No newer Node 22 image exists. The owner
+    chose to stay on Node 22: the final images now come without npm, corepack and yarn, and the
+    base is pinned by digest (frontend D-18.4). Trivy 0.70.0 now reports 0 CRITICAL and 3 HIGH
+    (busybox), and the smoke tests pass.
 
 ## Backlog: before production
 
