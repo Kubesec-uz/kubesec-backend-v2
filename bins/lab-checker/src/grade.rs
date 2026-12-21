@@ -1,7 +1,8 @@
 //! One check, graded from outside the learner's reach (step 13, D-122, D-145): every type of
 //! [`CheckSpec`] becomes commands the driver runs with the checker's credentials
 //! ([`EnvironmentDriver::exec_for_checker`]), never through the learner's shell. Messages are
-//! Uzbek, say what is wrong and never reveal an expected value.
+//! `labs::texts` (stored as a text and its arguments, shown in the reader's language), say what is
+//! wrong and never reveal an expected value.
 //!
 //! Commands per kind (what the drivers' machines and probe pods must have, docs/labs-notes.md):
 //! `linux` runs `systemctl`, `curl`, `bash` (`/dev/tcp`), `getent`, `stat` and `head` as root on the
@@ -29,6 +30,9 @@ use labs::driver::{
 };
 use labs::seed::{self, Builtins};
 use labs::template::{Check, EnvironmentKind};
+use labs::texts;
+use platform::i18n::Locale;
+use platform::text::Msg;
 use serde_json::Value;
 
 /// Time one check may take unless it says otherwise (docs/step13-contract.md, "Checks").
@@ -112,7 +116,7 @@ impl From<DriverError> for Undecided {
 }
 
 /// Pass, or fail with the learner's message.
-type Verdict = Result<(), String>;
+type Verdict = Result<(), Msg>;
 
 /// Runs one check.
 pub async fn grade(
@@ -126,21 +130,22 @@ pub async fn grade(
         Err(_) => Err(Undecided::Broken("the check took too long".to_owned())),
     };
     let duration_ms = u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
-    let (status, message) = match outcome {
-        Ok(Ok(())) => (CheckStatus::Passed, String::new()),
+    // The checker's own message is stored as a text (rendered again in each reader's language)
+    // with its Uzbek form; a template's `fail_message` is the author's words, kept as written.
+    let said = |message: Msg| (message.render(Locale::Uz), Some(message.to_stored()));
+    let (status, (message, text)) = match outcome {
+        Ok(Ok(())) => (CheckStatus::Passed, (String::new(), None)),
         Ok(Err(message)) => (
             CheckStatus::Failed,
-            check.fail_message.clone().unwrap_or(message),
+            match &check.fail_message {
+                Some(own) => (own.clone(), None),
+                None => said(message),
+            },
         ),
         Err(Undecided::Gone) => return Err(Unreachable),
         Err(Undecided::Broken(reason)) => {
             tracing::warn!(check = %check.id, %reason, "lab check could not run");
-            (
-                CheckStatus::Error,
-                "Tekshiruvni bajarib bo'lmadi: muhit javob bermadi. Bu sizning xatoingiz emas, \
-                 birozdan so'ng qayta tekshiring."
-                    .to_owned(),
-            )
+            (CheckStatus::Error, said(texts::result_could_not_run()))
         }
     };
     Ok(CheckResult {
@@ -154,6 +159,7 @@ pub async fn grade(
         max_points: check.points,
         message,
         duration_ms,
+        text,
     })
 }
 
@@ -204,8 +210,8 @@ async fn decide(
             let open = run.connects(host, *port, from.as_deref()).await?;
             Ok(match (open, expect.open) {
                 (true, true) | (false, false) => Ok(()),
-                (false, true) => Err(format!("{host}:{port} ga ulanib bo'lmadi.")),
-                (true, false) => Err(format!("{host}:{port} ga ulanish hali ham ochiq.")),
+                (false, true) => Err(texts::result_connect_failed(format!("{host}:{port}"))),
+                (true, false) => Err(texts::result_connect_still_open(format!("{host}:{port}"))),
             })
         }
         CheckSpec::Dns { name, from, expect } => run.dns(name, from.as_deref(), expect).await,
@@ -390,9 +396,7 @@ impl Runner<'_> {
         compare: AnswerMatch,
     ) -> Result<Verdict, Undecided> {
         let Some(given) = self.ctx.answers.get(id) else {
-            return Ok(Err(format!(
-                "Javob kiritilmagan: «{prompt}» maydonini to'ldiring."
-            )));
+            return Ok(Err(texts::result_answer_missing(prompt)));
         };
         let given = given.trim();
         let expected = self.fill(expect)?;
@@ -407,9 +411,7 @@ impl Runner<'_> {
         Ok(if right {
             Ok(())
         } else {
-            Err(format!(
-                "«{prompt}» uchun javob noto'g'ri. Qayta tekshirib ko'ring."
-            ))
+            Err(texts::result_answer_wrong(prompt))
         })
     }
 
@@ -421,9 +423,9 @@ impl Runner<'_> {
             let is = text(&out.stdout).trim() == "active";
             if is != active {
                 return Ok(Err(if active {
-                    format!("{unit} xizmati ishlamayapti.")
+                    texts::result_service_not_running(unit)
                 } else {
-                    format!("{unit} xizmati hali ham ishlayapti.")
+                    texts::result_service_still_running(unit)
                 }));
             }
         }
@@ -434,9 +436,9 @@ impl Runner<'_> {
             let is = text(&out.stdout).trim() == "enabled";
             if is != enabled {
                 return Ok(Err(if enabled {
-                    format!("{unit} xizmati tizim yuklanganda avtomatik ishga tushmaydi.")
+                    texts::result_service_not_enabled(unit)
                 } else {
-                    format!("{unit} xizmati hali ham avtomatik ishga tushadi.")
+                    texts::result_service_still_enabled(unit)
                 }));
             }
         }
@@ -508,14 +510,12 @@ impl Runner<'_> {
             }
         };
         let Some(status) = status else {
-            return Ok(Err(format!("{url} manzili javob bermadi.")));
+            return Ok(Err(texts::result_http_no_answer(url)));
         };
         if let Some(wanted) = expect.status
             && wanted != status
         {
-            return Ok(Err(format!(
-                "{url} so'roviga kutilgan javob kelmadi (holat kodi {status})."
-            )));
+            return Ok(Err(texts::result_http_status(url, status)));
         }
         if let Some(pattern) = &expect.body_matches {
             let re = labs::validate::compile(&self.fill(pattern)?)
@@ -525,9 +525,7 @@ impl Runner<'_> {
                 .nth(BODY_LIMIT)
                 .map_or(body.len(), |(i, _)| i);
             if !re.is_match(&body[..cut]) {
-                return Ok(Err(format!(
-                    "{url} javob berdi, lekin javob mazmuni talabga mos emas."
-                )));
+                return Ok(Err(texts::result_http_body(url)));
             }
         }
         Ok(Ok(()))
@@ -640,18 +638,16 @@ impl Runner<'_> {
         let resolves = !addresses.is_empty();
         if resolves != expect.resolves {
             return Ok(Err(if expect.resolves {
-                format!("{name} nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.")
+                texts::result_dns_unresolved(name)
             } else {
-                format!("{name} nomi hali ham aniqlanyapti.")
+                texts::result_dns_still_resolves(name)
             }));
         }
         if let Some(pattern) = &expect.address_matches {
             let re = labs::validate::compile(&self.fill(pattern)?)
                 .map_err(|error| Undecided::Broken(format!("address regex: {error}")))?;
             if !addresses.iter().any(|address| re.is_match(address)) {
-                return Ok(Err(format!(
-                    "{name} nomi aniqlandi, lekin kutilgan manzilga emas."
-                )));
+                return Ok(Err(texts::result_dns_wrong_address(name)));
             }
         }
         Ok(Ok(()))
@@ -685,9 +681,9 @@ impl Runner<'_> {
         let exists = stat.exit_code == 0;
         if exists != expect.exists {
             return Ok(Err(if expect.exists {
-                format!("{file} fayli topilmadi.")
+                texts::result_file_missing(&file)
             } else {
-                format!("{file} fayli hali ham mavjud.")
+                texts::result_file_still_exists(&file)
             }));
         }
         if !exists {
@@ -703,9 +699,7 @@ impl Runner<'_> {
         if let Some(wanted) = &expect.mode
             && wanted.trim_start_matches('0') != mode.trim_start_matches('0')
         {
-            return Ok(Err(format!(
-                "{file} faylining ruxsatlari talabga mos emas."
-            )));
+            return Ok(Err(texts::result_file_mode(&file)));
         }
         if expect
             .owner
@@ -716,7 +710,7 @@ impl Runner<'_> {
                 .as_deref()
                 .is_some_and(|wanted| wanted != group)
         {
-            return Ok(Err(format!("{file} faylining egasi talabga mos emas.")));
+            return Ok(Err(texts::result_file_owner(&file)));
         }
         if let Some(pattern) = &expect.content_matches {
             let re = labs::validate::compile(&self.fill(pattern)?)
@@ -725,7 +719,7 @@ impl Runner<'_> {
                 .checker(with(&["head", "-c", "1048576", &file]))
                 .await?;
             if !re.is_match(&text(&content.stdout)) {
-                return Ok(Err(format!("{file} faylining mazmuni talabga mos emas.")));
+                return Ok(Err(texts::result_file_content(&file)));
             }
         }
         Ok(Ok(()))
@@ -832,9 +826,7 @@ impl Runner<'_> {
                         None => true,
                     };
                     if expect == ProbeOutcome::Denied && !because {
-                        return Ok(Err(
-                            "Obyekt rad etildi, lekin kutilgan sabab bilan emas.".to_owned()
-                        ));
+                        return Ok(Err(texts::result_refused_otherwise()));
                     }
                     false
                 }
@@ -861,31 +853,29 @@ impl Runner<'_> {
         Ok(match (action, expect, allowed) {
             (_, ProbeOutcome::Allowed, true) | (_, ProbeOutcome::Denied, false) => Ok(()),
             (ProbeAction::Create, ProbeOutcome::Denied, true) => {
-                Err("Talabga zid obyekt yaratildi: himoya ishlamayapti.".to_owned())
+                Err(texts::result_created_anyway())
             }
             (ProbeAction::Create, ProbeOutcome::Allowed, false) => {
-                Err("Obyektni yaratib bo'lmadi: u rad etildi.".to_owned())
+                Err(texts::result_create_refused())
             }
             (ProbeAction::Connect, ProbeOutcome::Denied, true) => {
-                Err(format!("{shown} ga ulanish hali ham ochiq."))
+                Err(texts::result_connect_still_open(shown))
             }
             (ProbeAction::Connect, ProbeOutcome::Allowed, false) => {
-                Err(format!("{shown} ga ulanib bo'lmadi."))
+                Err(texts::result_connect_failed(shown))
             }
             (ProbeAction::Resolve, ProbeOutcome::Denied, true) => {
-                Err(format!("{shown} nomi hali ham aniqlanyapti."))
+                Err(texts::result_dns_still_resolves(shown))
             }
             (ProbeAction::Resolve, ProbeOutcome::Allowed, false) => {
-                Err(format!("{shown} nomi aniqlanmadi."))
+                Err(texts::result_name_unresolved(shown))
             }
-            (ProbeAction::Access, ProbeOutcome::Denied, true) => Err(format!(
-                "{} hali ham `{shown}` amalini bajara oladi.",
-                subject.unwrap_or_default()
-            )),
-            (ProbeAction::Access, ProbeOutcome::Allowed, false) => Err(format!(
-                "{} `{shown}` amalini bajara olmayapti.",
-                subject.unwrap_or_default()
-            )),
+            (ProbeAction::Access, ProbeOutcome::Denied, true) => Err(
+                texts::result_access_still_allowed(subject.unwrap_or_default(), shown),
+            ),
+            (ProbeAction::Access, ProbeOutcome::Allowed, false) => Err(
+                texts::result_access_denied(subject.unwrap_or_default(), shown),
+            ),
         })
     }
 
@@ -951,7 +941,7 @@ impl Runner<'_> {
     /// The command that runs the learner's script in the sandbox: the script itself on a `linux`
     /// machine; in a `k8s` session, the script read from the learner's shell and written at the
     /// same path in the sandbox pod (D-187). `Err` is the learner's message.
-    async fn script_command(&self, path: &str) -> Result<Result<Vec<String>, String>, Undecided> {
+    async fn script_command(&self, path: &str) -> Result<Result<Vec<String>, Msg>, Undecided> {
         if self.ctx.kind == EnvironmentKind::Linux {
             return Ok(Ok(vec![path.to_owned()]));
         }
@@ -982,13 +972,11 @@ impl Runner<'_> {
                 text(&read.stdout).trim(),
                 path,
             ]))),
-            125 => Ok(Err(format!(
-                "{path} skripti juda katta ({} KiB dan ortiq).",
-                SCRIPT_BYTES / 1024
+            125 => Ok(Err(texts::result_script_too_large(
+                path,
+                SCRIPT_BYTES / 1024,
             ))),
-            126 => Ok(Err(format!(
-                "{path} skripti topilmadi yoki ishga tushirib bo'lmadi."
-            ))),
+            126 => Ok(Err(texts::result_script_not_runnable(path))),
             code => Err(Undecided::Broken(format!(
                 "reading {path} in the shell: exit {code}: {}",
                 text(&read.stderr).trim()
@@ -1019,19 +1007,13 @@ impl Runner<'_> {
             let out = self.sandbox(parts, stdin, limits).await?;
             let number = n + 1;
             if out.timed_out {
-                return Ok(Err(format!(
-                    "{path} skripti {number}-sinovda vaqt chegarasidan oshib ketdi."
-                )));
+                return Ok(Err(texts::result_script_timed_out(&path, number)));
             }
             if out.exit_code == 126 || out.exit_code == 127 {
-                return Ok(Err(format!(
-                    "{path} skripti topilmadi yoki ishga tushirib bo'lmadi."
-                )));
+                return Ok(Err(texts::result_script_not_runnable(&path)));
             }
             if !self.expected(&out, &case.expect)? {
-                return Ok(Err(format!(
-                    "{path} skripti {number}-sinovda kutilgan natijani bermadi."
-                )));
+                return Ok(Err(texts::result_script_wrong(&path, number)));
             }
         }
         Ok(Ok(()))
@@ -1050,14 +1032,12 @@ impl Runner<'_> {
             .sandbox(argv(&["bash", "-c", &script]), None, limits)
             .await?;
         if out.timed_out {
-            return Ok(Err(
-                "Tekshiruv vaqt chegarasida natija olmadi: xizmat javob bermayapti.".to_owned(),
-            ));
+            return Ok(Err(texts::result_probe_timed_out()));
         }
         Ok(if self.expected(&out, expect)? {
             Ok(())
         } else {
-            Err("Natija kutilganidek emas.".to_owned())
+            Err(texts::result_probe_wrong())
         })
     }
 
@@ -1081,9 +1061,7 @@ impl Runner<'_> {
         Ok(if denied == 0 {
             Ok(())
         } else {
-            Err(format!(
-                "Siyosat tekshiruvi {denied} ta qoidabuzarlik topdi."
-            ))
+            Err(texts::result_policy_violations(denied))
         })
     }
 }
@@ -1155,20 +1133,20 @@ fn resource_verdict(
     let shown = name.map_or_else(|| kind.to_owned(), |name| format!("{kind} {name}"));
     if objects.is_empty() == expect.exists {
         return Err(if expect.exists {
-            format!("{shown} topilmadi.")
+            texts::result_object_missing(&shown)
         } else {
-            format!("{shown} hali ham mavjud.")
+            texts::result_object_still_exists(&shown)
         });
     }
     if let Some(count) = expect.count
         && usize::try_from(count).ok() != Some(objects.len())
     {
-        return Err(format!("{kind} obyektlari soni talabga mos emas."));
+        return Err(texts::result_object_count(kind));
     }
     for object in objects {
         for field in &expect.fields {
             if !field_holds(object, field, ctx) {
-                return Err(format!("{shown}: {} maydoni talabga mos emas.", field.path));
+                return Err(texts::result_object_field(&shown, &field.path));
             }
         }
     }

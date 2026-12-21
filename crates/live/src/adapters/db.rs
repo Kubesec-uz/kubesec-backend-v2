@@ -17,6 +17,7 @@ use crate::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
 use crate::provider::{
     LiveProvider, LiveProviderError, LiveProviders, SessionRequest, SessionStatus,
 };
+use crate::texts;
 
 /// Most lessons in one answer; a programme has about 24 a month.
 const MAX_LECTURES: i64 = 500;
@@ -24,6 +25,13 @@ const MAX_LECTURES: i64 = 500;
 const RECORDING_POLL_DAYS: i32 = 2;
 /// Tashkent time, for the month of the admin statistics (no daylight saving time).
 const TASHKENT_HOURS: i8 = 5;
+/// Longest title, in characters.
+const TITLE_MAX: usize = 200;
+/// Longest description, in characters.
+const DESCRIPTION_MAX: usize = 2000;
+/// Shortest and longest planned length, in minutes.
+const DURATION_MIN: i32 = 5;
+const DURATION_MAX: i32 = 600;
 
 const COLUMNS: &str = "id, title, teacher_id, starts_at, duration_min, state, provider,
     provider_session_id, started_at, ended_at, description, class_id, course_id, access, record,
@@ -223,7 +231,7 @@ impl PgLive {
     pub(crate) fn provider(&self, kind: LiveProviderKind) -> ApiResult<&Arc<dyn LiveProvider>> {
         self.providers
             .get(kind)
-            .ok_or_else(|| ApiError::Unavailable(format!("the live provider {kind} is not set up")))
+            .ok_or_else(|| ApiError::Unavailable(texts::provider_not_set_up(kind.as_str())))
     }
 
     fn check_available(&self, kind: LiveProviderKind) -> ApiResult<()> {
@@ -232,7 +240,7 @@ impl PgLive {
             None => Err(ApiError::field(
                 "provider",
                 "unavailable",
-                format!("the live provider {kind} is not set up"),
+                texts::provider_not_set_up(kind.as_str()),
             )),
         }
     }
@@ -240,7 +248,7 @@ impl PgLive {
     async fn found(&self, id: Uuid) -> ApiResult<Lecture> {
         self.lecture(id)
             .await?
-            .ok_or_else(|| ApiError::not_found("live lesson"))
+            .ok_or_else(|| ApiError::not_found(texts::live_lesson_not_found()))
     }
 
     /// Lessons of a period that pass the filter, earliest first.
@@ -441,11 +449,11 @@ fn session_request(lecture: &Lecture) -> SessionRequest {
 
 fn clean_title(title: &str) -> ApiResult<String> {
     let title = title.trim();
-    if title.is_empty() || title.chars().count() > 200 {
+    if title.is_empty() || title.chars().count() > TITLE_MAX {
         return Err(ApiError::field(
             "title",
             "length",
-            "title must have 1 to 200 characters",
+            platform::texts::length_between(1, TITLE_MAX),
         ));
     }
     Ok(title.to_owned())
@@ -456,11 +464,11 @@ fn clean_description(description: Option<&str>) -> ApiResult<Option<String>> {
     let Some(text) = description.map(str::trim).filter(|t| !t.is_empty()) else {
         return Ok(None);
     };
-    if text.chars().count() > 2000 {
+    if text.chars().count() > DESCRIPTION_MAX {
         return Err(ApiError::field(
             "description",
             "length",
-            "description must have at most 2000 characters",
+            platform::texts::at_most_chars(DESCRIPTION_MAX),
         ));
     }
     Ok(Some(text.to_owned()))
@@ -471,7 +479,7 @@ fn check_access(access: LiveAccess, class: Option<Uuid>) -> ApiResult<()> {
         return Err(ApiError::field(
             "classId",
             "required",
-            "access class needs a classId",
+            texts::class_required(),
         ));
     }
     Ok(())
@@ -484,18 +492,18 @@ fn check_start(at: OffsetDateTime) -> ApiResult<()> {
     Err(ApiError::field(
         "startsAt",
         "future",
-        "startsAt must be in the future",
+        texts::start_in_past(),
     ))
 }
 
 fn check_duration(minutes: i32) -> ApiResult<()> {
-    if (5..=600).contains(&minutes) {
+    if (DURATION_MIN..=DURATION_MAX).contains(&minutes) {
         return Ok(());
     }
     Err(ApiError::field(
         "durationMin",
         "range",
-        "durationMin must be between 5 and 600",
+        platform::texts::between(DURATION_MIN, DURATION_MAX),
     ))
 }
 
@@ -593,22 +601,17 @@ impl LiveAdmin for PgLive {
         .bind(id)
         .fetch_optional(&mut *conn)
         .await?
-        .ok_or_else(|| ApiError::not_found("live lesson"))?;
+        .ok_or_else(|| ApiError::not_found(texts::live_lesson_not_found()))?;
         let old = Lecture::try_from(old)?;
         if old.state != LectureState::Scheduled {
-            return Err(ApiError::Conflict(
-                "only a scheduled lesson can be changed".to_owned(),
-            ));
+            return Err(ApiError::Conflict(texts::only_scheduled_changes()));
         }
         if let Some(provider) = patch.provider
             && provider != old.provider
         {
             self.check_available(provider)?;
             if old.provider_session_id.is_some() {
-                return Err(ApiError::Conflict(
-                    "the lesson already has a session at its provider; cancel it and plan a new one"
-                        .to_owned(),
-                ));
+                return Err(ApiError::Conflict(texts::provider_session_exists()));
             }
         }
         let class_id = patch.class_id.unwrap_or(old.class_id);
@@ -669,9 +672,9 @@ impl LiveAdmin for PgLive {
                     // An earlier start reached the provider, but we did not get to record it.
                     SessionStatus::Live => Ok(()),
                     SessionStatus::Created => Ok(provider.start(&session).await?),
-                    SessionStatus::Ended => Err(ApiError::Conflict(
-                        "the session has already ended at the provider".to_owned(),
-                    )),
+                    SessionStatus::Ended => {
+                        Err(ApiError::Conflict(texts::provider_session_ended()))
+                    }
                 }
             }
             (Transition::End | Transition::Cancel, Some(session)) => {

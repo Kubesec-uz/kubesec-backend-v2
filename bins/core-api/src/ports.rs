@@ -40,7 +40,7 @@ impl learning::app::ConfirmedEmail for AccountsConfirmedEmail {
             Err(IdentityError::Unavailable(cause)) => {
                 tracing::warn!(error = %format!("{cause:#}"), "identity provider unavailable");
                 Err(ApiError::Unavailable(
-                    "the e-mail confirmation cannot be checked right now".to_owned(),
+                    accounts::texts::email_confirmation_check_unavailable(),
                 ))
             }
             Err(other) => Err(ApiError::Internal(other.into())),

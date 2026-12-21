@@ -22,9 +22,9 @@ use learning::app::{LearningQueries, LessonVerification};
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::i18n::RequestLocale;
 use platform::pagination::{Page, PageQuery};
 use platform::time_fmt::rfc3339;
-use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::ToSchema;
@@ -38,6 +38,7 @@ use super::{
     users,
 };
 use crate::settings::AdminSettings;
+use crate::texts;
 
 /// The other modules, through their admin traits.
 #[derive(Clone)]
@@ -136,9 +137,10 @@ impl AdminState {
 
     /// Keycloak, or 503 when it is not configured.
     pub(super) fn identity(&self) -> ApiResult<&Arc<dyn IdentityAdmin>> {
-        self.ports.identity.as_ref().ok_or_else(|| {
-            ApiError::Unavailable("user management in Keycloak is not configured".to_owned())
-        })
+        self.ports
+            .identity
+            .as_ref()
+            .ok_or_else(|| ApiError::Unavailable(crate::texts::user_management_off()))
     }
 
     /// Records the outcome of an action outside the database and turns its error into a response.
@@ -250,20 +252,16 @@ const REASON_MAX: usize = 500;
 
 pub(super) fn identity_error(error: IdentityError) -> ApiError {
     match error {
-        IdentityError::NotFound => ApiError::not_found("user"),
-        IdentityError::EmailTaken => {
-            ApiError::Conflict("an account with this e-mail exists already".to_owned())
+        IdentityError::NotFound => ApiError::not_found(crate::texts::user_not_found()),
+        IdentityError::EmailTaken => ApiError::Conflict(crate::texts::email_taken()),
+        IdentityError::Rejected(reason) => {
+            ApiError::Unprocessable(crate::texts::identity_rejected(reason))
         }
-        IdentityError::Rejected(reason) => ApiError::Unprocessable(reason),
         IdentityError::Unavailable(cause) => {
             tracing::error!(error = %format!("{cause:#}"), "Keycloak Admin API call failed");
-            ApiError::Unavailable("Keycloak did not answer; try again".to_owned())
+            ApiError::Unavailable(crate::texts::identity_unavailable())
         }
     }
-}
-
-pub(super) fn bad_cursor() -> ApiError {
-    ApiError::field("cursor", "invalid", "cursor is not valid for this list")
 }
 
 /// Why an account is blocked, a certificate revoked or a lesson completed by hand.
@@ -280,7 +278,7 @@ pub(super) fn clean_reason(reason: &str) -> Result<String, ApiError> {
         return Err(ApiError::field(
             "reason",
             "length",
-            "reason must be 1–500 characters",
+            platform::texts::length_between(1, REASON_MAX),
         ));
     }
     Ok(reason.to_owned())
@@ -317,7 +315,8 @@ platform::string_enum! {
 pub struct RecentEvent {
     /// Kind.
     pub kind: RecentKind,
-    /// Uzbek sentence.
+    /// What happened, in the request's language (`Accept-Language`, else Uzbek). Names of
+    /// people stay as they are stored.
     pub text: String,
     /// Time (RFC 3339).
     pub at: String,
@@ -341,14 +340,6 @@ pub struct Overview {
     pub recent_events: Vec<RecentEvent>,
 }
 
-fn plan_label(plan: Plan) -> &'static str {
-    match plan {
-        Plan::Free => "Bepul",
-        Plan::Pro => "Pro",
-        Plan::Team => "Jamoa",
-    }
-}
-
 /// Dashboard numbers for the admin home page.
 #[utoipa::path(
     get, path = "/api/v1/admin/overview", tag = "admin",
@@ -359,7 +350,11 @@ fn plan_label(plan: Plan) -> &'static str {
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
     )
 )]
-async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResult<Json<Overview>> {
+async fn overview(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+    RequestLocale(locale): RequestLocale,
+) -> ApiResult<Json<Overview>> {
     let ports = &state.ports;
     let stats = ports.billing.stats().await?;
     let users = ports.accounts.user_count().await?;
@@ -373,13 +368,14 @@ async fn overview(State(state): State<AdminState>, _admin: AdminUser) -> ApiResu
     let recent_events = paid
         .into_iter()
         .map(|o| {
-            let who = names
-                .get(&o.user_id)
-                .cloned()
-                .unwrap_or_else(|| "Foydalanuvchi".to_owned());
+            let plan = platform::texts::plan_name(o.plan);
+            let text = match names.get(&o.user_id) {
+                Some(who) => texts::recent_subscription(who, plan),
+                None => texts::recent_subscription_someone(plan),
+            };
             RecentEvent {
                 kind: RecentKind::Payment,
-                text: format!("{who} {} obunasini oldi", plan_label(o.plan)),
+                text: text.render(locale),
                 at: rfc3339(o.created_at),
             }
         })
@@ -505,7 +501,7 @@ async fn revoke_certificate(
         .revoke(change.conn(), id, &reason)
         .await?;
     if !changed {
-        return Err(ApiError::not_found("certificate"));
+        return Err(ApiError::not_found(crate::texts::certificate_not_found()));
     }
     change
         .commit(

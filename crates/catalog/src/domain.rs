@@ -121,10 +121,15 @@ pub fn level_from_db(level: i16) -> anyhow::Result<u8> {
         .ok_or_else(|| anyhow::anyhow!("course level {level} out of range"))
 }
 
+/// Longest slug.
+pub const SLUG_MAX: usize = 120;
+/// Longest course code.
+pub const COURSE_CODE_MAX: usize = 20;
+
 /// True for lowercase ASCII words joined by single hyphens (`pod-security-03`).
 pub fn is_slug(value: &str) -> bool {
     !value.is_empty()
-        && value.len() <= 120
+        && value.len() <= SLUG_MAX
         && value.split('-').all(|part| {
             !part.is_empty()
                 && part
@@ -152,7 +157,7 @@ pub fn slug_from(title: &str) -> Option<String> {
 
 /// True for a course code such as `POD-210`.
 pub fn is_course_code(value: &str) -> bool {
-    value.len() <= 20
+    value.len() <= COURSE_CODE_MAX
         && value.split('-').all(|part| {
             !part.is_empty()
                 && part
@@ -353,6 +358,19 @@ pub enum LessonContent {
     },
 }
 
+/// What an unfinished lesson lacks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Missing {
+    /// A video lesson without its length.
+    VideoLength,
+    /// A text lesson without blocks.
+    Text,
+    /// A lab lesson without steps.
+    Steps,
+    /// A quiz without questions.
+    Questions,
+}
+
 impl LessonContent {
     /// The lesson kind.
     pub fn kind(&self) -> LessonKind {
@@ -365,14 +383,14 @@ impl LessonContent {
     }
 
     /// What learners would miss if the lesson were published now.
-    pub fn missing(&self) -> Option<&'static str> {
+    pub fn missing(&self) -> Option<Missing> {
         match self {
             Self::Video { duration_seconds } => {
-                duration_seconds.is_none().then_some("the video length")
+                duration_seconds.is_none().then_some(Missing::VideoLength)
             }
-            Self::Text { blocks } => blocks.is_empty().then_some("text"),
-            Self::Lab { body, .. } => body.steps.is_empty().then_some("steps"),
-            Self::Quiz { questions } => (*questions < 1).then_some("questions"),
+            Self::Text { blocks } => blocks.is_empty().then_some(Missing::Text),
+            Self::Lab { body, .. } => body.steps.is_empty().then_some(Missing::Steps),
+            Self::Quiz { questions } => (*questions < 1).then_some(Missing::Questions),
         }
     }
 }

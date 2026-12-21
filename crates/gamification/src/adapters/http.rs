@@ -118,7 +118,7 @@ pub struct LeaderboardPage {
 }
 
 fn bad_cursor() -> ApiError {
-    ApiError::field("cursor", "invalid", "cursor is not valid for this list")
+    platform::pagination::bad_cursor()
 }
 
 /// KUBE leaderboard for the current week, month or all time (public; signed-in callers also get

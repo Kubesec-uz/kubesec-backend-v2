@@ -11,6 +11,8 @@
 
 use std::collections::BTreeMap;
 
+use platform::i18n::Locale;
+use platform::text::StoredMsg;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
 use uuid::Uuid;
@@ -489,10 +491,16 @@ pub struct CheckResult {
     pub points: u32,
     /// The check's points.
     pub max_points: u32,
-    /// For the learner (Uzbek): what is wrong, never the solution; empty when passed.
+    /// For the learner, in the request's language: what is wrong, never the solution; empty when
+    /// passed. A template's own failure message is shown as written.
     pub message: String,
     /// How long it took.
     pub duration_ms: u32,
+    /// Stored only: the checker's message as a text and its arguments, so that each reader gets
+    /// it in their language ([`CheckRun::localize`]); `message` holds its Uzbek form. Never sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schema(ignore)]
+    pub text: Option<StoredMsg>,
 }
 
 platform::string_enum! {
@@ -531,6 +539,22 @@ pub struct CheckRun {
     pub requested_at: String,
     /// When it finished (RFC 3339).
     pub finished_at: Option<String>,
+}
+
+impl CheckRun {
+    /// The results' messages in `locale`, ready to send: a message the checker stored as a text
+    /// is rendered again; one it cannot find (a text renamed since) and a template's own message
+    /// stay as stored.
+    pub fn localize(&mut self, locale: Locale) {
+        let texts = crate::texts::stored();
+        for result in &mut self.results {
+            if let Some(text) = result.text.take()
+                && let Some(message) = text.resolve(&texts)
+            {
+                result.message = message.render(locale);
+            }
+        }
+    }
 }
 
 /// The learner's request to run the checks.
@@ -621,5 +645,88 @@ mod tests {
         let inside =
             spec(r#"{"type":"tcp","host":"localhost","port":5432,"expect":{"open":true}}"#);
         assert_eq!(inside.outside_port(), None);
+    }
+
+    fn result(id: &str, message: &str, text: Option<StoredMsg>) -> CheckResult {
+        CheckResult {
+            check_id: id.to_owned(),
+            status: CheckStatus::Failed,
+            points: 0,
+            max_points: 10,
+            message: message.to_owned(),
+            duration_ms: 5,
+            text,
+        }
+    }
+
+    #[test]
+    fn a_run_is_read_in_the_readers_language_and_the_authors_words_stay() {
+        let said = crate::texts::result_service_not_running("payment-api");
+        let mut renamed = said.to_stored();
+        renamed.key = "labs.result.gone-since".to_owned();
+        let mut run = CheckRun {
+            id: Uuid::now_v7(),
+            session_id: Uuid::now_v7(),
+            state: CheckRunState::Done,
+            results: vec![
+                result("fixed", &said.render(Locale::Uz), Some(said.to_stored())),
+                result("own", "nginx ishlamayapti!", None),
+                result("old", "Eski xabar.", Some(renamed)),
+            ],
+            points: 0,
+            max_points: 30,
+            passed: false,
+            requested_at: "2026-12-22T09:00:00Z".to_owned(),
+            finished_at: None,
+        };
+        let stored = serde_json::to_value(&run.results).unwrap();
+        assert_eq!(stored[0]["text"]["key"], "labs.result.service-not-running");
+        assert_eq!(stored[0]["text"]["args"]["unit"]["str"], "payment-api");
+        assert_eq!(stored[1].get("text"), None);
+
+        run.localize(Locale::Ru);
+        let messages: Vec<&str> = run.results.iter().map(|r| r.message.as_str()).collect();
+        assert_eq!(
+            messages,
+            [
+                "Служба payment-api не работает.",
+                "nginx ishlamayapti!",
+                "Eski xabar."
+            ]
+        );
+        let sent = serde_json::to_string(&run).unwrap();
+        assert!(
+            !sent.contains("\"text\""),
+            "the stored text is never sent: {sent}"
+        );
+    }
+
+    #[test]
+    fn the_stored_text_is_not_part_of_the_api() {
+        use utoipa::PartialSchema as _;
+        let schema = serde_json::to_value(CheckResult::schema()).unwrap();
+        assert!(schema["properties"].get("message").is_some(), "{schema}");
+        assert_eq!(schema["properties"].get("text"), None, "{schema}");
+    }
+
+    #[test]
+    fn russian_counts_violations_in_their_forms() {
+        let found = |n: u32, locale| crate::texts::result_policy_violations(n).render(locale);
+        assert_eq!(found(1, Locale::Ru), "Проверка политики нашла 1 нарушение.");
+        assert_eq!(found(2, Locale::Ru), "Проверка политики нашла 2 нарушения.");
+        assert_eq!(found(5, Locale::Ru), "Проверка политики нашла 5 нарушений.");
+        assert_eq!(
+            found(21, Locale::Ru),
+            "Проверка политики нашла 21 нарушение."
+        );
+        assert_eq!(found(1, Locale::En), "The policy check found 1 violation.");
+        assert_eq!(
+            found(21, Locale::En),
+            "The policy check found 21 violations."
+        );
+        assert_eq!(
+            found(5, Locale::Uz),
+            "Siyosat tekshiruvi 5 ta qoidabuzarlik topdi."
+        );
     }
 }

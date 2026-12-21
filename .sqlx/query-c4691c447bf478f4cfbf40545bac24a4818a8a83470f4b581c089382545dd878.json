@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE admin.exports\n            SET status = 'running', started_at = now(), attempts = attempts + 1\n            WHERE id = (\n                SELECT id FROM admin.exports\n                WHERE status = 'queued'\n                   OR (status = 'running' AND started_at < now() - interval '10 minutes')\n                ORDER BY id LIMIT 1\n                FOR UPDATE SKIP LOCKED\n            )\n            RETURNING id, spec, attempts AS attempt\n            ",
+  "query": "\n            UPDATE admin.exports\n            SET status = 'running', started_at = now(), attempts = attempts + 1\n            WHERE id = (\n                SELECT id FROM admin.exports\n                WHERE status = 'queued'\n                   OR (status = 'running' AND started_at < now() - interval '10 minutes')\n                ORDER BY id LIMIT 1\n                FOR UPDATE SKIP LOCKED\n            )\n            RETURNING id, spec, requested_by, attempts AS attempt\n            ",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "requested_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "admin.exports",
+            "name": "requested_by"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "attempt",
         "type_info": "Int4",
         "origin": {
@@ -43,8 +54,9 @@
     "nullable": [
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "5b94ecb39acf7bd719b475de37778fcbbbd716f8866fea76ceeb750b6bccf9ee"
+  "hash": "c4691c447bf478f4cfbf40545bac24a4818a8a83470f4b581c089382545dd878"
 }

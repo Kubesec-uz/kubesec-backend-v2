@@ -11,13 +11,17 @@ use super::db::PgCatalog;
 use super::edit::{clean_slug, slug_or_from};
 use crate::app::{ArticleDraft, ArticleEditor, ArticlePatch};
 use crate::domain::{ArticleBlock, ArticleStatus, read_minutes, word_count};
+use crate::texts;
+
+/// Most blocks in an article.
+const BLOCKS_MAX: usize = 500;
 
 fn check_blocks(blocks: &[ArticleBlock]) -> ApiResult<()> {
-    if blocks.len() > 500 {
+    if blocks.len() > BLOCKS_MAX {
         return Err(ApiError::field(
             "blocks",
             "length",
-            "must have at most 500 items",
+            platform::texts::at_most_items(BLOCKS_MAX),
         ));
     }
     for (i, block) in blocks.iter().enumerate() {
@@ -33,7 +37,7 @@ fn check_blocks(blocks: &[ArticleBlock]) -> ApiResult<()> {
 
 fn article_error(error: sqlx::Error) -> ApiError {
     match violated_unique(&error) {
-        Some("articles_slug_key") => ApiError::Conflict("another article has this slug".to_owned()),
+        Some("articles_slug_key") => ApiError::Conflict(texts::article_slug_taken()),
         _ => error.into(),
     }
 }
@@ -50,12 +54,12 @@ fn publication(
         (Some(ArticleStatus::Scheduled), _) => Err(ApiError::field(
             "publishedAt",
             "future",
-            "a scheduled article needs a time in the future",
+            texts::schedule_in_future(),
         )),
         (_, Some(_)) => Err(ApiError::field(
             "publishedAt",
             "unexpected",
-            "can only be set together with the status scheduled",
+            texts::schedule_only_when_scheduled(),
         )),
         // An article that was visible before keeps its date.
         (Some(ArticleStatus::Published), None) => Ok(Some(seen.unwrap_or(now))),
@@ -104,14 +108,11 @@ impl ArticleEditor for PgCatalog {
         )
         .fetch_optional(&mut *conn)
         .await?
-        .ok_or_else(|| ApiError::not_found("article"))?;
+        .ok_or_else(|| ApiError::not_found(texts::article_not_found()))?;
         let now = OffsetDateTime::now_utc();
         let slug = patch.slug.as_deref().map(clean_slug).transpose()?;
         if slug.is_some() && old.published_at.is_some_and(|at| at <= now) {
-            return Err(ApiError::Conflict(
-                "the slug is in the address of an article readers have seen; it cannot change"
-                    .to_owned(),
-            ));
+            return Err(ApiError::Conflict(texts::article_slug_fixed()));
         }
         if let Some(blocks) = &patch.blocks {
             check_blocks(blocks)?;
@@ -121,9 +122,7 @@ impl ArticleEditor for PgCatalog {
             .map_or(old.public, |status| status != ArticleStatus::Draft);
         let empty = patch.blocks.as_ref().map_or(old.empty, Vec::is_empty);
         if public && empty {
-            return Err(ApiError::Unprocessable(
-                "an article without text cannot be published".to_owned(),
-            ));
+            return Err(ApiError::Unprocessable(texts::article_without_text()));
         }
         let cleaned = |field: &str, value: &Option<String>, max| {
             value.as_ref().map(|v| text(field, v, max)).transpose()

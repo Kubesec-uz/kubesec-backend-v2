@@ -21,6 +21,7 @@ use super::http::{AssessmentState, AttemptQuestion, PROBLEM};
 use crate::domain::{
     Grade, InvalidAnswers, KeyedQuestion, QUIZ_ATTEMPTS_PER_HOUR, check_answers, grade,
 };
+use crate::texts;
 
 /// A quiz.
 #[derive(Debug, Clone, Copy)]
@@ -198,7 +199,7 @@ async fn open_quiz(
     user: Uuid,
     lesson: Uuid,
 ) -> ApiResult<(CourseOutline, QuizRow)> {
-    let missing = || ApiError::not_found("quiz");
+    let missing = || ApiError::not_found(texts::quiz_not_found());
     let course_id = state
         .catalog
         .course_of_lesson(lesson)
@@ -327,11 +328,9 @@ pub struct QuizResult {
 
 fn invalid_answers(e: InvalidAnswers) -> ApiError {
     let message = match e {
-        InvalidAnswers::Duplicate(q) => format!("question {q} is answered twice"),
-        InvalidAnswers::UnknownQuestion(q) => format!("question {q} is not part of this quiz"),
-        InvalidAnswers::UnknownOption(o) => {
-            format!("option {o} does not belong to the question")
-        }
+        InvalidAnswers::Duplicate(q) => texts::quiz_answered_twice(q.to_string()),
+        InvalidAnswers::UnknownQuestion(q) => texts::quiz_unknown_question(q.to_string()),
+        InvalidAnswers::UnknownOption(o) => texts::quiz_unknown_option(o.to_string()),
     };
     ApiError::field("answers", "invalid", message)
 }

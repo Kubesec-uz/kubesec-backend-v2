@@ -3,6 +3,7 @@
 //! `anyhow::Error` (the routes downcast them).
 
 use platform::error::ApiError;
+use platform::i18n::Locale;
 use platform::time_fmt::rfc3339;
 use uuid::Uuid;
 
@@ -149,7 +150,7 @@ fn check_ranges(s: &LabSettings) -> Result<(), ApiError> {
             return Err(ApiError::field(
                 name,
                 "range",
-                format!("must be from {low} to {high}"),
+                platform::texts::between(low, high),
             ));
         }
     }
@@ -210,12 +211,16 @@ impl LabsAdmin for LabsState {
     }
 
     async fn test_run(&self, id: &str, version: u32, by: Uuid) -> anyhow::Result<LabSession> {
-        let version = i32::try_from(version).map_err(|_| refuse(ApiError::not_found("version")))?;
-        let template = self
-            .db
-            .template(id, version)
-            .await?
-            .ok_or_else(|| refuse(ApiError::not_found("template version")))?;
+        let version = i32::try_from(version).map_err(|_| {
+            refuse(ApiError::not_found(
+                crate::texts::template_version_not_found(),
+            ))
+        })?;
+        let template = self.db.template(id, version).await?.ok_or_else(|| {
+            refuse(ApiError::not_found(
+                crate::texts::template_version_not_found(),
+            ))
+        })?;
         start_session(
             self,
             NewSession {
@@ -227,6 +232,8 @@ impl LabsAdmin for LabsState {
                 lesson_id: None,
                 course_id: None,
             },
+            // The admin port carries no language yet: the session view is in Uzbek.
+            Locale::Uz,
         )
         .await
         .map_err(api)
@@ -249,7 +256,7 @@ impl LabsAdmin for LabsState {
             .await
             .map_err(api)?
         {
-            Some(row) => Ok(Some(self.view(&row).await.map_err(api)?)),
+            Some(row) => Ok(Some(self.view(&row, Locale::Uz).await.map_err(api)?)),
             None => Ok(None),
         }
     }

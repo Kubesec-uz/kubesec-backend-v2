@@ -35,6 +35,7 @@ use crate::domain::{
     AssignmentStatus, FeedKind, MemberRole, TargetKind, assignment_status, csv_field,
     is_code_shaped, normalize_code, percent,
 };
+use crate::texts;
 
 const PROBLEM: &str = "application/problem+json";
 
@@ -129,7 +130,7 @@ impl Ctx {
 
     fn need_active(&self) -> ApiResult<()> {
         if self.class.archived_at.is_some() {
-            Err(ApiError::Conflict("the class is archived".to_owned()))
+            Err(ApiError::Conflict(texts::class_archived()))
         } else {
             Ok(())
         }
@@ -137,7 +138,7 @@ impl Ctx {
 }
 
 fn no_class() -> ApiError {
-    ApiError::not_found("class")
+    ApiError::not_found(texts::class_not_found())
 }
 
 fn opt_time(at: Option<OffsetDateTime>) -> Option<String> {
@@ -359,7 +360,7 @@ impl ClassroomState {
                     .query_async(&mut redis)
                     .await
                     .map_err(anyhow::Error::from)?;
-                Err(ApiError::not_found("class code"))
+                Err(ApiError::not_found(texts::class_code_not_found()))
             }
         }
     }
@@ -1112,7 +1113,7 @@ async fn join_class(
 ) -> ApiResult<Json<ClassDetail>> {
     let class = state.class_of_code(user.id, &body.code).await?;
     if class.archived_at.is_some() {
-        return Err(ApiError::Conflict("the class is archived".to_owned()));
+        return Err(ApiError::Conflict(texts::class_archived()));
     }
     state.db.join(class.id, user.id).await?;
     let ctx = state.open(&user, class.id).await?;
@@ -1138,7 +1139,7 @@ async fn preview_code(
 ) -> ApiResult<Json<ClassPreview>> {
     let class = state.class_of_code(user.id, &code).await?;
     if class.archived_at.is_some() {
-        return Err(ApiError::not_found("class code"));
+        return Err(ApiError::not_found(texts::class_code_not_found()));
     }
     let owner = state.names(&[class.owner_id]).await?;
     let students = state.db.students_of(class.id).await?;
@@ -1348,23 +1349,21 @@ async fn change_role(
     ctx.need_owner(&user)?;
     ctx.need_active()?;
     if state.db.member(id, member).await?.is_none() {
-        return Err(ApiError::not_found("member"));
+        return Err(ApiError::not_found(texts::member_not_found()));
     }
     if member == ctx.class.owner_id {
-        return Err(ApiError::Conflict(
-            "the owner's role cannot change".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::owner_role_fixed()));
     }
     state.db.set_role(id, member, user.id, body.role).await?;
     let row = state
         .db
         .member(id, member)
         .await?
-        .ok_or_else(|| ApiError::not_found("member"))?;
+        .ok_or_else(|| ApiError::not_found(texts::member_not_found()))?;
     let mut out = state.member_view(&ctx.class, vec![row]).await?;
     out.pop()
         .map(Json)
-        .ok_or_else(|| ApiError::not_found("member"))
+        .ok_or_else(|| ApiError::not_found(texts::member_not_found()))
 }
 
 /// Removes a member (teachers remove students; the owner also co-teachers). Audited.
@@ -1395,9 +1394,9 @@ async fn remove_member(
         .db
         .member(id, member)
         .await?
-        .ok_or_else(|| ApiError::not_found("member"))?;
+        .ok_or_else(|| ApiError::not_found(texts::member_not_found()))?;
     if member == ctx.class.owner_id {
-        return Err(ApiError::Conflict("the owner cannot be removed".to_owned()));
+        return Err(ApiError::Conflict(texts::owner_cannot_be_removed()));
     }
     if target.role()? == MemberRole::Teacher {
         ctx.need_owner(&user)?;
@@ -1431,9 +1430,7 @@ async fn leave_class(
         return Err(no_class());
     }
     if ctx.class.owner_id == user.id {
-        return Err(ApiError::Conflict(
-            "the owner cannot leave the class".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::owner_cannot_leave()));
     }
     state
         .db
@@ -1491,19 +1488,9 @@ async fn create_assignment(
     ctx.need_teacher()?;
     ctx.need_active()?;
     if draft.due_at.is_some_and(|d| d <= OffsetDateTime::now_utc()) {
-        return Err(ApiError::field(
-            "dueAt",
-            "past",
-            "the deadline must be in the future",
-        ));
+        return Err(ApiError::field("dueAt", "past", texts::deadline_in_past()));
     }
-    let unknown = |what: &str| {
-        ApiError::field(
-            "targetId",
-            "unknown",
-            format!("no published {what} with this id"),
-        )
-    };
+    let unknown = |what: platform::text::Msg| ApiError::field("targetId", "unknown", what);
     let (course_id, title) = match draft.kind {
         TargetKind::Course => {
             let course = state
@@ -1512,7 +1499,7 @@ async fn create_assignment(
                 .await?
                 .into_iter()
                 .find(|c| c.published)
-                .ok_or_else(|| unknown("course"))?;
+                .ok_or_else(|| unknown(texts::no_published_course()))?;
             (course.id, course.title)
         }
         TargetKind::Lesson => {
@@ -1520,19 +1507,19 @@ async fn create_assignment(
                 .courses
                 .course_of_lesson(draft.target_id)
                 .await?
-                .ok_or_else(|| unknown("lesson"))?;
+                .ok_or_else(|| unknown(texts::no_published_lesson()))?;
             let course = state
                 .courses
                 .courses(&[course_id])
                 .await?
                 .into_iter()
                 .find(|c| c.published)
-                .ok_or_else(|| unknown("lesson"))?;
+                .ok_or_else(|| unknown(texts::no_published_lesson()))?;
             let lesson = course
                 .lessons
                 .iter()
                 .find(|l| l.id == draft.target_id)
-                .ok_or_else(|| unknown("lesson"))?;
+                .ok_or_else(|| unknown(texts::no_published_lesson()))?;
             (course.id, lesson.title.clone())
         }
     };
@@ -1547,7 +1534,7 @@ async fn create_assignment(
         .db
         .create_assignment(&ctx.class, &new, &title, user.id)
         .await?
-        .ok_or_else(|| ApiError::Conflict("this is already assigned to the class".to_owned()))?;
+        .ok_or_else(|| ApiError::Conflict(texts::already_assigned()))?;
     let mut view = state.assignment_view(&ctx, &user, &[row]).await?;
     let made = view
         .pop()
@@ -1586,14 +1573,10 @@ async fn update_assignment(
         Some(None) => Some(None),
         Some(Some(text)) => {
             let at = platform::time_fmt::parse_rfc3339(&text).ok_or_else(|| {
-                ApiError::field("dueAt", "format", "must be an RFC 3339 date and time")
+                ApiError::field("dueAt", "format", platform::texts::rfc3339_expected())
             })?;
             if at <= OffsetDateTime::now_utc() {
-                return Err(ApiError::field(
-                    "dueAt",
-                    "past",
-                    "the deadline must be in the future",
-                ));
+                return Err(ApiError::field("dueAt", "past", texts::deadline_in_past()));
             }
             Some(Some(at))
         }
@@ -1602,11 +1585,11 @@ async fn update_assignment(
         .db
         .update_assignment(id, assignment, due_at, patch.allow_late)
         .await?
-        .ok_or_else(|| ApiError::not_found("assignment"))?;
+        .ok_or_else(|| ApiError::not_found(texts::assignment_not_found()))?;
     let mut view = state.assignment_view(&ctx, &user, &[row]).await?;
     view.pop()
         .map(Json)
-        .ok_or_else(|| ApiError::not_found("assignment"))
+        .ok_or_else(|| ApiError::not_found(texts::assignment_not_found()))
 }
 
 /// Withdraws an assignment (teachers).
@@ -1635,7 +1618,7 @@ async fn delete_assignment(
     if state.db.delete_assignment(id, assignment).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::not_found("assignment"))
+        Err(ApiError::not_found(texts::assignment_not_found()))
     }
 }
 
@@ -1779,7 +1762,7 @@ async fn delete_announcement(
     if state.db.delete_announcement(id, announcement).await? {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::not_found("announcement"))
+        Err(ApiError::not_found(texts::announcement_not_found()))
     }
 }
 

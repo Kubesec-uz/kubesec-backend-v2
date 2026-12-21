@@ -23,12 +23,10 @@ use super::http::{AdminState, PROBLEM};
 
 /// The channel's administration, or 409 when YouTube is not configured on this server.
 fn configured(state: &AdminState) -> ApiResult<&YoutubeAccount> {
-    state.youtube.as_ref().ok_or_else(|| {
-        ApiError::Conflict(
-            "YouTube is not configured on this server (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET)"
-                .to_owned(),
-        )
-    })
+    state
+        .youtube
+        .as_ref()
+        .ok_or_else(|| ApiError::Conflict(crate::texts::youtube_off()))
 }
 
 fn channel_view(configured: bool, channel: Option<ConnectedChannel>) -> YoutubeChannel {
@@ -43,13 +41,16 @@ fn channel_view(configured: bool, channel: Option<ConnectedChannel>) -> YoutubeC
 
 fn connect_error(error: ConnectError) -> ApiError {
     match error {
-        ConnectError::UnknownState | ConnectError::Refused(_) => {
-            ApiError::Unprocessable(error.to_string())
+        ConnectError::UnknownState => {
+            ApiError::Unprocessable(crate::texts::youtube_authorization_expired())
+        }
+        ConnectError::Refused(reason) => {
+            ApiError::Unprocessable(crate::texts::youtube_connect_refused(reason))
         }
         ConnectError::OtherAdministrator => ApiError::Forbidden,
         ConnectError::Unavailable(cause) => {
             tracing::error!(error = %format!("{cause:#}"), "a call to Google failed");
-            ApiError::Unavailable("Google is not reachable".to_owned())
+            ApiError::Unavailable(crate::texts::google_unreachable())
         }
     }
 }

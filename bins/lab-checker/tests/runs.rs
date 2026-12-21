@@ -548,7 +548,7 @@ async fn logs_find_crash_fails_with_a_wrong_id_and_says_so() {
     let said = message(&run, "found-cause");
     assert_eq!(
         said,
-        "«Xato ID» uchun javob noto'g'ri. Qayta tekshirib ko'ring."
+        "«Xato ID» uchun javob notoʻgʻri. Qayta tekshirib koʻring."
     );
     assert!(!said.contains("7Q2ZK"));
     assert_eq!(w.state(session).await, "failed");
@@ -587,6 +587,84 @@ async fn logs_find_crash_is_not_passed_by_a_machine_that_lies() {
     );
     assert_eq!(w.state(session).await, "failed");
     assert_eq!(w.verified().await, None);
+}
+
+#[tokio::test]
+async fn a_run_reads_in_the_readers_language() {
+    let w = world().await;
+    let session = w
+        .session("logs-find-crash", "linux", json!({"error_id": "ERR-7Q2ZK"}))
+        .await;
+    w.linux
+        .answer(&["systemctl", "is-active", "payment-api"], ok("active\n"));
+    // Uzbek without Accept-Language (`graded` sends none).
+    let run = w.graded(session, json!({"found-cause": "ERR-AAAAA"})).await;
+    assert_eq!(
+        message(&run, "responds"),
+        "http://machine:8080/health manzili javob bermadi."
+    );
+    let checks = format!("/api/v1/labs/sessions/{session}/checks");
+    let view = format!("/api/v1/labs/sessions/{session}");
+    for (language, wrong, silent, service, http) in [
+        (
+            "ru",
+            "Неверный ответ на «Xato ID». Проверьте и попробуйте ещё раз.",
+            "Адрес http://machine:8080/health не ответил.",
+            "Состояние службы payment-api",
+            "HTTP отвечает",
+        ),
+        (
+            "en-US,en;q=0.9",
+            "The answer to “Xato ID” is wrong. Check it and try again.",
+            "http://machine:8080/health did not respond.",
+            "State of the payment-api service",
+            "HTTP responds",
+        ),
+    ] {
+        let client = w.client.in_language(language);
+        let history = client.get(&checks, Some(&w.token())).await;
+        assert_eq!(history.status, StatusCode::OK);
+        assert_eq!(
+            message(&history.json[0], "found-cause"),
+            wrong,
+            "{language}"
+        );
+        assert_eq!(message(&history.json[0], "responds"), silent, "{language}");
+        let results = history.json[0]["results"].as_array().unwrap();
+        assert!(
+            results.iter().all(|r| r.get("text").is_none()),
+            "stored only"
+        );
+
+        let read = client.get(&view, Some(&w.token())).await;
+        assert_eq!(read.status, StatusCode::OK);
+        let session = &read.json;
+        // The template's own words (its title, an answer's prompt) stay as written.
+        assert_eq!(session["title"], "Xizmat nega qulagan?");
+        assert_eq!(session["tasks"][0]["checks"][0]["title"], "Xato ID");
+        assert_eq!(
+            session["tasks"][0]["checks"][0]["message"], wrong,
+            "{language}"
+        );
+        assert_eq!(
+            session["tasks"][1]["checks"][0]["title"], service,
+            "{language}"
+        );
+        assert_eq!(
+            session["tasks"][1]["checks"][1]["title"], http,
+            "{language}"
+        );
+        assert_eq!(
+            session["tasks"][1]["checks"][1]["message"], silent,
+            "{language}"
+        );
+        assert_eq!(message(&session["lastCheck"], "responds"), silent);
+        let results = session["lastCheck"]["results"].as_array().unwrap();
+        assert!(
+            results.iter().all(|r| r.get("text").is_none()),
+            "stored only"
+        );
+    }
 }
 
 // --- pss-fix-privileged (k8s) ---------------------------------------------------------------------

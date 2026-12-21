@@ -26,6 +26,7 @@ use super::db::{Order, PgBilling};
 use super::payme;
 use crate::config::BillingConfig;
 use crate::domain::{OrderStatus, Period, Provider};
+use crate::texts;
 
 /// State of the billing routes.
 #[derive(Clone)]
@@ -250,29 +251,22 @@ async fn checkout(
             .is_some_and(|c| c.checkout_url_template.is_some()),
     };
     if !configured {
-        return Err(ApiError::Unavailable(format!(
-            "{} payments are not available",
-            body.provider
+        return Err(ApiError::Unavailable(texts::provider_unavailable(
+            provider_name(body.provider),
         )));
     }
     if body.plan == Plan::Free {
         return Err(ApiError::field(
             "plan",
             "not-for-sale",
-            "the free plan is not sold",
+            texts::free_plan_not_sold(),
         ));
     }
     let amount = state
         .db
         .price(body.plan, body.period)
         .await?
-        .ok_or_else(|| {
-            ApiError::field(
-                "period",
-                "not-for-sale",
-                "this plan has no price for this period",
-            )
-        })?;
+        .ok_or_else(|| ApiError::field("period", "not-for-sale", texts::no_price_for_period()))?;
     let (order, created) = state
         .db
         .create_order(user.id, &key, body.plan, body.period, body.provider, amount)
@@ -281,11 +275,12 @@ async fn checkout(
         return Err(ApiError::field(
             "Idempotency-Key",
             "reused",
-            "this key was already used for a different purchase",
+            texts::idempotency_key_reused(),
         ));
     }
-    let redirect_url = redirect_url(&state.config, &order)
-        .ok_or_else(|| ApiError::Unavailable("provider is not configured".to_owned()))?;
+    let redirect_url = redirect_url(&state.config, &order).ok_or_else(|| {
+        ApiError::Unavailable(texts::provider_unavailable(provider_name(body.provider)))
+    })?;
     let status = if created {
         StatusCode::CREATED
     } else {
@@ -449,7 +444,7 @@ async fn payme_webhook(
 ) -> Response {
     match &state.config.payme {
         Some(config) => payme::handle(&state.db, config, &method, &headers, &body).await,
-        None => ApiError::Unavailable("Payme is not configured".to_owned()).into_response(),
+        None => ApiError::Unavailable(texts::provider_not_configured("Payme")).into_response(),
     }
 }
 
@@ -469,7 +464,7 @@ async fn click_callback(
     body: &Bytes,
 ) -> Response {
     let Some(config) = &state.config.click else {
-        return ApiError::Unavailable("Click is not configured".to_owned()).into_response();
+        return ApiError::Unavailable(texts::provider_not_configured("Click")).into_response();
     };
     match click::handle(&state.db, config, action, headers, body).await {
         Ok(response) => Json(response).into_response(),
@@ -510,6 +505,14 @@ async fn click_complete(
     body: Bytes,
 ) -> Response {
     click_callback(&state, Action::Complete, &headers, &body).await
+}
+
+/// A payment provider's product name, as people know it.
+fn provider_name(provider: Provider) -> &'static str {
+    match provider {
+        Provider::Payme => "Payme",
+        Provider::Click => "Click",
+    }
 }
 
 #[cfg(test)]

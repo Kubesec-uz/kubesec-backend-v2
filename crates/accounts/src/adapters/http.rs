@@ -3,8 +3,9 @@
 use axum::Json;
 use axum::extract::State;
 use platform::auth::AuthUser;
-use platform::error::{ApiError, ApiResult, FieldError, Problem};
+use platform::error::{ApiError, ApiResult, InvalidField, Problem};
 use platform::http::ApiJson;
+use platform::i18n::RequestLocale;
 use platform::time_fmt::rfc3339;
 use platform::vocab::decode;
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,7 @@ use crate::domain::{
     normalize_skills,
 };
 use crate::identity::IdentityError;
+use crate::texts;
 
 /// State of the accounts routes.
 #[derive(Debug, Clone)]
@@ -115,7 +117,7 @@ fn optional_text(value: Option<Option<String>>) -> Option<Option<String>> {
 }
 
 fn validate(body: UpdateMe) -> Result<ProfileChanges, ApiError> {
-    let mut errors: Vec<FieldError> = Vec::new();
+    let mut errors: Vec<InvalidField> = Vec::new();
     let display_name = body.display_name.map(|s| s.trim().to_owned());
     if let Some(name) = &display_name {
         errors.extend(check_line("displayName", name, 1, DISPLAY_NAME_MAX));
@@ -132,11 +134,11 @@ fn validate(body: UpdateMe) -> Result<ProfileChanges, ApiError> {
     if let Some(Some(g)) = &github_username
         && !is_github_username(g)
     {
-        errors.push(FieldError {
-            field: "githubUsername".to_owned(),
-            code: "invalid".to_owned(),
-            message: "not a valid GitHub username".to_owned(),
-        });
+        errors.push(InvalidField::new(
+            "githubUsername",
+            "invalid",
+            texts::github_username_invalid(),
+        ));
     }
     let skills = match body.skills.as_deref().map(normalize_skills).transpose() {
         Ok(skills) => skills,
@@ -167,8 +169,12 @@ fn validate(body: UpdateMe) -> Result<ProfileChanges, ApiError> {
         (status = 403, description = "Account blocked", body = Problem, content_type = "application/problem+json"),
     )
 )]
-async fn get_me(State(state): State<AccountsState>, user: AuthUser) -> ApiResult<Json<Me>> {
-    let row = state.db.ensure_profile(&user).await?;
+async fn get_me(
+    State(state): State<AccountsState>,
+    user: AuthUser,
+    RequestLocale(locale): RequestLocale,
+) -> ApiResult<Json<Me>> {
+    let row = state.db.ensure_profile(&user, locale).await?;
     Ok(Json(me(row, &user)))
 }
 
@@ -187,10 +193,11 @@ async fn get_me(State(state): State<AccountsState>, user: AuthUser) -> ApiResult
 async fn patch_me(
     State(state): State<AccountsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiJson(body): ApiJson<UpdateMe>,
 ) -> ApiResult<Json<Me>> {
     let changes = validate(body)?;
-    state.db.ensure_profile(&user).await?;
+    state.db.ensure_profile(&user, locale).await?;
     let row = state.db.update_profile(user.id, &changes).await?;
     Ok(Json(me(row, &user)))
 }
@@ -213,13 +220,14 @@ async fn patch_me(
 async fn send_email_verification(
     State(state): State<AccountsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<axum::http::StatusCode> {
-    state.db.ensure_profile(&user).await?;
+    state.db.ensure_profile(&user, locale).await?;
     match state.verification.send(user.id).await {
         Ok(VerificationMail::Sent) => Ok(axum::http::StatusCode::NO_CONTENT),
-        Ok(VerificationMail::AlreadyConfirmed) => Err(ApiError::Conflict(
-            "the e-mail address is confirmed already".to_owned(),
-        )),
+        Ok(VerificationMail::AlreadyConfirmed) => {
+            Err(ApiError::Conflict(texts::email_confirmed_already()))
+        }
         Ok(VerificationMail::TooSoon) => {
             tracing::debug!(
                 seconds = RESEND_AFTER_SECONDS,
@@ -227,13 +235,11 @@ async fn send_email_verification(
             );
             Err(ApiError::TooManyRequests)
         }
-        Ok(VerificationMail::Off) => Err(ApiError::Unavailable(
-            "e-mail confirmation is not configured".to_owned(),
-        )),
+        Ok(VerificationMail::Off) => Err(ApiError::Unavailable(texts::email_confirmation_off())),
         Err(IdentityError::Unavailable(cause)) => {
             tracing::warn!(error = %format!("{cause:#}"), "identity provider unavailable");
             Err(ApiError::Unavailable(
-                "the confirmation e-mail cannot be sent right now".to_owned(),
+                texts::email_confirmation_unavailable(),
             ))
         }
         Err(other) => Err(ApiError::Internal(other.into())),
@@ -279,8 +285,9 @@ fn settings(row: &ProfileRow) -> ApiResult<Settings> {
 async fn get_settings(
     State(state): State<AccountsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<Settings>> {
-    let row = state.db.ensure_profile(&user).await?;
+    let row = state.db.ensure_profile(&user, locale).await?;
     Ok(Json(settings(&row)?))
 }
 
@@ -299,12 +306,19 @@ async fn get_settings(
 async fn patch_settings(
     State(state): State<AccountsState>,
     user: AuthUser,
+    RequestLocale(request_locale): RequestLocale,
     ApiJson(body): ApiJson<UpdateSettings>,
 ) -> ApiResult<Json<Settings>> {
-    state.db.ensure_profile(&user).await?;
+    let before = state.db.ensure_profile(&user, request_locale).await?;
     let row = state
         .db
         .update_settings(user.id, body.locale, body.profile_public)
         .await?;
-    Ok(Json(settings(&row)?))
+    let settings = settings(&row)?;
+    if let Some(locale) = body.locale
+        && before.locale != locale.as_str()
+    {
+        state.verification.sync_locale(user.id, locale).await;
+    }
+    Ok(Json(settings))
 }

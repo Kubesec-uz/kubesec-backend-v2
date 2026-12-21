@@ -61,9 +61,10 @@ async fn payments_are_exported_by_the_worker() {
 
     let lines = file(&ctx, &all).await;
     assert_eq!(lines.len(), 3);
+    // The headers are in the language of the administrator's profile: Uzbek here (D-204).
     assert_eq!(
         lines[0],
-        "id,created_at,user_id,user_name,user_email,plan,period,provider,amount_uzs,status"
+        "ID,Yaratilgan vaqti,Foydalanuvchi ID,Foydalanuvchi,Email,Tarif,Davr,Toʻlov tizimi,Summa (soʻm),Holat"
     );
     assert!(lines[1].ends_with(",,,pro,yearly,click,5.00,cancelled"));
     let lines = file(&ctx, &paid).await;
@@ -110,7 +111,7 @@ async fn accounts_are_exported_with_the_filters_of_the_list() {
     exporter(pool, pool).run_due().await.unwrap();
 
     let lines = file(&ctx, &all).await;
-    assert_eq!(lines[0], "id,registered_at,name,email,plan,status");
+    assert_eq!(lines[0], "ID,Roʻyxatdan oʻtgan vaqti,Ism,Email,Tarif,Holat");
     assert_eq!(lines.len(), 3);
     let lines = file(&ctx, &free).await;
     assert_eq!(lines.len(), 2);
@@ -118,6 +119,45 @@ async fn accounts_are_exported_with_the_filters_of_the_list() {
     let lines = file(&ctx, &team).await;
     assert_eq!(lines.len(), 2);
     assert!(lines[1].ends_with(",Ali,ali@example.test,team,active"));
+}
+
+/// The administrator's profile, in `locale`.
+async fn speaks(pool: &PgPool, admin: Uuid, locale: &str) {
+    sqlx::query(
+        "INSERT INTO accounts.profiles (id, display_name, locale) VALUES ($1, 'Admin', $2)
+         ON CONFLICT (id) DO UPDATE SET locale = EXCLUDED.locale",
+    )
+    .bind(admin)
+    .bind(locale)
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
+#[tokio::test]
+async fn the_headers_follow_the_language_of_the_administrator_who_asked() {
+    let ctx = setup().await;
+    let pool = &ctx.db.pool;
+    let first = request(&ctx, json!({"kind": "users"})).await;
+    speaks(pool, ctx.admin, "ru").await;
+    let russian = request(&ctx, json!({"kind": "payments"})).await;
+    exporter(pool, pool).run_due().await.unwrap();
+    // Made after the change: the language when the worker makes the file counts.
+    assert_eq!(
+        file(&ctx, &first).await[0],
+        "ID,Дата регистрации,Имя,Email,Тариф,Статус"
+    );
+    assert_eq!(
+        file(&ctx, &russian).await[0],
+        "ID,Дата создания,ID пользователя,Пользователь,Email,Тариф,Период,Платёжная система,Сумма (сум),Статус"
+    );
+    speaks(pool, ctx.admin, "en").await;
+    let english = request(&ctx, json!({"kind": "users"})).await;
+    exporter(pool, pool).run_due().await.unwrap();
+    assert_eq!(
+        file(&ctx, &english).await[0],
+        "ID,Signed up,Name,Email,Plan,Status"
+    );
 }
 
 #[tokio::test]

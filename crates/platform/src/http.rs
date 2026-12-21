@@ -25,7 +25,8 @@ use tower_http::trace::TraceLayer;
 use utoipa::ToSchema;
 use validator::Validate;
 
-use crate::error::{ApiError, problem_response};
+use crate::error::{ApiError, localize_problems};
+use crate::texts;
 
 /// `x-request-id`: set when missing, echoed in the response, recorded in the trace span.
 pub static REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
@@ -51,11 +52,13 @@ where
 
 fn json_rejection(rejection: &JsonRejection) -> ApiError {
     match rejection {
-        JsonRejection::JsonDataError(e) => ApiError::field("body", "type", e.body_text()),
-        JsonRejection::MissingJsonContentType(_) => {
-            ApiError::BadRequest("expected Content-Type: application/json".to_owned())
+        JsonRejection::JsonDataError(e) => {
+            ApiError::field("body", "type", texts::body_wrong_shape(e.body_text()))
         }
-        other => ApiError::BadRequest(other.body_text()),
+        JsonRejection::MissingJsonContentType(_) => {
+            ApiError::BadRequest(texts::json_content_type())
+        }
+        other => ApiError::BadRequest(texts::body_unreadable(other.body_text())),
     }
 }
 
@@ -98,7 +101,7 @@ where
         axum::extract::Query::<T>::from_request_parts(parts, state)
             .await
             .map(|q| Self(q.0))
-            .map_err(|e: QueryRejection| ApiError::BadRequest(e.body_text()))
+            .map_err(|e: QueryRejection| ApiError::BadRequest(texts::query_invalid(e.body_text())))
     }
 }
 
@@ -117,9 +120,14 @@ where
         axum::extract::Path::<T>::from_request_parts(parts, state)
             .await
             .map(|p| Self(p.0))
-            .map_err(|e: PathRejection| ApiError::BadRequest(e.body_text()))
+            .map_err(|e: PathRejection| ApiError::BadRequest(texts::path_invalid(e.body_text())))
     }
 }
+
+/// Shortest `Idempotency-Key`.
+const IDEMPOTENCY_KEY_MIN: usize = 8;
+/// Longest `Idempotency-Key`.
+const IDEMPOTENCY_KEY_MAX: usize = 128;
 
 /// `Idempotency-Key` header (spec §8): required on POSTs that create money or sessions.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,13 +144,15 @@ impl<S: Send + Sync> FromRequestParts<S> for IdempotencyKey {
                 ApiError::field(
                     "Idempotency-Key",
                     "required",
-                    "the Idempotency-Key header is required",
+                    texts::idempotency_key_required(),
                 )
             })?
             .to_str()
-            .map_err(|_| ApiError::field("Idempotency-Key", "invalid", "must be visible ASCII"))?
+            .map_err(|_| {
+                ApiError::field("Idempotency-Key", "invalid", texts::idempotency_key_ascii())
+            })?
             .trim();
-        let valid = (8..=128).contains(&value.len())
+        let valid = (IDEMPOTENCY_KEY_MIN..=IDEMPOTENCY_KEY_MAX).contains(&value.len())
             && value
                 .bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_' || b == b'.');
@@ -150,7 +160,7 @@ impl<S: Send + Sync> FromRequestParts<S> for IdempotencyKey {
             return Err(ApiError::field(
                 "Idempotency-Key",
                 "invalid",
-                "8–128 characters from A–Z, a–z, 0–9, '-', '_', '.'",
+                texts::idempotency_key_format(IDEMPOTENCY_KEY_MIN, IDEMPOTENCY_KEY_MAX),
             ));
         }
         Ok(Self(value.to_owned()))
@@ -298,12 +308,12 @@ async fn ask_readiness(listen: SocketAddr) -> anyhow::Result<()> {
 
 /// 404 for unknown routes, as problem+json.
 pub async fn not_found() -> ApiError {
-    ApiError::not_found("no such endpoint")
+    ApiError::not_found(texts::no_such_endpoint())
 }
 
 fn panic_response(_err: Box<dyn Any + Send + 'static>) -> Response {
     tracing::error!("handler panicked");
-    problem_response(&ApiError::Internal(anyhow::anyhow!("panic")).to_problem())
+    ApiError::Internal(anyhow::anyhow!("panic")).into_response()
 }
 
 /// Settings of the common middleware.
@@ -328,7 +338,8 @@ impl Default for HttpSettings {
 }
 
 /// Wraps a router with: sensitive-header redaction, request ids, tracing, timeout, body limit,
-/// panic catching, CORS, and a problem+json 404 fallback.
+/// panic catching, problems in the request's language ([`localize_problems`]), CORS, and a
+/// problem+json 404 fallback.
 pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum::Router {
     let trace = TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
         let request_id = request
@@ -346,6 +357,7 @@ pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum
     let mut router = router
         .fallback(not_found)
         .layer(CatchPanicLayer::custom(panic_response))
+        .layer(axum::middleware::from_fn(localize_problems))
         .layer(RequestBodyLimitLayer::new(settings.body_limit))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::GATEWAY_TIMEOUT,

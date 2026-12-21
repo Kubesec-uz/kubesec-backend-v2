@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use lettre::message::Mailbox;
-use lettre::message::header::ContentType;
+use lettre::message::header::{ContentType, HeaderName, HeaderValue};
 use lettre::{AsyncSmtpTransport, AsyncTransport as _, Message, Tokio1Executor};
 use secrecy::ExposeSecret as _;
 
@@ -46,7 +46,13 @@ impl SmtpMailer {
 
 #[async_trait::async_trait]
 impl Mailer for SmtpMailer {
-    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), SendError> {
+    async fn send(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+        language: platform::i18n::Locale,
+    ) -> Result<(), SendError> {
         let to = to
             .parse::<Mailbox>()
             .map_err(|e| SendError::Permanent(format!("bad address: {e}")))?;
@@ -55,6 +61,10 @@ impl Mailer for SmtpMailer {
             .to(to)
             .subject(subject)
             .header(ContentType::TEXT_PLAIN)
+            .raw_header(HeaderValue::new(
+                HeaderName::new_from_ascii_str("Content-Language"),
+                language.as_str().to_owned(),
+            ))
             .body(body.to_owned())
             .map_err(|e| SendError::Permanent(format!("cannot build message: {e}")))?;
         match self.transport.send(message).await {

@@ -100,7 +100,7 @@ pub trait AccountsAdmin: Send + Sync + 'static {
     /// One account.
     async fn account(&self, id: Uuid) -> anyhow::Result<Option<AccountDetail>>;
     /// Stores the profile of an account an administrator just created in Keycloak with `roles`, as
-    /// invited. `false` when there is a profile already.
+    /// invited, in `locale` (the invitation's language). `false` when there is a profile already.
     /// Runs in the caller's transaction (the admin module commits it with its audit entry).
     async fn add_invited(
         &self,
@@ -109,6 +109,7 @@ pub trait AccountsAdmin: Send + Sync + 'static {
         email: &str,
         display_name: &str,
         roles: &[Role],
+        locale: Locale,
     ) -> anyhow::Result<bool>;
     /// Stores the roles an administrator just gave in Keycloak, as of now: tokens issued before
     /// do not take them back. `false` when there is no profile (the person's first call stores

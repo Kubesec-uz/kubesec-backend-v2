@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, kind, title, body, created_at, read_at, link\n            FROM notifications.notifications\n            WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)\n            ORDER BY id DESC\n            LIMIT $3\n            ",
+  "query": "\n            SELECT id, kind, title, body, title_text, body_text, created_at, read_at, link\n            FROM notifications.notifications\n            WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)\n            ORDER BY id DESC\n            LIMIT $3\n            ",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,28 @@
       },
       {
         "ordinal": 4,
+        "name": "title_text",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications.notifications",
+            "name": "title_text"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "body_text",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "notifications.notifications",
+            "name": "body_text"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -59,7 +81,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 7,
         "name": "read_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -70,7 +92,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 8,
         "name": "link",
         "type_info": "Text",
         "origin": {
@@ -93,10 +115,12 @@
       false,
       false,
       false,
+      true,
+      true,
       false,
       true,
       true
     ]
   },
-  "hash": "5683660d2aaaba4b32bec48d4eb63f92168a4ff5093d10f50794fa95696f8bc8"
+  "hash": "06592c81ac6ea0b3abdac2c0d33ed7c3b9241f7b2612f6af44e4f4d6977bcec1"
 }

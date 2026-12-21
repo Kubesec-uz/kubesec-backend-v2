@@ -1,12 +1,18 @@
-//! Notification kinds, preference keys and the texts of each notification.
+//! Notification kinds, preference keys and what each notification says.
 //!
-//! Texts are Uzbek only (the interface language of Phase 1, D-40). Values that come from other
-//! modules (course titles, names) are made single-line and shortened before they are used.
+//! A notification's title and text are [`Msg`]s ([`crate::texts`]): stored with their arguments
+//! and rendered in the reader's language (D-203). Values that come from other modules (course
+//! titles, names) are made single-line and shortened before they are used, and are never
+//! translated.
 
 use billing::domain::Period;
+use platform::i18n::Locale;
+use platform::text::{Arg, Msg};
 use platform::vocab::Plan;
-use time::{Duration, OffsetDateTime};
+use time::OffsetDateTime;
 use uuid::Uuid;
+
+use crate::texts;
 
 platform::string_enum! {
     /// What a notification is about. The frontend maps it to a tone (colour).
@@ -93,6 +99,8 @@ impl NotificationKind {
 const TITLE_MAX: usize = 150;
 /// Longest display name put into an e-mail greeting.
 const NAME_MAX: usize = 80;
+/// How long before a deadline the classroom sends `class.deadline_soon` (its SQL says 24 hours).
+const DEADLINE_NOTICE_HOURS: u32 = 24;
 
 /// Makes text from another module safe for one line: control characters become spaces, runs of
 /// whitespace collapse, and the result is cut to `max` characters.
@@ -107,51 +115,6 @@ pub fn one_line(text: &str, max: usize) -> String {
         out.push('…');
     }
     out
-}
-
-/// An amount in tiyin as soʻm: `1 250 000` or `1 250,50`.
-pub fn format_soum(tiyin: i64) -> String {
-    let negative = tiyin < 0;
-    let abs = tiyin.unsigned_abs();
-    let whole = (abs / 100).to_string();
-    let frac = abs % 100;
-    let mut grouped = String::new();
-    for (i, c) in whole.chars().enumerate() {
-        if i > 0 && (whole.len() - i).is_multiple_of(3) {
-            grouped.push(' ');
-        }
-        grouped.push(c);
-    }
-    let sign = if negative { "-" } else { "" };
-    if frac == 0 {
-        format!("{sign}{grouped}")
-    } else {
-        format!("{sign}{grouped},{frac:02}")
-    }
-}
-
-fn plan_name(plan: Plan) -> &'static str {
-    match plan {
-        Plan::Free => "Bepul",
-        Plan::Pro => "Pro",
-        Plan::Team => "Jamoa",
-    }
-}
-
-fn period_name(period: Period) -> &'static str {
-    match period {
-        Period::Monthly => "oylik",
-        Period::Yearly => "yillik",
-    }
-}
-
-/// Title and body of a notification.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Text {
-    /// Short title.
-    pub title: String,
-    /// One or two sentences.
-    pub body: String,
 }
 
 /// What a notification says, before it is turned into text.
@@ -234,19 +197,6 @@ pub enum Message {
     },
 }
 
-/// A deadline as the students read it: Tashkent time (UTC+5), `25.12.2026 18:00`.
-pub fn format_deadline(at: OffsetDateTime) -> String {
-    let local = at.to_offset(time::UtcOffset::UTC) + Duration::hours(5);
-    format!(
-        "{:02}.{:02}.{} {:02}:{:02}",
-        local.day(),
-        u8::from(local.month()),
-        local.year(),
-        local.hour(),
-        local.minute()
-    )
-}
-
 impl Message {
     /// The kind.
     pub fn kind(&self) -> NotificationKind {
@@ -278,51 +228,51 @@ impl Message {
         }
     }
 
-    /// The Uzbek text.
-    pub fn text(&self) -> Text {
-        let course = |c: &Option<String>| c.as_deref().map(|c| one_line(c, TITLE_MAX));
+    /// The title (in-app list, e-mail subject).
+    pub fn title(&self) -> Msg {
         match self {
-            Message::Welcome => Text {
-                title: "Xush kelibsiz!".to_owned(),
-                body: "Hisobingiz yaratildi. Oʻqishni kurslar boʻlimidan boshlang.".to_owned(),
-            },
-            Message::CertificateIssued { course: c, code } => Text {
-                title: "Sertifikat berildi".to_owned(),
-                body: match course(c) {
-                    Some(c) => format!("«{c}» kursi uchun sertifikat tayyor. Kod: {code}"),
-                    None => format!("Sertifikat tayyor. Kod: {code}"),
-                },
+            Message::Welcome => texts::welcome_title(),
+            Message::CertificateIssued { .. } => texts::certificate_title(),
+            Message::ExamPassed { .. } => texts::exam_title(),
+            Message::PaymentSucceeded { .. } => texts::payment_title(),
+            Message::PaymentRefunded { .. } => texts::refund_title(),
+            Message::ForumReply { .. } => texts::forum_title(),
+            Message::ClassAssignment { .. } => texts::assignment_title(),
+            Message::ClassAnnouncement { .. } => texts::announcement_title(),
+            Message::ClassDeadline { .. } => texts::deadline_title(),
+            Message::LiveStarting { .. } => texts::live_title(),
+        }
+    }
+
+    /// The text: one or two sentences.
+    pub fn body(&self) -> Msg {
+        let title = |t: &str| one_line(t, TITLE_MAX);
+        let known = |t: &Option<String>| t.as_deref().map(title).filter(|t| !t.is_empty());
+        match self {
+            Message::Welcome => texts::welcome_body(),
+            Message::CertificateIssued { course, code } => match known(course) {
+                Some(course) => texts::certificate_body(course, code),
+                None => texts::certificate_body_no_course(code),
             },
             Message::ExamPassed {
-                course: c,
+                course,
                 score_percent,
-            } => Text {
-                title: "Imtihondan oʻtdingiz".to_owned(),
-                body: match course(c) {
-                    Some(c) => format!("«{c}» imtihoni natijasi: {score_percent}%"),
-                    None => format!("Imtihon natijasi: {score_percent}%"),
-                },
+            } => match known(course) {
+                Some(course) => texts::exam_body(course, *score_percent),
+                None => texts::exam_body_no_course(*score_percent),
             },
             Message::PaymentSucceeded {
                 plan,
                 period,
                 amount_tiyin,
-            } => Text {
-                title: "Toʻlov qabul qilindi".to_owned(),
-                body: format!(
-                    "{} tarifi ({}) faollashtirildi. Summa: {} soʻm.",
-                    plan_name(*plan),
-                    period_name(*period),
-                    format_soum(*amount_tiyin)
-                ),
-            },
-            Message::PaymentRefunded { amount_tiyin } => Text {
-                title: "Toʻlov qaytarildi".to_owned(),
-                body: format!(
-                    "{} soʻm qaytarildi. Tarifingiz holati yangilandi.",
-                    format_soum(*amount_tiyin)
-                ),
-            },
+            } => texts::payment_body(
+                platform::texts::plan_name(*plan),
+                period.as_str(),
+                Arg::money(*amount_tiyin),
+            ),
+            Message::PaymentRefunded { amount_tiyin } => {
+                texts::refund_body(Arg::money(*amount_tiyin))
+            }
             Message::ForumReply {
                 replier, thread, ..
             } => {
@@ -330,99 +280,63 @@ impl Message {
                     .as_deref()
                     .map(|n| one_line(n, NAME_MAX))
                     .filter(|n| !n.is_empty());
-                let what = course(thread);
-                Text {
-                    title: "Forumda javob".to_owned(),
-                    body: match (who, what) {
-                        (Some(who), Some(what)) => {
-                            format!("{who} savolingizga javob berdi: «{what}»")
-                        }
-                        (Some(who), None) => format!("{who} savolingizga javob berdi"),
-                        (None, Some(what)) => format!("Savolingizga javob berildi: «{what}»"),
-                        (None, None) => "Savolingizga javob berildi".to_owned(),
-                    },
+                match (who, known(thread)) {
+                    (Some(who), Some(thread)) => texts::forum_body(who, thread),
+                    (Some(who), None) => texts::forum_body_no_thread(who),
+                    (None, Some(thread)) => texts::forum_body_no_name(thread),
+                    (None, None) => texts::forum_body_bare(),
                 }
             }
             Message::ClassAssignment {
                 class,
-                title,
+                title: name,
                 due_at,
                 ..
-            } => {
-                let class = one_line(class, TITLE_MAX);
-                let title = one_line(title, TITLE_MAX);
-                Text {
-                    title: "Yangi topshiriq".to_owned(),
-                    body: match due_at {
-                        Some(due) => format!(
-                            "«{class}» sinfida yangi topshiriq: «{title}». Muddat: {} (Toshkent vaqti).",
-                            format_deadline(*due)
-                        ),
-                        None => format!("«{class}» sinfida yangi topshiriq: «{title}»."),
-                    },
+            } => match due_at {
+                Some(due) => {
+                    texts::assignment_body_due(title(class), title(name), Arg::date_time(*due))
                 }
-            }
-            Message::ClassAnnouncement { class, .. } => Text {
-                title: "Yangi eʼlon".to_owned(),
-                body: format!(
-                    "«{}» sinfida oʻqituvchi yangi eʼlon joyladi.",
-                    one_line(class, TITLE_MAX)
-                ),
+                None => texts::assignment_body(title(class), title(name)),
             },
+            Message::ClassAnnouncement { class, .. } => texts::announcement_body(title(class)),
             Message::ClassDeadline {
                 class,
-                title,
+                title: name,
                 due_at,
                 ..
-            } => Text {
-                title: "Topshiriq muddati yaqin".to_owned(),
-                body: format!(
-                    "«{}» sinfidagi «{}» topshirigʻiga 24 soatdan kam qoldi. Muddat: {} (Toshkent vaqti).",
-                    one_line(class, TITLE_MAX),
-                    one_line(title, TITLE_MAX),
-                    format_deadline(*due_at)
-                ),
-            },
-            Message::LiveStarting { title, .. } => Text {
-                title: "Jonli dars boshlandi".to_owned(),
-                body: format!(
-                    "«{}» jonli darsi efirda. Qoʻshiling!",
-                    one_line(title, TITLE_MAX)
-                ),
-            },
+            } => texts::deadline_body(
+                title(class),
+                title(name),
+                DEADLINE_NOTICE_HOURS,
+                Arg::date_time(*due_at),
+            ),
+            Message::LiveStarting { title: name, .. } => texts::live_body(title(name)),
         }
     }
 }
 
-/// The plain-text e-mail for a notification.
-pub fn email_body(display_name: &str, text: &Text, public_web_url: &str) -> String {
+/// The plain-text e-mail for a notification, in `locale` (the recipient's profile language).
+pub fn email_body(display_name: &str, body: &Msg, public_web_url: &str, locale: Locale) -> String {
     let name = one_line(display_name, NAME_MAX);
     let web = public_web_url.trim_end_matches('/');
     let greeting = if name.is_empty() {
-        "Assalomu alaykum!".to_owned()
+        texts::email_greeting_anonymous()
     } else {
-        format!("Assalomu alaykum, {name}!")
+        texts::email_greeting(name)
     };
+    let footer = texts::email_footer(format!("{web}/notifications"), format!("{web}/settings"));
     format!(
-        "{greeting}\n\n{body}\n\nBarcha bildirishnomalar: {web}/notifications\n\
-         Xabarnomalarni sozlash: {web}/settings\n\n— KubeSec\n",
-        body = text.body
+        "{}\n\n{}\n\n{}\n",
+        greeting.render(locale),
+        body.render(locale),
+        footer.render(locale)
     )
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn soum_formatting_groups_thousands_and_keeps_tiyin() {
-        assert_eq!(format_soum(0), "0");
-        assert_eq!(format_soum(100), "1");
-        assert_eq!(format_soum(99), "0,99");
-        assert_eq!(format_soum(10_000_000), "100 000");
-        assert_eq!(format_soum(125_000_050), "1 250 000,50");
-        assert_eq!(format_soum(-5_00), "-5");
-    }
+    use time::macros::datetime;
 
     #[test]
     fn one_line_removes_control_characters_and_shortens() {
@@ -461,34 +375,90 @@ mod tests {
     }
 
     #[test]
-    fn texts_use_the_event_values() {
-        let text = Message::CertificateIssued {
+    fn texts_use_the_event_values_in_every_language() {
+        let certificate = Message::CertificateIssued {
             course: Some("Kurs\nnomi".to_owned()),
             code: "KS-AAAA-BBBB-CCCC".to_owned(),
         }
-        .text();
+        .body();
         assert_eq!(
-            text.body,
+            certificate.render(Locale::Uz),
             "«Kurs nomi» kursi uchun sertifikat tayyor. Kod: KS-AAAA-BBBB-CCCC"
         );
-        let text = Message::PaymentSucceeded {
+        assert_eq!(
+            certificate.render(Locale::Ru),
+            "Сертификат за курс «Kurs nomi» готов. Код: KS-AAAA-BBBB-CCCC"
+        );
+        let paid = Message::PaymentSucceeded {
             plan: Plan::Pro,
             period: Period::Yearly,
             amount_tiyin: 1_000_000,
         }
-        .text();
+        .body();
         assert_eq!(
-            text.body,
-            "Pro tarifi (yillik) faollashtirildi. Summa: 10 000 soʻm."
+            paid.render(Locale::Uz),
+            "«Pro» tarifi (yillik) faollashtirildi. Summa: 10\u{a0}000\u{a0}soʻm."
         );
         assert_eq!(
-            Message::ExamPassed {
-                course: None,
-                score_percent: 80
-            }
-            .text()
-            .body,
-            "Imtihon natijasi: 80%"
+            paid.render(Locale::Ru),
+            "Тариф «Pro» (на год) активирован. Сумма: 10\u{a0}000\u{a0}сум."
+        );
+        assert_eq!(
+            paid.render(Locale::En),
+            "The Pro plan (yearly) is now active. Amount: UZS\u{a0}10,000."
+        );
+        let team = Message::PaymentSucceeded {
+            plan: Plan::Team,
+            period: Period::Monthly,
+            amount_tiyin: 150,
+        }
+        .body();
+        assert_eq!(
+            team.render(Locale::Ru),
+            "Тариф «Команда» (на месяц) активирован. Сумма: 1,50\u{a0}сум."
+        );
+        let exam = Message::ExamPassed {
+            course: None,
+            score_percent: 80,
+        };
+        assert_eq!(exam.body().render(Locale::Uz), "Imtihon natijasi: 80%");
+        assert_eq!(exam.title().render(Locale::En), "You passed the exam");
+    }
+
+    #[test]
+    fn a_deadline_counts_its_hours_the_russian_way() {
+        let due = datetime!(2026-12-25 13:00 UTC);
+        let body = |hours: u32| texts::deadline_body("K8s-1", "Pods", hours, Arg::date_time(due));
+        let ru = |hours| body(hours).render(Locale::Ru);
+        assert!(ru(1).contains("осталось меньше 1 часа."), "{}", ru(1));
+        assert!(ru(2).contains("осталось меньше 2 часов."), "{}", ru(2));
+        assert!(ru(5).contains("осталось меньше 5 часов."), "{}", ru(5));
+        assert!(ru(21).contains("осталось меньше 21 часа."), "{}", ru(21));
+        assert!(
+            body(1)
+                .render(Locale::En)
+                .starts_with("Less than 1 hour left")
+        );
+        assert!(
+            body(21)
+                .render(Locale::En)
+                .starts_with("Less than 21 hours left")
+        );
+        let message = Message::ClassDeadline {
+            class_id: Uuid::nil(),
+            class: "K8s-1".to_owned(),
+            title: "Pods".to_owned(),
+            due_at: due,
+        };
+        assert_eq!(
+            message.body().render(Locale::Uz),
+            "«K8s-1» sinfidagi «Pods» topshirigʻiga 24 soatdan kam qoldi. \
+             Muddat: 25.12.2026 18:00 (Toshkent vaqti)."
+        );
+        assert_eq!(
+            message.body().render(Locale::Ru),
+            "До срока задания «Pods» в классе «K8s-1» осталось меньше 24 часов. \
+             Срок: 25.12.2026 18:00 (по ташкентскому времени)."
         );
     }
 
@@ -501,15 +471,19 @@ mod tests {
             thread: Some("Savol".to_owned()),
         };
         assert_eq!(
-            full.text().body,
+            full.body().render(Locale::Uz),
             "Ism Familiya savolingizga javob berdi: «Savol»"
+        );
+        assert_eq!(
+            full.body().render(Locale::En),
+            "Ism Familiya replied to your question: “Savol”"
         );
         let bare = Message::ForumReply {
             thread_id,
             replier: Some("  ".to_owned()),
             thread: None,
         };
-        assert_eq!(bare.text().body, "Savolingizga javob berildi");
+        assert_eq!(bare.body().render(Locale::Uz), "Savolingizga javob berildi");
         // The thread's page (web /community/threads/[id]).
         assert_eq!(bare.link(), Some(format!("/community/threads/{thread_id}")));
     }
@@ -523,7 +497,7 @@ mod tests {
         };
         assert_eq!(message.kind(), NotificationKind::LiveStarting);
         assert_eq!(
-            message.text().body,
+            message.body().render(Locale::Uz),
             "«Kubernetes tarmoq» jonli darsi efirda. Qoʻshiling!"
         );
         assert_eq!(message.link(), Some(format!("/live/{lecture}")));
@@ -531,12 +505,27 @@ mod tests {
     }
 
     #[test]
-    fn email_has_greeting_and_links() {
-        let text = Message::Welcome.text();
-        let body = email_body("Ism\r\nFamiliya", &text, "https://kubesec.example/");
-        assert!(body.starts_with("Assalomu alaykum, Ism Familiya!\n\n"));
-        assert!(body.contains("https://kubesec.example/notifications"));
-        assert!(body.contains("https://kubesec.example/settings"));
-        assert!(email_body("", &text, "https://k.example").starts_with("Assalomu alaykum!\n"));
+    fn email_has_greeting_and_links_in_the_recipients_language() {
+        let body = Message::Welcome.body();
+        let uz = email_body(
+            "Ism\r\nFamiliya",
+            &body,
+            "https://kubesec.example/",
+            Locale::Uz,
+        );
+        assert!(uz.starts_with("Assalomu alaykum, Ism Familiya!\n\n"));
+        assert!(uz.contains("Barcha bildirishnomalar: https://kubesec.example/notifications"));
+        assert!(uz.contains("https://kubesec.example/settings"));
+        let ru = email_body("Ism", &body, "https://kubesec.example", Locale::Ru);
+        assert!(
+            ru.starts_with("Здравствуйте, Ism!\n\nАккаунт создан."),
+            "{ru}"
+        );
+        assert!(ru.contains("Настройка уведомлений: https://kubesec.example/settings"));
+        let en = email_body("", &body, "https://k.example", Locale::En);
+        assert!(
+            en.starts_with("Hello,\n\nYour account has been created."),
+            "{en}"
+        );
     }
 }

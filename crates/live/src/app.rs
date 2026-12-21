@@ -198,6 +198,9 @@ impl LecturePatch {
     }
 }
 
+/// Longest period of the schedule, in days.
+const PERIOD_MAX_DAYS: i64 = 366;
+
 /// A period of the schedule. At most 366 days.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Period {
@@ -218,11 +221,11 @@ impl Period {
         let now = OffsetDateTime::now_utc();
         let from = from.unwrap_or_else(|| now - time::Duration::days(past));
         let to = to.unwrap_or_else(|| from.max(now) + time::Duration::days(ahead));
-        if from >= to || to - from > time::Duration::days(366) {
+        if from >= to || to - from > time::Duration::days(PERIOD_MAX_DAYS) {
             return Err(ApiError::field(
                 "to",
                 "range",
-                "to must be after from, at most 366 days",
+                crate::texts::period_too_long(PERIOD_MAX_DAYS),
             ));
         }
         Ok(Self { from, to })
@@ -285,12 +288,9 @@ impl Lecture {
 }
 
 pub(crate) fn wrong_state(step: Transition) -> ApiError {
-    ApiError::Conflict(
-        match step {
-            Transition::Start => "only a scheduled lesson can be started",
-            Transition::End => "only a lesson on air can be ended",
-            Transition::Cancel => "only a scheduled lesson can be cancelled",
-        }
-        .to_owned(),
-    )
+    ApiError::Conflict(match step {
+        Transition::Start => crate::texts::start_needs_scheduled(),
+        Transition::End => crate::texts::end_needs_live(),
+        Transition::Cancel => crate::texts::cancel_needs_scheduled(),
+    })
 }

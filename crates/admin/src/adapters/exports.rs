@@ -15,6 +15,7 @@ use billing::domain::OrderStatus;
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath};
+use platform::i18n::Locale;
 use platform::time_fmt::rfc3339;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
@@ -25,6 +26,7 @@ use uuid::Uuid;
 use super::db::{ExportRow, PgAdmin};
 use super::http::{AdminState, PROBLEM};
 use super::users::{clean_search, user_filter};
+use crate::texts;
 
 /// How long a finished export can be downloaded.
 pub(crate) const KEEP: Duration = Duration::hours(24);
@@ -189,9 +191,9 @@ pub(super) async fn export_detail(
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Export>> {
     let row = state.db.export_of(admin.0.id, id).await?;
-    Ok(Json(Export::new(
-        row.ok_or_else(|| ApiError::not_found("export"))?,
-    )?))
+    Ok(Json(Export::new(row.ok_or_else(|| {
+        ApiError::not_found(texts::export_not_found())
+    })?)?))
 }
 
 /// The CSV file (UTF-8 with a byte order mark, comma separated, RFC 4180 quoting).
@@ -213,12 +215,12 @@ pub(super) async fn export_file(
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<impl IntoResponse> {
     let row = state.db.export_of(admin.0.id, id).await?;
-    let export = Export::new(row.ok_or_else(|| ApiError::not_found("export"))?)?;
+    let export = Export::new(row.ok_or_else(|| ApiError::not_found(texts::export_not_found()))?)?;
     let content = state
         .db
         .export_content(admin.0.id, id)
         .await?
-        .ok_or_else(|| ApiError::Conflict("the export is not ready".to_owned()))?;
+        .ok_or_else(|| ApiError::Conflict(texts::export_not_ready()))?;
     let day = export.created_at.get(..10).unwrap_or_default();
     let disposition = format!(
         "attachment; filename=\"kubesec-{}-{day}.csv\"",
@@ -301,8 +303,7 @@ impl Exporter {
         let mut made = 0;
         while let Some(job) = self.db.claim_export().await? {
             let result = match serde_json::from_value(job.spec.clone()) {
-                Ok(ExportSpec::Payments(filter)) => self.payments(&filter).await,
-                Ok(ExportSpec::Users(filter)) => self.users(&filter).await,
+                Ok(spec) => self.make(&spec, job.requested_by).await,
                 Err(e) => Err(e.into()),
             };
             match result {
@@ -319,6 +320,20 @@ impl Exporter {
         Ok(made)
     }
 
+    /// One export, its headers in the language of the administrator who asked for it (D-204).
+    async fn make(&self, spec: &ExportSpec, requested_by: Uuid) -> anyhow::Result<(i32, String)> {
+        let locale = self
+            .profiles
+            .profile(requested_by)
+            .await?
+            .map(|p| p.locale)
+            .unwrap_or_default();
+        match spec {
+            ExportSpec::Payments(filter) => self.payments(filter, locale).await,
+            ExportSpec::Users(filter) => self.users(filter, locale).await,
+        }
+    }
+
     /// Deletes exports after a day.
     pub async fn purge(&self) -> anyhow::Result<u64> {
         self.db
@@ -326,23 +341,26 @@ impl Exporter {
             .await
     }
 
-    async fn payments(&self, filter: &PaymentExport) -> anyhow::Result<(i32, String)> {
+    async fn payments(
+        &self,
+        filter: &PaymentExport,
+        locale: Locale,
+    ) -> anyhow::Result<(i32, String)> {
         let mut out = String::from("\u{feff}");
-        push_line(
-            &mut out,
-            [
-                "id",
-                "created_at",
-                "user_id",
-                "user_name",
-                "user_email",
-                "plan",
-                "period",
-                "provider",
-                "amount_uzs",
-                "status",
-            ],
-        );
+        let header = [
+            texts::csv_id(),
+            texts::csv_created_at(),
+            texts::csv_user_id(),
+            texts::csv_user_name(),
+            texts::csv_email(),
+            texts::csv_plan(),
+            texts::csv_period(),
+            texts::csv_provider(),
+            texts::csv_amount(),
+            texts::csv_status(),
+        ]
+        .map(|text| text.render(locale));
+        push_line(&mut out, header.each_ref().map(String::as_str));
         let mut rows = 0;
         let mut before = None;
         loop {
@@ -383,7 +401,7 @@ impl Exporter {
         }
     }
 
-    async fn users(&self, filter: &UserExport) -> anyhow::Result<(i32, String)> {
+    async fn users(&self, filter: &UserExport, locale: Locale) -> anyhow::Result<(i32, String)> {
         let filter: UserFilter = user_filter(
             self.billing.as_ref(),
             filter.q.clone(),
@@ -392,10 +410,16 @@ impl Exporter {
         )
         .await?;
         let mut out = String::from("\u{feff}");
-        push_line(
-            &mut out,
-            ["id", "registered_at", "name", "email", "plan", "status"],
-        );
+        let header = [
+            texts::csv_id(),
+            texts::csv_registered_at(),
+            texts::csv_name(),
+            texts::csv_email(),
+            texts::csv_plan(),
+            texts::csv_status(),
+        ]
+        .map(|text| text.render(locale));
+        push_line(&mut out, header.each_ref().map(String::as_str));
         let mut rows = 0;
         let mut after = None;
         loop {

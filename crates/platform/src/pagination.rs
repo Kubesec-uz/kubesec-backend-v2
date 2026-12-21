@@ -37,7 +37,7 @@ impl PageQuery {
             Some(_) => Err(ApiError::field(
                 "limit",
                 "range",
-                format!("limit must be between 1 and {MAX_LIMIT}"),
+                crate::texts::between(1, MAX_LIMIT),
             )),
         }
     }
@@ -64,8 +64,9 @@ impl PageQuery {
     }
 }
 
-fn bad_cursor() -> ApiError {
-    ApiError::field("cursor", "invalid", "cursor is not valid for this list")
+/// The validation error of a cursor that does not belong to the list (or its filters).
+pub fn bad_cursor() -> ApiError {
+    ApiError::field("cursor", "invalid", crate::texts::cursor_invalid())
 }
 
 /// Encodes sort-key parts into a cursor.

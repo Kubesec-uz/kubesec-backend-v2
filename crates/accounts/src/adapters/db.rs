@@ -155,10 +155,16 @@ impl PgAccounts {
         .await?)
     }
 
-    /// The caller's profile, created on first use. An invited account has a profile already; its
-    /// first call accepts the invitation. Either way `user.registered` is emitted once. Keeps the
-    /// stored e-mail and roles in step with the token (roles only from a newer token).
-    pub(crate) async fn ensure_profile(&self, user: &AuthUser) -> anyhow::Result<ProfileRow> {
+    /// The caller's profile, created on first use in `locale` (the first request's language,
+    /// D-202). An invited account has a profile already, in the invitation's language; its first
+    /// call accepts the invitation. Either way `user.registered` is emitted once. Keeps the stored
+    /// e-mail and roles in step with the token (roles only from a newer token); never changes the
+    /// language.
+    pub(crate) async fn ensure_profile(
+        &self,
+        user: &AuthUser,
+        locale: Locale,
+    ) -> anyhow::Result<ProfileRow> {
         if let Some(row) = self.find(user.id).await?
             && !row.token_facts().behind(user)
         {
@@ -170,8 +176,8 @@ impl PgAccounts {
         // commits in between is not overwritten by an older token.
         let row = sqlx::query!(
             r#"
-            INSERT INTO accounts.profiles AS p (id, email, display_name, roles, roles_at)
-            VALUES ($1, $2, $3, $4, $5)
+            INSERT INTO accounts.profiles AS p (id, email, display_name, roles, roles_at, locale)
+            VALUES ($1, $2, $3, $4, $5, $6)
             ON CONFLICT (id) DO UPDATE
               SET email = coalesce(EXCLUDED.email, p.email),
                   updated_at = CASE WHEN p.email IS DISTINCT FROM coalesce(EXCLUDED.email, p.email)
@@ -186,6 +192,7 @@ impl PgAccounts {
             display_name,
             &token_roles(user),
             user.issued_at,
+            locale.as_str(),
         )
         .fetch_one(&mut *tx)
         .await?;
@@ -367,11 +374,12 @@ impl UserGate for AccountGate {
     fn admit<'a>(
         &'a self,
         user: &'a AuthUser,
+        locale: Locale,
     ) -> futures::future::BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move {
             let view = self.0.gate_view(user.id).await?;
             if view.as_ref().is_none_or(|v| v.token_facts().behind(user)) {
-                self.0.ensure_profile(user).await?;
+                self.0.ensure_profile(user, locale).await?;
             }
             if view.is_some_and(|v| v.blocked) {
                 Err(ApiError::AccountBlocked)

@@ -4,6 +4,8 @@
 use std::time::{Duration, Instant};
 
 use platform::config::{ConfigError, required, secret, var};
+
+use crate::domain::Locale;
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
@@ -62,6 +64,9 @@ pub struct NewIdentity {
     pub first_name: String,
     /// Last name.
     pub last_name: String,
+    /// The language of the identity provider's pages and e-mails for this person (its user
+    /// attribute `locale`).
+    pub locale: Locale,
 }
 
 /// An account in the identity provider.
@@ -126,6 +131,9 @@ pub trait IdentityAdmin: Send + Sync + 'static {
     async fn end_sessions(&self, id: Uuid) -> Result<(), IdentityError>;
     /// E-mails a link for `purpose`.
     async fn send_link(&self, id: Uuid, purpose: LinkPurpose) -> Result<(), IdentityError>;
+    /// Sets the user attribute `locale`: the language of the sign-in pages and of the e-mails
+    /// the identity provider sends (D-202).
+    async fn set_locale(&self, id: Uuid, locale: Locale) -> Result<(), IdentityError>;
 }
 
 /// Keycloak Admin API settings.
@@ -344,6 +352,7 @@ impl IdentityAdmin for KeycloakAdmin {
             "firstName": new.first_name,
             "lastName": new.last_name,
             "enabled": true,
+            "attributes": { "locale": [new.locale.as_str()] },
         });
         let response = self
             .send(reqwest::Method::POST, "/users", &[], Some(&body))
@@ -457,6 +466,28 @@ impl IdentityAdmin for KeycloakAdmin {
             .await
             .map(|_| ())
     }
+
+    async fn set_locale(&self, id: Uuid, locale: Locale) -> Result<(), IdentityError> {
+        // `PUT /users/{id}` takes a whole representation: read it, change one attribute, and
+        // send it back, so nothing else the account has is dropped. With internationalization
+        // on, `locale` is an attribute of the realm's user profile in the admin API's context
+        // (Keycloak's DeclarativeUserProfileProviderFactory, `createUserResourceValidation`).
+        let path = format!("/users/{id}");
+        let mut user: Value = self.get(&path, &[]).await?;
+        let Some(fields) = user.as_object_mut() else {
+            return Err(unavailable(anyhow::anyhow!(
+                "{path}: not a user representation"
+            )));
+        };
+        let attributes = fields.entry("attributes").or_insert_with(|| json!({}));
+        if !attributes.is_object() {
+            *attributes = json!({});
+        }
+        attributes["locale"] = json!([locale.as_str()]);
+        self.send(reqwest::Method::PUT, &path, &[], Some(&user))
+            .await
+            .map(|_| ())
+    }
 }
 
 #[cfg(test)]
@@ -543,6 +574,8 @@ mod tests {
             }
             ("GET", p) if p.starts_with("/users/") => axum::Json(json!({
                 "id": ID, "emailVerified": true, "enabled": true, "totp": true,
+                "username": "ali@example.test", "requiredActions": ["UPDATE_PASSWORD"],
+                "attributes": { "department": ["sales"], "locale": ["uz"] },
             }))
             .into_response(),
             _ => StatusCode::NO_CONTENT.into_response(),
@@ -583,6 +616,7 @@ mod tests {
             email: "ali@example.test".to_owned(),
             first_name: "Ali".to_owned(),
             last_name: "Valiyev".to_owned(),
+            locale: Locale::Ru,
         }
     }
 
@@ -606,6 +640,9 @@ mod tests {
         let tokens = log.iter().filter(|(_, uri, _)| uri.ends_with("/token"));
         assert_eq!(tokens.count(), 1, "the token is reused");
         assert!(log[0].2.contains("client_secret=s3cret"));
+        // The invitation's language is the account's, so its e-mails come in it (D-202).
+        let created: Value = serde_json::from_str(&log[1].2).unwrap();
+        assert_eq!(created["attributes"]["locale"], json!(["ru"]));
         let (_, uri, body) = &log[log.len() - 2];
         assert!(uri.ends_with("/execute-actions-email?client_id=kubesec-web&lifespan=259200"));
         assert_eq!(body, r#"["VERIFY_EMAIL","UPDATE_PASSWORD"]"#);
@@ -643,6 +680,24 @@ mod tests {
         assert!(verify_body.is_empty(), "{verify_body}");
         assert!(reset.ends_with("/execute-actions-email?client_id=kubesec-web&lifespan=3600"));
         assert_eq!(reset_body, r#"["UPDATE_PASSWORD"]"#);
+    }
+
+    #[tokio::test]
+    async fn the_language_changes_and_everything_else_stays() {
+        let (keycloak, log) = serve(answer).await;
+        let id: Uuid = ID.parse().unwrap();
+        keycloak.set_locale(id, Locale::En).await.unwrap();
+        let log = log.lock().unwrap();
+        let [.., (get, read, _), (put, written, body)] = log.as_slice() else {
+            panic!("too few requests: {log:?}")
+        };
+        assert_eq!((get.as_str(), put.as_str()), ("GET", "PUT"));
+        assert!(read.ends_with(&format!("/users/{ID}")) && written == read);
+        let user: Value = serde_json::from_str(body).unwrap();
+        assert_eq!(user["attributes"]["locale"], json!(["en"]));
+        assert_eq!(user["attributes"]["department"], json!(["sales"]));
+        assert_eq!(user["requiredActions"], json!(["UPDATE_PASSWORD"]));
+        assert_eq!(user["username"], "ali@example.test");
     }
 
     #[tokio::test]
@@ -715,6 +770,40 @@ mod tests {
         assert_eq!(tokens.count(), 2);
     }
 
+    /// Against a Keycloak with the realm file imported (the compose one, or a bare container; no
+    /// mail server needed): the user attribute `locale` the API writes survives the realm's
+    /// declarative user profile, which does not list it (D-202).
+    #[tokio::test]
+    #[ignore = "needs a Keycloak with the realm and KUBESEC_KEYCLOAK_*: make up && make test-keycloak"]
+    async fn real_keycloak_keeps_the_language() {
+        let config = KeycloakConfig::from_env().unwrap().unwrap();
+        let keycloak = KeycloakAdmin::new(config).unwrap();
+        let new = NewIdentity {
+            email: format!("locale-{}@example.test", Uuid::now_v7().simple()),
+            locale: Locale::Ru,
+            ..new_identity()
+        };
+        let id = keycloak.create(&new).await.unwrap();
+        let checks = async {
+            let locale = |user: Value| user["attributes"]["locale"].clone();
+            let user: Value = keycloak.get(&format!("/users/{id}"), &[]).await.unwrap();
+            assert_eq!(locale(user), json!(["ru"]));
+            keycloak.set_locale(id, Locale::En).await.unwrap();
+            let user: Value = keycloak.get(&format!("/users/{id}"), &[]).await.unwrap();
+            assert_eq!(locale(user.clone()), json!(["en"]));
+            // Nothing else was lost on the way (`set_locale` writes the whole user back).
+            assert_eq!(user["email"], json!(new.email));
+            assert_eq!(user["enabled"], json!(true));
+        };
+        let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(checks)).await;
+        let path = format!("/users/{id}");
+        keycloak
+            .send(reqwest::Method::DELETE, &path, &[], None)
+            .await
+            .unwrap();
+        outcome.unwrap();
+    }
+
     /// Against the compose Keycloak, with the service account from the realm file.
     #[tokio::test]
     #[ignore = "needs the compose Keycloak and .env: make up && make test-keycloak"]
@@ -747,6 +836,9 @@ mod tests {
             }
             keycloak.send_link(id, LinkPurpose::Invite).await.unwrap();
             keycloak.end_sessions(id).await.unwrap();
+            keycloak.set_locale(id, Locale::En).await.unwrap();
+            let user: Value = keycloak.get(&format!("/users/{id}"), &[]).await.unwrap();
+            assert_eq!(user["attributes"]["locale"], json!(["en"]));
             let unknown = keycloak.identity(Uuid::now_v7()).await;
             assert!(matches!(unknown, Err(IdentityError::NotFound)));
         };

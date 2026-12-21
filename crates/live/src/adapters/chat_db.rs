@@ -214,7 +214,7 @@ impl PgLive {
         .fetch_optional(&mut *tx)
         .await?;
         let Some(was_deleted) = was_deleted else {
-            return Err(ApiError::not_found("chat message"));
+            return Err(ApiError::not_found(crate::texts::chat_message_not_found()));
         };
         if was_deleted {
             return Ok(Deletion {
@@ -273,7 +273,7 @@ impl PgLive {
         let pinned = row
             .map(ChatMessage::try_from)
             .transpose()?
-            .ok_or_else(|| ApiError::not_found("chat message"))?;
+            .ok_or_else(|| ApiError::not_found(crate::texts::chat_message_not_found()))?;
         sqlx::query("UPDATE live.lectures SET pinned_message_id = $2 WHERE id = $1")
             .bind(lecture)
             .bind(message)
@@ -525,7 +525,7 @@ impl PgLive {
         .fetch_optional(&mut *tx)
         .await?;
         let old: QuestionStatus = old
-            .ok_or_else(|| ApiError::not_found("question"))?
+            .ok_or_else(|| ApiError::not_found(crate::texts::question_not_found()))?
             .parse()
             .map_err(anyhow::Error::from)?;
         sqlx::query("UPDATE live.questions SET status = $2, updated_at = now() WHERE id = $1")
@@ -547,7 +547,7 @@ impl PgLive {
         let changed = self
             .question(lecture, question, Some(actor))
             .await?
-            .ok_or_else(|| ApiError::not_found("question"))?;
+            .ok_or_else(|| ApiError::not_found(crate::texts::question_not_found()))?;
         Ok((old, changed))
     }
 

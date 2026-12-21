@@ -9,6 +9,7 @@ use axum::extract::State;
 use catalog::app::CourseLab;
 use platform::auth::AuthUser;
 use platform::error::{ApiResult, Problem};
+use platform::i18n::RequestLocale;
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -148,6 +149,7 @@ pub struct CatalogueLab {
 pub(crate) async fn lab_catalogue(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<LabCatalogue>> {
     let templates = state.db.catalogue_templates().await?;
     let progress = state.db.lab_progress(user.id).await?;
@@ -156,7 +158,7 @@ pub(crate) async fn lab_catalogue(
     let (tracks, upcoming) = tracks(&templates, &progress, &course_labs, plan);
     let settings = state.db.settings().await?;
     let active = match state.db.active_session(user.id).await? {
-        Some(row) => Some(state.view(&row).await?),
+        Some(row) => Some(state.view(&row, locale).await?),
         None => None,
     };
     let labs = tracks.iter().flat_map(|track| &track.labs);

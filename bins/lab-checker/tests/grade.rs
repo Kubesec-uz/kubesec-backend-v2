@@ -1,5 +1,6 @@
 //! Every check type against the fake driver's scripted answers (step 13, W2): what passes, what
-//! fails with which Uzbek message, and that no message reveals an expected value.
+//! fails with which message (Uzbek here; stored as a text that each reader gets in their own
+//! language, step 19), and that no message reveals an expected value.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::collections::BTreeMap;
@@ -10,6 +11,7 @@ use labs::driver::{EnvironmentDriver, EnvironmentHandle, ProvisionRequest};
 use labs::fake::{FakeDriver, failed, ok};
 use labs::seed::Builtins;
 use labs::template::{Check, EnvironmentKind, EnvironmentOptions, Resources};
+use platform::i18n::Locale;
 use serde_json::json;
 
 struct Lab {
@@ -80,6 +82,11 @@ fn failed_with(result: &CheckResult, message: &str) {
     assert_eq!(result.status, CheckStatus::Failed, "{result:?}");
     assert_eq!(result.points, 0);
     assert_eq!(result.message, message);
+    // The checker's own message is also stored as its text, which renders to the same Uzbek.
+    if let Some(text) = &result.text {
+        let again = text.resolve(&labs::texts::stored()).expect("a labs text");
+        assert_eq!(again.render(Locale::Uz), message);
+    }
 }
 
 #[tokio::test]
@@ -91,12 +98,12 @@ async fn answer_checks_compare_without_revealing_the_value() {
     let wrong = lab.run(&exact, &[("a", "err-ab12c")]).await;
     failed_with(
         &wrong,
-        "«Xato ID» uchun javob noto'g'ri. Qayta tekshirib ko'ring.",
+        "«Xato ID» uchun javob notoʻgʻri. Qayta tekshirib koʻring.",
     );
     assert!(!wrong.message.contains("AB12C"));
     failed_with(
         &lab.run(&exact, &[]).await,
-        "Javob kiritilmagan: «Xato ID» maydonini to'ldiring.",
+        "Javob kiritilmagan: «Xato ID» maydonini toʻldiring.",
     );
     let folded = check(
         json!({"id": "a", "type": "answer", "prompt": "P", "expect": "{error_id}",
@@ -108,7 +115,7 @@ async fn answer_checks_compare_without_revealing_the_value() {
     passed(&lab.run(&pattern, &[("a", "12 ta")]).await);
     failed_with(
         &lab.run(&pattern, &[("a", "12 ta emas")]).await,
-        "«P» uchun javob noto'g'ri. Qayta tekshirib ko'ring.",
+        "«P» uchun javob notoʻgʻri. Qayta tekshirib koʻring.",
     );
     assert!(lab.driver.commands().is_empty(), "answers run nothing");
 }
@@ -155,7 +162,7 @@ async fn http_tcp_and_dns_on_a_machine() {
     lab.driver.answer(&["curl"], ok("down\n503"));
     failed_with(
         &lab.run(&http, &[]).await,
-        "http://localhost:8080/health so'roviga kutilgan javob kelmadi (holat kodi 503).",
+        "http://localhost:8080/health soʻroviga kutilgan javob kelmadi (holat kodi 503).",
     );
     lab.driver.answer(&["curl"], ok("{\"status\":\"ok\"}\n200"));
     passed(&lab.run(&http, &[]).await);
@@ -179,7 +186,7 @@ async fn http_tcp_and_dns_on_a_machine() {
         .answer(&["timeout", "6", "getent", "ahosts"], failed(2, ""));
     failed_with(
         &lab.run(&dns, &[]).await,
-        "db.internal nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.",
+        "db.internal nomi aniqlanmadi: DNS soʻrovi javobsiz qoldi.",
     );
     lab.driver.answer(
         &["timeout", "6", "getent", "ahosts"],
@@ -212,7 +219,7 @@ async fn http_and_tcp_from_outside_the_machine() {
     );
     failed_with(
         &lab.run(&http, &[]).await,
-        "http://machine:8080/health?from=ERR-AB12C so'roviga kutilgan javob kelmadi (holat kodi \
+        "http://machine:8080/health?from=ERR-AB12C soʻroviga kutilgan javob kelmadi (holat kodi \
          503).",
     );
     lab.driver.listen(8080, "HTTP/1.0 200 OK\r\n\r\nnot ok\n");
@@ -305,7 +312,7 @@ async fn script_tests_run_in_the_sandbox() {
         .answer(&["/home/student/sum.sh"], failed(127, "not found"));
     failed_with(
         &lab.run(&script, &[]).await,
-        "/home/student/sum.sh skripti topilmadi yoki ishga tushirib bo'lmadi.",
+        "/home/student/sum.sh skripti topilmadi yoki ishga tushirib boʻlmadi.",
     );
     lab.driver.answer(&["/home/student/sum.sh"], ok("5\n"));
     failed_with(
@@ -331,7 +338,7 @@ async fn k8s_scripts_are_read_from_the_shell_and_run_in_the_sandbox() {
     lab.driver.answer(&["kubectl", "exec"], failed(126, ""));
     failed_with(
         &lab.run(&script, &[]).await,
-        "/home/student/sum.sh skripti topilmadi yoki ishga tushirib bo'lmadi.",
+        "/home/student/sum.sh skripti topilmadi yoki ishga tushirib boʻlmadi.",
     );
     lab.driver.answer(&["kubectl", "exec"], failed(125, ""));
     failed_with(
@@ -552,7 +559,7 @@ async fn behaviour_probes_create_connect_and_resolve() {
     );
     failed_with(
         &lab.run(&dns, &[]).await,
-        "kubernetes.default nomi aniqlanmadi: DNS so'rovi javobsiz qoldi.",
+        "kubernetes.default nomi aniqlanmadi: DNS soʻrovi javobsiz qoldi.",
     );
     lab.driver.answer(
         &["sh", "-c", PROBE_WAIT, "sh", "timeout", "6", "nslookup"],
@@ -570,7 +577,7 @@ async fn behaviour_probes_create_connect_and_resolve() {
     );
     failed_with(
         &lab.run(&http, &[]).await,
-        "http://web.team-a so'roviga kutilgan javob kelmadi (holat kodi 403).",
+        "http://web.team-a soʻroviga kutilgan javob kelmadi (holat kodi 403).",
     );
 }
 
@@ -581,7 +588,9 @@ async fn author_messages_errors_and_a_gone_environment() {
                            "expect": {"active": true}, "fail_message": "nginx ishlamayapti!",
                            "points": 10}));
     lab.driver.answer(&["systemctl"], ok("failed\n"));
-    failed_with(&lab.run(&own, &[]).await, "nginx ishlamayapti!");
+    let result = lab.run(&own, &[]).await;
+    failed_with(&result, "nginx ishlamayapti!");
+    assert_eq!(result.text, None, "the author's words are kept as written");
 
     let broken = check(json!({"id": "f", "type": "file", "path": "/x",
                               "expect": {"content_matches": "{nope}"}, "points": 10}));
@@ -590,6 +599,10 @@ async fn author_messages_errors_and_a_gone_environment() {
     assert_eq!(result.status, CheckStatus::Error, "{result:?}");
     assert_eq!(result.points, 0);
     assert!(result.message.contains("sizning xatoingiz emas"));
+    assert_eq!(
+        result.text.as_ref().map(|text| text.key.as_str()),
+        Some("labs.result.could-not-run")
+    );
 
     lab.driver.destroy(&lab.env).await.unwrap();
     let answers = BTreeMap::new();

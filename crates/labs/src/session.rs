@@ -157,7 +157,8 @@ pub struct ProvisioningStep {
 pub struct SessionCheck {
     /// Check id.
     pub id: String,
-    /// Short name (Uzbek).
+    /// Short name: the template's title for the check as written, else a name for its type in
+    /// the request's language.
     pub title: String,
     /// Points.
     pub points: u32,
@@ -166,7 +167,8 @@ pub struct SessionCheck {
     pub prompt: Option<String>,
     /// Result of the latest run; `pending` before the first.
     pub status: CheckStatus,
-    /// Message of the latest run when it failed (Uzbek).
+    /// Message of the latest run when it failed: the checker's in the request's language, a
+    /// template's own `fail_message` as written.
     pub message: Option<String>,
 }
 

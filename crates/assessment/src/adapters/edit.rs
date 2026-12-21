@@ -9,6 +9,7 @@ use uuid::Uuid;
 use super::db::PgAssessment;
 use crate::app::{AssessmentEditor, ExamDraft, ExamPatch, QuestionDraft};
 use crate::domain::ExamStatus;
+use crate::texts;
 
 const QUESTIONS_MAX: usize = 200;
 const OPTIONS: std::ops::RangeInclusive<usize> = 2..=8;
@@ -31,7 +32,7 @@ fn clean_question(at: &str, draft: &QuestionDraft) -> ApiResult<CleanQuestion> {
         return Err(ApiError::field(
             format!("{at}options"),
             "length",
-            "must have 2–8 items",
+            texts::options_count(*OPTIONS.start(), *OPTIONS.end()),
         ));
     }
     let mut options = Vec::with_capacity(draft.options.len());
@@ -39,7 +40,11 @@ fn clean_question(at: &str, draft: &QuestionDraft) -> ApiResult<CleanQuestion> {
         let field = format!("{at}options[{i}]");
         let option = text(&field, option, 500)?;
         if options.contains(&option) {
-            return Err(ApiError::field(field, "duplicate", "is there twice"));
+            return Err(ApiError::field(
+                field,
+                "duplicate",
+                texts::option_duplicate(),
+            ));
         }
         options.push(option);
     }
@@ -50,7 +55,7 @@ fn clean_question(at: &str, draft: &QuestionDraft) -> ApiResult<CleanQuestion> {
             ApiError::field(
                 format!("{at}correctIndex"),
                 "range",
-                "must be the index of the right option",
+                texts::correct_index_range(),
             )
         })?;
     Ok(CleanQuestion {
@@ -90,17 +95,14 @@ async fn lock_exam(conn: &mut PgConnection, id: Uuid) -> ApiResult<ExamStatus> {
     )
     .fetch_optional(conn)
     .await?
-    .ok_or_else(|| ApiError::not_found("exam"))?;
+    .ok_or_else(|| ApiError::not_found(texts::exam_not_found()))?;
     Ok(decode(&status)?)
 }
 
 /// Learners may be taking a published exam, so its questions neither appear nor disappear.
 fn may_restructure(status: ExamStatus) -> ApiResult<()> {
     if status == ExamStatus::Published {
-        return Err(ApiError::Conflict(
-            "the exam is published; set it to draft before adding or deleting questions or options"
-                .to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::exam_published()));
     }
     Ok(())
 }
@@ -136,14 +138,11 @@ async fn check_publishable(conn: &mut PgConnection, exam: Uuid) -> ApiResult<()>
     .fetch_one(conn)
     .await?;
     if counts.questions == 0 {
-        return Err(ApiError::Unprocessable(
-            "an exam without questions cannot be published".to_owned(),
-        ));
+        return Err(ApiError::Unprocessable(texts::exam_without_questions()));
     }
     if counts.keyless > 0 {
-        return Err(ApiError::Unprocessable(format!(
-            "{} questions have no right option",
-            counts.keyless
+        return Err(ApiError::Unprocessable(texts::questions_without_key(
+            counts.keyless,
         )));
     }
     Ok(())
@@ -163,7 +162,7 @@ impl AssessmentEditor for PgAssessment {
             return Err(ApiError::field(
                 "content.questions",
                 "length",
-                format!("must have at most {QUESTIONS_MAX} items"),
+                platform::texts::at_most_items(QUESTIONS_MAX),
             ));
         }
         let mut clean = Vec::with_capacity(questions.len());
@@ -230,9 +229,7 @@ impl AssessmentEditor for PgAssessment {
         .execute(conn)
         .await
         .map_err(|error| match violated_unique(&error) {
-            Some("exams_course_id_key") => {
-                ApiError::Conflict("the course already has an exam".to_owned())
-            }
+            Some("exams_course_id_key") => ApiError::Conflict(texts::course_has_exam()),
             _ => error.into(),
         })?;
         Ok(id)
@@ -301,9 +298,7 @@ impl AssessmentEditor for PgAssessment {
         .fetch_one(&mut *conn)
         .await?;
         if usize::try_from(last.n).map_err(anyhow::Error::from)? >= QUESTIONS_MAX {
-            return Err(ApiError::Conflict(format!(
-                "an exam has at most {QUESTIONS_MAX} questions"
-            )));
+            return Err(ApiError::Conflict(texts::exam_full(QUESTIONS_MAX)));
         }
         let id = Uuid::now_v7();
         sqlx::query!(
@@ -343,7 +338,7 @@ impl AssessmentEditor for PgAssessment {
         .await?
         .rows_affected();
         if changed == 0 {
-            return Err(ApiError::not_found("question"));
+            return Err(ApiError::not_found(texts::question_not_found()));
         }
         let existing = sqlx::query_scalar!(
             "SELECT id FROM assessment.options WHERE question_id = $1 ORDER BY position, id",
@@ -396,7 +391,7 @@ impl AssessmentEditor for PgAssessment {
         .await?
         .rows_affected();
         if deleted == 0 {
-            return Err(ApiError::not_found("question"));
+            return Err(ApiError::not_found(texts::question_not_found()));
         }
         touch_exam(conn, exam).await
     }
@@ -421,7 +416,7 @@ impl AssessmentEditor for PgAssessment {
             return Err(ApiError::field(
                 "questionIds",
                 "mismatch",
-                "must name every question of the exam exactly once",
+                texts::question_order_mismatch(),
             ));
         }
         sqlx::query!(

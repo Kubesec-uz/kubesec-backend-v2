@@ -216,7 +216,7 @@ async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminPaymentDetail> {
         .billing
         .order_detail(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("payment"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::payment_not_found()))?;
     let buyer = state.ports.accounts.account(detail.order.user_id).await?;
     let (name, email) = buyer.map_or((None, None), |b| {
         (Some(b.profile.display_name), b.profile.email)
@@ -302,16 +302,14 @@ pub(super) async fn refund_payment(
     ApiJson(body): ApiJson<Reason>,
 ) -> ApiResult<Json<AdminPaymentDetail>> {
     let reason = clean_reason(&body.reason)?;
-    let not_paid = || ApiError::Conflict("only a paid order can be refunded".to_owned());
+    let not_paid = || ApiError::Conflict(crate::texts::refund_only_paid());
     let billing = &state.ports.billing;
     let order = billing.order_detail(id).await?;
-    let order = order.ok_or_else(|| ApiError::not_found("payment"))?.order;
+    let order = order
+        .ok_or_else(|| ApiError::not_found(crate::texts::payment_not_found()))?
+        .order;
     let Some(gateway) = &state.ports.refunds else {
-        return Err(ApiError::Conflict(
-            "refunds are only possible in sandbox mode; refund this payment in the provider's \
-             cabinet"
-                .to_owned(),
-        ));
+        return Err(ApiError::Conflict(crate::texts::refund_sandbox_only()));
     };
     if order.status != OrderStatus::Paid {
         return Err(not_paid());
@@ -341,18 +339,14 @@ pub(super) async fn refund_payment(
         Err(RefundError::Refused(why)) => {
             billing.fail_refund(request.id, &why).await?;
             intent.settle(Outcome::Failed).await?;
-            Err(ApiError::Conflict(format!(
-                "the provider refused the refund: {why}"
-            )))
+            Err(ApiError::Conflict(crate::texts::refund_refused(why)))
         }
         // The money may be back already: both records stay open, and repeating the request sends
         // the same refund id.
         Err(RefundError::Unknown(cause)) => {
             tracing::error!(refund = %request.id, error = %format!("{cause:#}"),
                 "the outcome of a refund is unknown");
-            Err(ApiError::Unavailable(
-                "the provider did not answer; try again to finish the refund".to_owned(),
-            ))
+            Err(ApiError::Unavailable(crate::texts::refund_unknown()))
         }
     }
 }

@@ -12516,7 +12516,7 @@
         "tags": [
           "notifications"
         ],
-        "summary": "The caller's notifications, newest first.",
+        "summary": "The caller's notifications, newest first, in the request's language.",
         "operationId": "list",
         "parameters": [
           {
@@ -16383,7 +16383,7 @@
           },
           "message": {
             "type": "string",
-            "description": "For the learner (Uzbek): what is wrong, never the solution; empty when passed."
+            "description": "For the learner, in the request's language: what is wrong, never the solution; empty when\npassed. A template's own failure message is shown as written."
           },
           "points": {
             "type": "integer",
@@ -17495,6 +17495,17 @@
             "type": "string",
             "description": "Last name (1–100 characters)."
           },
+          "locale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Locale",
+                "description": "The person's language: the invitation e-mail, the sign-in pages and the new profile use\nit. Absent: the language of this request (`Accept-Language`, else `uz`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "roles": {
             "type": "array",
             "items": {
@@ -18281,7 +18292,7 @@
       },
       "FieldError": {
         "type": "object",
-        "description": "One invalid field.",
+        "description": "One invalid field, as the response carries it.",
         "required": [
           "field",
           "code",
@@ -18298,7 +18309,7 @@
           },
           "message": {
             "type": "string",
-            "description": "Human-readable message (English)."
+            "description": "Human-readable message, in the request's language (`Accept-Language`, else Uzbek)."
           }
         }
       },
@@ -20659,7 +20670,7 @@
         "properties": {
           "body": {
             "type": "string",
-            "description": "Body."
+            "description": "Body, in the request's language. Course, class and thread titles and people's names in it\nare as their authors wrote them."
           },
           "createdAt": {
             "type": "string",
@@ -20687,7 +20698,7 @@
           },
           "title": {
             "type": "string",
-            "description": "Title."
+            "description": "Title, in the request's language (`Accept-Language`, else Uzbek)."
           }
         }
       },
@@ -21824,14 +21835,14 @@
         "properties": {
           "code": {
             "type": "string",
-            "description": "Stable machine-readable code (same as the last segment of `type`)."
+            "description": "Stable machine-readable code (same as the last segment of `type`). Never translated."
           },
           "detail": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Explanation of this occurrence."
+            "description": "Explanation of this occurrence, in the request's language."
           },
           "errors": {
             "type": "array",
@@ -21848,7 +21859,7 @@
           },
           "title": {
             "type": "string",
-            "description": "Short summary of the problem type."
+            "description": "Short summary of the problem type, in the request's language (`Accept-Language`, else\nUzbek; the response's `Content-Language` says which)."
           },
           "type": {
             "type": "string",
@@ -22197,7 +22208,7 @@
           },
           "text": {
             "type": "string",
-            "description": "Uzbek sentence."
+            "description": "What happened, in the request's language (`Accept-Language`, else Uzbek). Names of\npeople stay as they are stored."
           }
         }
       },
@@ -22330,7 +22341,7 @@
               "string",
               "null"
             ],
-            "description": "Message of the latest run when it failed (Uzbek)."
+            "description": "Message of the latest run when it failed: the checker's in the request's language, a\ntemplate's own `fail_message` as written."
           },
           "points": {
             "type": "integer",
@@ -22351,7 +22362,7 @@
           },
           "title": {
             "type": "string",
-            "description": "Short name (Uzbek)."
+            "description": "Short name: the template's title for the check as written, else a name for its type in\nthe request's language."
           }
         }
       },

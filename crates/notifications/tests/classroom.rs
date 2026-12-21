@@ -296,7 +296,7 @@ fn deadlines_are_shown_in_tashkent_time() {
     )
     .unwrap();
     assert_eq!(
-        notifications::domain::format_deadline(at),
+        platform::text::date_time(platform::i18n::Locale::Uz, at),
         "25.12.2026 01:30"
     );
 }

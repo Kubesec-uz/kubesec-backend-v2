@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 
 use accounts::app::UserFilter;
-use accounts::domain::AccountStatus;
+use accounts::domain::{AccountStatus, Locale};
 use accounts::identity::{Identity, IdentityError, LinkPurpose, NewIdentity, Role};
 use axum::Json;
 use axum::extract::State;
@@ -13,7 +13,8 @@ use billing::app::BillingAdmin;
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
-use platform::pagination::{Page, PageQuery};
+use platform::i18n::RequestLocale;
+use platform::pagination::{Page, PageQuery, bad_cursor};
 use platform::time_fmt::{parse_rfc3339, rfc3339};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
@@ -22,7 +23,7 @@ use time::OffsetDateTime;
 use utoipa::{IntoParams, ToSchema};
 use uuid::Uuid;
 
-use super::http::{AdminState, PROBLEM, Reason, bad_cursor, clean_reason, identity_error};
+use super::http::{AdminState, PROBLEM, Reason, clean_reason, identity_error};
 use super::payments::AdminPayment;
 
 /// An account in the admin list.
@@ -66,9 +67,11 @@ pub struct UserQuery {
 pub(super) fn clean_search(q: Option<&str>) -> ApiResult<Option<String>> {
     match q.map(str::trim) {
         None | Some("") => Ok(None),
-        Some(q) if q.chars().count() > 100 => {
-            Err(ApiError::field("q", "length", "q must be 1–100 characters"))
-        }
+        Some(q) if q.chars().count() > 100 => Err(ApiError::field(
+            "q",
+            "length",
+            platform::texts::at_most_chars(100),
+        )),
         Some(q) => Ok(Some(q.to_owned())),
     }
 }
@@ -259,9 +262,7 @@ pub(super) async fn block_user(
 ) -> ApiResult<StatusCode> {
     let reason = clean_reason(&body.reason)?;
     if id == admin.id {
-        return Err(ApiError::Unprocessable(
-            "administrators cannot block themselves".to_owned(),
-        ));
+        return Err(ApiError::Unprocessable(crate::texts::cannot_block_self()));
     }
     let mut change = state.db.change(admin.id).await?;
     let changed = state
@@ -270,7 +271,7 @@ pub(super) async fn block_user(
         .set_blocked(change.conn(), id, Some(&reason))
         .await?;
     if !changed {
-        return Err(ApiError::not_found("user"));
+        return Err(ApiError::not_found(crate::texts::user_not_found()));
     }
     change
         .commit(
@@ -306,7 +307,7 @@ pub(super) async fn unblock_user(
         .set_blocked(change.conn(), id, None)
         .await?;
     if !changed {
-        return Err(ApiError::not_found("user"));
+        return Err(ApiError::not_found(crate::texts::user_not_found()));
     }
     change
         .commit("user.unblock", format!("user:{id}"), json!({}))
@@ -327,6 +328,10 @@ pub struct CreateUser {
     /// Extra roles; every account is a student.
     #[serde(default)]
     pub roles: Vec<Role>,
+    /// The person's language: the invitation e-mail, the sign-in pages and the new profile use
+    /// it. Absent: the language of this request (`Accept-Language`, else `uz`).
+    #[serde(default)]
+    pub locale: Option<Locale>,
 }
 
 /// A created account.
@@ -343,7 +348,11 @@ pub struct CreatedUser {
 fn clean_name(field: &str, value: &str) -> ApiResult<String> {
     let value = value.trim();
     if value.is_empty() || value.chars().count() > 100 {
-        return Err(ApiError::field(field, "length", "must be 1–100 characters"));
+        return Err(ApiError::field(
+            field,
+            "length",
+            platform::texts::length_between(1, 100),
+        ));
     }
     Ok(value.to_owned())
 }
@@ -354,7 +363,7 @@ fn clean_email(value: &str) -> ApiResult<String> {
         return Err(ApiError::field(
             "email",
             "email",
-            "must be an e-mail address",
+            crate::texts::email_invalid(),
         ));
     }
     Ok(value)
@@ -396,12 +405,14 @@ async fn send_link(
 pub(super) async fn create_user(
     State(state): State<AdminState>,
     AdminUser(admin): AdminUser,
+    RequestLocale(request_locale): RequestLocale,
     ApiJson(body): ApiJson<CreateUser>,
 ) -> ApiResult<(StatusCode, Json<CreatedUser>)> {
     let new = NewIdentity {
         email: clean_email(&body.email)?,
         first_name: clean_name("firstName", &body.first_name)?,
         last_name: clean_name("lastName", &body.last_name)?,
+        locale: body.locale.unwrap_or(request_locale),
     };
     let identity = state.identity()?;
     let accounts = &state.ports.accounts;
@@ -427,6 +438,8 @@ pub(super) async fn create_user(
                 if profile.is_some() {
                     return Err(IdentityError::EmailTaken);
                 }
+                // Created without this language, or with another: the invitation uses this one.
+                identity.set_locale(id, new.locale).await?;
                 id
             }
             other => other?,
@@ -444,7 +457,14 @@ pub(super) async fn create_user(
     let mut follow_up = intent.follow_up().await?;
     let name = format!("{} {}", new.first_name, new.last_name);
     accounts
-        .add_invited(follow_up.conn(), id, &new.email, &name, &body.roles)
+        .add_invited(
+            follow_up.conn(),
+            id,
+            &new.email,
+            &name,
+            &body.roles,
+            new.locale,
+        )
         .await?;
     follow_up.commit(Some(format!("user:{id}"))).await?;
     let invite_sent = send_link(&state, admin.id, id, "user.invite", LinkPurpose::Invite)
@@ -574,7 +594,7 @@ pub(super) async fn user_detail(
         .accounts
         .account(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("user"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::user_not_found()))?;
     let identity = match &ports.identity {
         None => None,
         Some(identity) => match identity.identity(id).await {
@@ -655,7 +675,7 @@ pub(super) async fn set_roles(
 ) -> ApiResult<StatusCode> {
     if id == admin.id && !body.roles.contains(&Role::KubesecAdmin) {
         return Err(ApiError::Unprocessable(
-            "administrators cannot take away their own admin role".to_owned(),
+            crate::texts::cannot_drop_own_admin(),
         ));
     }
     let identity = state.identity()?;
@@ -706,10 +726,10 @@ pub(super) async fn resend_invite(
         .accounts
         .account(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("user"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::user_not_found()))?;
     if account.profile.status != AccountStatus::Invited {
         return Err(ApiError::Conflict(
-            "this account is not waiting for its first sign-in".to_owned(),
+            crate::texts::not_waiting_for_first_sign_in(),
         ));
     }
     send_link(&state, admin.id, id, "user.invite", LinkPurpose::Invite).await?;

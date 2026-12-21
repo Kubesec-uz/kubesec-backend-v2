@@ -154,7 +154,7 @@ async fn known_class(state: &AdminState, class: Uuid) -> ApiResult<()> {
         return Err(ApiError::field(
             "classId",
             "unknown",
-            "there is no class with this id",
+            crate::texts::no_such_class(),
         ));
     }
     Ok(())
@@ -162,7 +162,7 @@ async fn known_class(state: &AdminState, class: Uuid) -> ApiResult<()> {
 
 async fn lecture(state: &AdminState, id: Uuid) -> ApiResult<Lecture> {
     let lecture = state.ports.live.lecture(id).await?;
-    lecture.ok_or_else(|| ApiError::not_found("live lesson"))
+    lecture.ok_or_else(|| ApiError::not_found(crate::texts::live_lesson_not_found()))
 }
 
 async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminLiveLesson> {
@@ -171,7 +171,7 @@ async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminLiveLesson> {
     shown
         .into_iter()
         .next()
-        .ok_or_else(|| ApiError::not_found("live lesson"))
+        .ok_or_else(|| ApiError::not_found(crate::texts::live_lesson_not_found()))
 }
 
 /// Live lessons of every teacher and in every state, earliest first.
@@ -257,7 +257,7 @@ pub(super) async fn create_live(
         return Err(ApiError::field(
             "teacherId",
             "unknown",
-            "there is no account with this id",
+            crate::texts::no_such_account(),
         ));
     }
     if let Some(class) = body.class_id {

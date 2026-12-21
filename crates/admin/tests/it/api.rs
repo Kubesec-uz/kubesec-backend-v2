@@ -199,8 +199,20 @@ async fn overview_and_payments_add_up() {
     assert_eq!(overview.json["recentEvents"][0]["kind"], "payment");
     assert_eq!(
         overview.json["recentEvents"][0]["text"],
-        "Xaridor Pro obunasini oldi"
+        "Xaridor «Pro» tarifiga obuna boʻldi"
     );
+    // The sentence follows the request's language; the name stays as stored.
+    for (language, text) in [
+        ("ru", "Xaridor: оформлена подписка «Pro»"),
+        ("en", "Xaridor subscribed to the Pro plan"),
+    ] {
+        let res = ctx
+            .client
+            .in_language(language)
+            .get("/api/v1/admin/overview", Some(&ctx.token()))
+            .await;
+        assert_eq!(res.json["recentEvents"][0]["text"], text, "{language}");
+    }
 
     let stats = ctx.get("/api/v1/admin/payments/stats").await;
     assert_eq!(

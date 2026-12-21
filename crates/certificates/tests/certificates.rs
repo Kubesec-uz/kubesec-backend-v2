@@ -390,6 +390,47 @@ async fn the_pdf_is_rendered_once_and_offered_for_download() {
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }
 
+/// The PDF is worded in the language the learner had chosen when the certificate was issued, and
+/// stays so when the learner switches later (D-205).
+#[tokio::test]
+async fn the_certificate_keeps_the_language_it_was_issued_in() {
+    let ctx = setup().await;
+    let speak = |user: Uuid, locale: &'static str| {
+        let pool = ctx.db.pool.clone();
+        async move {
+            sqlx::query("UPDATE accounts.profiles SET locale = $2 WHERE id = $1")
+                .bind(user)
+                .bind(locale)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+    };
+    let user = ctx.learner("Ёлкина Эльвира").await;
+    speak(user, "ru").await;
+    let course = ctx.course("sertifikat-ru").await;
+    ctx.complete(user, course).await;
+    ctx.issue
+        .handle(&lesson_completed(user, course, true))
+        .await
+        .unwrap();
+    speak(user, "en").await;
+
+    let (id, _, _, holder) = ctx.certificates_of(user).await.remove(0);
+    assert_eq!(holder, "Ёлкина Эльвира");
+    let issued_in: String =
+        sqlx::query_scalar("SELECT locale FROM certificates.certificates WHERE id = $1")
+            .bind(id)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(issued_in, "ru");
+    let event = ctx.issued_events().await.remove(0);
+    ctx.pdf.handle(&event).await.unwrap();
+    let pdf = ctx.store.get(&format!("certificates/{id}.pdf")).unwrap();
+    assert!(pdf.starts_with(b"%PDF-"));
+}
+
 #[tokio::test]
 async fn a_storage_outage_is_caught_up_by_the_backfill() {
     let ctx = setup().await;

@@ -22,6 +22,7 @@ use learning::app::{Entitlements, LearningQueries, LessonVerification};
 use super::db::{Answer, AttemptRow, ExamRow, PgAssessment, QuestionRow, Start};
 use super::quiz;
 use crate::app::PointsLookup;
+use crate::texts;
 
 /// State of the assessment routes.
 #[derive(Clone)]
@@ -64,26 +65,25 @@ impl AssessmentState {
     async fn visible_exam(&self, exam: Option<ExamRow>) -> ApiResult<(ExamRow, CourseOutline)> {
         let exam = exam
             .filter(ExamRow::is_published)
-            .ok_or_else(|| ApiError::not_found("exam"))?;
+            .ok_or_else(|| ApiError::not_found(texts::exam_not_found()))?;
         let course = self
             .catalog
             .course_by_id(exam.course_id)
             .await?
             .filter(CourseOutline::is_published)
-            .ok_or_else(|| ApiError::not_found("exam"))?;
+            .ok_or_else(|| ApiError::not_found(texts::exam_not_found()))?;
         Ok((exam, course))
     }
 
     /// The caller is enrolled in the course and on a plan that includes it.
     pub(crate) async fn check_access(&self, user: Uuid, course: &CourseOutline) -> ApiResult<()> {
         if !self.learning.is_enrolled(user, course.id).await? {
-            return Err(ApiError::not_found("enrollment"));
+            return Err(ApiError::not_found(learning::texts::not_enrolled()));
         }
         if !self.entitlements.plan(user).await?.includes(course.plan) {
-            return Err(ApiError::PaymentRequired(format!(
-                "this course needs the {} plan",
-                course.plan
-            )));
+            return Err(ApiError::PaymentRequired(
+                learning::texts::course_plan_required(platform::texts::plan_name(course.plan)),
+            ));
         }
         Ok(())
     }
@@ -95,12 +95,12 @@ impl AssessmentState {
             .attempt(id)
             .await?
             .filter(|a| a.user_id == user)
-            .ok_or_else(|| ApiError::not_found("attempt"))?;
+            .ok_or_else(|| ApiError::not_found(texts::attempt_not_found()))?;
         let exam = self
             .db
             .exam(attempt.exam_id)
             .await?
-            .ok_or_else(|| ApiError::not_found("attempt"))?;
+            .ok_or_else(|| ApiError::not_found(texts::attempt_not_found()))?;
         Ok((attempt, exam))
     }
 }
@@ -166,7 +166,7 @@ async fn exam_info(
         .course_by_slug(&slug)
         .await?
         .filter(CourseOutline::is_published)
-        .ok_or_else(|| ApiError::not_found("exam"))?;
+        .ok_or_else(|| ApiError::not_found(texts::exam_not_found()))?;
     let (exam, course) = state
         .visible_exam(state.db.exam_for_course(course.id).await?)
         .await?;
@@ -310,9 +310,7 @@ async fn start_attempt(
         Start::Created(row) => (row, StatusCode::CREATED),
         Start::Resumed(row) => (row, StatusCode::OK),
         Start::NoAttemptsLeft => {
-            return Err(ApiError::Conflict(
-                "no attempts left for this exam".to_owned(),
-            ));
+            return Err(ApiError::Conflict(texts::no_attempts_left()));
         }
     };
     Ok((status, Json(attempt_body(&state, &row).await?)).into_response())
@@ -356,13 +354,11 @@ async fn answer(
         .await?
     {
         Answer::Saved => Ok(StatusCode::NO_CONTENT),
-        Answer::Closed => Err(ApiError::Conflict(
-            "the attempt is submitted or its time is over".to_owned(),
-        )),
+        Answer::Closed => Err(ApiError::Conflict(texts::attempt_closed())),
         Answer::Invalid => Err(ApiError::field(
             "optionId",
             "invalid",
-            "the option does not belong to this question of the exam",
+            texts::option_not_in_question(),
         )),
     }
 }
@@ -419,9 +415,7 @@ async fn result_body(
         attempt.correct,
         attempt.passed,
     ) else {
-        return Err(ApiError::Conflict(
-            "the attempt is not submitted".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::attempt_not_submitted()));
     };
     let kube_awarded = match attempt.passed_event_id {
         Some(event) => state.points.awarded_for(event).await?,

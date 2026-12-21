@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO accounts.profiles\n                 (id, email, display_name, invited_at, roles, roles_at, locale)\n             VALUES ($1, $2, $3, now(), $4, clock_timestamp(), $5) ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "00a52351a3ad87fc08d5dd12ff78e1d62b0727f0dedbd8f5c331a25014866769"
+}

@@ -27,8 +27,10 @@ use catalog::domain::{DocBlock, LessonKind};
 use super::db::{EnrollmentRow, PgLearning, lesson_state};
 use crate::app::{CertificateCounter, ConfirmedEmail, Entitlements};
 use crate::domain::{
-    MAX_SECONDS, Progress, ProgressReport, ProgressStatus, activity_level, check_range, percent,
+    ACTIVITY_MAX_DAYS, BadRange, MAX_SECONDS, Progress, ProgressReport, ProgressStatus,
+    activity_level, check_range, percent,
 };
+use crate::texts;
 
 /// State of the learning routes.
 #[derive(Clone)]
@@ -69,7 +71,7 @@ impl LearningState {
             .course_by_slug(slug)
             .await?
             .filter(CourseOutline::is_published)
-            .ok_or_else(|| ApiError::not_found("course"))
+            .ok_or_else(|| ApiError::not_found(catalog::texts::course_not_found()))
     }
 
     async fn check_plan(&self, user: Uuid, course: &CourseOutline) -> ApiResult<()> {
@@ -77,9 +79,8 @@ impl LearningState {
         if plan.includes(course.plan) {
             Ok(())
         } else {
-            Err(ApiError::PaymentRequired(format!(
-                "this course needs the {} plan",
-                course.plan
+            Err(ApiError::PaymentRequired(texts::course_plan_required(
+                platform::texts::plan_name(course.plan),
             )))
         }
     }
@@ -89,7 +90,7 @@ impl LearningState {
     async fn open_course(&self, user: Uuid, slug: &str) -> ApiResult<CourseOutline> {
         let course = self.published_course(slug).await?;
         if self.db.enrollment(user, course.id).await?.is_none() {
-            return Err(ApiError::not_found("enrollment"));
+            return Err(ApiError::not_found(texts::not_enrolled()));
         }
         self.check_plan(user, &course).await?;
         Ok(course)
@@ -491,7 +492,7 @@ async fn lesson_view(
     let index = flat
         .iter()
         .position(|(_, l)| l.slug == lesson_slug)
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(catalog::texts::lesson_not_found()))?;
     let (module, lesson) = flat[index];
     let previous = index
         .checked_sub(1)
@@ -578,7 +579,7 @@ async fn put_progress(
             return Err(ApiError::field(
                 field,
                 "range",
-                format!("must be 0–{MAX_SECONDS}"),
+                platform::texts::between(0, MAX_SECONDS),
             ));
         }
     }
@@ -586,19 +587,19 @@ async fn put_progress(
         .catalog
         .course_of_lesson(lesson_id)
         .await?
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(catalog::texts::lesson_not_found()))?;
     let course = state
         .catalog
         .course_by_id(course_id)
         .await?
         .filter(CourseOutline::is_published)
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(catalog::texts::lesson_not_found()))?;
     let course = state.open_course(user.id, &course.slug).await?;
     let lesson = course
         .lessons()
         .map(|(_, l)| l)
         .find(|l| l.id == lesson_id)
-        .ok_or_else(|| ApiError::not_found("lesson"))?
+        .ok_or_else(|| ApiError::not_found(catalog::texts::lesson_not_found()))?
         .clone();
     let recorded = state
         .db
@@ -766,7 +767,7 @@ pub struct ActivityDay {
 
 fn parse_day(field: &str, value: &str) -> ApiResult<Date> {
     Date::parse(value, format_description!("[year]-[month]-[day]"))
-        .map_err(|_| ApiError::field(field, "format", "expected YYYY-MM-DD"))
+        .map_err(|_| ApiError::field(field, "format", texts::date_format()))
 }
 
 /// Daily activity for heatmaps, one entry per day of the range (at most 366 days).
@@ -793,7 +794,13 @@ async fn activity(
         Some(v) => parse_day("from", v)?,
         None => to.saturating_sub(Duration::days(29)),
     };
-    check_range(from, to).map_err(|msg| ApiError::field("from", "range", msg))?;
+    check_range(from, to).map_err(|bad| {
+        let message = match bad {
+            BadRange::Reversed => texts::activity_reversed(),
+            BadRange::TooLong => texts::activity_too_long(ACTIVITY_MAX_DAYS),
+        };
+        ApiError::field("from", "range", message)
+    })?;
     let counts = state.db.activity(user.id, from, to).await?;
     let format = format_description!("[year]-[month]-[day]");
     let mut days = Vec::new();
@@ -845,6 +852,6 @@ async fn lab(
         .catalog
         .lab(&slug, &lab_slug)
         .await?
-        .ok_or_else(|| ApiError::not_found("lab"))?;
+        .ok_or_else(|| ApiError::not_found(texts::lab_not_found()))?;
     Ok(Json(lab))
 }

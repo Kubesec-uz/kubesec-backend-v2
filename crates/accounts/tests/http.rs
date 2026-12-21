@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use accounts::app::{AccountsAdmin as _, AccountsQueries};
-use accounts::domain::AccountStatus;
+use accounts::domain::{AccountStatus, Locale};
 use accounts::identity::{Identity, IdentityAdmin, IdentityError, LinkPurpose, NewIdentity, Role};
 use accounts::{AccountGate, AccountsState, EmailVerification, PgAccounts, VerifyEmailConsumer};
 use axum::http::{Method, StatusCode};
@@ -19,6 +19,7 @@ struct FakeIdentity {
     confirmed: std::sync::Mutex<Vec<Uuid>>,
     links: std::sync::Mutex<Vec<(Uuid, LinkPurpose)>>,
     mail_down: std::sync::Mutex<bool>,
+    locales: std::sync::Mutex<Vec<(Uuid, Locale)>>,
 }
 
 #[async_trait::async_trait]
@@ -57,6 +58,16 @@ impl IdentityAdmin for FakeIdentity {
             ));
         }
         self.links.lock().unwrap().push((id, purpose));
+        Ok(())
+    }
+
+    async fn set_locale(&self, id: Uuid, locale: Locale) -> Result<(), IdentityError> {
+        if *self.mail_down.lock().unwrap() {
+            return Err(IdentityError::Unavailable(
+                std::io::Error::other("identity provider down").into(),
+            ));
+        }
+        self.locales.lock().unwrap().push((id, locale));
         Ok(())
     }
 }
@@ -167,6 +178,7 @@ async fn the_first_call_accepts_an_invitation_once() {
             "invited@example.test",
             "Taklif Qilingan",
             &[],
+            Locale::En,
         )
         .await
         .unwrap();
@@ -182,6 +194,79 @@ async fn the_first_call_accepts_an_invitation_once() {
     }
     assert_eq!(status().await, AccountStatus::Active);
     assert_eq!(outbox(&ctx.db).await.len(), 1);
+    // The invitation's language stays: the first call's own language does not replace it.
+    let settings = ctx
+        .client
+        .in_language("ru")
+        .get("/api/v1/me/settings", Some(&token))
+        .await;
+    assert_eq!(settings.json["locale"], "en");
+}
+
+#[tokio::test]
+async fn a_new_profile_starts_in_the_first_requests_language() {
+    let ctx = setup().await;
+    for (header, want) in [
+        (Some("ru-RU,ru;q=0.9,en;q=0.8"), "ru"),
+        (Some("en-GB,en;q=0.9"), "en"),
+        (Some("de-DE,fr;q=0.5"), "uz"),
+        (None, "uz"),
+    ] {
+        let user = Uuid::now_v7();
+        let token = ctx.issuer.token(user, &["student"]);
+        let client = match header {
+            Some(value) => ctx.client.in_language(value),
+            None => ctx.client.clone(),
+        };
+        // Any authenticated call creates the profile (the gate), not only `/me`.
+        let first = client.get("/api/v1/me/settings", Some(&token)).await;
+        assert_eq!(first.json["locale"], want, "{header:?}");
+        // A later request in another language changes nothing.
+        let later = ctx
+            .client
+            .in_language("en")
+            .get("/api/v1/me/settings", Some(&token))
+            .await;
+        assert_eq!(later.json["locale"], want, "{header:?}");
+        let summary = PgAccounts::new(ctx.db.pool.clone())
+            .profile(user)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(summary.locale.as_str(), want);
+    }
+}
+
+#[tokio::test]
+async fn a_new_language_also_goes_to_the_identity_provider() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let token = ctx.issuer.token(user, &["student"]);
+    let patch = async |body: Value| {
+        ctx.client
+            .json(
+                Method::PATCH,
+                "/api/v1/me/settings",
+                Some(&token),
+                Some(body),
+            )
+            .await
+    };
+    let changed = patch(json!({"locale": "ru"})).await;
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_eq!(changed.json["locale"], "ru");
+    // The same language again, or another setting, sends nothing.
+    patch(json!({"locale": "ru"})).await;
+    patch(json!({"profilePublic": true})).await;
+    assert_eq!(*ctx.identity.locales.lock().unwrap(), [(user, Locale::Ru)]);
+
+    // The identity provider down: the profile still changes (best effort, D-202).
+    *ctx.identity.mail_down.lock().unwrap() = true;
+    let changed = patch(json!({"locale": "en"})).await;
+    assert_eq!(changed.status, StatusCode::OK);
+    assert_eq!(changed.json["locale"], "en");
+    let unknown = patch(json!({"locale": "uz-Cyrl"})).await;
+    assert_eq!(unknown.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]
@@ -284,7 +369,14 @@ async fn roles_follow_the_newest_token() {
     let invited = Uuid::now_v7();
     let teacher = [Role::Teacher];
     store
-        .add_invited(&mut conn, invited, "t@example.test", "Taklif", &teacher)
+        .add_invited(
+            &mut conn,
+            invited,
+            "t@example.test",
+            "Taklif",
+            &teacher,
+            Locale::Uz,
+        )
         .await
         .unwrap();
     let roles: Vec<String> =

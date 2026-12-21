@@ -23,6 +23,7 @@ use uuid::Uuid;
 
 use crate::config::AuthConfig;
 use crate::error::ApiError;
+use crate::i18n::Locale;
 
 /// Why a token was rejected. Never sent to clients (they get a plain 401).
 #[derive(Debug, thiserror::Error)]
@@ -131,10 +132,12 @@ pub trait TokenVerifier: Send + Sync + 'static {
 /// A check run after a token is verified, before any handler sees the user (for example: the
 /// account is blocked). Return an error to reject the request.
 pub trait UserGate: Send + Sync + 'static {
-    /// Admits or rejects the verified caller.
+    /// Admits or rejects the verified caller. `locale` is the request's language
+    /// (`Accept-Language`, else Uzbek): a profile created now starts in it.
     fn admit<'a>(
         &'a self,
         user: &'a AuthUser,
+        locale: Locale,
     ) -> futures::future::BoxFuture<'a, Result<(), ApiError>>;
 }
 
@@ -208,14 +211,18 @@ async fn authenticate(parts: &Parts) -> Result<AuthUser, ApiError> {
     })?;
     let token = bearer(parts).map_err(|_| ApiError::Unauthorized)?;
     let user = auth.verify(token).await.map_err(|err| match err {
-        AuthError::JwksUnavailable(detail) => ApiError::Unavailable(detail),
+        AuthError::JwksUnavailable(detail) => {
+            tracing::warn!(%detail, "signing keys unavailable");
+            ApiError::Unavailable(crate::texts::sign_in_check_unavailable())
+        }
         other => {
             tracing::debug!(error = %other, "token rejected");
             ApiError::Unauthorized
         }
     })?;
     if let Some(gate) = &auth.gate {
-        gate.admit(&user).await?;
+        let locale = Locale::from_headers(&parts.headers).unwrap_or_default();
+        gate.admit(&user, locale).await?;
     }
     Ok(user)
 }

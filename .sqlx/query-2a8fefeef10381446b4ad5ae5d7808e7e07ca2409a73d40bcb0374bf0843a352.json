@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO certificates.certificates\n                (id, user_id, course_id, code, holder_name, course_slug, course_title, source_event_id)\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)\n            ON CONFLICT (user_id, course_id) DO NOTHING\n            RETURNING id\n            ",
+  "query": "\n            INSERT INTO certificates.certificates\n                (id, user_id, course_id, code, holder_name, course_slug, course_title,\n                 source_event_id, locale)\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n            ON CONFLICT (user_id, course_id) DO NOTHING\n            RETURNING id\n            ",
   "describe": {
     "columns": [
       {
@@ -24,12 +24,13 @@
         "Text",
         "Text",
         "Text",
-        "Uuid"
+        "Uuid",
+        "Text"
       ]
     },
     "nullable": [
       false
     ]
   },
-  "hash": "4ea6163f441eca3d55ff76d29a39b450ca052338fd306811fefd401c82633e7d"
+  "hash": "2a8fefeef10381446b4ad5ae5d7808e7e07ca2409a73d40bcb0374bf0843a352"
 }

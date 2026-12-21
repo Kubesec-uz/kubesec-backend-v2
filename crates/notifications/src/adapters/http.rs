@@ -8,6 +8,7 @@ use axum::http::StatusCode;
 use platform::auth::AuthUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiQuery};
+use platform::i18n::RequestLocale;
 use platform::pagination::{Page, PageQuery};
 use platform::time_fmt::rfc3339;
 use serde::{Deserialize, Serialize};
@@ -18,6 +19,7 @@ use uuid::Uuid;
 
 use super::db::PgNotifications;
 use crate::domain::{Channels, NotificationKind, PrefKey};
+use crate::texts;
 
 /// State of the notifications routes.
 #[derive(Debug, Clone)]
@@ -52,9 +54,10 @@ pub struct NotificationItem {
     pub id: Uuid,
     /// What it is about; the frontend picks the tone from it.
     pub kind: NotificationKind,
-    /// Title.
+    /// Title, in the request's language (`Accept-Language`, else Uzbek).
     pub title: String,
-    /// Body.
+    /// Body, in the request's language. Course, class and thread titles and people's names in it
+    /// are as their authors wrote them.
     pub body: String,
     /// Creation time (RFC 3339).
     pub created_at: String,
@@ -76,7 +79,7 @@ pub struct NotificationPage {
     pub unread_count: i64,
 }
 
-/// The caller's notifications, newest first.
+/// The caller's notifications, newest first, in the request's language.
 #[utoipa::path(
     get, path = "/api/v1/me/notifications", tag = "notifications",
     security(("bearer" = [])),
@@ -90,12 +93,13 @@ pub struct NotificationPage {
 async fn list(
     State(state): State<NotificationsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiQuery(query): ApiQuery<PageQuery>,
 ) -> ApiResult<Json<NotificationPage>> {
     let limit = query.limit()?;
     let rows = state
         .db
-        .page(user.id, query.after_id()?, query.fetch_limit()?)
+        .page(user.id, query.after_id()?, query.fetch_limit()?, locale)
         .await?;
     let page = Page::from_rows(rows, limit, |r| vec![r.id.to_string()]);
     let unread_count = state.db.unread_count(user.id).await?;
@@ -150,7 +154,7 @@ async fn mark_read(
         return Err(ApiError::field(
             "ids",
             "length",
-            format!("at most {MARK_READ_MAX} ids"),
+            platform::texts::at_most_items(MARK_READ_MAX),
         ));
     }
     state.db.mark_read(user.id, body.ids.as_deref()).await?;
@@ -219,7 +223,7 @@ async fn put_preferences(
             return Err(ApiError::field(
                 "key",
                 "duplicate",
-                format!("key {} is given more than once", pref.key),
+                texts::duplicate_key(pref.key.as_str()),
             ));
         }
     }

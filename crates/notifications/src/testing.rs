@@ -25,6 +25,8 @@ pub struct SentMail {
     pub subject: String,
     /// Body.
     pub body: String,
+    /// The language it is written in.
+    pub language: platform::i18n::Locale,
 }
 
 /// A mailer that keeps messages in memory.
@@ -59,7 +61,13 @@ impl MemoryMailer {
 
 #[async_trait::async_trait]
 impl Mailer for MemoryMailer {
-    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), SendError> {
+    async fn send(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+        language: platform::i18n::Locale,
+    ) -> Result<(), SendError> {
         let mode = *self
             .mode
             .lock()
@@ -73,6 +81,7 @@ impl Mailer for MemoryMailer {
                         to: to.to_owned(),
                         subject: subject.to_owned(),
                         body: body.to_owned(),
+                        language,
                     });
                 Ok(())
             }

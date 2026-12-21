@@ -25,11 +25,16 @@ use crate::chat::{
     ChatClientMessage, ChatMessage, ChatQuestion, ChatServerMessage, QuestionStatus,
 };
 use crate::domain::LectureState;
+use crate::texts;
 
 /// Largest chat frame from the browser (a 500-character message fits many times).
 const MAX_FRAME: usize = 16 * 1024;
 
 const PROBLEM: &str = "application/problem+json";
+
+/// Shortest and longest chat mute, in minutes (a day).
+const MUTE_MINUTES_MIN: i32 = 1;
+const MUTE_MINUTES_MAX: i32 = 1440;
 
 /// The chat routes.
 pub fn router() -> OpenApiRouter<LiveState> {
@@ -142,10 +147,10 @@ async fn ticket(
 ) -> ApiResult<Json<ChatTicket>> {
     let lecture = state.lecture(id).await?;
     if lecture.state == LectureState::Cancelled {
-        return Err(ApiError::Conflict("the lesson was cancelled".to_owned()));
+        return Err(ApiError::Conflict(texts::lesson_cancelled()));
     }
     if !lecture.chat {
-        return Err(ApiError::Conflict("the lesson has no chat".to_owned()));
+        return Err(ApiError::Conflict(texts::no_chat()));
     }
     state.check_watch(&lecture, &caller).await?;
     let user = match &caller.user {
@@ -200,7 +205,8 @@ async fn socket(
     headers: HeaderMap,
     upgrade: Result<WebSocketUpgrade, WebSocketUpgradeRejection>,
 ) -> ApiResult<Response> {
-    let upgrade = upgrade.map_err(|e| ApiError::BadRequest(e.to_string()))?;
+    let upgrade =
+        upgrade.map_err(|e| ApiError::BadRequest(texts::socket_refused(e.to_string())))?;
     let origin = headers.get(header::ORIGIN).and_then(|o| o.to_str().ok());
     if !state.chat.origin_allowed(origin) {
         return Err(ApiError::Forbidden);
@@ -371,17 +377,15 @@ async fn mute(
 ) -> ApiResult<Json<ChatMute>> {
     let lecture = state.moderated(id, &caller).await?;
     if user_id == lecture.teacher_id || user_id == caller.user.id {
-        return Err(ApiError::Conflict(
-            "the teacher or a moderator cannot be muted".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::cannot_mute_moderator()));
     }
     if let Some(minutes) = body.minutes
-        && !(1..=1440).contains(&minutes)
+        && !(MUTE_MINUTES_MIN..=MUTE_MINUTES_MAX).contains(&minutes)
     {
         return Err(ApiError::field(
             "minutes",
             "range",
-            "minutes must be between 1 and 1440",
+            platform::texts::between(MUTE_MINUTES_MIN, MUTE_MINUTES_MAX),
         ));
     }
     // Whole seconds: the same value in the answer, the database and every socket.
@@ -476,7 +480,7 @@ async fn question_status(
         return Err(ApiError::field(
             "status",
             "invalid",
-            "a question cannot go back to pending",
+            texts::question_not_back_to_pending(),
         ));
     }
     let (previous, question) = state

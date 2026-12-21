@@ -4,7 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiPath, ApiQuery};
-use platform::pagination::{Page, PageQuery};
+use platform::pagination::{Page, PageQuery, bad_cursor};
 use platform::time_fmt::{parse_rfc3339, rfc3339};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
@@ -19,6 +19,10 @@ use crate::domain::{
     ArticleBlock, ArticleTag, CourseStats, CourseTag, Cover, DocBlock, LessonFacts, PathKind,
     neighbours,
 };
+use crate::texts;
+
+/// Longest search text.
+const SEARCH_MAX: usize = 100;
 
 /// State of the catalog routes.
 #[derive(Debug, Clone)]
@@ -142,11 +146,15 @@ async fn list_courses(
     if let Some(level) = query.level
         && !crate::domain::LEVELS.contains(&level)
     {
-        return Err(ApiError::field("level", "range", "level must be 1, 2 or 3"));
+        return Err(ApiError::field("level", "range", texts::level_range()));
     }
     let q = query.q.as_deref().map(str::trim).filter(|q| !q.is_empty());
-    if q.is_some_and(|q| q.chars().count() > 100) {
-        return Err(ApiError::field("q", "length", "at most 100 characters"));
+    if q.is_some_and(|q| q.chars().count() > SEARCH_MAX) {
+        return Err(ApiError::field(
+            "q",
+            "length",
+            platform::texts::at_most_chars(SEARCH_MAX),
+        ));
     }
     let after = match page.cursor_parts()? {
         None => None,
@@ -172,10 +180,6 @@ async fn list_courses(
     let rows = state.db.list_cards(&filter).await?;
     let page = Page::from_rows(rows, limit, |r| vec![r.rank.to_string(), r.id.to_string()]);
     Ok(Json(page.map(CourseCard::from)))
-}
-
-fn bad_cursor() -> ApiError {
-    ApiError::field("cursor", "invalid", "cursor is not valid for this list")
 }
 
 /// Course page.
@@ -235,7 +239,7 @@ async fn get_course(
         .course_page(&slug)
         .await?
         .filter(|p| p.outline.is_published())
-        .ok_or_else(|| ApiError::not_found("course"))?;
+        .ok_or_else(|| ApiError::not_found(texts::course_not_found()))?;
     let facts: Vec<LessonFacts> = page
         .outline
         .lessons()
@@ -421,7 +425,7 @@ async fn get_doc(
         .db
         .doc_page(&group, &slug)
         .await?
-        .ok_or_else(|| ApiError::not_found("docs page"))?;
+        .ok_or_else(|| ApiError::not_found(texts::docs_page_not_found()))?;
     let index: Vec<DocLink> = state
         .db
         .docs_index()
@@ -565,7 +569,7 @@ async fn get_article(
         .db
         .article(&slug)
         .await?
-        .ok_or_else(|| ApiError::not_found("article"))?;
+        .ok_or_else(|| ApiError::not_found(texts::article_not_found()))?;
     Ok(Json(Article {
         slug: r.slug,
         tag: r.tag,

@@ -213,7 +213,7 @@ mod tests {
     #[test]
     fn a_refusal_keeps_its_status_and_gets_the_code() {
         let error = LabProblemCode::LabQueueFull.on(platform::error::ApiError::Unavailable(
-            "the lab queue is full".into(),
+            crate::texts::queue_full(),
         ));
         assert_eq!(error.status(), axum::http::StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(error.code(), "lab-queue-full");

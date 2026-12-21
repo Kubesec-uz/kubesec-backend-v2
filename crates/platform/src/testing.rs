@@ -441,16 +441,37 @@ pub struct TestResponse {
 #[derive(Debug, Clone)]
 pub struct TestClient {
     router: axum::Router,
+    accept_language: Option<String>,
 }
 
 impl TestClient {
     /// A client for `router`.
     pub fn new(router: axum::Router) -> Self {
-        Self { router }
+        Self {
+            router,
+            accept_language: None,
+        }
+    }
+
+    /// The same client, sending `Accept-Language: <value>` with every request that has none.
+    #[must_use]
+    pub fn in_language(&self, value: &str) -> Self {
+        Self {
+            router: self.router.clone(),
+            accept_language: Some(value.to_owned()),
+        }
     }
 
     /// Sends a request.
-    pub async fn send(&self, request: Request<Body>) -> TestResponse {
+    pub async fn send(&self, mut request: Request<Body>) -> TestResponse {
+        if let Some(value) = &self.accept_language
+            && !request.headers().contains_key(header::ACCEPT_LANGUAGE)
+        {
+            request.headers_mut().insert(
+                header::ACCEPT_LANGUAGE,
+                axum::http::HeaderValue::from_str(value).expect("header value"),
+            );
+        }
         let response = self
             .router
             .clone()

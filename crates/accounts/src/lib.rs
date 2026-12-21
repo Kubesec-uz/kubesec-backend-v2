@@ -7,6 +7,7 @@
 pub mod app;
 pub mod domain;
 pub mod identity;
+pub mod texts;
 
 mod adapters;
 

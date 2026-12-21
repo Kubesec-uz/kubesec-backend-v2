@@ -253,6 +253,7 @@ impl platform::auth::UserGate for BlockOne {
     fn admit<'a>(
         &'a self,
         user: &'a AuthUser,
+        _locale: platform::i18n::Locale,
     ) -> futures::future::BoxFuture<'a, Result<(), platform::error::ApiError>> {
         let blocked = user.id == self.0;
         Box::pin(async move {

@@ -162,7 +162,7 @@ async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminExamDetail> {
         .assessment
         .admin_exam(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("exam"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::exam_not_found()))?;
     Ok(AdminExamDetail {
         id: exam.id,
         title: exam.title,
@@ -197,7 +197,11 @@ pub(super) async fn create_exam(
 ) -> ApiResult<(StatusCode, Json<AdminExamDetail>)> {
     let course = state.ports.courses.course_by_id(body.course_id).await?;
     if course.is_none() {
-        return Err(ApiError::field("courseId", "unknown", "is not a course"));
+        return Err(ApiError::field(
+            "courseId",
+            "unknown",
+            crate::texts::no_such_course(),
+        ));
     }
     let mut change = state.db.change(admin.id).await?;
     let editor = &state.ports.assessment_editor;
@@ -253,7 +257,7 @@ async fn question(state: &AdminState, exam: Uuid, id: Uuid) -> ApiResult<AdminQu
         .questions
         .into_iter()
         .find(|q| q.id == id)
-        .ok_or_else(|| ApiError::not_found("question"))
+        .ok_or_else(|| ApiError::not_found(crate::texts::question_not_found()))
 }
 
 /// Adds a question at the end of a draft exam.

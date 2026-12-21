@@ -53,6 +53,7 @@ pub(crate) struct PdfSource {
     pub issued_at: OffsetDateTime,
     pub pdf_object_key: Option<String>,
     pub revoked: bool,
+    pub locale: String,
 }
 
 impl PgCertificates {
@@ -94,7 +95,7 @@ impl PgCertificates {
             PdfSource,
             r#"
             SELECT code, holder_name, course_title, issued_at, pdf_object_key,
-                   revoked_at IS NOT NULL AS "revoked!"
+                   revoked_at IS NOT NULL AS "revoked!", locale
             FROM certificates.certificates WHERE id = $1
             "#,
             id
@@ -223,8 +224,9 @@ impl IssueConsumer {
         let id = sqlx::query_scalar!(
             r#"
             INSERT INTO certificates.certificates
-                (id, user_id, course_id, code, holder_name, course_slug, course_title, source_event_id)
-            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+                (id, user_id, course_id, code, holder_name, course_slug, course_title,
+                 source_event_id, locale)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (user_id, course_id) DO NOTHING
             RETURNING id
             "#,
@@ -235,7 +237,8 @@ impl IssueConsumer {
             profile.display_name,
             outline.slug,
             outline.title,
-            event.id
+            event.id,
+            profile.locale.as_str()
         )
         .fetch_optional(&mut *tx)
         .await?;

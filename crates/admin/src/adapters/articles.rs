@@ -91,7 +91,7 @@ async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminArticleDetail> {
         .catalog
         .admin_article(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("article"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::article_not_found()))?;
     Ok(AdminArticleDetail {
         article: row.article.into(),
         excerpt: row.excerpt,

@@ -5,6 +5,7 @@ use uuid::Uuid;
 
 use super::db::{PgAccounts, SummaryRow};
 use crate::app::{AccountDetail, AccountsAdmin, ProfileSummary, UserFilter};
+use crate::domain::Locale;
 use crate::identity::Role;
 
 /// `%text%` for ILIKE, with `\`, `%` and `_` escaped.
@@ -105,14 +106,17 @@ impl AccountsAdmin for PgAccounts {
         email: &str,
         display_name: &str,
         roles: &[Role],
+        locale: Locale,
     ) -> anyhow::Result<bool> {
         let result = sqlx::query!(
-            "INSERT INTO accounts.profiles (id, email, display_name, invited_at, roles, roles_at)
-             VALUES ($1, $2, $3, now(), $4, clock_timestamp()) ON CONFLICT (id) DO NOTHING",
+            "INSERT INTO accounts.profiles
+                 (id, email, display_name, invited_at, roles, roles_at, locale)
+             VALUES ($1, $2, $3, now(), $4, clock_timestamp(), $5) ON CONFLICT (id) DO NOTHING",
             id,
             email,
             display_name,
             &Role::names(|role| roles.contains(&role)),
+            locale.as_str(),
         )
         .execute(conn)
         .await?;

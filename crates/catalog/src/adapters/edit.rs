@@ -16,12 +16,17 @@ use crate::app::{
     Author, CourseDraft, CourseEditor, CoursePatch, LessonDraft, LessonPatch, ModuleOrder,
 };
 use crate::domain::{
-    ContentStatus, CourseTag, DocBlock, Inline, LEVELS, LabBody, LessonContent, LessonKind,
-    is_course_code, is_safe_href, is_slug, slug_from,
+    COURSE_CODE_MAX, ContentStatus, CourseTag, DocBlock, Inline, LEVELS, LabBody, LessonContent,
+    LessonKind, Missing, SLUG_MAX, is_course_code, is_safe_href, is_slug, slug_from,
 };
+use crate::texts;
 
 const TITLE_MAX: usize = 200;
 const BLOCKS_MAX: usize = 500;
+const AUTHORS_MAX: usize = 20;
+const INLINE_MAX: usize = 10_000;
+const LAB_STEPS_MAX: usize = 100;
+const LAB_FILES_MAX: usize = 20;
 const DAY_SECONDS: i32 = 86_400;
 
 /// A locked course.
@@ -39,7 +44,7 @@ impl Course {
         )
         .fetch_optional(conn)
         .await?
-        .ok_or_else(|| ApiError::not_found("course"))?;
+        .ok_or_else(|| ApiError::not_found(texts::course_not_found()))?;
         Ok(Self {
             id: row.id,
             status: decode(&row.status)?,
@@ -54,7 +59,7 @@ impl Course {
         )
         .fetch_optional(&mut *conn)
         .await?
-        .ok_or_else(|| ApiError::not_found("module"))?;
+        .ok_or_else(|| ApiError::not_found(texts::module_not_found()))?;
         Self::lock(conn, course).await
     }
 
@@ -65,7 +70,7 @@ impl Course {
         )
         .fetch_optional(&mut *conn)
         .await?
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(texts::lesson_not_found()))?;
         Self::lock(conn, course).await
     }
 
@@ -76,10 +81,7 @@ impl Course {
     /// Learners may be in the middle of a published course, so nothing disappears from it.
     fn may_delete(&self) -> ApiResult<()> {
         if self.is_published() {
-            return Err(ApiError::Conflict(
-                "the course is published; set it to draft or review before deleting parts of it"
-                    .to_owned(),
-            ));
+            return Err(ApiError::Conflict(texts::course_published_no_delete()));
         }
         Ok(())
     }
@@ -87,10 +89,9 @@ impl Course {
     /// A lesson of a published course must be complete.
     fn accepts(&self, content: &LessonContent) -> ApiResult<()> {
         match content.missing() {
-            Some(missing) if self.is_published() => Err(ApiError::Unprocessable(format!(
-                "the course is published and this lesson has no {}",
-                missing.trim_start_matches("the ")
-            ))),
+            Some(missing) if self.is_published() => Err(ApiError::Unprocessable(
+                texts::published_lesson_incomplete(missing_text(missing)),
+            )),
             _ => Ok(()),
         }
     }
@@ -106,12 +107,22 @@ impl Course {
     }
 }
 
+/// What a lesson lacks, in the reader's language.
+fn missing_text(missing: Missing) -> platform::text::Msg {
+    match missing {
+        Missing::VideoLength => texts::missing_video_length(),
+        Missing::Text => texts::missing_text(),
+        Missing::Steps => texts::missing_steps(),
+        Missing::Questions => texts::missing_questions(),
+    }
+}
+
 pub(crate) fn clean_slug(value: &str) -> ApiResult<String> {
     if !is_slug(value) {
         return Err(ApiError::field(
             "slug",
             "format",
-            "must be lowercase ASCII words joined by hyphens, at most 120 characters",
+            texts::slug_format(SLUG_MAX),
         ));
     }
     Ok(value.to_owned())
@@ -121,13 +132,8 @@ pub(crate) fn clean_slug(value: &str) -> ApiResult<String> {
 pub(crate) fn slug_or_from(slug: Option<&str>, title: &str) -> ApiResult<String> {
     match slug {
         Some(slug) => clean_slug(slug),
-        None => slug_from(title).ok_or_else(|| {
-            ApiError::field(
-                "slug",
-                "required",
-                "the title has no Latin letters or digits to make a slug from",
-            )
-        }),
+        None => slug_from(title)
+            .ok_or_else(|| ApiError::field("slug", "required", texts::slug_from_title())),
     }
 }
 
@@ -136,7 +142,7 @@ fn clean_code(value: &str) -> ApiResult<String> {
         return Err(ApiError::field(
             "code",
             "format",
-            "must be capital letters and digits joined by hyphens, at most 20 characters",
+            texts::course_code_format(COURSE_CODE_MAX),
         ));
     }
     Ok(value.to_owned())
@@ -144,17 +150,17 @@ fn clean_code(value: &str) -> ApiResult<String> {
 
 fn clean_level(value: u8) -> ApiResult<i16> {
     if !LEVELS.contains(&value) {
-        return Err(ApiError::field("level", "range", "must be 1, 2 or 3"));
+        return Err(ApiError::field("level", "range", texts::level_range()));
     }
     Ok(i16::from(value))
 }
 
 fn clean_authors(authors: &[Author]) -> ApiResult<Value> {
-    if authors.len() > 20 {
+    if authors.len() > AUTHORS_MAX {
         return Err(ApiError::field(
             "authors",
             "length",
-            "must have at most 20 items",
+            platform::texts::at_most_items(AUTHORS_MAX),
         ));
     }
     let mut clean = Vec::with_capacity(authors.len());
@@ -169,7 +175,11 @@ fn clean_authors(authors: &[Author]) -> ApiResult<Value> {
 
 fn check_inline(field: &str, content: &[Inline]) -> ApiResult<()> {
     if content.is_empty() {
-        return Err(ApiError::field(field, "length", "must not be empty"));
+        return Err(ApiError::field(
+            field,
+            "length",
+            platform::texts::not_empty(),
+        ));
     }
     for (i, inline) in content.iter().enumerate() {
         let field = format!("{field}[{i}]");
@@ -178,18 +188,18 @@ fn check_inline(field: &str, content: &[Inline]) -> ApiResult<()> {
             Inline::Code { code } => (code, None),
             Inline::Link { text, href } => (text, Some(href)),
         };
-        if shown.is_empty() || shown.chars().count() > 10_000 {
+        if shown.is_empty() || shown.chars().count() > INLINE_MAX {
             return Err(ApiError::field(
                 field,
                 "length",
-                "must be 1–10000 characters",
+                platform::texts::length_between(1, INLINE_MAX),
             ));
         }
         if href.is_some_and(|href| !is_safe_href(href)) {
             return Err(ApiError::field(
                 format!("{field}.href"),
                 "format",
-                "must be a web or e-mail address, a path on this site or an anchor",
+                texts::href_format(),
             ));
         }
     }
@@ -201,7 +211,7 @@ fn check_blocks(field: &str, blocks: &[DocBlock]) -> ApiResult<()> {
         return Err(ApiError::field(
             field,
             "length",
-            format!("must have at most {BLOCKS_MAX} items"),
+            platform::texts::at_most_items(BLOCKS_MAX),
         ));
     }
     let mut anchors = HashSet::new();
@@ -213,7 +223,7 @@ fn check_blocks(field: &str, blocks: &[DocBlock]) -> ApiResult<()> {
                     return Err(ApiError::field(
                         format!("{field}.id"),
                         "format",
-                        "must be lowercase ASCII words joined by hyphens, different per heading",
+                        texts::heading_id_format(),
                     ));
                 }
                 text(&format!("{field}.text"), heading, TITLE_MAX)?;
@@ -234,17 +244,17 @@ fn check_lab(template: Option<&str>, body: &LabBody) -> ApiResult<()> {
         return Err(ApiError::field(
             "content.template",
             "format",
-            "must be lowercase ASCII words joined by hyphens",
+            texts::template_name_format(),
         ));
     }
     optional_text("content.name", &body.name, TITLE_MAX)?;
     optional_text("content.description", &body.description, 10_000)?;
     optional_text("content.hint", &body.hint, 2_000)?;
-    if body.steps.len() > 100 || body.files.len() > 20 {
+    if body.steps.len() > LAB_STEPS_MAX || body.files.len() > LAB_FILES_MAX {
         return Err(ApiError::field(
             "content",
             "length",
-            "must have at most 100 steps and 20 files",
+            texts::lab_too_big(LAB_STEPS_MAX, LAB_FILES_MAX),
         ));
     }
     for (i, step) in body.steps.iter().enumerate() {
@@ -264,7 +274,7 @@ fn check_lab(template: Option<&str>, body: &LabBody) -> ApiResult<()> {
             return Err(ApiError::field(
                 format!("content.files[{i}].name"),
                 "format",
-                "must be a plain file name, different per file",
+                texts::file_name_format(),
             ));
         }
         optional_text(
@@ -355,17 +365,15 @@ pub(crate) fn content_from(
 
 fn course_error(error: sqlx::Error) -> ApiError {
     match violated_unique(&error) {
-        Some("courses_code_key") => ApiError::Conflict("another course has this code".to_owned()),
-        Some("courses_slug_key") => ApiError::Conflict("another course has this slug".to_owned()),
+        Some("courses_code_key") => ApiError::Conflict(texts::course_code_taken()),
+        Some("courses_slug_key") => ApiError::Conflict(texts::course_slug_taken()),
         _ => error.into(),
     }
 }
 
 fn lesson_error(error: sqlx::Error) -> ApiError {
     match violated_unique(&error) {
-        Some("lessons_course_id_slug_key") => {
-            ApiError::Conflict("another lesson of this course has this slug".to_owned())
-        }
+        Some("lessons_course_id_slug_key") => ApiError::Conflict(texts::lesson_slug_taken()),
         _ => error.into(),
     }
 }
@@ -384,11 +392,9 @@ async fn check_publishable(conn: &mut PgConnection, course: Uuid) -> ApiResult<(
     .fetch_all(conn)
     .await?;
     if lessons.is_empty() {
-        return Err(ApiError::Unprocessable(
-            "a course without lessons cannot be published".to_owned(),
-        ));
+        return Err(ApiError::Unprocessable(texts::course_without_lessons()));
     }
-    let mut unfinished = Vec::new();
+    let mut unfinished: Vec<(String, Missing)> = Vec::new();
     for l in lessons {
         let content = content_from(
             &l.kind,
@@ -398,13 +404,14 @@ async fn check_publishable(conn: &mut PgConnection, course: Uuid) -> ApiResult<(
             l.body,
         )?;
         if let Some(missing) = content.missing() {
-            unfinished.push(format!("“{}” needs {missing}", l.title));
+            unfinished.push((l.title, missing));
         }
     }
-    if !unfinished.is_empty() {
-        return Err(ApiError::Unprocessable(format!(
-            "the course is not finished: {}",
-            unfinished.join("; ")
+    if let Some((lesson, missing)) = unfinished.first() {
+        return Err(ApiError::Unprocessable(texts::course_unfinished(
+            lesson,
+            missing_text(*missing),
+            unfinished.len() - 1,
         )));
     }
     Ok(())
@@ -457,10 +464,7 @@ impl CourseEditor for PgCatalog {
             .transpose()?;
         let slug = patch.slug.as_deref().map(clean_slug).transpose()?;
         if slug.is_some() && course.published_at.is_some() {
-            return Err(ApiError::Conflict(
-                "the slug is in the address of a course that has been published; it cannot change"
-                    .to_owned(),
-            ));
+            return Err(ApiError::Conflict(texts::course_slug_fixed()));
         }
         if patch.status == Some(ContentStatus::Published) && !course.is_published() {
             check_publishable(conn, id).await?;
@@ -626,10 +630,7 @@ impl CourseEditor for PgCatalog {
             .transpose()?;
         let slug = patch.slug.as_deref().map(clean_slug).transpose()?;
         if slug.is_some() && course.published_at.is_some() {
-            return Err(ApiError::Conflict(
-                "the slug is in the address of a lesson that has been published; it cannot change"
-                    .to_owned(),
-            ));
+            return Err(ApiError::Conflict(texts::lesson_slug_fixed()));
         }
         let short = match &patch.short_title {
             Some(Some(short)) => Some(text("shortTitle", short, 50)?),
@@ -670,9 +671,7 @@ impl CourseEditor for PgCatalog {
             .await?
             .rows_affected();
             if changed == 0 {
-                return Err(ApiError::Conflict(
-                    "the kind of a lesson cannot change; create another lesson".to_owned(),
-                ));
+                return Err(ApiError::Conflict(texts::lesson_kind_fixed()));
             }
         }
         course.touch(conn).await
@@ -712,7 +711,7 @@ impl CourseEditor for PgCatalog {
             return Err(ApiError::field(
                 "modules",
                 "mismatch",
-                "must name every module and every lesson of the course exactly once",
+                texts::order_mismatch(),
             ));
         }
         let (mut owners, mut positions) = (Vec::new(), Vec::new());

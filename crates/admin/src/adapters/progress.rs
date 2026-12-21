@@ -44,11 +44,11 @@ pub(super) async fn complete_lesson(
     let course_id = courses
         .course_of_lesson(lesson)
         .await?
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::lesson_not_found()))?;
     let course = courses
         .course_by_id(course_id)
         .await?
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::lesson_not_found()))?;
     let mut change = state.db.change(admin.id).await?;
     let outcome = state
         .ports
@@ -73,10 +73,10 @@ pub(super) async fn complete_lesson(
                 .await?;
             Ok(StatusCode::NO_CONTENT)
         }
-        Verification::AlreadyVerified => Err(ApiError::Conflict(
-            "the lesson already counts as finished".to_owned(),
-        )),
-        Verification::NotEnrolled => Err(ApiError::not_found("enrollment")),
-        Verification::LessonNotFound => Err(ApiError::not_found("lesson")),
+        Verification::AlreadyVerified => {
+            Err(ApiError::Conflict(crate::texts::lesson_finished_already()))
+        }
+        Verification::NotEnrolled => Err(ApiError::not_found(crate::texts::enrollment_not_found())),
+        Verification::LessonNotFound => Err(ApiError::not_found(crate::texts::lesson_not_found())),
     }
 }

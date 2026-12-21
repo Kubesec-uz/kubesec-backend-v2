@@ -106,13 +106,8 @@ async fn comment_right(
 }
 
 fn parse_target(raw: &str) -> Result<Target, ApiError> {
-    Target::parse(raw).ok_or_else(|| {
-        ApiError::field(
-            "target",
-            "format",
-            "target must be article:{slug}, doc:{group}/{slug}, thread:{id} or lesson:{id}",
-        )
-    })
+    Target::parse(raw)
+        .ok_or_else(|| ApiError::field("target", "format", crate::texts::target_format()))
 }
 
 /// Hides a forum thread (moderators and administrators).
@@ -140,7 +135,7 @@ pub(crate) async fn hide_thread(
         .hide_thread(change.conn(), id, caller.user.id)
         .await?;
     if !changed {
-        return Err(ApiError::not_found("thread"));
+        return Err(ApiError::not_found(crate::texts::thread_not_found()));
     }
     change
         .commit(
@@ -180,7 +175,7 @@ pub(crate) async fn hide_comment(
         .community
         .comment_target(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("comment"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::comment_not_found()))?;
     let right = comment_right(&state, &caller, &target)
         .await?
         .ok_or(ApiError::Forbidden)?;
@@ -191,7 +186,7 @@ pub(crate) async fn hide_comment(
         .hide_comment(change.conn(), id, caller.user.id)
         .await?;
     if !changed {
-        return Err(ApiError::not_found("comment"));
+        return Err(ApiError::not_found(crate::texts::comment_not_found()));
     }
     change
         .commit(

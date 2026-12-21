@@ -28,6 +28,8 @@ pub struct FakeIdentity {
     pub ended: Mutex<Vec<Uuid>>,
     pub down: Mutex<bool>,
     pub mail_down: Mutex<bool>,
+    /// The `locale` attribute of each account, as created or changed.
+    pub locales: Mutex<HashMap<Uuid, accounts::domain::Locale>>,
 }
 
 impl FakeIdentity {
@@ -68,6 +70,7 @@ impl IdentityAdmin for FakeIdentity {
         }
         let id = Uuid::now_v7();
         self.add(id, &new.email, &[]);
+        self.locales.lock().unwrap().insert(id, new.locale);
         Ok(id)
     }
 
@@ -116,6 +119,16 @@ impl IdentityAdmin for FakeIdentity {
             return Err(outage());
         }
         self.links.lock().unwrap().push((id, purpose));
+        Ok(())
+    }
+
+    async fn set_locale(
+        &self,
+        id: Uuid,
+        locale: accounts::domain::Locale,
+    ) -> Result<(), IdentityError> {
+        self.known(id)?;
+        self.locales.lock().unwrap().insert(id, locale);
         Ok(())
     }
 }

@@ -245,6 +245,14 @@ impl accounts::identity::IdentityAdmin for Mailbox {
         self.0.lock().unwrap().push((id, purpose));
         Ok(())
     }
+
+    async fn set_locale(
+        &self,
+        _: Uuid,
+        _: accounts::domain::Locale,
+    ) -> Result<(), accounts::identity::IdentityError> {
+        Ok(())
+    }
 }
 
 #[tokio::test]
@@ -401,7 +409,8 @@ async fn every_documented_operation_is_routed() {
             };
             let res = app.client.json(method.clone(), &uri, None, None).await;
             assert_ne!(res.status, StatusCode::METHOD_NOT_ALLOWED, "{method} {uri}");
-            assert_ne!(res.json["detail"], "no such endpoint", "{method} {uri}");
+            let unrouted = platform::texts::no_such_endpoint().render(Default::default());
+            assert_ne!(res.json["detail"], unrouted.as_str(), "{method} {uri}");
         }
     }
 }

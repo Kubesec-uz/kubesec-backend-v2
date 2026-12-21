@@ -29,6 +29,7 @@ use super::hub::{BusEvent, ChatHub, JoinTicket};
 use crate::app::{Lecture, LectureDraft, LecturePatch, LiveAdmin, Period};
 use crate::domain::{JoinDenial, LectureState, LiveAccess, LiveProviderKind, Transition};
 use crate::provider::{Ingest, JoinKind, Participant};
+use crate::texts;
 
 const PROBLEM: &str = "application/problem+json";
 /// Realm role that may plan live lessons.
@@ -92,7 +93,7 @@ impl LiveState {
         self.db
             .lecture(id)
             .await?
-            .ok_or_else(|| ApiError::not_found("live lesson"))
+            .ok_or_else(|| ApiError::not_found(texts::live_lesson_not_found()))
     }
 
     /// The lesson, if it belongs to this teacher.
@@ -117,7 +118,7 @@ impl LiveState {
         Err(ApiError::field(
             "classId",
             "not_teacher",
-            "only a class that the teacher teaches can be chosen",
+            texts::class_not_taught(),
         ))
     }
 
@@ -271,7 +272,7 @@ impl LiveState {
             .into_iter()
             .next()
             .map(Json)
-            .ok_or_else(|| ApiError::not_found("live lesson"))
+            .ok_or_else(|| ApiError::not_found(texts::live_lesson_not_found()))
     }
 
     /// The lesson, if the caller may moderate it (its teacher, administrators).
@@ -574,7 +575,7 @@ async fn join(
     let lecture = state.lecture(id).await?;
     state.check_watch(&lecture, &caller).await?;
     let (LectureState::Live, Some(session)) = (lecture.state, &lecture.provider_session_id) else {
-        return Err(ApiError::Conflict("the lesson is not on air".to_owned()));
+        return Err(ApiError::Conflict(texts::not_on_air()));
     };
     let participant = match &caller.user {
         Some(user) => Participant {
@@ -752,7 +753,7 @@ async fn recording(
                 .await?
         }
         (LectureState::Ended, _) => None,
-        _ => return Err(ApiError::Conflict("the lesson has not ended".to_owned())),
+        _ => return Err(ApiError::Conflict(texts::not_ended())),
     };
     Ok(Json(LiveRecording { url }))
 }
@@ -976,9 +977,7 @@ async fn set_reminder(
     let lecture = state.lecture(id).await?;
     state.check_watch(&lecture, &caller.caller()).await?;
     if lecture.state != LectureState::Scheduled {
-        return Err(ApiError::Conflict(
-            "the lesson is not scheduled any more".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::no_longer_scheduled()));
     }
     state.db.set_reminder(id, caller.user.id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -1116,15 +1115,11 @@ fn key_available_from(lecture: &Lecture) -> OffsetDateTime {
 /// 409 outside the stream key's window: from 30 minutes before the start until the lesson ends.
 fn key_window(lecture: &Lecture) -> ApiResult<()> {
     match lecture.state {
-        LectureState::Scheduled if OffsetDateTime::now_utc() < key_available_from(lecture) => {
-            Err(ApiError::Conflict(
-                "the stream key is available 30 minutes before the start".to_owned(),
-            ))
-        }
+        LectureState::Scheduled if OffsetDateTime::now_utc() < key_available_from(lecture) => Err(
+            ApiError::Conflict(texts::stream_key_later(KEY_LEAD_MINUTES)),
+        ),
         LectureState::Scheduled | LectureState::Live => Ok(()),
-        _ => Err(ApiError::Conflict(
-            "the lesson has ended or was cancelled".to_owned(),
-        )),
+        _ => Err(ApiError::Conflict(texts::lesson_over())),
     }
 }
 
@@ -1141,9 +1136,7 @@ async fn reveal(
     }
     key_window(&lecture)?;
     if rotate && lecture.state != LectureState::Scheduled {
-        return Err(ApiError::Conflict(
-            "the stream key cannot be replaced on air".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::stream_key_fixed_on_air()));
     }
     let session = state.db.session(&lecture).await?;
     let provider = state.db.provider(lecture.provider)?;
@@ -1158,9 +1151,7 @@ async fn reveal(
         stream_key,
     }) = ingest
     else {
-        return Err(ApiError::Conflict(
-            "this provider takes no stream".to_owned(),
-        ));
+        return Err(ApiError::Conflict(texts::no_stream()));
     };
     Ok((
         [(header::CACHE_CONTROL, "no-store")],

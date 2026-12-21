@@ -152,13 +152,22 @@ pub fn activity_level(count: i32) -> u8 {
 /// Longest activity range in days.
 pub const ACTIVITY_MAX_DAYS: i64 = 366;
 
+/// What is wrong with an activity range.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BadRange {
+    /// `from` comes after `to`.
+    Reversed,
+    /// The range covers more than [`ACTIVITY_MAX_DAYS`] days.
+    TooLong,
+}
+
 /// Checks an activity range: `from <= to` and at most [`ACTIVITY_MAX_DAYS`] days.
-pub fn check_range(from: Date, to: Date) -> Result<(), &'static str> {
+pub fn check_range(from: Date, to: Date) -> Result<(), BadRange> {
     if from > to {
-        return Err("from must not be after to");
+        return Err(BadRange::Reversed);
     }
     if (to - from).whole_days() >= ACTIVITY_MAX_DAYS {
-        return Err("the range may cover at most 366 days");
+        return Err(BadRange::TooLong);
     }
     Ok(())
 }

@@ -5,6 +5,7 @@
 
 pub mod app;
 pub mod domain;
+pub mod texts;
 
 mod adapters;
 

@@ -13,6 +13,7 @@
 use std::sync::Arc;
 
 use accounts::app::{AccountsAdmin, UserFilter};
+use accounts::domain::Locale;
 use accounts::identity::{IdentityAdmin, IdentityError, LinkPurpose, NewIdentity, Role};
 use platform::config::{ConfigError, var};
 use serde_json::json;
@@ -212,6 +213,8 @@ impl Bootstrap {
                     email: wanted.email.clone(),
                     first_name: wanted.first_name.clone(),
                     last_name: wanted.last_name.clone(),
+                    // The first administrator's pages and invitation: the default language.
+                    locale: Locale::default(),
                 };
                 match identity.create(&new).await {
                     Ok(id) => {
@@ -239,6 +242,7 @@ impl Bootstrap {
                 &wanted.email,
                 &wanted.display_name(),
                 &[Role::KubesecAdmin],
+                Locale::default(),
             )
             .await?;
         follow_up.commit(Some(format!("user:{id}"))).await?;

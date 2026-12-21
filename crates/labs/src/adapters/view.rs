@@ -2,35 +2,44 @@
 //! the latest check run. Seeds, `setup`, expected values, the driver's handle and the pool are
 //! never read into it.
 
+use platform::i18n::Locale;
 use platform::time_fmt::rfc3339;
 
 use super::db::SessionRow;
 use crate::check::{CheckRun, CheckSpec, CheckStatus};
 use crate::session::{LabSession, ProvisioningStep, SessionCheck, SessionState, SessionTask};
 use crate::template::{Check, LabTemplate};
+use crate::texts;
 
-/// The short name of a check: its `title`, else a name for its type (Uzbek).
-pub(crate) fn check_title(check: &Check) -> String {
+/// The short name of a check: its `title` (the author's words, as written), an `answer` check's
+/// prompt, else a name for its type in `locale`.
+pub(crate) fn check_title(check: &Check, locale: Locale) -> String {
     if let Some(title) = &check.title {
         return title.clone();
     }
-    match &check.spec {
-        CheckSpec::K8sResource { kind, .. } => format!("{kind} mavjud"),
-        CheckSpec::BehaviourProbe { .. } => "Xatti-harakat tekshiruvi".to_owned(),
-        CheckSpec::Http { .. } => "HTTP javob beradi".to_owned(),
-        CheckSpec::Tcp { .. } => "TCP ulanish".to_owned(),
-        CheckSpec::Dns { .. } => "DNS ishlaydi".to_owned(),
-        CheckSpec::Service { unit, .. } => format!("{unit} xizmati holati"),
-        CheckSpec::File { .. } => "Fayl holati".to_owned(),
-        CheckSpec::Answer { prompt, .. } => prompt.clone(),
-        CheckSpec::ScriptTest { .. } => "Skript testlardan o'tadi".to_owned(),
-        CheckSpec::ProbeScript { .. } => "Natija tashqaridan tekshiriladi".to_owned(),
-        CheckSpec::Policy { .. } => "Siyosat talablari".to_owned(),
-    }
+    let name = match &check.spec {
+        CheckSpec::Answer { prompt, .. } => return prompt.clone(),
+        CheckSpec::K8sResource { kind, .. } => texts::check_k8s_resource(kind),
+        CheckSpec::BehaviourProbe { .. } => texts::check_behaviour_probe(),
+        CheckSpec::Http { .. } => texts::check_http(),
+        CheckSpec::Tcp { .. } => texts::check_tcp(),
+        CheckSpec::Dns { .. } => texts::check_dns(),
+        CheckSpec::Service { unit, .. } => texts::check_service(unit),
+        CheckSpec::File { .. } => texts::check_file(),
+        CheckSpec::ScriptTest { .. } => texts::check_script_test(),
+        CheckSpec::ProbeScript { .. } => texts::check_probe_script(),
+        CheckSpec::Policy { .. } => texts::check_policy(),
+    };
+    name.render(locale)
 }
 
-/// The tasks with their checks; statuses from `run` (`pending` without one).
-pub(crate) fn tasks(spec: &LabTemplate, run: Option<&CheckRun>) -> Vec<SessionTask> {
+/// The tasks with their checks; statuses from `run` (`pending` without one), whose messages are
+/// already in `locale` ([`CheckRun::localize`]).
+pub(crate) fn tasks(
+    spec: &LabTemplate,
+    run: Option<&CheckRun>,
+    locale: Locale,
+) -> Vec<SessionTask> {
     spec.tasks
         .iter()
         .map(|task| SessionTask {
@@ -46,7 +55,7 @@ pub(crate) fn tasks(spec: &LabTemplate, run: Option<&CheckRun>) -> Vec<SessionTa
                     let status = result.map_or(CheckStatus::Pending, |r| r.status);
                     SessionCheck {
                         id: check.id.clone(),
-                        title: check_title(check),
+                        title: check_title(check, locale),
                         points: check.points,
                         prompt: match &check.spec {
                             CheckSpec::Answer { prompt, .. } => Some(prompt.clone()),
@@ -66,13 +75,17 @@ pub(crate) fn tasks(spec: &LabTemplate, run: Option<&CheckRun>) -> Vec<SessionTa
         .collect()
 }
 
-/// The browser's view of a session.
+/// The browser's view of a session, in `locale`.
 pub(crate) fn session(
     row: &SessionRow,
     spec: &LabTemplate,
-    last_check: Option<CheckRun>,
+    mut last_check: Option<CheckRun>,
     queue_position: Option<u32>,
+    locale: Locale,
 ) -> anyhow::Result<LabSession> {
+    if let Some(run) = &mut last_check {
+        run.localize(locale);
+    }
     let state = row.state()?;
     let provisioning: Vec<ProvisioningStep> =
         serde_json::from_value(row.provisioning.clone()).unwrap_or_default();
@@ -116,7 +129,7 @@ pub(crate) fn session(
         max_points: spec.max_points(),
         pass_points: spec.pass_points,
         passed,
-        tasks: tasks(spec, last_check.as_ref()),
+        tasks: tasks(spec, last_check.as_ref(), locale),
         hints: spec.hints.clone(),
         last_check,
     })

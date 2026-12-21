@@ -146,7 +146,7 @@ async fn verify(
     State(state): State<CertificatesState>,
     ApiPath(code): ApiPath<String>,
 ) -> ApiResult<Json<Verification>> {
-    let not_found = || ApiError::not_found("certificate");
+    let not_found = || ApiError::not_found(crate::texts::not_found());
     let code = normalize_code(&code).ok_or_else(not_found)?;
     let row = state.db.by_code(&code).await?.ok_or_else(not_found)?;
     Ok(Json(Verification {

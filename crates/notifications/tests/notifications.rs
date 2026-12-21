@@ -18,6 +18,7 @@ use notifications::{
     EmailSender, MAX_EMAIL_ATTEMPTS, NotificationsState, NotifyConsumer, PgNotifications,
     SmtpMailer,
 };
+use platform::i18n::Locale;
 use platform::outbox::{Actor, DomainEvent, EventEnvelope, EventHandler as _};
 use platform::testing::{TestClient, TestDb, TestIssuer, test_db};
 use platform::vocab::Plan;
@@ -222,7 +223,9 @@ async fn course_emails_follow_the_switch_but_payment_emails_always_go() {
     assert!(
         sent[1]
             .2
-            .contains("Pro tarifi (oylik) faollashtirildi. Summa: 1 000 soʻm.")
+            .contains("«Pro» tarifi (oylik) faollashtirildi. Summa: 1\u{a0}000\u{a0}soʻm."),
+        "{}",
+        sent[1].2
     );
 
     // All four are in the app.
@@ -528,6 +531,86 @@ async fn preferences_have_defaults_and_validate_keys() {
     assert_eq!(anonymous.status, StatusCode::UNAUTHORIZED);
 }
 
+/// The in-app list is rendered when it is read, in the request's language; an e-mail is written
+/// when it is queued, in the recipient's profile language (D-203).
+#[tokio::test]
+async fn the_list_speaks_the_readers_language_and_email_the_recipients() {
+    let ctx = setup().await;
+    let user = profile(&ctx.db.pool, Some("learner@example.test")).await;
+    sqlx::query("UPDATE accounts.profiles SET locale = 'ru' WHERE id = $1")
+        .bind(user)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    ctx.consumer
+        .handle(&envelope(&payment(user)))
+        .await
+        .unwrap();
+
+    let sent = emails(&ctx.db.pool, user).await;
+    assert_eq!(sent[0].1, "Платёж получен");
+    assert_eq!(
+        sent[0].2,
+        "Здравствуйте, [ISM FAMILIYA]!\n\n\
+         Тариф «Pro» (на месяц) активирован. Сумма: 1\u{a0}000\u{a0}сум.\n\n\
+         Все уведомления: https://kubesec.example/notifications\n\
+         Настройка уведомлений: https://kubesec.example/settings\n\n— KubeSec\n"
+    );
+    let mailer = Arc::new(MemoryMailer::new());
+    EmailSender::new(ctx.store.clone(), mailer.clone())
+        .send_due(10)
+        .await
+        .unwrap();
+    assert_eq!(mailer.sent()[0].language, Locale::Ru);
+
+    let token = ctx.issuer.token(user, &[]);
+    let list = |language: Option<&'static str>| {
+        let client = match language {
+            Some(language) => ctx.client.in_language(language),
+            None => ctx.client.clone(),
+        };
+        let token = token.clone();
+        async move {
+            let page = client.get("/api/v1/me/notifications", Some(&token)).await;
+            assert_eq!(page.status, StatusCode::OK);
+            (
+                page.json["items"][0]["title"].as_str().unwrap().to_owned(),
+                page.json["items"][0]["body"].as_str().unwrap().to_owned(),
+            )
+        }
+    };
+    assert_eq!(
+        list(None).await,
+        (
+            "Toʻlov qabul qilindi".to_owned(),
+            "«Pro» tarifi (oylik) faollashtirildi. Summa: 1\u{a0}000\u{a0}soʻm.".to_owned()
+        )
+    );
+    assert_eq!(
+        list(Some("en-GB,en;q=0.9")).await,
+        (
+            "Payment received".to_owned(),
+            "The Pro plan (monthly) is now active. Amount: UZS\u{a0}1,000.".to_owned()
+        )
+    );
+    assert_eq!(list(Some("ru")).await.0, "Платёж получен");
+    assert_eq!(list(Some("de")).await.0, "Toʻlov qabul qilindi");
+
+    // A row written before step 19 has no stored text: its Uzbek is shown in any language.
+    sqlx::query(
+        "UPDATE notifications.notifications SET title_text = NULL, body_text = NULL,
+                title = 'Eski sarlavha', body = 'Eski matn' WHERE user_id = $1",
+    )
+    .bind(user)
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        list(Some("en")).await,
+        ("Eski sarlavha".to_owned(), "Eski matn".to_owned())
+    );
+}
+
 async fn queue_email(ctx: &Ctx, address: &str) -> Uuid {
     let user = profile(&ctx.db.pool, Some(address)).await;
     ctx.consumer
@@ -620,13 +703,16 @@ async fn smtp_mailer_reports_bad_addresses_and_unreachable_servers() {
     };
     assert!(config.is_plaintext());
     let mailer = SmtpMailer::new(&config).unwrap();
-    let bad = mailer.send("not an address", "s", "b").await.unwrap_err();
+    let bad = mailer
+        .send("not an address", "s", "b", Locale::Uz)
+        .await
+        .unwrap_err();
     assert!(
         matches!(bad, notifications::app::SendError::Permanent(_)),
         "{bad}"
     );
     let down = mailer
-        .send("someone@example.test", "s", "b")
+        .send("someone@example.test", "s", "b", Locale::Uz)
         .await
         .unwrap_err();
     assert!(
@@ -688,12 +774,12 @@ async fn smtp_mailer_delivers_to_mailpit() {
     })
     .unwrap();
     let to = format!("{}@example.test", Uuid::now_v7().simple());
-    let subject = "Toʻlov qabul qilindi";
-    let body = "Assalomu alaykum!\n\nPro tarifi (oylik) faollashtirildi.\n";
+    let subject = "Платёж получен";
+    let body = "Здравствуйте!\n\nТариф «Pro» (на месяц) активирован.\n";
 
     let mut last = None;
     for _ in 0..60 {
-        match mailer.send(&to, subject, body).await {
+        match mailer.send(&to, subject, body, Locale::Ru).await {
             Ok(()) => {
                 last = None;
                 break;
@@ -728,6 +814,14 @@ async fn smtp_mailer_delivers_to_mailpit() {
         message["Text"].as_str().unwrap().replace("\r\n", "\n"),
         body
     );
+    // The message names its language (RFC 3282).
+    let headers: Value = reqwest::get(format!("{api}/api/v1/message/{id}/headers"))
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(headers["Content-Language"], json!(["ru"]), "{headers}");
 }
 
 #[tokio::test]

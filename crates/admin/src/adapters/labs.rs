@@ -17,7 +17,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
 use platform::auth::AdminUser;
-use platform::error::{ApiError, ApiResult, FieldError, Problem};
+use platform::error::{ApiError, ApiResult, InvalidField, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -78,7 +78,7 @@ fn templates(state: &AdminState) -> ApiResult<&Arc<dyn LabTemplates>> {
     state
         .lab_templates
         .as_ref()
-        .ok_or_else(|| ApiError::Unavailable("lab templates are not configured".to_owned()))
+        .ok_or_else(|| ApiError::Unavailable(crate::texts::lab_templates_off()))
 }
 
 /// An invalid template as a 422: one field error per template error, with its position.
@@ -87,14 +87,14 @@ fn invalid(validation: TemplateValidation) -> ApiError {
         validation
             .errors
             .into_iter()
-            .map(|error| FieldError {
+            .map(|error| InvalidField {
                 field: error.path.unwrap_or_default(),
                 code: "template".to_owned(),
                 message: match (error.line, error.column) {
                     (Some(line), Some(column)) => {
-                        format!("line {line}, column {column}: {}", error.message)
+                        crate::texts::template_error_at(line, column, error.message)
                     }
-                    _ => error.message,
+                    _ => crate::texts::template_error(error.message),
                 },
             })
             .collect(),
@@ -104,12 +104,15 @@ fn invalid(validation: TemplateValidation) -> ApiError {
 /// The template module's refusals as answers.
 fn refused(error: anyhow::Error) -> ApiError {
     match error.downcast_ref::<TemplateRefusal>() {
-        Some(TemplateRefusal::NotFound) => ApiError::not_found("lab template"),
-        Some(refusal @ TemplateRefusal::Exists) => {
-            LabProblemCode::LabTemplateExists.on(ApiError::Conflict(refusal.to_string()))
-        }
-        Some(refusal @ TemplateRefusal::Transition { .. }) => {
-            LabProblemCode::LabTemplateTransition.on(ApiError::Conflict(refusal.to_string()))
+        Some(TemplateRefusal::NotFound) => ApiError::not_found(::labs::texts::template_not_found()),
+        Some(TemplateRefusal::Exists) => LabProblemCode::LabTemplateExists
+            .on(ApiError::Conflict(::labs::texts::template_exists())),
+        Some(TemplateRefusal::Transition { from, to }) => {
+            let detail = ::labs::texts::template_transition(
+                ::labs::texts::template_status(from.as_str()),
+                ::labs::texts::template_status(to.as_str()),
+            );
+            LabProblemCode::LabTemplateTransition.on(ApiError::Conflict(detail))
         }
         None => ApiError::Internal(error),
     }
@@ -292,7 +295,7 @@ pub(crate) async fn lab_template(
     let found = templates(&state)?.template(&id, query.version).await?;
     found
         .map(Json)
-        .ok_or_else(|| ApiError::not_found("lab template"))
+        .ok_or_else(|| ApiError::not_found(::labs::texts::template_not_found()))
 }
 
 /// Saves YAML as the template's next version (draft).
@@ -360,7 +363,9 @@ pub(crate) async fn set_lab_template_status(
     intent.settle(outcome).await?;
     match result {
         Ok(Some(template)) => Ok(Json(template)),
-        Ok(None) => Err(ApiError::not_found("lab template version")),
+        Ok(None) => Err(ApiError::not_found(
+            ::labs::texts::template_version_not_found(),
+        )),
         Err(error) => Err(refused(error)),
     }
 }
@@ -449,12 +454,9 @@ pub(crate) async fn admin_stop_lab_session(
         format!("lab_session:{id}"),
         json!({}),
         async {
-            state
-                .ports
-                .labs
-                .stop(id)
-                .await?
-                .ok_or_else(|| anyhow::Error::new(ApiError::not_found("live session")))
+            state.ports.labs.stop(id).await?.ok_or_else(|| {
+                anyhow::Error::new(ApiError::not_found(::labs::texts::session_not_found()))
+            })
         },
     )
     .await?;

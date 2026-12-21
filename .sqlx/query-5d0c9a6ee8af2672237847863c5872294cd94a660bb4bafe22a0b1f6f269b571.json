@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            INSERT INTO notifications.notifications (id, user_id, kind, title, body, source_event_id, link)\n            VALUES ($1, $2, $3, $4, $5, $6, $7)\n            ON CONFLICT (source_event_id, user_id) DO NOTHING\n            RETURNING id\n            ",
+  "query": "\n            INSERT INTO notifications.notifications\n                (id, user_id, kind, title, body, title_text, body_text, source_event_id, link)\n            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)\n            ON CONFLICT (source_event_id, user_id) DO NOTHING\n            RETURNING id\n            ",
   "describe": {
     "columns": [
       {
@@ -22,6 +22,8 @@
         "Text",
         "Text",
         "Text",
+        "Jsonb",
+        "Jsonb",
         "Uuid",
         "Text"
       ]
@@ -30,5 +32,5 @@
       false
     ]
   },
-  "hash": "56fcf1497e8ced02319e0fe3cbca07330cd74ecc9e6a0b44b8dd8ac2f5bfd673"
+  "hash": "5d0c9a6ee8af2672237847863c5872294cd94a660bb4bafe22a0b1f6f269b571"
 }

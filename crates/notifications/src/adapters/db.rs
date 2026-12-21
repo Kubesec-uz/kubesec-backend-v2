@@ -12,7 +12,9 @@ use classroom::app::{AnnouncementPosted, AssignmentCreated, DeadlineSoon};
 use community::app::{CommunityQueries, ThreadReplied};
 use futures::future::BoxFuture;
 use live::app::ReminderDue;
+use platform::i18n::Locale;
 use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler, backoff, claim};
+use platform::text::StoredMsg;
 use platform::vocab::decode;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -21,6 +23,7 @@ use uuid::Uuid;
 use crate::SCHEMA;
 use crate::app::{Mailer, SendError};
 use crate::domain::{Channels, Message, NotificationKind, PrefKey, email_body};
+use crate::texts;
 
 /// A stored notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,9 +32,9 @@ pub struct NotificationRow {
     pub id: Uuid,
     /// NotificationKind.
     pub kind: NotificationKind,
-    /// Title.
+    /// Title, in the language asked for.
     pub title: String,
-    /// Body.
+    /// Body, in the language asked for.
     pub body: String,
     /// Creation time.
     pub created_at: OffsetDateTime,
@@ -53,16 +56,18 @@ impl PgNotifications {
         Self { pool }
     }
 
-    /// Up to `fetch` notifications of `user`, newest first, older than `before` if given.
+    /// Up to `fetch` notifications of `user`, newest first, older than `before` if given, with
+    /// their titles and texts in `locale`.
     pub async fn page(
         &self,
         user: Uuid,
         before: Option<Uuid>,
         fetch: i64,
+        locale: Locale,
     ) -> anyhow::Result<Vec<NotificationRow>> {
         let rows = sqlx::query!(
             r#"
-            SELECT id, kind, title, body, created_at, read_at, link
+            SELECT id, kind, title, body, title_text, body_text, created_at, read_at, link
             FROM notifications.notifications
             WHERE user_id = $1 AND ($2::uuid IS NULL OR id < $2)
             ORDER BY id DESC
@@ -79,8 +84,8 @@ impl PgNotifications {
                 Ok(NotificationRow {
                     id: r.id,
                     kind: decode(&r.kind)?,
-                    title: r.title,
-                    body: r.body,
+                    title: rendered(r.title_text, locale).unwrap_or(r.title),
+                    body: rendered(r.body_text, locale).unwrap_or(r.body),
                     created_at: r.created_at,
                     read_at: r.read_at,
                     link: r.link,
@@ -181,6 +186,19 @@ impl PgNotifications {
 }
 
 /// Whether `user` gets e-mail for `kind`.
+/// A stored text in `locale`; `None` for rows written before step 19, or a text renamed since
+/// (the caller shows the Uzbek it stored).
+fn rendered(stored: Option<serde_json::Value>, locale: Locale) -> Option<String> {
+    let stored: StoredMsg = serde_json::from_value(stored?)
+        .inspect_err(|error| tracing::warn!(%error, "stored notification text is malformed"))
+        .ok()?;
+    let msg = stored.resolve(&texts::stored());
+    if msg.is_none() {
+        tracing::warn!(key = stored.key, "stored notification text is unknown");
+    }
+    Some(msg?.render(locale))
+}
+
 async fn wants_email(
     conn: &mut PgConnection,
     user: Uuid,
@@ -359,7 +377,7 @@ impl NotifyConsumer {
         // notification, only without e-mail.
         let profile = self.accounts.profile(user).await?;
         let kind = message.kind();
-        let text = message.text();
+        let (title, body) = (message.title(), message.body());
         let link = message.link();
 
         let mut tx = self.db.pool.begin().await?;
@@ -368,16 +386,19 @@ impl NotifyConsumer {
         }
         let inserted = sqlx::query_scalar!(
             r#"
-            INSERT INTO notifications.notifications (id, user_id, kind, title, body, source_event_id, link)
-            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            INSERT INTO notifications.notifications
+                (id, user_id, kind, title, body, title_text, body_text, source_event_id, link)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
             ON CONFLICT (source_event_id, user_id) DO NOTHING
             RETURNING id
             "#,
             Uuid::now_v7(),
             user,
             kind.as_str(),
-            text.title,
-            text.body,
+            title.render(Locale::Uz),
+            body.render(Locale::Uz),
+            serde_json::to_value(title.to_stored())?,
+            serde_json::to_value(body.to_stored())?,
             event.id,
             link
         )
@@ -389,18 +410,21 @@ impl NotifyConsumer {
             && let Some(to) = profile.email.as_deref().filter(|a| a.contains('@'))
             && wants_email(&mut tx, user, kind).await?
         {
+            // Written now, in the language the recipient chose (their profile's).
+            let locale = profile.locale;
             sqlx::query!(
                 r#"
                 INSERT INTO notifications.emails
-                    (id, user_id, notification_id, to_address, subject, body)
-                VALUES ($1, $2, $3, $4, $5, $6)
+                    (id, user_id, notification_id, to_address, subject, body, locale)
+                VALUES ($1, $2, $3, $4, $5, $6, $7)
                 "#,
                 Uuid::now_v7(),
                 user,
                 notification_id,
                 to,
-                text.title,
-                email_body(&profile.display_name, &text, &self.public_web_url)
+                title.render(locale),
+                email_body(&profile.display_name, &body, &self.public_web_url, locale),
+                locale.as_str()
             )
             .execute(&mut *tx)
             .await?;
@@ -493,7 +517,7 @@ impl EmailSender {
                 ORDER BY next_attempt_at
                 LIMIT $1
                 FOR UPDATE SKIP LOCKED)
-            RETURNING e.id, e.to_address, e.subject, e.body, e.attempts
+            RETURNING e.id, e.to_address, e.subject, e.body, e.locale, e.attempts
             "#,
             limit,
             LEASE_SECS
@@ -503,9 +527,10 @@ impl EmailSender {
 
         let mut stats = SendStats::default();
         for email in due {
+            let locale: Locale = decode(&email.locale).unwrap_or_default();
             match self
                 .mailer
-                .send(&email.to_address, &email.subject, &email.body)
+                .send(&email.to_address, &email.subject, &email.body, locale)
                 .await
             {
                 Ok(()) => {

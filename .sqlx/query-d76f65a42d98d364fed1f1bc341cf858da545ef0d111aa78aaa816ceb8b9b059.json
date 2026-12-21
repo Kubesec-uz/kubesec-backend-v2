@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            INSERT INTO accounts.profiles AS p (id, email, display_name, roles, roles_at, locale)\n            VALUES ($1, $2, $3, $4, $5, $6)\n            ON CONFLICT (id) DO UPDATE\n              SET email = coalesce(EXCLUDED.email, p.email),\n                  updated_at = CASE WHEN p.email IS DISTINCT FROM coalesce(EXCLUDED.email, p.email)\n                                    THEN now() ELSE p.updated_at END,\n                  roles = CASE WHEN EXCLUDED.roles_at > coalesce(p.roles_at, '-infinity')\n                               THEN EXCLUDED.roles ELSE p.roles END,\n                  roles_at = greatest(p.roles_at, EXCLUDED.roles_at)\n            RETURNING (xmax = 0) AS \"inserted!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "inserted!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "TextArray",
+        "Timestamptz",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d76f65a42d98d364fed1f1bc341cf858da545ef0d111aa78aaa816ceb8b9b059"
+}

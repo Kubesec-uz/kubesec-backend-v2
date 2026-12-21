@@ -4,6 +4,7 @@
 use std::collections::BTreeMap;
 
 use platform::error::ApiError;
+use platform::i18n::Locale;
 use platform::time_fmt::rfc3339;
 use platform::vocab::decode;
 use sqlx::PgPool;
@@ -105,23 +106,29 @@ impl CheckRuns {
         .await
         .map_err(internal)?
         .filter(|row| row.user_id == user)
-        .ok_or_else(|| ApiError::not_found("lab session"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::session_not_found()))?;
         let purpose: SessionPurpose = decode(&row.purpose)?;
         if purpose == SessionPurpose::Playground {
             return Err(LabProblemCode::LabNoChecks
-                .on(ApiError::Conflict("a playground has no checks".to_owned())));
+                .on(ApiError::Conflict(crate::texts::playground_has_no_checks())));
         }
         let state: SessionState = decode(&row.state)?;
         let refusal = match state {
             SessionState::Ready | SessionState::Failed => None,
-            SessionState::Checking => Some(LabProblemCode::LabCheckRunning),
-            SessionState::Passed => Some(LabProblemCode::LabPassed),
-            _ => Some(LabProblemCode::LabNotUsable),
+            SessionState::Checking => Some((
+                LabProblemCode::LabCheckRunning,
+                crate::texts::check_running(),
+            )),
+            SessionState::Passed => {
+                Some((LabProblemCode::LabPassed, crate::texts::passed_no_checks()))
+            }
+            _ => Some((
+                LabProblemCode::LabNotUsable,
+                crate::texts::checks_need_ready_session(),
+            )),
         };
-        if let Some(code) = refusal {
-            return Err(code.on(ApiError::Conflict(format!(
-                "checks run only when the session is ready or failed; it is {state}"
-            ))));
+        if let Some((code, detail)) = refusal {
+            return Err(code.on(ApiError::Conflict(detail)));
         }
         let template: LabTemplate = serde_json::from_value(row.spec).map_err(internal)?;
         answers_are_known(&template, &answers)?;
@@ -163,7 +170,7 @@ impl CheckRuns {
             // The state check above makes this rare; the index is the guarantee.
             sqlx::Error::Database(db) if db.constraint() == Some("check_runs_one_open_idx") => {
                 LabProblemCode::LabCheckRunning
-                    .on(ApiError::Conflict("a check run is already open".to_owned()))
+                    .on(ApiError::Conflict(crate::texts::check_running()))
             }
             _ => internal(error),
         })?;
@@ -198,11 +205,13 @@ impl CheckRuns {
         }
     }
 
-    /// The runs of the caller's session, newest first; `None` when it is not theirs.
+    /// The runs of the caller's session, newest first, with messages in `locale`; `None` when it
+    /// is not theirs.
     pub async fn history(
         &self,
         user: Uuid,
         session: Uuid,
+        locale: Locale,
     ) -> anyhow::Result<Option<Vec<CheckRun>>> {
         let owner = sqlx::query_scalar!("SELECT user_id FROM labs.sessions WHERE id = $1", session)
             .fetch_optional(&self.pool)
@@ -223,7 +232,11 @@ impl CheckRuns {
         .fetch_all(&self.pool)
         .await?;
         rows.into_iter()
-            .map(RunRow::view)
+            .map(|row| {
+                let mut run = row.view()?;
+                run.localize(locale);
+                Ok(run)
+            })
             .collect::<anyhow::Result<_>>()
             .map(Some)
     }
@@ -247,7 +260,7 @@ fn answers_are_known(
             return Err(ApiError::field(
                 format!("answers.{id}"),
                 "unknown",
-                "this lab has no answer check with this id",
+                crate::texts::unknown_answer_check(),
             ));
         }
         let length = value.chars().count();
@@ -255,7 +268,7 @@ fn answers_are_known(
             return Err(ApiError::field(
                 format!("answers.{id}"),
                 "length",
-                format!("an answer is 1 to {MAX_ANSWER_CHARS} characters"),
+                platform::texts::length_between(1, MAX_ANSWER_CHARS),
             ));
         }
     }

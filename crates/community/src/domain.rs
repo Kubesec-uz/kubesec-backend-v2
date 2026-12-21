@@ -20,6 +20,8 @@ pub const TITLE_LEN: std::ops::RangeInclusive<usize> = 5..=200;
 pub const BODY_LEN: std::ops::RangeInclusive<usize> = 1..=10_000;
 /// Length of a comment.
 pub const COMMENT_LEN: std::ops::RangeInclusive<usize> = 1..=5_000;
+/// Length of a thread tag, in ASCII characters.
+pub const TAG_LEN: std::ops::RangeInclusive<usize> = 2..=30;
 /// Threads one user may start per hour.
 pub const THREADS_PER_HOUR: i64 = 5;
 /// Comments one user may post per hour.
@@ -37,10 +39,10 @@ fn is_slug(s: &str, max: usize) -> bool {
 }
 
 /// A thread tag from user input: `#NetworkPolicy` → `networkpolicy`. `None` if invalid
-/// (2–30 characters of `a-z`, `0-9` and inner single `-`).
+/// ([`TAG_LEN`] characters of `a-z`, `0-9` and inner single `-`).
 pub fn normalize_tag(input: &str) -> Option<String> {
     let tag = input.trim().trim_start_matches('#').to_ascii_lowercase();
-    (tag.len() >= 2 && is_slug(&tag, 30)).then_some(tag)
+    (tag.len() >= *TAG_LEN.start() && is_slug(&tag, *TAG_LEN.end())).then_some(tag)
 }
 
 /// What a comment is attached to.

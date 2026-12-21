@@ -13,6 +13,7 @@ use uuid::Uuid;
 use super::db::PgAccounts;
 use crate::SCHEMA;
 use crate::app::UserRegistered;
+use crate::domain::Locale;
 use crate::identity::{IdentityAdmin, IdentityError, LinkPurpose};
 
 /// Seconds between two messages to the same person.
@@ -89,6 +90,18 @@ impl EmailVerification {
             return Err(error);
         }
         Ok(VerificationMail::Sent)
+    }
+
+    /// Gives the identity provider the person's new language, so its pages and e-mails (reset
+    /// password and the others) follow the profile (D-202). Best effort: the profile has the
+    /// language already, and a failure is logged, not returned.
+    pub async fn sync_locale(&self, user: Uuid, locale: Locale) {
+        let Some(identity) = &self.identity else {
+            return;
+        };
+        if let Err(error) = identity.set_locale(user, locale).await {
+            tracing::warn!(%user, %locale, error = %format!("{error:#}"), "could not give the identity provider the new language");
+        }
     }
 }
 

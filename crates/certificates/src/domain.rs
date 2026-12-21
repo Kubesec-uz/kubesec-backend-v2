@@ -1,6 +1,5 @@
 //! Certificate codes, object keys and printed dates.
 
-use time::{OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 /// Crockford base32 alphabet (no `I`, `L`, `O`, `U`): easy to read aloud and to type.
@@ -8,12 +7,6 @@ const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
 
 /// Random bits in a code: 12 characters × 5 bits.
 pub const CODE_BITS: u32 = 60;
-
-/// Uzbekistan time (UTC+5, no daylight saving time): the date printed on a certificate.
-pub const TASHKENT: UtcOffset = match UtcOffset::from_hms(5, 0, 0) {
-    Ok(offset) => offset,
-    Err(_) => UtcOffset::UTC,
-};
 
 /// A new certificate code `KS-XXXX-XXXX-XXXX` from the thread-local CSPRNG.
 ///
@@ -60,17 +53,6 @@ pub fn pdf_key(id: Uuid) -> String {
     format!("certificates/{id}.pdf")
 }
 
-/// The issue date as printed: `DD.MM.YYYY` in Tashkent time.
-pub fn printed_date(at: OffsetDateTime) -> String {
-    let local = at.to_offset(TASHKENT);
-    format!(
-        "{:02}.{:02}.{}",
-        local.day(),
-        u8::from(local.month()),
-        local.year()
-    )
-}
-
 /// Public verification page of a code.
 pub fn verify_url(public_web_url: &str, code: &str) -> String {
     format!("{}/verify/{code}", public_web_url.trim_end_matches('/'))
@@ -79,7 +61,6 @@ pub fn verify_url(public_web_url: &str, code: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::macros::datetime;
 
     #[test]
     fn codes_have_the_documented_shape() {
@@ -112,12 +93,6 @@ mod tests {
         ] {
             assert_eq!(normalize_code(bad), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn dates_are_printed_in_tashkent_time() {
-        assert_eq!(printed_date(datetime!(2026-12-31 19:30 UTC)), "01.01.2027");
-        assert_eq!(printed_date(datetime!(2026-03-05 10:00 UTC)), "05.03.2026");
     }
 
     #[test]

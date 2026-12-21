@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            UPDATE notifications.emails AS e\n            SET attempts = e.attempts + 1,\n                next_attempt_at = now() + make_interval(secs => $2)\n            WHERE e.id IN (\n                SELECT id FROM notifications.emails\n                WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()\n                ORDER BY next_attempt_at\n                LIMIT $1\n                FOR UPDATE SKIP LOCKED)\n            RETURNING e.id, e.to_address, e.subject, e.body, e.attempts\n            ",
+  "query": "\n            UPDATE notifications.emails AS e\n            SET attempts = e.attempts + 1,\n                next_attempt_at = now() + make_interval(secs => $2)\n            WHERE e.id IN (\n                SELECT id FROM notifications.emails\n                WHERE sent_at IS NULL AND failed_at IS NULL AND next_attempt_at <= now()\n                ORDER BY next_attempt_at\n                LIMIT $1\n                FOR UPDATE SKIP LOCKED)\n            RETURNING e.id, e.to_address, e.subject, e.body, e.locale, e.attempts\n            ",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications.emails",
+            "name": "locale"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "attempts",
         "type_info": "Int4",
         "origin": {
@@ -70,8 +81,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "740d845438631c077d8966e39fd521566d65c10cbd293759d8f534ba53c7bcd6"
+  "hash": "dcd49d21f6d40387602273df10367069011256466143bbbe373d83decd935fff"
 }

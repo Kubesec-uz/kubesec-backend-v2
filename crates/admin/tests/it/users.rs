@@ -127,6 +127,65 @@ async fn an_admin_invites_a_person_and_sees_the_account() {
 }
 
 #[tokio::test]
+async fn an_invitation_goes_out_in_the_language_asked_for_else_the_requests() {
+    let ctx = setup().await;
+    let pool = &ctx.db.pool;
+    let locale_of = async |id: Uuid| -> String {
+        sqlx::query_scalar("SELECT locale FROM accounts.profiles WHERE id = $1")
+            .bind(id)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    };
+    // Named in the body: the identity provider's account and the profile get it.
+    let mut body = new_user();
+    body["locale"] = json!("en");
+    let res = ctx
+        .client
+        .in_language("ru")
+        .json(
+            Method::POST,
+            "/api/v1/admin/users",
+            Some(&ctx.token()),
+            Some(body),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json);
+    let named: Uuid = res.json["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(locale_of(named).await, "en");
+    assert_eq!(
+        ctx.identity.locales.lock().unwrap()[&named],
+        accounts::domain::Locale::En
+    );
+    // Not named: the language of the administrator's request.
+    let body =
+        json!({"email": "ikkinchi@example.test", "firstName": "Ikkinchi", "lastName": "Talaba"});
+    let res = ctx
+        .client
+        .in_language("ru-RU,ru;q=0.9")
+        .json(
+            Method::POST,
+            "/api/v1/admin/users",
+            Some(&ctx.token()),
+            Some(body),
+        )
+        .await;
+    assert_eq!(res.status, StatusCode::CREATED, "{}", res.json);
+    let defaulted: Uuid = res.json["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(locale_of(defaulted).await, "ru");
+    assert_eq!(
+        ctx.identity.locales.lock().unwrap()[&defaulted],
+        accounts::domain::Locale::Ru
+    );
+    // An unknown language is refused.
+    let mut body = new_user();
+    body["email"] = json!("uchinchi@example.test");
+    body["locale"] = json!("de");
+    let res = ctx.post("/api/v1/admin/users", Some(body)).await;
+    assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
 async fn bad_account_data_is_refused_before_anything_happens() {
     let ctx = setup().await;
     let body = |key: &str, value: Value| {

@@ -247,6 +247,25 @@ async fn a_lesson_lab_starts_queued_and_shows_on_the_lesson() {
     assert_eq!(cards.json[0]["maxPoints"], 100);
     assert_eq!(cards.json[0]["session"], Value::Null);
     assert_eq!(cards.json[0]["tasks"][0]["checks"][0]["prompt"], "Xato ID");
+    // A check without a title is named for its type, in the request's language (Uzbek without
+    // one); an answer check is named by its prompt, as written.
+    assert_eq!(
+        cards.json[0]["tasks"][1]["checks"][0]["title"],
+        "payment-api xizmati holati"
+    );
+    let russian = ctx
+        .client
+        .in_language("ru")
+        .get(
+            &format!("/api/v1/lessons/{}/labs", ctx.lesson),
+            Some(&ctx.token),
+        )
+        .await;
+    assert_eq!(
+        russian.json[0]["tasks"][1]["checks"][0]["title"],
+        "Состояние службы payment-api"
+    );
+    assert_eq!(russian.json[0]["tasks"][0]["checks"][0]["title"], "Xato ID");
 
     let started = ctx.start().await;
     assert_eq!(started.status, StatusCode::CREATED, "{}", started.json);
@@ -499,7 +518,8 @@ async fn extend_adds_minutes_until_none_are_left_and_never_after_a_pass() {
         .unwrap();
     let res = ctx.post(&extend).await;
     refused(&res, StatusCode::CONFLICT, "lab-passed");
-    assert!(res.json["detail"].as_str().unwrap().contains("passed"));
+    let detail = labs::texts::passed_cannot_extend().render(platform::i18n::Locale::Uz);
+    assert_eq!(res.json["detail"], detail.as_str());
 }
 
 #[tokio::test]

@@ -2,6 +2,7 @@
 //! error for `field`.
 
 use crate::error::{ApiError, ApiResult};
+use crate::texts;
 
 /// Trims `value`; it must have 1 to `max` characters.
 pub fn text(field: &str, value: &str, max: usize) -> ApiResult<String> {
@@ -10,7 +11,7 @@ pub fn text(field: &str, value: &str, max: usize) -> ApiResult<String> {
         return Err(ApiError::field(
             field,
             "length",
-            format!("must be 1–{max} characters"),
+            texts::length_between(1, max),
         ));
     }
     Ok(value.to_owned())
@@ -20,11 +21,7 @@ pub fn text(field: &str, value: &str, max: usize) -> ApiResult<String> {
 pub fn optional_text(field: &str, value: &str, max: usize) -> ApiResult<String> {
     let value = value.trim();
     if value.chars().count() > max {
-        return Err(ApiError::field(
-            field,
-            "length",
-            format!("must be at most {max} characters"),
-        ));
+        return Err(ApiError::field(field, "length", texts::at_most_chars(max)));
     }
     Ok(value.to_owned())
 }
@@ -40,7 +37,7 @@ pub fn texts(
         return Err(ApiError::field(
             field,
             "length",
-            format!("must have at most {max_items} items"),
+            texts::at_most_items(max_items),
         ));
     }
     values
@@ -53,11 +50,7 @@ pub fn texts(
 /// Checks that `value` is between `min` and `max`.
 pub fn range(field: &str, value: i32, min: i32, max: i32) -> ApiResult<i32> {
     if !(min..=max).contains(&value) {
-        return Err(ApiError::field(
-            field,
-            "range",
-            format!("must be between {min} and {max}"),
-        ));
+        return Err(ApiError::field(field, "range", texts::between(min, max)));
     }
     Ok(value)
 }

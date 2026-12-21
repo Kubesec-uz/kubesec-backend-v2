@@ -109,13 +109,14 @@ pub enum LiveProviderError {
 
 impl From<LiveProviderError> for ApiError {
     fn from(error: LiveProviderError) -> Self {
-        match &error {
-            LiveProviderError::NotFound | LiveProviderError::Rejected(_) => {
-                Self::Conflict(error.to_string())
+        match error {
+            LiveProviderError::NotFound => Self::Conflict(crate::texts::provider_session_unknown()),
+            LiveProviderError::Rejected(reason) => {
+                Self::Conflict(crate::texts::provider_refused(reason))
             }
             LiveProviderError::Unavailable(cause) => {
                 tracing::error!(error = %format!("{cause:#}"), "a video provider call failed");
-                Self::Unavailable(error.to_string())
+                Self::Unavailable(crate::texts::provider_unavailable())
             }
         }
     }

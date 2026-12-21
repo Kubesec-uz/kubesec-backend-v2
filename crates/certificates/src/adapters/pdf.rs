@@ -3,7 +3,10 @@
 use std::sync::Arc;
 
 use futures::future::BoxFuture;
+use platform::i18n::Locale;
 use platform::outbox::{DomainEvent as _, EventEnvelope, EventHandler};
+use platform::text::Arg;
+use platform::vocab::decode;
 use typst::diag::{FileError, FileResult, SourceDiagnostic};
 use typst::foundations::{Bytes, Datetime, Dict, Duration, Value};
 use typst::syntax::{FileId, Source};
@@ -15,7 +18,8 @@ use uuid::Uuid;
 
 use super::db::PgCertificates;
 use crate::app::{CertificateIssued, PdfStore};
-use crate::domain::{pdf_key, printed_date, verify_url};
+use crate::domain::{pdf_key, verify_url};
+use crate::texts;
 
 /// The template, kept in the repo (spec §4.2).
 const TEMPLATE: &str = include_str!("../../templates/certificate.typ");
@@ -29,10 +33,38 @@ pub struct CertificateText {
     pub course: String,
     /// Verification code.
     pub code: String,
-    /// Issue date as printed.
-    pub issued: String,
+    /// Issue time (printed as a Tashkent date in `locale`).
+    pub issued_at: time::OffsetDateTime,
     /// Public verification URL.
     pub verify_url: String,
+    /// The language the learner had chosen at issue time: the PDF's wording is in it.
+    pub locale: Locale,
+}
+
+impl CertificateText {
+    /// The template's inputs: the values and the wording in `locale`. Every value is a string
+    /// the template prints as text, never as markup.
+    fn inputs(&self) -> Vec<(&'static str, String)> {
+        let locale = self.locale;
+        vec![
+            ("lang", locale.as_str().to_owned()),
+            (
+                "document_title",
+                texts::pdf_document_title(&self.code).render(locale),
+            ),
+            ("heading", texts::pdf_heading().render(locale)),
+            ("before_holder", texts::pdf_before_holder().render(locale)),
+            ("holder", self.holder.clone()),
+            ("after_holder", texts::pdf_after_holder().render(locale)),
+            ("course", self.course.clone()),
+            (
+                "issued",
+                texts::pdf_issued(Arg::date(self.issued_at)).render(locale),
+            ),
+            ("number", texts::pdf_number(&self.code).render(locale)),
+            ("verify", texts::pdf_verify(&self.verify_url).render(locale)),
+        ]
+    }
 }
 
 /// Renders certificates with typst. Fonts are the ones bundled with typst (`typst-assets`);
@@ -72,13 +104,7 @@ impl Renderer {
     /// no bundled font has).
     pub fn render(&self, text: &CertificateText) -> anyhow::Result<(Vec<u8>, Vec<String>)> {
         let mut inputs = Dict::new();
-        for (key, value) in [
-            ("holder", &text.holder),
-            ("course", &text.course),
-            ("code", &text.code),
-            ("issued", &text.issued),
-            ("verify", &text.verify_url),
-        ] {
+        for (key, value) in text.inputs() {
             inputs.insert(key.into(), Value::Str(value.as_str().into()));
         }
         let world = CertificateWorld {
@@ -195,7 +221,8 @@ impl PdfConsumer {
             holder: row.holder_name,
             course: row.course_title,
             code: row.code,
-            issued: printed_date(row.issued_at),
+            issued_at: row.issued_at,
+            locale: decode(&row.locale)?,
         };
         let renderer = Arc::clone(&self.renderer);
         let (pdf, warnings) = tokio::task::spawn_blocking(move || renderer.render(&text)).await??;
@@ -243,24 +270,100 @@ impl EventHandler for PdfConsumer {
 mod tests {
     use super::*;
 
+    use typst::text::FontStyle;
+
     fn sample(holder: &str) -> CertificateText {
+        in_language(holder, Locale::Uz)
+    }
+
+    fn in_language(holder: &str, locale: Locale) -> CertificateText {
         CertificateText {
             holder: holder.to_owned(),
             course: "[KURS NOMI]".to_owned(),
             code: "KS-0000-0000-0001".to_owned(),
-            issued: "15.12.2026".to_owned(),
+            issued_at: time::macros::datetime!(2026-12-15 19:30 UTC),
             verify_url: "https://kubesec.example/verify/KS-0000-0000-0001".to_owned(),
+            locale,
         }
     }
 
     #[test]
-    fn renders_a_pdf_without_warnings_for_uzbek_names() {
+    fn renders_a_pdf_without_warnings_in_every_language() {
         let renderer = Renderer::new();
-        let (pdf, warnings) = renderer
-            .render(&sample("Oʻgʻiloy Gʻulomova — Shoʻxrux"))
-            .expect("render");
-        assert!(pdf.starts_with(b"%PDF-"), "not a PDF");
-        assert!(warnings.is_empty(), "warnings: {warnings:?}");
+        for (holder, locale) in [
+            ("Oʻgʻiloy Gʻulomova — Shoʻxrux", Locale::Uz),
+            ("Ёлкина Щука Эльвира", Locale::Ru),
+            ("Jane O'Neill", Locale::En),
+        ] {
+            let (pdf, warnings) = renderer
+                .render(&in_language(holder, locale))
+                .expect("render");
+            assert!(pdf.starts_with(b"%PDF-"), "not a PDF");
+            assert!(warnings.is_empty(), "{locale}: {warnings:?}");
+        }
+    }
+
+    #[test]
+    fn the_wording_follows_the_language_issued_in() {
+        let inputs = |locale| in_language("Ism", locale).inputs();
+        let value = |inputs: &[(&str, String)], key: &str| {
+            inputs
+                .iter()
+                .find(|(k, _)| *k == key)
+                .map(|(_, v)| v.clone())
+                .unwrap()
+        };
+        let uz = inputs(Locale::Uz);
+        assert_eq!(value(&uz, "heading"), "Sertifikat");
+        // Issued at 00:30 on the 16th in Tashkent.
+        assert_eq!(value(&uz, "issued"), "Berilgan sana: 16.12.2026");
+        let ru = inputs(Locale::Ru);
+        assert_eq!(value(&ru, "issued"), "Дата выдачи: 16.12.2026");
+        assert_eq!(value(&ru, "number"), "Номер сертификата: KS-0000-0000-0001");
+        assert_eq!(value(&ru, "lang"), "ru");
+        let en = inputs(Locale::En);
+        assert_eq!(value(&en, "issued"), "Issued on: 16/12/2026");
+        assert_eq!(
+            value(&en, "document_title"),
+            "KubeSec.uz — Certificate KS-0000-0000-0001"
+        );
+        assert_eq!(value(&en, "holder"), "Ism");
+    }
+
+    /// The template's font, Libertinus Serif, has a glyph for every character of the wording in
+    /// every language (Cyrillic included), so typst never falls back to another font.
+    #[test]
+    fn the_font_has_every_letter_of_every_language() {
+        let renderer = Renderer::new();
+        let faces: Vec<&Font> = renderer
+            .fonts
+            .iter()
+            .filter(|f| f.info().family == "Libertinus Serif")
+            .filter(|f| f.info().variant.style == FontStyle::Normal)
+            .collect();
+        assert!(
+            faces.len() >= 2,
+            "regular and bold faces of Libertinus Serif"
+        );
+        for locale in Locale::ALL {
+            let wording: String = in_language("", *locale)
+                .inputs()
+                .into_iter()
+                .filter(|(key, _)| *key != "lang")
+                .map(|(_, value)| value)
+                .collect();
+            for face in &faces {
+                let missing: String = wording
+                    .chars()
+                    .filter(|c| !face.info().coverage.contains(u32::from(*c)))
+                    .collect();
+                assert!(
+                    missing.is_empty(),
+                    "{locale}: {:?} lacks {missing:?}",
+                    face.info().variant
+                );
+            }
+        }
     }
 
     #[test]

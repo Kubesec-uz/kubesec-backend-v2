@@ -212,7 +212,7 @@ pub(super) async fn course_detail(
 }
 
 async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminCourseDetail> {
-    let not_found = || ApiError::not_found("course");
+    let not_found = || ApiError::not_found(crate::texts::course_not_found());
     let row = state
         .ports
         .catalog
@@ -617,7 +617,7 @@ async fn lesson(state: &AdminState, id: Uuid) -> ApiResult<AdminLessonDetail> {
         .catalog
         .admin_lesson(id)
         .await?
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(crate::texts::lesson_not_found()))?;
     let content = match row.content {
         LessonContent::Video { duration_seconds } => {
             AdminLessonContent::Video(AdminVideoContent { duration_seconds })

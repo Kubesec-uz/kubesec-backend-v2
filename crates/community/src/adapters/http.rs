@@ -22,8 +22,9 @@ use uuid::Uuid;
 
 use super::db::{PgCommunity, Posted};
 use crate::domain::{
-    BODY_LEN, COMMENT_LEN, EventKind, TITLE_LEN, Target, clean_text, normalize_tag,
+    BODY_LEN, COMMENT_LEN, EventKind, TAG_LEN, TITLE_LEN, Target, clean_text, normalize_tag,
 };
+use crate::texts;
 
 /// State of the community routes.
 #[derive(Clone)]
@@ -159,7 +160,7 @@ async fn list_threads(
     let tag = match query.tag.as_deref() {
         None => None,
         Some(raw) => Some(
-            normalize_tag(raw).ok_or_else(|| ApiError::field("tag", "format", "invalid tag"))?,
+            normalize_tag(raw).ok_or_else(|| ApiError::field("tag", "format", tag_invalid()))?,
         ),
     };
     let limit = page.limit()?;
@@ -209,11 +210,11 @@ async fn create_thread(
     ApiJson(body): ApiJson<NewThread>,
 ) -> ApiResult<(StatusCode, Json<ThreadDetail>)> {
     let title = clean_text(&body.title, &TITLE_LEN)
-        .ok_or_else(|| ApiError::field("title", "length", "title must be 5–200 characters"))?;
+        .ok_or_else(|| ApiError::field("title", "length", length(&TITLE_LEN)))?;
     let text = clean_text(&body.body, &BODY_LEN)
-        .ok_or_else(|| ApiError::field("body", "length", "text must be 1–10000 characters"))?;
+        .ok_or_else(|| ApiError::field("body", "length", length(&BODY_LEN)))?;
     let tag =
-        normalize_tag(&body.tag).ok_or_else(|| ApiError::field("tag", "format", "invalid tag"))?;
+        normalize_tag(&body.tag).ok_or_else(|| ApiError::field("tag", "format", tag_invalid()))?;
     let row = match state.db.create_thread(user.id, &title, &text, &tag).await? {
         Posted::Stored(row) => row,
         Posted::RateLimited => return Err(ApiError::TooManyRequests),
@@ -254,7 +255,7 @@ async fn get_thread(
         .db
         .thread(id, viewer.map(|v| v.id))
         .await?
-        .ok_or_else(|| ApiError::not_found("thread"))?;
+        .ok_or_else(|| ApiError::not_found(texts::thread_not_found()))?;
     let names = state.names(std::iter::once(row.author_id)).await?;
     Ok(Json(ThreadDetail {
         author_name: names.get(&row.author_id).cloned(),
@@ -297,14 +298,18 @@ pub struct CommentQuery {
     pub limit: Option<u32>,
 }
 
+/// The field message for a tag that [`normalize_tag`] refuses.
+fn tag_invalid() -> platform::text::Msg {
+    texts::tag_invalid(*TAG_LEN.start(), *TAG_LEN.end())
+}
+
+/// The field message for a text outside `range` characters.
+fn length(range: &std::ops::RangeInclusive<usize>) -> platform::text::Msg {
+    platform::texts::length_between(*range.start(), *range.end())
+}
+
 fn parse_target(raw: &str) -> Result<Target, ApiError> {
-    Target::parse(raw).ok_or_else(|| {
-        ApiError::field(
-            "target",
-            "format",
-            "target must be article:{slug}, doc:{group}/{slug}, thread:{id} or lesson:{id}",
-        )
-    })
+    Target::parse(raw).ok_or_else(|| ApiError::field("target", "format", texts::target_format()))
 }
 
 /// Comments on an article, docs page, thread or lesson, oldest first. An unknown target has none.
@@ -383,23 +388,23 @@ async fn create_comment(
 ) -> ApiResult<(StatusCode, Json<Comment>)> {
     let target = parse_target(&body.target)?;
     let text = clean_text(&body.text, &COMMENT_LEN)
-        .ok_or_else(|| ApiError::field("text", "length", "text must be 1–5000 characters"))?;
+        .ok_or_else(|| ApiError::field("text", "length", length(&COMMENT_LEN)))?;
     let thread_author = match &target {
         Target::Article(slug) => {
             if !state.catalog.article_visible(slug).await? {
-                return Err(ApiError::not_found("article"));
+                return Err(ApiError::not_found(texts::article_not_found()));
             }
             None
         }
         Target::Doc { group, slug } => {
             if !state.catalog.doc_visible(group, slug).await? {
-                return Err(ApiError::not_found("docs page"));
+                return Err(ApiError::not_found(texts::docs_page_not_found()));
             }
             None
         }
         Target::Lesson(id) => {
             if !state.catalog.lesson_visible(*id).await? {
-                return Err(ApiError::not_found("lesson"));
+                return Err(ApiError::not_found(texts::lesson_not_found()));
             }
             None
         }
@@ -408,7 +413,7 @@ async fn create_comment(
                 .db
                 .thread_author(*id)
                 .await?
-                .ok_or_else(|| ApiError::not_found("thread"))?,
+                .ok_or_else(|| ApiError::not_found(texts::thread_not_found()))?,
         ),
     };
     let row = match state
@@ -473,8 +478,9 @@ async fn list_events(
 ) -> ApiResult<Json<Vec<CommunityEvent>>> {
     let from = match query.from.as_deref() {
         None => OffsetDateTime::now_utc(),
-        Some(raw) => parse_rfc3339(raw)
-            .ok_or_else(|| ApiError::field("from", "format", "from must be an RFC 3339 time"))?,
+        Some(raw) => parse_rfc3339(raw).ok_or_else(|| {
+            ApiError::field("from", "format", platform::texts::rfc3339_expected())
+        })?,
     };
     let rows = state.db.events(from, EVENTS_MAX).await?;
     Ok(Json(

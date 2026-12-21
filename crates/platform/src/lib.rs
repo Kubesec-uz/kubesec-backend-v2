@@ -1,6 +1,6 @@
 //! Shared platform code for `core-api` and `worker`: configuration, telemetry, database and Redis
 //! connections, Keycloak authentication, problem+json errors, pagination, HTTP middleware and the
-//! transactional outbox.
+//! transactional outbox; the texts people read, in three languages (`text`, `texts`).
 #![forbid(unsafe_code)]
 
 pub mod auth;
@@ -16,6 +16,8 @@ pub mod pagination;
 pub mod patch;
 pub mod sealer;
 pub mod telemetry;
+pub mod text;
+pub mod texts;
 pub mod time_fmt;
 pub mod vocab;
 

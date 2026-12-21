@@ -14,6 +14,13 @@ pub enum SendError {
 /// Sends one plain-text e-mail.
 #[async_trait::async_trait]
 pub trait Mailer: Send + Sync + 'static {
-    /// Sends `body` to `to` with `subject`.
-    async fn send(&self, to: &str, subject: &str, body: &str) -> Result<(), SendError>;
+    /// Sends `body` to `to` with `subject`; both are written in `language`, which the message
+    /// names in its `Content-Language` header (RFC 3282).
+    async fn send(
+        &self,
+        to: &str,
+        subject: &str,
+        body: &str,
+        language: platform::i18n::Locale,
+    ) -> Result<(), SendError>;
 }

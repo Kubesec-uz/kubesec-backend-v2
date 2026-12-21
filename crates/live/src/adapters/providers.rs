@@ -10,6 +10,7 @@ use utoipa_axum::routes;
 
 use super::http::LiveState;
 use crate::domain::LiveProviderKind;
+use crate::texts;
 
 const PROBLEM: &str = "application/problem+json";
 
@@ -46,7 +47,7 @@ async fn bbb_recording_ready(
 ) -> ApiResult<StatusCode> {
     let live = state.db();
     let Some(callbacks) = live.providers().bbb_callbacks() else {
-        return Err(ApiError::not_found("BigBlueButton"));
+        return Err(ApiError::not_found(texts::bbb_not_set_up()));
     };
     // The form has one field, `signed_parameters`: a JWT, HS256 with the shared secret. Unsigned,
     // wrongly signed and malformed calls stop here with 401, before any lookup.
@@ -60,16 +61,14 @@ async fn bbb_recording_ready(
         .await?
     else {
         // 410 is the documented answer for a meeting the application no longer has (D-110).
-        return Err(ApiError::Gone("no lesson has this meeting".to_owned()));
+        return Err(ApiError::Gone(texts::bbb_meeting_unknown()));
     };
     let provider = live.provider(LiveProviderKind::Bbb)?;
     // The notice names the recording; its playback address comes from getRecordings. Should the
     // list not show it yet, the answer is 503 (transient, as the docs say). BigBlueButton 4.0 does
     // not send the notice again: the worker's recording poll picks the recording up (D-107).
     let Some(url) = provider.recording(&ready.meeting_id).await? else {
-        return Err(ApiError::Unavailable(
-            "BigBlueButton does not list the recording yet".to_owned(),
-        ));
+        return Err(ApiError::Unavailable(texts::bbb_recording_not_listed()));
     };
     if live.recording_ready(lecture, &url).await? {
         tracing::info!(%lecture, record = %ready.record_id, "BigBlueButton recording ready");

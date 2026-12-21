@@ -11,6 +11,7 @@ pub mod domain;
 pub mod fake;
 pub mod provider;
 pub mod providers;
+pub mod texts;
 
 mod adapters;
 

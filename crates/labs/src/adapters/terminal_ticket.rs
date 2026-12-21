@@ -88,19 +88,18 @@ impl TerminalTickets {
                 .fetch_optional(&self.pool)
                 .await?;
         let Some((owner, state)) = row else {
-            return Err(ApiError::not_found("session"));
+            return Err(ApiError::not_found(crate::texts::session_not_found()));
         };
         let own = owner == caller.user.id;
         if !own && !caller.admin {
-            return Err(ApiError::not_found("session"));
+            return Err(ApiError::not_found(crate::texts::session_not_found()));
         }
         let usable = state
             .parse::<SessionState>()
             .is_ok_and(SessionState::is_usable);
         if !usable {
-            return Err(LabProblemCode::LabNotUsable.on(ApiError::Conflict(
-                "the session is not usable (not ready yet, or ended)".to_owned(),
-            )));
+            return Err(LabProblemCode::LabNotUsable
+                .on(ApiError::Conflict(crate::texts::session_not_usable())));
         }
         if !self.within_rate(caller.user.id).await? {
             return Err(LabProblemCode::LabTerminalRateLimit.on(ApiError::TooManyRequests));

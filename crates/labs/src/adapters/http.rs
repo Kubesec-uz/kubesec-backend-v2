@@ -17,6 +17,7 @@ use learning::app::{ConfirmedEmail, Entitlements, LearningQueries};
 use platform::auth::AuthUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::i18n::{Locale, RequestLocale};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -40,6 +41,7 @@ use crate::session::{
     EndReason, LabSession, SessionPurpose, SessionTask, StartSession, TerminalTicket,
 };
 use crate::template::{EnvironmentKind, LabTemplate};
+use crate::texts;
 
 const PROBLEM: &str = "application/problem+json";
 
@@ -163,7 +165,7 @@ impl LabsState {
     fn checks(&self) -> ApiResult<&CheckRuns> {
         self.checks
             .as_ref()
-            .ok_or_else(|| ApiError::Unavailable("lab checks are not configured".to_owned()))
+            .ok_or_else(|| ApiError::Unavailable(texts::checks_not_configured()))
     }
 
     fn is_admin(&self, user: &AuthUser) -> bool {
@@ -181,27 +183,32 @@ impl LabsState {
             .session(id)
             .await?
             .filter(|row| row.user_id == user.id || (admin_reads && self.is_admin(user)))
-            .ok_or_else(|| ApiError::not_found("session"))
+            .ok_or_else(|| ApiError::not_found(texts::session_not_found()))
     }
 
-    /// The browser's view of a session.
-    pub(crate) async fn view(&self, row: &SessionRow) -> ApiResult<LabSession> {
+    /// The browser's view of a session, in `locale`.
+    pub(crate) async fn view(&self, row: &SessionRow, locale: Locale) -> ApiResult<LabSession> {
         let template = self
             .db
             .template(&row.template_id, row.template_version)
             .await?
             .ok_or_else(|| anyhow::anyhow!("session {} without its template", row.id))?;
-        self.view_with(row, &template.spec).await
+        self.view_with(row, &template.spec, locale).await
     }
 
-    async fn view_with(&self, row: &SessionRow, spec: &LabTemplate) -> ApiResult<LabSession> {
+    async fn view_with(
+        &self,
+        row: &SessionRow,
+        spec: &LabTemplate,
+        locale: Locale,
+    ) -> ApiResult<LabSession> {
         let last = self.db.last_check_run(row.id).await?;
         let position = if row.state == "queued" {
             Some(self.db.queue_position(row).await?)
         } else {
             None
         };
-        Ok(view::session(row, spec, last, position)?)
+        Ok(view::session(row, spec, last, position, locale)?)
     }
 
     /// The lab lesson `lesson` of a published course the caller is enrolled in on a plan that
@@ -217,14 +224,14 @@ impl LabsState {
             None => None,
         }
         .filter(CourseOutline::is_published)
-        .ok_or_else(|| ApiError::not_found("lesson"))?;
+        .ok_or_else(|| ApiError::not_found(texts::lesson_not_found()))?;
         let slug = course
             .lessons()
             .find(|(_, l)| l.id == lesson && l.kind == LessonKind::Lab)
             .map(|(_, l)| l.slug.clone())
-            .ok_or_else(|| ApiError::not_found("lesson"))?;
+            .ok_or_else(|| ApiError::not_found(texts::lesson_not_found()))?;
         if !self.ports.learning.is_enrolled(user, course.id).await? {
-            return Err(ApiError::not_found("enrollment"));
+            return Err(ApiError::not_found(texts::enrollment_not_found()));
         }
         self.check_plan(user, course.plan).await?;
         let template = catalog
@@ -238,8 +245,8 @@ impl LabsState {
         if self.ports.entitlements.plan(user).await?.includes(required) {
             Ok(())
         } else {
-            Err(ApiError::PaymentRequired(format!(
-                "this needs the {required} plan"
+            Err(ApiError::PaymentRequired(texts::plan_required(
+                platform::texts::plan_name(required),
             )))
         }
     }
@@ -247,21 +254,26 @@ impl LabsState {
 
 fn start_refused(refusal: StartRefusal) -> ApiError {
     match refusal {
-        StartRefusal::Paused => LabProblemCode::LabPaused.on(ApiError::Unavailable(
-            "new lab sessions are paused".to_owned(),
-        )),
-        StartRefusal::QueueFull => LabProblemCode::LabQueueFull
-            .on(ApiError::Unavailable("the lab queue is full".to_owned())),
-        StartRefusal::LiveSession => LabProblemCode::LabActiveExists.on(ApiError::Conflict(
-            "you already have a live lab session".to_owned(),
-        )),
+        StartRefusal::Paused => {
+            LabProblemCode::LabPaused.on(ApiError::Unavailable(texts::starts_paused()))
+        }
+        StartRefusal::QueueFull => {
+            LabProblemCode::LabQueueFull.on(ApiError::Unavailable(texts::queue_full()))
+        }
+        StartRefusal::LiveSession => {
+            LabProblemCode::LabActiveExists.on(ApiError::Conflict(texts::active_session_exists()))
+        }
         StartRefusal::DailyMinutes => LabProblemCode::LabDailyLimit.on(ApiError::TooManyRequests),
     }
 }
 
 /// Creates a session for `user` under the limits, wakes the orchestrator and returns the view.
 /// Administrators' test runs skip the daily minutes (D-121).
-pub(crate) async fn start_session(state: &LabsState, new: NewSession) -> ApiResult<LabSession> {
+pub(crate) async fn start_session(
+    state: &LabsState,
+    new: NewSession,
+    locale: Locale,
+) -> ApiResult<LabSession> {
     let skip_daily = new.purpose == SessionPurpose::TestRun;
     let row = state
         .db
@@ -271,7 +283,7 @@ pub(crate) async fn start_session(state: &LabsState, new: NewSession) -> ApiResu
     tracing::info!(session = %row.id, template = %row.template_id, purpose = %row.purpose,
         "lab session queued");
     state.notifier.wake_orchestrator().await;
-    state.view(&row).await
+    state.view(&row, locale).await
 }
 
 /// The lab routes (OpenAPI-annotated).
@@ -290,8 +302,8 @@ pub fn router() -> OpenApiRouter<LabsState> {
         .routes(routes!(lab_terminal_ticket))
 }
 
-fn not_built(what: &str) -> ApiError {
-    ApiError::NotImplemented(format!("{what}: step 13 (labs) is being built"))
+fn terminal_not_built() -> ApiError {
+    ApiError::NotImplemented(texts::terminal_not_configured())
 }
 
 /// A lab of a lesson, before or with a session.
@@ -368,6 +380,7 @@ pub struct MySessionsQuery {
 async fn lesson_labs(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<LabCard>>> {
     let (_, template) = state.lesson_lab(user.id, id).await?;
@@ -380,7 +393,7 @@ async fn lesson_labs(
         return Ok(Json(Vec::new()));
     };
     let session = match state.db.lesson_session(user.id, id, &template.id).await? {
-        Some(row) => Some(state.view(&row).await?),
+        Some(row) => Some(state.view(&row, locale).await?),
         None => None,
     };
     let passed = state.db.lesson_passed(user.id, id).await?;
@@ -395,7 +408,7 @@ async fn lesson_labs(
         ttl_minutes: spec.resources.ttl_minutes,
         max_points: spec.max_points(),
         pass_points: spec.pass_points,
-        tasks: view::tasks(spec, None),
+        tasks: view::tasks(spec, None, locale),
         session,
         passed,
     }]))
@@ -453,6 +466,7 @@ async fn lab_playgrounds(
 async fn start_lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiJson(body): ApiJson<StartSession>,
 ) -> ApiResult<(StatusCode, Json<LabSession>)> {
     if !state.ports.email.confirmed(&user).await? {
@@ -462,20 +476,18 @@ async fn start_lab_session(
         // Template ids are not secret (lessons and seed files name them), so saying that a draft
         // or archived one exists tells the learner nothing private.
         return Err(if state.db.template_exists(&body.template_id).await? {
-            LabProblemCode::LabTemplateUnpublished.on(ApiError::not_found("published template"))
+            LabProblemCode::LabTemplateUnpublished
+                .on(ApiError::not_found(texts::template_unpublished()))
         } else {
-            ApiError::not_found("template")
+            ApiError::not_found(texts::template_not_found())
         });
     };
     let (purpose, lesson_id, course_id) = match body.lesson_id {
         Some(lesson) => {
             let (course, lab) = state.lesson_lab(user.id, lesson).await?;
             if lab.as_deref() != Some(template.id.as_str()) || template.spec.playground {
-                return Err(
-                    LabProblemCode::LabLessonMismatch.on(ApiError::Unprocessable(
-                        "the lesson's lab is another template".to_owned(),
-                    )),
-                );
+                return Err(LabProblemCode::LabLessonMismatch
+                    .on(ApiError::Unprocessable(texts::lesson_mismatch())));
             }
             (SessionPurpose::Lesson, Some(lesson), Some(course.id))
         }
@@ -483,11 +495,8 @@ async fn start_lab_session(
         // A catalogue lab starts on its own from `/play` (D-191).
         None if template.spec.catalogue.is_some() => (SessionPurpose::Catalogue, None, None),
         None => {
-            return Err(
-                LabProblemCode::LabLessonRequired.on(ApiError::Unprocessable(
-                    "this lab belongs to a lesson: lessonId is required".to_owned(),
-                )),
-            );
+            return Err(LabProblemCode::LabLessonRequired
+                .on(ApiError::Unprocessable(texts::lesson_required())));
         }
     };
     state.check_plan(user.id, template.spec.access.plan).await?;
@@ -502,6 +511,7 @@ async fn start_lab_session(
             lesson_id,
             course_id,
         },
+        locale,
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -520,6 +530,7 @@ async fn start_lab_session(
 async fn my_lab_sessions(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiQuery(query): ApiQuery<MySessionsQuery>,
 ) -> ApiResult<Json<Vec<LabSession>>> {
     let rows = state
@@ -539,7 +550,7 @@ async fn my_lab_sessions(
             specs.insert(key.clone(), template.spec);
         }
         if let Some(spec) = specs.get(&key) {
-            out.push(state.view_with(&row, spec).await?);
+            out.push(state.view_with(&row, spec, locale).await?);
         }
     }
     Ok(Json(out))
@@ -559,10 +570,11 @@ async fn my_lab_sessions(
 async fn lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let row = state.session_of(&user, id, true).await?;
-    Ok(Json(state.view(&row).await?))
+    Ok(Json(state.view(&row, locale).await?))
 }
 
 /// The session's events (Server-Sent Events; `crate::events` has the wire format). The body
@@ -580,6 +592,7 @@ async fn lab_session(
 async fn lab_session_events(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Sse<impl Stream<Item = Result<Event, Infallible>>>> {
     state.session_of(&user, id, true).await?;
@@ -592,6 +605,7 @@ async fn lab_session_events(
             nudges,
             seq: 0,
             done: false,
+            locale,
         },
         EventStream::next,
     );
@@ -606,6 +620,8 @@ struct EventStream {
     nudges: broadcast::Receiver<LabNudge>,
     seq: u64,
     done: bool,
+    /// The language of the request that opened the stream.
+    locale: Locale,
 }
 
 impl EventStream {
@@ -662,7 +678,7 @@ impl EventStream {
             .ok_or_else(|| anyhow::anyhow!("the session is gone"))?;
         let session = self
             .state
-            .view(&row)
+            .view(&row, self.locale)
             .await
             .map_err(|error| anyhow::anyhow!("{error}"))?;
         let Some(nudge) = nudge else {
@@ -673,10 +689,13 @@ impl EventStream {
                 minutes_left: None,
             });
         };
-        let check_run = match nudge.check_run_id {
+        let mut check_run = match nudge.check_run_id {
             Some(run) => self.state.db.check_run(self.session, run).await?,
             None => None,
         };
+        if let Some(run) = &mut check_run {
+            run.localize(self.locale);
+        }
         let kind = if session.state.is_ended() {
             LabEventKind::Ended
         } else {
@@ -708,6 +727,7 @@ impl EventStream {
 async fn extend_lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let row = state.session_of(&user, id, false).await?;
@@ -728,18 +748,20 @@ async fn extend_lab_session(
         )
         .await?
         .map_err(|refusal| match refusal {
-            ExtendRefusal::NotUsable => LabProblemCode::LabNotUsable
-                .on(ApiError::Conflict("the session is not usable".to_owned())),
-            ExtendRefusal::Passed => LabProblemCode::LabPassed.on(ApiError::Conflict(
-                "a passed session cannot be extended".to_owned(),
-            )),
-            ExtendRefusal::NoneLeft => LabProblemCode::LabNoExtensions
-                .on(ApiError::Conflict("no extensions left".to_owned())),
+            ExtendRefusal::NotUsable => {
+                LabProblemCode::LabNotUsable.on(ApiError::Conflict(texts::session_not_usable()))
+            }
+            ExtendRefusal::Passed => {
+                LabProblemCode::LabPassed.on(ApiError::Conflict(texts::passed_cannot_extend()))
+            }
+            ExtendRefusal::NoneLeft => {
+                LabProblemCode::LabNoExtensions.on(ApiError::Conflict(texts::no_extensions_left()))
+            }
             ExtendRefusal::NoMinutes => LabProblemCode::LabDailyLimit.on(ApiError::TooManyRequests),
         })?;
     state.notifier.nudge(LabEventKind::Extended, id).await;
     state.notifier.wake_orchestrator().await;
-    Ok(Json(state.view_with(&row, &template.spec).await?))
+    Ok(Json(state.view_with(&row, &template.spec, locale).await?))
 }
 
 /// Stops the session and removes its environment (a queued one leaves the queue). Stopping an
@@ -757,18 +779,19 @@ async fn extend_lab_session(
 async fn stop_lab_session(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let row = state.session_of(&user, id, false).await?;
     if row.state()?.is_ended() {
-        return Ok(Json(state.view(&row).await?));
+        return Ok(Json(state.view(&row, locale).await?));
     }
     let row = match stop_session(&state, id, EndReason::Stopped).await? {
         Some(row) => row,
         // It ended meanwhile.
         None => state.session_of(&user, id, false).await?,
     };
-    Ok(Json(state.view(&row).await?))
+    Ok(Json(state.view(&row, locale).await?))
 }
 
 /// Stops a live session, tells its streams and wakes the orchestrator (which removes the
@@ -827,11 +850,12 @@ async fn run_lab_checks(
 async fn lab_check_history(
     State(state): State<LabsState>,
     user: AuthUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<Vec<CheckRun>>> {
-    let runs = state.checks()?.history(user.id, id).await?;
+    let runs = state.checks()?.history(user.id, id, locale).await?;
     runs.map(Json)
-        .ok_or_else(|| ApiError::not_found("lab session"))
+        .ok_or_else(|| ApiError::not_found(texts::session_not_found()))
 }
 
 /// A single-use ticket for the terminal socket (60 s; `crate::terminal` has the protocol).
@@ -853,10 +877,7 @@ async fn lab_terminal_ticket(
     caller: TicketCaller,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<TerminalTicket>> {
-    let tickets = state
-        .terminal
-        .as_ref()
-        .ok_or_else(|| not_built("terminal ticket"))?;
+    let tickets = state.terminal.as_ref().ok_or_else(terminal_not_built)?;
     Ok(Json(
         tickets
             .issue(&state.config.terminal_public_url, &caller, id)

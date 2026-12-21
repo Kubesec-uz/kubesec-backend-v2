@@ -1,6 +1,8 @@
 //! Profile rules that need no I/O.
 
-use platform::error::FieldError;
+use platform::error::InvalidField;
+
+use crate::texts;
 
 /// Interface language; shared with every module that writes for people (D-198).
 pub use platform::i18n::Locale;
@@ -71,28 +73,28 @@ fn has_control(value: &str) -> bool {
 }
 
 /// Checks a single-line text field; `None` when it is valid.
-pub fn check_line(field: &str, value: &str, min: usize, max: usize) -> Option<FieldError> {
+pub fn check_line(field: &str, value: &str, min: usize, max: usize) -> Option<InvalidField> {
     let len = value.chars().count();
     if len < min || len > max {
-        return Some(FieldError {
-            field: field.to_owned(),
-            code: "length".to_owned(),
-            message: format!("must be {min}–{max} characters"),
-        });
+        return Some(InvalidField::new(
+            field,
+            "length",
+            platform::texts::length_between(min, max),
+        ));
     }
     if has_control(value) {
-        return Some(FieldError {
-            field: field.to_owned(),
-            code: "invalid".to_owned(),
-            message: "must not contain control characters".to_owned(),
-        });
+        return Some(InvalidField::new(
+            field,
+            "invalid",
+            texts::no_control_characters(),
+        ));
     }
     None
 }
 
 /// Normalizes and checks a skills list: trims, drops empty entries and case-insensitive
 /// duplicates (keeping the first spelling).
-pub fn normalize_skills(skills: &[String]) -> Result<Vec<String>, FieldError> {
+pub fn normalize_skills(skills: &[String]) -> Result<Vec<String>, InvalidField> {
     let mut out: Vec<String> = Vec::new();
     for (i, raw) in skills.iter().enumerate() {
         let skill = raw.trim();
@@ -108,11 +110,11 @@ pub fn normalize_skills(skills: &[String]) -> Result<Vec<String>, FieldError> {
         }
     }
     if out.len() > SKILLS_MAX {
-        return Err(FieldError {
-            field: "skills".to_owned(),
-            code: "length".to_owned(),
-            message: format!("at most {SKILLS_MAX} skills"),
-        });
+        return Err(InvalidField::new(
+            "skills",
+            "length",
+            platform::texts::at_most_items(SKILLS_MAX),
+        ));
     }
     Ok(out)
 }

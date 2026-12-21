@@ -3771,3 +3771,196 @@ module, and the request's language from `Accept-Language` (`platform::i18n`).
 Uzbek as the fallback. One type and one negotiation keep the modules consistent.
 — Reverse: nothing is stored differently. Removing the module means moving `Locale` back to
 `accounts`.
+
+### D-200
+DECISION (2026-12-22, step 19, worker W3a) — One mechanism for every text the backend writes for
+a person: `platform::text` and the `platform::texts!` macro.
+- Each module declares its texts in `crates/<module>/src/texts.rs`. A text has a key
+  (`<module>.<kebab-case>`), a doc comment saying where a person sees it, and three templates:
+  Uzbek (the source), Russian and English. A missing language does not compile.
+- Each text becomes a function whose parameters are its arguments, so a call cannot leave one out
+  or add one. It returns a `Msg` (the text and its arguments). A `Msg` becomes a sentence only
+  when the reader's language is known (`Msg::render(locale)`). `Display` renders English, for
+  logs.
+- Templates use the ICU MessageFormat subset of the frontend's catalogues: `{name}`, `plural`
+  (`=N`, `one`, `few`, `many`, `other`, `#`) and `select`. Plural forms come from
+  `platform::i18n::plural_category` (D-198). A sentence is never joined from pieces.
+- Numbers, sums, dates and times are arguments and are written the way the frontend's formatters
+  write them. Groups are separated by a no-break space in uz and ru and by a comma in en. Sums are
+  `149 000 soʻm`, `149 000 сум` or `UZS 149,000`. Dates are `21.12.2026`, or `21/12/2026` in en.
+  Times are in Tashkent (UTC+5). Names, titles, codes and commands are passed as they are and are
+  never translated.
+- `platform::text::check` runs in every module's unit tests and, for all modules together, in
+  core-api's `i18n::` tests. It fails when:
+  - a key is duplicated or badly formed, or its prefix is not the declaring module;
+  - a template is empty or does not parse;
+  - a language uses other arguments than the declared ones;
+  - a plural lacks a form the language needs (uz `other`; en `one`, `other`; ru `one`, `few`,
+    `many`, `other`), or a `select` lacks `other`;
+  - an Uzbek text has an ASCII or curly apostrophe between letters (it needs ʻ or ʼ), a Russian
+    or English text has ʻ or ʼ, or any text names the identity server's product.
+- `make i18n-review` writes `docs/i18n-review-ru.md` and `docs/i18n-review-en.md`, one row per
+  text: `| Key | Uzbek | Russian (English) | Where |`. A core-api test fails when they are stale.
+  Russian and English are machine drafts that follow kubesec-frontend's `docs/i18n-glossary.md`.
+  The step has 324 texts in 13 modules.
+- A text can be stored for later as its key and arguments (`StoredMsg`, JSON) and rendered when
+  it is read (D-203, D-206). A key that is no longer known gives `None`, and the reader shows what
+  was stored.
+- Not chosen:
+  - Fluent (`fluent-rs`): new crates, and its syntax is not the ICU syntax the frontend's
+    catalogues and translators already use.
+  - `rust-i18n`: a new crate, and its texts are looked up by a string key at run time, so a
+    missing key or argument shows up only when the text is shown.
+  - JSON catalogues per language, as in the frontend: no compiler check of keys or arguments.
+    The test would have to find every call site.
+- No crate was added.
+
+— Why: the brief asks for one mechanism, Uzbek as the source, named placeholders, CLDR plurals,
+and a test for missing texts. With texts as Rust functions, the compiler finds missing languages,
+keys and arguments, and `check` finds the rest.
+— Reverse: the texts are plain data (`Text`). Another format can be generated from `ALL`.
+
+### D-201
+DECISION (2026-12-22, step 19, worker W3a) — Problems in the request's language.
+- `ApiError` carries `Msg`s, not strings. The same is true of a field error's message
+  (`InvalidField`); the wire `FieldError` keeps `message: String`.
+- `IntoResponse` renders Uzbek. It sets `Content-Language: uz` and `Vary: Accept-Language`, and
+  puts the problem's texts into the response's extensions.
+- The middleware `localize_problems` is installed by `with_common_layers` around the panic layer.
+  It renders the body again in the `Accept-Language` language (D-198) and sets
+  `Content-Language`.
+- The middleware also covers what is not a handler's error: extractor rejections (bad JSON, bad
+  query), the 404 of unknown paths, a panic's 500, and the authentication layer's 401 and 403.
+- `code`, `status` and `type` do not change. Field paths and validator codes stay as they were.
+  Validator messages are platform texts (`platform.length-between`, `platform.at-most-chars`…).
+- Not chosen:
+  - Passing the locale into every function that can fail: it would add a parameter almost
+    everywhere, and rejections are made before any handler runs.
+  - A task-local locale: hidden state, and not set for responses made outside the handler.
+
+— Why: errors come from deep inside modules, where the request is not at hand. The response
+layer knows the request's language.
+— Reverse: remove the middleware; problems are then Uzbek, as before step 19.
+
+### D-202
+DECISION (2026-12-22, step 19, worker W3a) — The profile's language, and the identity server's
+user attribute `locale`.
+- The first authenticated request inserts the profile with the request's language
+  (`Accept-Language`; no match means `uz`). Later requests never change it. A profile made by
+  an invitation keeps the invitation's language.
+- When `PATCH /api/v1/me/settings` changes `locale`, the API also sets the identity server's user
+  attribute `locale`: it reads the user, sets `attributes.locale`, and writes the whole user back.
+  This is best effort: when the identity server is down, the API logs a warning and the settings
+  are saved anyway. The next change sets the attribute again.
+- `POST /api/v1/admin/users` takes an optional `locale`. Without one, the request's language is
+  used. It is set as the new user's attribute and stored on the invited profile. When an existing
+  account is invited again, only the attribute is updated.
+- Keycloak, checked for 26.8.2:
+  - The [server administration guide](https://www.keycloak.org/docs/latest/server_admin/index.html#_user_locale_selection)
+    chooses a user's locale in this order: the locale the user picked, then the user profile's
+    locale, then the client's `ui_locales`, the cookie, `Accept-Language`, the realm default, and
+    English. Its e-mails (`FreeMarkerEmailTemplateProvider`) use the same order.
+  - The [user profile](https://www.keycloak.org/docs/latest/server_admin/index.html#_understanding-managed-and-unmanaged-attributes)
+    has the unmanaged-attribute policy "Disabled" by default, and "the server ignores any other
+    attribute not explicitly defined there". The realm's profile lists `username`, `email`,
+    `firstName` and `lastName` only.
+  - `locale` is still kept. `org.keycloak.userprofile.DeclarativeUserProfileProviderFactory`
+    adds `locale` (`UserModel.LOCALE`) to every profile while the realm has internationalization
+    on (`internationalizationEnabled: true` in the realm file).
+  - Measured against Keycloak 26.8.2 containers with the realm file imported, once with uz only
+    in `supportedLocales` and once with uz, ru and en: a user created with `locale: ["ru"]`
+    keeps it. After the API's read-change-write it holds `["en"]`, and nothing else is lost. An
+    attribute that the profile does not list (`favouriteColour`) is dropped. The user's profile
+    metadata lists `locale`.
+  - The realm file needs no change for this. The check is
+    `accounts::identity::tests::real_keycloak_keeps_the_language`, run by `make test-keycloak`.
+
+— Why: the identity server's own e-mails and pages (password reset, invitations) should use the
+language the person chose in the product.
+— Reverse: stop calling `set_locale`. The identity server then falls back to its own order.
+
+### D-203
+DECISION (2026-12-22, step 19, worker W3a) — Notifications are rendered when they are read;
+e-mails are written when they are queued.
+- A notification stores its title and text as key and arguments (`title_text`, `body_text`
+  jsonb; migration `notifications/0004_languages.sql`). It also stores them as Uzbek sentences
+  (`title`, `body`), as before.
+- `GET /api/v1/me/notifications` renders them in the request's language. That is the language
+  of the page that shows the list (the web app sends its page language, frontend D-19.1), and
+  in the web the profile's language comes first (D-19.1). A row from before step 19, or with a
+  text that no longer exists, shows its stored Uzbek.
+- Course, class, thread and lesson titles and people's names are arguments: they stay as their
+  authors wrote them. Plan names, billing periods, sums, deadlines (Tashkent time) and counts are
+  rendered in the reader's language. The deadline reminder says "less than 24 hours" with the
+  Russian plural forms.
+- An e-mail is written in the recipient's profile language when it is queued. It is stored with
+  that language (`notifications.emails.locale`). The mailer labels it with `Content-Language`
+  ([RFC 3282](https://www.rfc-editor.org/rfc/rfc3282)). `Mailer::send` takes the language.
+- Not chosen for the list:
+  - Writing the text once in the profile's language: a language change would leave earlier
+    notifications in the old one.
+  - Storing all three languages: three times the text, and it would keep the machine drafts after
+    the proofreaders fix them.
+
+— Why: with read-time rendering, a language switch changes the whole list at once, and a
+proofread text also fixes old notifications. An e-mail is sent once, so its language is the
+recipient's at that time.
+— Reverse: render with `Locale::Uz` in `page`; the columns can stay.
+
+### D-204
+DECISION (2026-12-22, step 19, worker W3a) — Admin exports and the overview's recent events.
+- CSV headers are in the profile language of the admin who asked for the export. The worker reads
+  that profile when it writes the file: the export job now returns `requested_by`.
+- Values do not change between languages: they stay codes and numbers (`pro`, `paid`, a sum in
+  soʻm, RFC 3339 times), so a sheet filters the same way in every language.
+- The overview's "recent events" (`GET /api/v1/admin/overview`) are rendered in the request's
+  language, as notifications are. The person's name is printed as stored, and the plan's name is
+  translated: "Xaridor «Pro» tarifiga obuna boʻldi", "Xaridor: оформлена подписка «Pro»",
+  "Xaridor subscribed to the Pro plan".
+
+— Why: the brief asks for headers in the language of the admin who exports. Translated values
+would break filters and imports.
+— Reverse: render the headers in Uzbek.
+
+### D-205
+DECISION (2026-12-22, step 19, worker W3a) — The certificate PDF is worded in the language the
+learner had chosen when it was issued.
+- `certificates.certificates.locale` (migration `certificates/0002_locale.sql`; older rows are
+  `uz`) is copied from the profile at issue time, like the holder's name and the course title.
+  A later change of language does not change the certificate.
+- The template (`templates/certificate.typ`) gets its whole wording through `sys.inputs`, as
+  strings it prints as text and never reads as markup. The texts are `certificates.pdf.*`, the
+  date is the shared formatter's (Tashkent), and `text(lang: …)` is set.
+- The holder's name sits between two lines in large type. So the sentence is two texts
+  (`before-holder`, `after-holder`), each written for its own language around the name.
+- The font, Libertinus Serif from `typst-assets`, has a glyph for every character of the wording
+  in all three languages, in the regular and the bold face. A test checks this against the font's
+  coverage. Renders in uz, ru and en (with a Cyrillic name) give no typst warnings.
+- The course title is the catalog's title (Uzbek) until courses have texts in other languages
+  (W3b, D-210 to D-214).
+
+— Why: the brief asks for the learner's language at issue time, stored with the certificate. A
+document that was handed out should not change.
+— Reverse: drop the column; the template's wording comes back as Uzbek literals.
+
+### D-206
+DECISION (2026-12-22, step 19, worker W3a, from a lead request) — Lab check names and the
+checker's messages are rendered in the request's language.
+- A check without a `title` is named after its type (`labs.check.*`). `{kind}` and `{unit}` stay
+  as written.
+- The lab-checker's verdicts are texts (`labs.result.*`, 37 of them).
+  - Hosts, ports, URLs, paths, units and kinds are arguments.
+  - Each result keeps `message` as the Uzbek sentence and adds `text`, the stored key and
+    arguments. `text` is never sent: `#[serde(skip_serializing_if)]`, and `#[schema(ignore)]` in
+    OpenAPI.
+  - core-api renders `text` in the request's language in the session view, the check history and
+    the event stream.
+- A template's own words stay as the author wrote them: `title`, an answer check's `prompt`,
+  and `fail_message`.
+- Reasons that a check could not run go to the logs only, in English.
+- The admin module's calls into labs (`LabsAdmin::test_run`, `LabsAdmin::stop`) carry no
+  language yet, so their views use Uzbek.
+
+— Why: these are the platform's words. A template's words are content, and W3b's content model
+handles them.
+— Reverse: drop `text` and render with Uzbek; old results keep their `message`.

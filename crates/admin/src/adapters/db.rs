@@ -39,6 +39,8 @@ pub(crate) struct ExportRow {
 pub(crate) struct ExportJob {
     pub(crate) id: Uuid,
     pub(crate) spec: serde_json::Value,
+    /// The administrator who asked for it: the file's headers are in their language.
+    pub(crate) requested_by: Uuid,
     attempt: i32,
 }
 
@@ -380,7 +382,7 @@ impl PgAdmin {
                 ORDER BY id LIMIT 1
                 FOR UPDATE SKIP LOCKED
             )
-            RETURNING id, spec, attempts AS attempt
+            RETURNING id, spec, requested_by, attempts AS attempt
             "#
         )
         .fetch_optional(&self.pool)
