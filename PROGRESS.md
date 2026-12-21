@@ -39,6 +39,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 16. Design v2.4: /play and the dashboard heatmap; catalogue passes in `/me/stats`; the Bash and Git labs `ready` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `4a165b7`, (this file); frontend `3a24574` |
 | 17. The wordmark's ".uz" in green; the 30 k8s labs rerun on image 2026.12.21.3 | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `6da9c20` (this file); frontend `9beaf28` |
 | 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers), `4447598`, `e9ad669` (CI run #19); deploy `79163e7`, `0efd60c` (README) |
+| 19. Three languages, phase 1 (brief `STEP16.md`): uz, ru, en for the platform's own texts | **in progress** on `wip/step-19` | backend `b557cb4`, `c8f63b3`; frontend `2f79519` |
 
 ## Step 10 (done)
 
@@ -857,6 +858,22 @@ and worker with `cargo run`, web and admin with `pnpm dev`, one `.env`); measure
     chose to stay on Node 22: the final images now come without npm, corepack and yarn, and the
     base is pinned by digest (frontend D-18.4). Trivy 0.70.0 now reports 0 CRITICAL and 3 HIGH
     (busybox), and the smoke tests pass.
+
+## Step 19: three languages, phase 1 (2026-12-22, in progress)
+
+Brief (`~/code/Kubesec/STEP16.md`, recorded as step 19): Uzbek (Latin, default), Russian, English
+for everything the platform says by itself — UI, sign-in pages, e-mails, problem texts, dates and
+numbers, SEO; Russian and English are machine drafts listed in review files for a proofreader; a
+glossary; the build fails on a missing key or a placeholder mismatch; the language in web's
+address; profile `locale`; per-locale content model for phase 2 (no content translated); the
+realm and theme in three languages; tests in all three languages.
+
+- **Phase 0 (lead)**: `@kubesec/i18n` and the glossary (frontend `2f79519`, D-19.1, D-19.2);
+  `platform::i18n` and [the contract](docs/step19-contract.md) (backend `b557cb4`, `c8f63b3`,
+  D-198).
+- **Workers** (worktrees under `.work/wt/19-*`): W1 web routing and browser tests, W6 web texts and
+  formats, W5 admin, W2-ru and W2-en catalogues, W3a backend texts and locale, W3b content model,
+  W4 sign-in theme, e-mails and realm.
 
 ## Backlog: before production
 
