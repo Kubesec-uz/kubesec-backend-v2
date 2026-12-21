@@ -124,5 +124,17 @@ aws-lc-rs = "1.20"
 [profile.dev]
 debug = "line-tables-only"
 
+# The images of the local stack (kubesec-deploy builds them with CARGO_PROFILE=fast; D-194). CI and
+# production images use release. Release semantics (no debug assertions or overflow checks), but
+# built for compile time: little optimisation, no LTO at all ("off"; `false` is still thin local
+# LTO), 256 codegen units, incremental, line tables for backtraces. Output in target/fast.
+[profile.fast]
+inherits = "release"
+opt-level = 1
+debug = "line-tables-only"
+lto = "off"
+codegen-units = 256
+incremental = true
+
 [profile.test]
 debug = "line-tables-only"

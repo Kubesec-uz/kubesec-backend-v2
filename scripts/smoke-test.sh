@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Container smoke test: start PostgreSQL and Redis, run migrations, start the image, check probes.
-#   scripts/smoke-test.sh <core-api|worker> <image>
+#   scripts/smoke-test.sh <bin> <image> [<core-api image>]
+# bin: core-api, worker, lab-orchestrator, lab-checker or terminal-gateway. The others than core-api
+# have no migrate command: give the core-api image of the same commit, and it migrates first.
 set -euo pipefail
 bin="$1"
 image="$2"
+migrate_image="${3:-}"
 net="kubesec-smoke-$$"
 pg_password="smoke-$(date +%s%N)"
 cleanup() {
@@ -23,15 +26,22 @@ done
 db="postgres://postgres:${pg_password}@smoke-pg:5432/postgres"
 common=(--network "$net" -e KUBESEC_DATABASE_URL="$db" -e KUBESEC_REDIS_URL=redis://smoke-redis:6379
         -e KUBESEC_AUTH_ISSUER=http://keycloak.invalid/realms/kubesec -e KUBESEC_LOG_FORMAT=json)
+# The address each binary serves its probes on, inside the container.
+case "$bin" in
+  core-api) port=8080 ;;
+  worker) port=8081 ;;
+  lab-orchestrator) port=8091 common+=(-e KUBESEC_LAB_ORCHESTRATOR_HEALTH_ADDR=0.0.0.0:8091) ;;
+  lab-checker) port=8092 common+=(-e KUBESEC_LAB_CHECKER_HEALTH_ADDR=0.0.0.0:8092) ;;
+  terminal-gateway) port=8090 common+=(-e KUBESEC_TERMINAL_ADDR=0.0.0.0:8090) ;;
+  *) echo "unknown binary: $bin" >&2; exit 2 ;;
+esac
 if [ "$bin" = "core-api" ]; then
   docker run --rm "${common[@]}" "$image" migrate
-  docker run --detach --name smoke-app "${common[@]}" --publish 127.0.0.1:18080:8080 "$image" serve >/dev/null
-  url=http://127.0.0.1:18080
-else
-  # The worker has no migrate command; readiness only needs PostgreSQL and Redis to answer.
-  docker run --detach --name smoke-app "${common[@]}" --publish 127.0.0.1:18080:8081 "$image" >/dev/null
-  url=http://127.0.0.1:18080
+elif [ -n "$migrate_image" ]; then
+  docker run --rm "${common[@]}" "$migrate_image" migrate
 fi
+docker run --detach --name smoke-app "${common[@]}" --publish "127.0.0.1:18080:$port" "$image" >/dev/null
+url=http://127.0.0.1:18080
 for _ in $(seq 1 60); do
   if curl --silent --fail "$url/readyz" >/dev/null; then
     curl --silent --fail "$url/healthz"

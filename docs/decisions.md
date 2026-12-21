@@ -3582,3 +3582,166 @@ one's schema. The two catalogue numbers are the board's.
 - drop `catalogue_lab_passes` from the `labs` sum;
 - drop `points` from the stats;
 - turn `upcoming` back into a list of tracks (the web reads `track` from each item).
+
+### D-194
+DECISION (2026-12-21, step 18) — Local image builds compile once, keep their caches and use a
+fast Cargo profile. The owner's report: a local `make up` took about 30 minutes. The Dockerfile
+cooked the dependencies with cargo-chef once per binary (`ARG BIN` came before the cook), in
+release, and then compiled the workspace again for each of the five images.
+- **One builder for five binaries.** The builder stage runs one `cargo build` with the five
+  `--bin`s and copies them to `/out`. It does not declare `BIN`, so the other four images take the
+  stage from the layer cache; the final stage copies `/out/${BIN}`. cargo-chef is gone.
+- **Cache mounts.** `RUN --mount=type=cache` for Cargo's home (crate registry and git checkouts;
+  one `CARGO_HOME`, so concurrent builds share Cargo's lock) and for `target/`, as in Docker's
+  Rust example ([Optimize cache usage](https://docs.docker.com/build/cache/optimize/), "Rust").
+  In kubesec-frontend: the pnpm store (already) and each app's `.next/cache`, where Next.js 16.3+
+  keeps Turbopack's build cache by default
+  ([turbopackFileSystemCache](https://nextjs.org/docs/app/api-reference/config/next-config-js/turbopackFileSystemCache):
+  "Containerized builds … do not carry `.next/cache` over unless you cache or mount it
+  explicitly"). Podman runs these mounts: Containerfile(5) of containers-common documents
+  `RUN --mount=type=cache` with `id`, `mode`, `ro`/`rw`, `uid`, `gid` and `from`, and
+  podman-image-prune(1) `--build-cache` removes them. Where Podman keeps them is not documented;
+  measured here: `$TMPDIR/buildah-cache-<uid>` of the Podman service (`/var/tmp` by default).
+  Docker keeps them "in the builder's local storage"; they persist "between builder invocations
+  without invalidating the instruction cache" (same page).
+- **The toolchain in a layer of its own.** `rust-toolchain.toml` (rustfmt and clippy) is copied
+  and installed before `COPY . .` (`rustup toolchain install`, which installs "by default the
+  active toolchain": its `--help`, rustup 1.29.4). Before, rustup downloaded the two components in
+  every build step that ran cargo (six times in a `make build`), so a rebuild needed the network.
+- **`[profile.fast]`** (Cargo.toml) inherits `release` and sets `opt-level = 1`,
+  `debug = "line-tables-only"`, `lto = "off"`, `codegen-units = 256`, `incremental = true`
+  ([Cargo profiles](https://doc.rust-lang.org/cargo/reference/profiles.html): `lto = false` is
+  still "thin local LTO", `"off"` disables it; release defaults are opt-level 3, 16 codegen units,
+  not incremental). Release semantics stay: no debug assertions or overflow checks. kubesec-deploy
+  builds with `CARGO_PROFILE=fast` (`KUBESEC_CARGO_PROFILE` in its `.env`); the Dockerfile's
+  default, and so CI and production images, stays `release`.
+- **mold** links in the builder (Alpine's `mold` package, `-C link-arg=-fuse-ld=mold`, which GCC
+  12.1 and later accept: [mold](https://github.com/rui314/mold#how-to-use)). Linking core-api
+  from the same objects takes 1.0 s with mold and 8.4 to 9.2 s with GNU ld (three runs each);
+  every Rust change relinks the five binaries.
+- **Measured** (kubesec-deploy, Podman 6.2.1 with Buildah 1.46.0, Intel Core Ultra 7 165H with 22
+  threads, 62 GB; base images present, caches empty for the cold build):
+
+  | | Before | After |
+  | --- | --- | --- |
+  | Cold `make build` (eight images) | 78 min 24 s | 16 min 33 s |
+  | Then `make up` (empty volumes) | 115 s | 64 s |
+  | `make up`, nothing changed | 46 s | 4.2 s |
+  | One line changed in `crates/platform`, `make up` | 26 min 37 s | 98 s |
+  | One line changed in a web page, `make up` | 135 s | 35 s |
+
+  Before, the five Rust images took 20.5 (with compiling cargo-chef), 19.6, 11.7, 12.2 and
+  11.6 minutes. After, the one compile takes 11 min 39 s and the other four images 7 to 11 s
+  each; after the one-line change, cargo recompiles `platform` and the crates that use it in
+  29.5 s. The release images (CI's and production's way, `CARGO_PROFILE=release`) build in
+  19 min 50 s for the five (cargo 19 min 13 s, Cargo's home already filled), against 75 min 36 s
+  for the five before.
+
+— Why: the five images need one compile, not five; a changed line needs its crate and the crates
+that use it, not the whole workspace.
+— Cost:
+- The local images are larger: with line tables core-api is 320 MB and worker 364 MB (79 and
+  104 MB in release), the lab services 168 to 180 MB (35 to 40 MB).
+- The cache mounts take disk outside the image store: 7.2 GB after a build (the `fast` target
+  directory 5.6 GB, the pnpm store 0.75 GB, Cargo's home 0.7 GB, the two Next.js caches 0.13 GB).
+- CI's image job compiles everything on each run: a fresh runner has empty cache mounts, and the
+  GitHub Actions cache does not keep them ([Docker: cache management with GitHub
+  Actions](https://docs.docker.com/build/ci/github-actions/cache/): "BuildKit doesn't preserve
+  cache mounts in the GitHub Actions cache by default"; the workaround it names,
+  `reproducible-containers/buildkit-cache-dance`, is not used). It now builds the five images
+  with one compile instead of two images separately with cooked dependencies; not measured
+  (nothing is pushed).
+— Reverse: restore the cargo-chef stages with `ARG BIN` before the cook; drop `[profile.fast]`,
+the `CARGO_PROFILE` argument, mold and the toolchain layer.
+
+### D-195
+DECISION (2026-12-21, step 18) — `make up` builds only the images whose sources changed
+(kubesec-deploy `scripts/images.sh`). An image's fingerprint hashes its build settings from
+`compose config` and the path and content of each file of its context that can change it: what
+`git ls-files -co --exclude-standard` lists, without `docs/`, CI files and top-level Markdown, and
+without what belongs to another image. For a backend image that is the crates its binary does not
+depend on (`cargo metadata --no-deps`, normal and build dependencies, transitively); for web, admin
+and the theme, the other apps and `e2e/` (every `package.json` stays). The image is tagged
+`:src-<fingerprint>`; when that tag exists, the image is used again and only `:dev` moves. The
+three newest `src-` tags per image are kept, so switching branches back costs nothing.
+`scripts/test-images.sh` (`make test`) covers it with two small repositories and a fake engine.
+Checking the eight images takes 1.7 s.
+
+— Why: with eight images, a change in one app or one crate rebuilt all of them (`make up` ran
+`compose build` for each: 46 s with nothing changed, D-194). Comparing files is exact and needs no
+build to find out.
+— Limits: files git ignores are not part of the fingerprint (a `.env.local` in an app would be
+built in but not noticed); a file mode change is not seen.
+— Reverse: `make up` depends on `build` again (`make build` still builds all eight).
+
+### D-196
+DECISION (2026-12-21, step 18) — CI pushes all eight images to GHCR tagged with the full commit
+SHA, and `make up` pulls them for unchanged commits.
+- **Push.** kubesec-backend's image job builds the five images (one compile, release),
+  smoke-tests each (`scripts/smoke-test.sh` now covers the lab services, migrated by the core-api
+  image of the same commit), and on `main` and `v*` tags pushes the tested images with the tags
+  `<full SHA>`, `sha-<short>` and `main` or the tag. kubesec-frontend adds `auth-theme` and the full
+  SHA tag. A newly published package is private
+  ([Working with the Container registry](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry):
+  "When you first publish a package, the default visibility is private"); with the
+  `org.opencontainers.image.source` label it inherits the repository's access.
+- **Pull.** When `KUBESEC_IMAGE_REGISTRY` is set and the image's files equal its repository's HEAD
+  commit (same filter as D-195), `make up` pulls `<registry>/kubesec-<service>:<commit>`. A failed
+  pull (not logged in, not pushed yet) builds. Web and admin record their build arguments as
+  `uz.kubesec.build-arg.*` labels; a pulled image whose labels differ from the stack's arguments is
+  not used. For that, admin reads the public site's address at run time (`KUBESEC_WEB_URL`,
+  frontend D-18.1) instead of building it in.
+- **Login.** A personal access token (classic) with only `read:packages`: GitHub Packages "only
+  supports authentication using a personal access token (classic)" and "Select the
+  `read:packages` scope to download container images" (same page). Podman's default login file is
+  under `$XDG_RUNTIME_DIR` and does not survive a reboot
+  ([podman-login](https://docs.podman.io/en/latest/markdown/podman-login.1.html)), so the README
+  logs in with `--authfile ~/.config/containers/auth.json`, a file Podman also reads
+  ([containers-auth.json(5)](https://github.com/containers/image/blob/main/docs/containers-auth.json.5.md)).
+
+— Why: a commit CI already built does not need to be built again on the laptop.
+— Not tried: a real pull from GHCR (nothing is pushed; this run made no request to ghcr.io). The
+logic is covered by `scripts/test-images.sh`. `.gitlab-ci.yml` (kept for self-hosting, not run)
+builds, smoke-tests and scans the five images in the same way; it pushes nothing yet.
+— Reverse: drop the full-SHA tags and the frontend's auth-theme image; set
+`KUBESEC_IMAGE_REGISTRY=` (or remove the pull step from `scripts/images.sh`).
+
+### D-197
+DECISION (2026-12-21, step 18) — `make dev`: the dependencies in containers, the product on this
+machine, the same addresses as `make up` (kubesec-deploy `compose.dev.yaml`, `scripts/dev.sh`).
+- PostgreSQL, Redis, Keycloak, MinIO and Mailpit publish ports on 127.0.0.1 (`KUBESEC_DEV_*`).
+- core-api and worker are compiled by one `cargo build` (dev profile) and run from Cargo's target
+  directory; LABS=1 adds the lab services. Not `cargo run`, as the brief said: `cargo run --bin X`
+  selects X's package alone, so shared crates were built again with that package's features
+  (measured: two builds of `platform`, three of `tokio` in the target directory, and about 50 s
+  more at each start). Web and admin run with `next dev --hostname 127.0.0.1` (its default is
+  0.0.0.0: [next CLI](https://nextjs.org/docs/app/api-reference/cli/next)).
+- Their environment is compose's: `compose.dev.yaml` overrides only the addresses, and
+  `scripts/dev.sh` reads each service's environment with `compose config` (one source, the same
+  `.env`).
+- The proxy runs in the host's network (`network_mode: host`, `networks: !reset null`,
+  `ports: !reset []`, `depends_on: !override`: [Compose merge](https://docs.docker.com/reference/compose-file/merge/))
+  and binds only `127.0.0.1 [::1]` (Caddy `default_bind`, [global options](https://caddyserver.com/docs/caddyfile/options)).
+  The Caddyfile's upstreams are `{$KUBESEC_UPSTREAM_*:<default>}`
+  ([Caddyfile concepts](https://caddyserver.com/docs/caddyfile/concepts#environment-variables));
+  the defaults are `make up`'s. So every address, the realm's redirect URIs and the cookies stay
+  as they are. `next dev` accepts the requests: it "already allows `localhost`, its subdomains"
+  ([allowedDevOrigins](https://nextjs.org/docs/app/api-reference/config/next-config-js/allowedDevOrigins)).
+- Not chosen: the proxy in the compose network, reaching the host through
+  `host.containers.internal`. With rootless Podman that name works through pasta's
+  `--map-guest-addr` ([podman-run](https://docs.podman.io/en/latest/markdown/podman-run.1.html));
+  whether a service bound to the host's loopback answers there is not documented, and binding the
+  processes to every interface would put them on the network. In the host's network the proxy
+  reaches 127.0.0.1 directly.
+- Measured (same machine as D-194): the first `make dev` serves after 3 min 57 s (compiling 3 min
+  43 s; `pnpm install` takes every package from the store); again with nothing changed 8 s; after
+  one line changed in `crates/platform` 28 s (compiling 21 s); a line changed in a web page is
+  served 0.8 s after it is saved. The browser checks against the stack (kubesec-frontend
+  `pnpm stack`) pass against `make dev` as against `make up`; the lab tests need LABS=1.
+- `next dev` (Next.js 16.5) writes `AGENTS.md` into `apps/web` and `apps/admin` of
+  kubesec-frontend; not committed or turned off here (`agentRules: false` would).
+
+— Why: a change in web or admin shows at once; a backend change needs one incremental build, not
+an image.
+— Reverse: delete `compose.dev.yaml`, `scripts/dev.sh` and the `dev` target; the Caddyfile's
+defaults are the old upstreams.

@@ -2,7 +2,7 @@
 # self-hosting). Same rules as the frontend repo:
 #
 #   checks ── unit ── integration ─┐
-#   supply-chain ──────────────────┴─ image (core-api, worker) ── scan (core-api, worker)
+#   supply-chain ──────────────────┴─ image (all five) ── scan (each of the five)
 #                                                                     └─ code-scanning (opt-in)
 #
 # Security: every third-party action is pinned to a full commit SHA (version in the comment;
@@ -167,61 +167,70 @@ jobs:
         run: cargo audit
 
   image:
-    name: Image (${{ matrix.bin }})
+    name: Images (five binaries)
     needs: [integration, supply-chain]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
       packages: write
-    strategy:
-      fail-fast: false
-      matrix:
-        bin: [core-api, worker]
     env:
-      BIN: ${{ matrix.bin }}
+      BINS: core-api worker lab-orchestrator lab-checker terminal-gateway
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - name: Free runner disk
         uses: ./.github/actions/free-runner-disk
-      - name: Image name
+      - name: Image names
         id: name
         # GHCR needs a lowercase owner.
-        run: echo "image=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/kubesec-${BIN}" >> "$GITHUB_OUTPUT"
+        run: |
+          owner="${GITHUB_REPOSITORY_OWNER,,}"
+          images=""
+          for bin in $BINS; do images+="ghcr.io/${owner}/kubesec-${bin}"$'\n'; done
+          { echo "images<<EOF"; printf '%s' "$images"; echo "EOF"; } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Tags and labels
         id: meta
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
-          images: ${{ steps.name.outputs.image }}
-          # sha-<short> always; "main" on main; the tag name (e.g. v1.2.0) on v* tags.
+          images: ${{ steps.name.outputs.images }}
+          # The full commit SHA always (kubesec-deploy's `make up` pulls by it, D-196); sha-<short>;
+          # "main" on main; the tag name (e.g. v1.2.0) on v* tags.
           tags: |
+            type=raw,value=${{ github.sha }}
             type=sha,prefix=sha-,format=short
             type=ref,event=branch
             type=ref,event=tag
           flavor: |
             latest=false
+      # One builder stage for the five binaries: the first image compiles them, the other four take
+      # the stage from this builder's cache (D-194). Release profile; the cache mounts start empty
+      # on a fresh runner.
       - name: Build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          build-args: BIN=${{ matrix.bin }}
-          load: true
-          push: false
-          tags: kubesec-${{ matrix.bin }}:ci
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=image-${{ matrix.bin }}
-          cache-to: type=gha,mode=max,scope=image-${{ matrix.bin }}
-      - name: Smoke test the container
-        run: scripts/smoke-test.sh "$BIN" "kubesec-${BIN}:ci"
-      - name: Save the image for the scan job
-        run: docker save --output "kubesec-${BIN}.tar" "kubesec-${BIN}:ci"
+        env:
+          LABELS: ${{ steps.meta.outputs.labels }}
+        run: |
+          # The title stays the Dockerfile's (kubesec-<bin>).
+          labels=()
+          while IFS= read -r label; do
+            case "$label" in ''|org.opencontainers.image.title=*) ;; *) labels+=(--label "$label") ;; esac
+          done <<< "$LABELS"
+          for bin in $BINS; do
+            docker buildx build --load --build-arg BIN="$bin" "${labels[@]}" --tag "kubesec-${bin}:ci" .
+          done
+      - name: Smoke test the containers
+        run: |
+          for bin in $BINS; do
+            scripts/smoke-test.sh "$bin" "kubesec-${bin}:ci" kubesec-core-api:ci
+          done
+      - name: Save the images for the scan job
+        run: for bin in $BINS; do docker save --output "kubesec-${bin}.tar" "kubesec-${bin}:ci"; done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-${{ matrix.bin }}
-          path: kubesec-${{ matrix.bin }}.tar
+          name: images
+          path: kubesec-*.tar
           retention-days: 1
       - name: Log in to GHCR
         if: github.event_name != 'pull_request'
@@ -230,17 +239,20 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # Same inputs and cache as the tested build, so every layer comes from the cache.
+      # The tested images themselves, under each of their tags.
       - name: Push
         if: github.event_name != 'pull_request'
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          build-args: BIN=${{ matrix.bin }}
-          push: true
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha,scope=image-${{ matrix.bin }}
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          for bin in $BINS; do
+            while IFS= read -r tag; do
+              case "$tag" in */kubesec-"${bin}":*)
+                docker tag "kubesec-${bin}:ci" "$tag"
+                docker push "$tag" ;;
+              esac
+            done <<< "$TAGS"
+          done
 
   scan:
     name: Scan (${{ matrix.bin }})
@@ -252,14 +264,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bin: [core-api, worker]
+        bin: [core-api, worker, lab-orchestrator, lab-checker, terminal-gateway]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: image-${{ matrix.bin }}
+          name: images
       - name: Trivy report (HIGH, CRITICAL)
         id: report
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
@@ -312,7 +324,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        bin: [core-api, worker]
+        bin: [core-api, worker, lab-orchestrator, lab-checker, terminal-gateway]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

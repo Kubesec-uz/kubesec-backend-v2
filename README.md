@@ -76,8 +76,10 @@ must pass:
 - **unit:** unit tests and the OpenAPI check.
 - **integration:** integration tests against testcontainers.
 - **supply-chain:** `cargo deny` and `cargo audit`.
-- **image:** builds both images and smoke-tests them. On `main` and tags it also pushes them to
-  GHCR.
+- **image:** builds the five images (core-api, worker, lab-orchestrator, lab-checker,
+  terminal-gateway; release profile, one compile for all five) and smoke-tests each. On `main` and
+  tags it also pushes them to GHCR as `ghcr.io/<owner>/kubesec-<binary>`, tagged with the full
+  commit SHA, `sha-<short>`, and `main` or the tag (D-194, D-196).
 - **scan:** Trivy, once per image. The job fails on any CRITICAL finding.
 
 Trivy's HIGH and CRITICAL findings are always saved as a SARIF artifact named `trivy-<image>`,

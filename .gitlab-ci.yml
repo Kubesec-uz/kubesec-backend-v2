@@ -54,15 +54,20 @@ image:
   services:
     - name: docker.io/library/docker:29.10.2-dind
       alias: docker
-  parallel:
-    matrix:
-      - BIN: [core-api, worker]
+  variables:
+    BINS: core-api worker lab-orchestrator lab-checker terminal-gateway
+  # One job for the five images: the builder stage does not depend on BIN, so the first build
+  # compiles the five binaries and the others take it from the layer cache (D-194).
   script:
-    - docker build --build-arg BIN=$BIN -t kubesec-$BIN:ci .
-    - apk add --no-cache bash curl && scripts/smoke-test.sh $BIN kubesec-$BIN:ci
-    - docker save --output kubesec-$BIN.tar kubesec-$BIN:ci
+    - for bin in $BINS; do docker build --build-arg BIN=$bin -t kubesec-$bin:ci . || exit 1; done
+    - apk add --no-cache bash curl
+    - |
+      for bin in $BINS; do
+        scripts/smoke-test.sh "$bin" "kubesec-$bin:ci" kubesec-core-api:ci || exit 1
+      done
+    - for bin in $BINS; do docker save --output kubesec-$bin.tar kubesec-$bin:ci || exit 1; done
   artifacts:
-    paths: [kubesec-$BIN.tar]
+    paths: [kubesec-*.tar]
     expire_in: 1 day
 
 scan:
@@ -72,6 +77,6 @@ scan:
     entrypoint: [""]
   parallel:
     matrix:
-      - BIN: [core-api, worker]
+      - BIN: [core-api, worker, lab-orchestrator, lab-checker, terminal-gateway]
   script:
     - trivy image --input kubesec-$BIN.tar --severity CRITICAL --exit-code 1
