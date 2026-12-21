@@ -34,7 +34,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
 | 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `b9a671c`, `2c6a7ba`, (this file); deploy `79debba`, `bb9f698` |
-| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2) | part 1 **done** on `wip/step-14` (not merged); part 2 in progress | backend `5517b63`…`8265f9d`, (this file); frontend `d81c1de`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f` |
+| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks not started (D-176); on `wip/step-14` (not merged) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, (this file); frontend `d81c1de`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `3bbbf9e` |
 
 ## Step 10 (done)
 
@@ -579,7 +579,7 @@ credentials fallback. Branch `wip/step-14` in all three repos.
 | `make test-labs` (k8s, linux, vcluster) | done: k8s 4/4, linux 1/1 (podman), vcluster 3/3 | backend `5517b63`, `9bacd47` |
 | `make test-labs-kubevirt`, VM boot time | **not possible on this host**: a lab VM's boot stopped the whole VirtualBox VM, BIOS and UEFI (D-176) | backend `4954df5` |
 | The k8s shell's home and files (D-177), learners' NetworkPolicies behind a Calico tier (D-178), probe time (D-180) | done; found by the real runs | backend `dc759ad`, `403046c`, `8265f9d`; deploy `3cc5f9f` |
-| Real-stack lab tests (`make up LAB_KUBECONFIG=…`) | done: lab-02 and lab-03 each solved two ways and once wrongly, with the lab's own message; an expired session ended and its environment left the cluster (58 s); lab-01 skipped, linux simulated here (D-176) | frontend `d81c1de` |
+| Real-stack lab tests (`make up LAB_KUBECONFIG=…`) | done: lab-02 and lab-03 each solved two ways and once wrongly, with the lab's own message; an expired session ended and its environment left the cluster (58 s); lab-01 skipped, linux simulated here (D-176). Run 9, with the stack's shells on the track image (D-184), passed the same | frontend `d81c1de` |
 | Capacity, "8 vCPU / 19 GiB nested-virt test VM" (D-179) | done: 6 k8s sessions at once, warm pools 2 in all; linux not measurable (D-176) | backend `9bacd47` |
 
 Versions on the host: Rocky Linux 10.3 (kernel 6.12.0-264.28.1.el10_3), k3s v1.37.4+k3s1
@@ -598,6 +598,62 @@ enforcing, firewalld on until Calico's host endpoints take over at boot, IPv6 of
   "Labni toʻxtatish" (a passed session ends 10 minutes after the pass); the test's skipped lab-01
   left its simulated session live, which blocked the next test (one live session per learner).
 - **The owner:** remove `/etc/sudoers.d/90-kubesec-setup` on the lab host.
+
+## Step 14 part 2: the lab catalogue
+
+Brief: 10 tracks × 10 labs, Uzbek, all offline; per track 3 easy, 4 medium, 3 hard. A lab is
+`ready` only when its end-to-end test passed on the lab host: two different solutions pass and one
+wrong solution fails with the lab's own message, each in a fresh session (D-181). Everything else
+is `draft` with its reason. Nothing is published in production; the dev stack's autopublish flag
+only.
+
+| Track | Labs | Ready | Draft | Why not ready |
+| --- | --- | --- | --- | --- |
+| 1 Linux basics | 0 | – | – | not started: linux labs run in lab VMs (KubeVirt), and this VirtualBox lab host cannot run them (D-176) |
+| 2 Bash scripting | 0 | – | – | not started, as track 1: `script_test` runs a script as a throw-away user on a linux machine; vcluster sessions refuse that principal |
+| 3 Git | 0 | – | – | not started, as track 1 |
+| 4 Docker/Podman | 0 | – | – | not started, as track 1 |
+| 5 Networking | 0 | – | – | not started, as track 1 |
+| 6 Kubernetes basics | 10 (3 easy, 4 medium, 3 hard) | 10 | 0 | – |
+| 7 Kubernetes security | 10 (3, 4, 3) | 10 | 0 | – |
+| 8 Ansible | 0 | – | – | not started, as track 1 |
+| 9 OpenTofu | 10 (3, 4, 3) | 10 | 0 | – |
+| 10 Observability | 1 (`logs-find-crash`, from step 13) | 0 | 1 | linux (D-176) |
+
+- **Images.** One base image for tracks 6, 7 and 9, built by kubesec-deploy `make lab-images`,
+  scanned with Trivy and pushed to the lab host's images registry:
+  `10.96.100.101:5000/kubesec/lab-k8s@sha256:1cf69ee9…` (tag `2026.12.21.2`, Trivy CRITICAL 0,
+  HIGH 16, MEDIUM 11, all HIGH in the upstream kubectl and tofu binaries). It holds kubectl 1.36.8,
+  OpenTofu 1.13.12 with an offline provider mirror (kubernetes 3.6.0, random 3.9.1, local 2.9.1,
+  null 3.3.2), bash, jq, yq, vim, nano and dig. Workload images, pinned by digest and scanned, not
+  rebuilt: `busybox:1.38` (no OS packages for Trivy to read) and `nginx:1.30-alpine` (CRITICAL 0,
+  HIGH 9, busybox CVEs fixed in Alpine and not yet in nginx's image).
+- **Decisions.**
+  - D-181: the catalogue block, and `ready` only by the end-to-end test.
+  - D-182: RBAC graded by the API server's authorizer.
+  - D-183: OpenTofu graded by field managers.
+  - D-184: the learner's kubeconfig, so `kubectl --as` works.
+  - D-185: every namespace in a session is Pod Security baseline.
+- **Runs on the lab host.** Each run used 3 sessions at once.
+  - Runs 1 to 3 found three lab bugs, now fixed:
+    - a Recreate rollout's history race in k8s-rollout-undo;
+    - a Namespace that keeps no field manager;
+    - Services whose managers vcluster rewrites.
+  - Run 4 (90 runs) passed 28 labs. It found two platform gaps, both fixed:
+    - `kubectl --as` in the shell (D-184);
+    - Pod Security labels in sessions (D-185, sec-pss-restricted rewritten).
+  - Run 5, the run of record, on the final image and content: 30 labs × 3 runs = 90 runs, all
+    as intended. It took 1992 s in all; a run takes 65 s on average (42 to 170 s).
+- **Versions.** Every lab changed since its last commit has a new version: a changed template is a
+  new version (D-181).
+- **Commits.** backend `616cb09` (the catalogue block, the access probe, tracks 6 and 7 as
+  drafts), `69cdc2b` (checker and test: field managers, Secrets, the learner's kubeconfig, D-183
+  to D-185), `b6e9298` (track 9 and the 30 labs `ready`), (this file); deploy `4d25fa2` (the
+  images registry and the k8s track image), `3bbbf9e` (the learner's kubeconfig, workload images,
+  install log).
+- **Not done:** the seven linux tracks, 70 labs. Of these only logs-find-crash (track 10) exists,
+  as a draft. They need a lab host that runs KubeVirt VMs (bare metal, or a cloud VM with nested
+  virtualization), plus a package mirror for offline installs.
 
 ## Step 11 in parts (motion)
 
