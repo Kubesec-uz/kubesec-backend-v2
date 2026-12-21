@@ -129,6 +129,20 @@ async fn setup() -> Ctx {
             "draft",
             false,
         ),
+        // A track with no published lab: "Tez orada", with its one draft "tayyorlanmoqda".
+        (
+            "bash-draft",
+            spec("bash-draft", Some(("bash-scripting", "easy", 10)), "free"),
+            "draft",
+            false,
+        ),
+        // Disabled by an admin: not coming either.
+        (
+            "tofu-off",
+            spec("tofu-off", Some(("opentofu", "easy", 10)), "free"),
+            "disabled",
+            false,
+        ),
         (
             "lesson-only",
             spec("lesson-only", None, "free"),
@@ -225,7 +239,7 @@ async fn the_catalogue_lists_published_labs_by_track() {
     let got = ctx.catalogue().await;
     assert_eq!(
         got["stats"],
-        json!({"passed": 0, "total": 4, "inProgress": 0, "monthPoints": 0,
+        json!({"passed": 0, "total": 4, "inProgress": 0, "points": 0, "monthPoints": 0,
                "dailyMinutes": 90, "minutesLeftToday": 90})
     );
     assert_eq!(got["active"], Value::Null);
@@ -263,8 +277,21 @@ async fn the_catalogue_lists_published_labs_by_track() {
     );
     let upcoming = got["upcoming"].as_array().unwrap();
     assert_eq!(upcoming.len(), 8);
-    assert_eq!(upcoming[0], "linux-basics");
-    assert!(!upcoming.contains(&json!("git")));
+    assert_eq!(
+        upcoming[0],
+        json!({"track": "linux-basics", "preparing": 0})
+    );
+    assert_eq!(
+        upcoming[1],
+        json!({"track": "bash-scripting", "preparing": 1}),
+        "the draft is being prepared"
+    );
+    assert_eq!(
+        upcoming[6],
+        json!({"track": "opentofu", "preparing": 0}),
+        "a disabled lab is not being prepared"
+    );
+    assert!(upcoming.iter().all(|u| u["track"] != "git"));
 
     // A course that is not published links nothing.
     sqlx::query("UPDATE catalog.courses SET status = 'draft' WHERE id = $1")
@@ -357,6 +384,7 @@ async fn the_first_pass_earns_kube_points_once() {
 
     let got = ctx.catalogue().await;
     assert_eq!(got["stats"]["passed"], 1);
+    assert_eq!(got["stats"]["points"], 50);
     assert_eq!(got["stats"]["monthPoints"], 50);
     assert_eq!(got["tracks"][0]["passed"], 1);
     assert_eq!(lab(&got, 0, "git-hard")["status"], "passed");
@@ -366,5 +394,7 @@ async fn the_first_pass_earns_kube_points_once() {
         .execute(&ctx.db.pool)
         .await
         .unwrap();
-    assert_eq!(ctx.catalogue().await["stats"]["monthPoints"], 0);
+    let got = ctx.catalogue().await;
+    assert_eq!(got["stats"]["monthPoints"], 0);
+    assert_eq!(got["stats"]["points"], 50, "the total keeps them");
 }

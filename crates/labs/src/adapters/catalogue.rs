@@ -44,7 +44,18 @@ pub struct LabCatalogue {
     /// Tracks with published labs, in track order; labs easiest first.
     pub tracks: Vec<CatalogueTrack>,
     /// Tracks with no published lab yet ("Tez orada"), in track order.
-    pub upcoming: Vec<Track>,
+    pub upcoming: Vec<UpcomingTrack>,
+}
+
+/// A track with no published lab yet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingTrack {
+    /// The track.
+    pub track: Track,
+    /// Its catalogue labs in preparation, with a draft or testing version and none published:
+    /// "[N] ta lab tayyorlanmoqda" (D-193).
+    pub preparing: u32,
 }
 
 /// The caller's numbers on the catalogue.
@@ -57,6 +68,8 @@ pub struct CatalogueStats {
     pub total: u32,
     /// Catalogue labs started and not passed.
     pub in_progress: u32,
+    /// KUBE points catalogue labs earned in all months (D-192, D-193).
+    pub points: u32,
     /// KUBE points catalogue labs earned this calendar month (UTC; D-192).
     pub month_points: u32,
     /// Lab minutes a learner may use per day (UTC).
@@ -155,6 +168,7 @@ pub(crate) async fn lab_catalogue(
         passed: count(CatalogueLabStatus::Passed),
         total: tracks.iter().map(|track| track.total).sum(),
         in_progress: count(CatalogueLabStatus::InProgress),
+        points: state.db.award_points(user.id).await?,
         month_points: state.db.month_points(user.id).await?,
         daily_minutes: settings.daily_minutes_per_user,
         minutes_left_today: state
@@ -162,6 +176,14 @@ pub(crate) async fn lab_catalogue(
             .minutes_left_today(user.id, settings.daily_minutes_per_user)
             .await?,
     };
+    let preparing = state.db.unpublished_by_track().await?;
+    let upcoming = upcoming
+        .into_iter()
+        .map(|track| UpcomingTrack {
+            track,
+            preparing: preparing.get(track.as_str()).copied().unwrap_or(0),
+        })
+        .collect();
     Ok(Json(LabCatalogue {
         stats,
         active,

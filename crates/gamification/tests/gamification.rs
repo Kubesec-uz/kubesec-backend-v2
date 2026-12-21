@@ -133,6 +133,10 @@ async fn a_catalogue_lab_earns_its_points_once() {
     let token = ctx.issuer.token(user, &[]);
     let stats = ctx.client.get("/api/v1/me/stats", Some(&token)).await;
     assert_eq!(stats.json["kube"], 70);
+    assert_eq!(
+        stats.json["labs"], 2,
+        "two catalogue labs, the replay once (D-193)"
+    );
     assert_eq!(earned(&ctx, user).await, ["first-lab"]);
     let rows: Vec<(String, i32)> = sqlx::query_as(
         "SELECT reason, amount FROM gamification.points_ledger ORDER BY created_at, id",

@@ -2,6 +2,8 @@
 //! learner and admin routes) and lab-orchestrator share these queries, so a session ends, and its
 //! minutes are counted, the same way whoever ends it.
 
+use std::collections::HashMap;
+
 use platform::outbox::Actor;
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -522,6 +524,37 @@ impl PgLabs {
         .bind(user)
         .fetch_optional(&self.pool)
         .await?)
+    }
+
+    /// KUBE points the user's catalogue labs earned in all (D-192).
+    pub async fn award_points(&self, user: Uuid) -> anyhow::Result<u32> {
+        let points: i64 = sqlx::query_scalar(
+            "SELECT COALESCE(sum(points), 0)::bigint FROM labs.awards WHERE user_id = $1",
+        )
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await?;
+        Ok(u32::try_from(points)?)
+    }
+
+    /// Per track (its `as_str`), the catalogue labs in preparation: a draft or testing version and
+    /// no published one, playgrounds excluded (a lab only disabled is not coming). The "Tez orada"
+    /// tiles' "[N] ta lab tayyorlanmoqda" (D-193).
+    pub async fn unpublished_by_track(&self) -> anyhow::Result<HashMap<String, u32>> {
+        let rows: Vec<(String, i64)> = sqlx::query_as(
+            "SELECT t.spec -> 'catalogue' ->> 'track', count(DISTINCT t.id)::bigint \
+             FROM labs.templates t \
+             WHERE NOT t.playground AND t.status IN ('draft', 'testing') \
+               AND t.spec -> 'catalogue' ->> 'track' IS NOT NULL \
+               AND NOT EXISTS (SELECT 1 FROM labs.templates p \
+                               WHERE p.id = t.id AND p.status = 'published') \
+             GROUP BY 1",
+        )
+        .fetch_all(&self.pool)
+        .await?;
+        rows.into_iter()
+            .map(|(track, n)| Ok((track, u32::try_from(n)?)))
+            .collect()
     }
 
     /// KUBE points the user's catalogue labs earned this calendar month (UTC, as gamification's

@@ -4,7 +4,7 @@
 # stays as it was. The feature's text is drawn per session. End-to-end test:
 # bins/lab-checker/tests/catalogue/git-rebase-linear.yaml.
 id: git-rebase-linear
-version: 1
+version: 2
 title: "Shoxchani main ustiga ko'chirish (rebase)"
 description: "xususiyat shoxchasining commitlarini hozirgi main ustiga ko'chiring: tarix chiziqli bo'lsin, merge commit bo'lmasin."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 20
   tags: [rebase, branch, history]
   prerequisites: [git-merge-conflict]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
 seed:
   code: "{hex:12}"

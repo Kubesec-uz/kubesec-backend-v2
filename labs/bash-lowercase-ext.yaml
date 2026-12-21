@@ -4,7 +4,7 @@
 # names. Graded in a sandbox pod (D-187). End-to-end test:
 # bins/lab-checker/tests/catalogue/bash-lowercase-ext.yaml.
 id: bash-lowercase-ext
-version: 1
+version: 2
 title: "Parametr kengaytmalari: fayl kengaytmasi"
 description: "Fayl nomlarining faqat kengaytmasini kichik harfga o'tkazadigan skript yozing: nomning qolgan qismi o'zgarmasin."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 20
   tags: [parameter-expansion, strings, edge-cases]
   prerequisites: [bash-count-errors]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
 seed:
   one: "{rand:4}"

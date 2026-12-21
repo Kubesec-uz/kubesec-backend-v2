@@ -3,7 +3,7 @@
 # sandbox pod against seeded names it has never seen (D-187). End-to-end test:
 # bins/lab-checker/tests/catalogue/bash-hello-args.yaml.
 id: bash-hello-args
-version: 1
+version: 2
 title: "Argumentli birinchi skript"
 description: "Bash skript yozing: u argument sifatida berilgan ismni salomlashsin, argument berilmasa esa xato haqida xabar berib, noldan farqli kod bilan tugasin."
 kind: k8s
@@ -14,8 +14,7 @@ catalogue:
   estimated_minutes: 10
   tags: [arguments, quoting, exit-codes]
   prerequisites: []
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
 seed:
   first: "Ali-{rand:4}"

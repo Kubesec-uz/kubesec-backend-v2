@@ -4,7 +4,7 @@
 # roles field, a similar role name, an empty array and broken JSON. Graded in a sandbox pod
 # (D-187). End-to-end test: bins/lab-checker/tests/catalogue/bash-jq-admins.yaml.
 id: bash-jq-admins
-version: 1
+version: 2
 title: "jq bilan JSON filtrlash"
 description: "Foydalanuvchilar ro'yxatidan (JSON) faol administratorlarni ajratib chiqaradigan skript yozing."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 30
   tags: [jq, json, error-handling]
   prerequisites: [bash-valid-ipv4]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
 seed:
   u1: "ali.{rand:4}"

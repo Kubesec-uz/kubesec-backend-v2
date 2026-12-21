@@ -15636,6 +15636,7 @@
           "passed",
           "total",
           "inProgress",
+          "points",
           "monthPoints",
           "dailyMinutes",
           "minutesLeftToday"
@@ -15669,6 +15670,12 @@
             "type": "integer",
             "format": "int32",
             "description": "Catalogue labs the caller passed.",
+            "minimum": 0
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "KUBE points catalogue labs earned in all months (D-192, D-193).",
             "minimum": 0
           },
           "total": {
@@ -18657,7 +18664,7 @@
           "upcoming": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Track"
+              "$ref": "#/components/schemas/UpcomingTrack"
             },
             "description": "Tracks with no published lab yet (\"Tez orada\"), in track order."
           }
@@ -20494,7 +20501,7 @@
           "labs": {
             "type": "integer",
             "format": "int64",
-            "description": "Labs finished."
+            "description": "Labs finished: lab lessons verified, plus catalogue labs passed (each lab once; D-193)."
           }
         }
       },
@@ -23111,6 +23118,26 @@
           "cancelled",
           "refunded"
         ]
+      },
+      "UpcomingTrack": {
+        "type": "object",
+        "description": "A track with no published lab yet.",
+        "required": [
+          "track",
+          "preparing"
+        ],
+        "properties": {
+          "preparing": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Its catalogue labs in preparation, with a draft or testing version and none published:\n\"[N] ta lab tayyorlanmoqda\" (D-193).",
+            "minimum": 0
+          },
+          "track": {
+            "$ref": "#/components/schemas/Track",
+            "description": "The track."
+          }
+        }
       },
       "UpdateLesson": {
         "type": "object",

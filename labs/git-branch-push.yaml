@@ -4,7 +4,7 @@
 # in a sandbox pod: only what was pushed counts. End-to-end test:
 # bins/lab-checker/tests/catalogue/git-branch-push.yaml.
 id: git-branch-push
-version: 1
+version: 2
 title: "Shoxcha yaratish va uni serverga yuborish"
 description: "~/loyiha omborida yangi shoxcha oching, unda o'zgarish qiling va shoxchani serverga yuboring; main o'zgarmay qolsin."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 10
   tags: [branch, push, basics]
   prerequisites: [git-first-commit]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
 seed:
   code: "TZ-{rand:8}"

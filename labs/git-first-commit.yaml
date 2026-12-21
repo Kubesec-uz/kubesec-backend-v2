@@ -4,7 +4,7 @@
 # a sandbox pod: only what was pushed counts. End-to-end test:
 # bins/lab-checker/tests/catalogue/git-first-commit.yaml.
 id: git-first-commit
-version: 1
+version: 2
 title: "Birinchi commit va push"
 description: "~/loyiha omboriga yangi fayl qo'shing, uni commit qiling va serverga yuboring (push)."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 10
   tags: [commit, push, basics]
   prerequisites: []
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
 seed:
   code: "KOD-{rand:6}"

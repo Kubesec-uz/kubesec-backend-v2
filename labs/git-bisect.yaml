@@ -4,7 +4,7 @@
 # way) and submits its code, then fixes main without losing history and pushes. End-to-end test:
 # bins/lab-checker/tests/catalogue/git-bisect.yaml.
 id: git-bisect
-version: 1
+version: 2
 title: "Xatoni keltirib chiqargan commitni topish (bisect)"
 description: "40 ta commit ichidan hisob.sh ni buzgan commitni toping, kodini yuboring va xatoni main da tuzating."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 30
   tags: [bisect, debugging, history]
   prerequisites: [git-revert-bad]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
 seed:
   bad: "{int:8-34}"

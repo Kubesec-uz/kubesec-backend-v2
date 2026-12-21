@@ -37,6 +37,19 @@ impl PgGamification {
         Self { pool }
     }
 
+    /// Catalogue labs the user passed: one `lab.passed` credit per learner and lab, as labs emits
+    /// the event once for the first pass (D-192, D-193). Every difficulty earns points, so every
+    /// such pass has its ledger row.
+    pub(crate) async fn catalogue_lab_passes(&self, user: Uuid) -> anyhow::Result<i64> {
+        Ok(sqlx::query_scalar(
+            "SELECT count(*)::bigint FROM gamification.points_ledger \
+             WHERE user_id = $1 AND reason = 'lab.passed'",
+        )
+        .bind(user)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
     pub(crate) async fn achievements(&self, user: Uuid) -> anyhow::Result<Vec<AchievementRow>> {
         Ok(sqlx::query_as!(
             AchievementRow,

@@ -3546,10 +3546,39 @@ difficulty: easy 20, medium 30 (a lesson's lab is 30), hard 50 (`Difficulty::kub
   and never reads gamification's schema. The ledger gets the same amounts once the relay delivers
   the event.
 - `/me/stats` `labs` still counts verified lab lessons (learning). Counting catalogue passes there
-  too is left for later.
+  too is left for later (done in D-193).
 
 — Why: the stats row shows KUBE from labs, so passing a lab has to earn KUBE that the leaderboard
 also counts; a number only the catalogue shows would mislead. The difficulty scale keeps a medium
 lab equal to a lesson's lab. A table of awards makes the "once" rule hold under retries and races.
 — Reverse: stop emitting `lab.passed` (the checker's `award_first_pass` call). The ledger keeps
 what it credited; delete the `lab.passed` rows to take them back, then rebuild the leaderboards.
+
+### D-193
+DECISION (2026-12-21, step 16) — `/me/stats` `labs` counts the catalogue labs a learner passed
+too. The catalogue adds two numbers that the v2.4 Labs board shows: all KUBE earned from labs, and
+how many labs each coming track has in preparation.
+- **`/me/stats` `labs`** is the sum of two counts:
+  - the lab lessons verified (learning's `labs_completed`, as before);
+  - the `lab.passed` credits in gamification's own `points_ledger`.
+
+  D-192 emits `lab.passed` once per learner and lab, so a catalogue lab counts once, however
+  often it is passed again. A lab passed both in a lesson and in the catalogue counts twice: the
+  two are separate passes, and the lesson pass earns no catalogue points. Every difficulty earns
+  points, so every catalogue pass has its ledger row. The count follows the relay: a pass counts
+  once its event arrives.
+- **`LabCatalogue.stats.points`** is the sum of the learner's `labs.awards`, of every month. This
+  is the tile "LABLARDAN KUBE BALL". `monthPoints` stays the month's share ("shu oyda +N").
+- **`LabCatalogue.upcoming`** is now a list of `{ track, preparing }`. `preparing` counts the
+  templates of that catalogue track that have a `draft` or `testing` version, have no published
+  version, and are not playgrounds. A lab that is only `disabled` is not coming, so it does not
+  count. The board shows the number as "[N] ta lab tayyorlanmoqda". A track with no labs at all
+  has 0.
+
+— Why: the dashboard's lab count should include the labs a learner passed in the catalogue
+(D-192 left this for later). Gamification reads only its own ledger, so no module reads another
+one's schema. The two catalogue numbers are the board's.
+— Reverse:
+- drop `catalogue_lab_passes` from the `labs` sum;
+- drop `points` from the stats;
+- turn `upcoming` back into a list of tracks (the web reads `track` from each item).

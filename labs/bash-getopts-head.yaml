@@ -3,7 +3,7 @@
 # options in different orders over seeded lines. Graded in a sandbox pod (D-187). End-to-end test:
 # bins/lab-checker/tests/catalogue/bash-getopts-head.yaml.
 id: bash-getopts-head
-version: 1
+version: 2
 title: "Parametrlar: getopts"
 description: "-n va -r parametrlarini tushunadigan, stdin dagi birinchi qatorlarni chiqaradigan skript yozing."
 kind: k8s
@@ -14,8 +14,7 @@ catalogue:
   estimated_minutes: 25
   tags: [getopts, options, usage]
   prerequisites: [bash-even-odd]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
 seed:
   l1: "bir-{rand:4}"

@@ -200,7 +200,7 @@ async fn leaderboard(
 pub struct MyStats {
     /// Courses finished.
     pub courses: i64,
-    /// Labs finished.
+    /// Labs finished: lab lessons verified, plus catalogue labs passed (each lab once; D-193).
     pub labs: i64,
     /// KUBE points.
     pub kube: i64,
@@ -224,7 +224,7 @@ async fn my_stats(
     let totals = state.learning.totals(user.id).await?;
     Ok(Json(MyStats {
         courses: totals.courses_completed,
-        labs: totals.labs_completed,
+        labs: totals.labs_completed + state.db.catalogue_lab_passes(user.id).await?,
         kube: state.db.total_points(user.id).await?,
         ctf_rank: None,
     }))
