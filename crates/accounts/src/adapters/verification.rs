@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::db::PgAccounts;
 use crate::SCHEMA;
-use crate::app::UserRegistered;
+use crate::app::{AccountsQueries as _, UserRegistered};
 use crate::domain::Locale;
 use crate::identity::{IdentityAdmin, IdentityError, LinkPurpose};
 
@@ -127,6 +127,14 @@ impl VerifyEmailConsumer {
         let mut tx = self.db.pool.begin().await?;
         if !claim(&mut tx, SCHEMA, Self::NAME, event.id).await? {
             return Ok(());
+        }
+        // The identity provider writes in the account's `locale`, else in the realm's default
+        // (Uzbek). Someone who signed up from the Russian or English site has none: give it the
+        // profile's language first (D-199). Best effort, as every language change.
+        if let Some(profile) = self.db.profile(registered.user_id).await? {
+            self.verification
+                .sync_locale(registered.user_id, profile.locale)
+                .await;
         }
         match self.verification.send(registered.user_id).await {
             Ok(outcome) => {

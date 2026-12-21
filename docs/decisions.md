@@ -3772,6 +3772,28 @@ Uzbek as the fallback. One type and one negotiation keep the modules consistent.
 — Reverse: nothing is stored differently. Removing the module means moving `Locale` back to
 `accounts`.
 
+### D-199
+DECISION (2026-12-22, step 19, found on the real stack) — A new account gets one language, in
+the profile and at the identity provider:
+- A new profile takes the language chosen on the sign-in page when there is one. Keycloak puts
+  the account's `locale` attribute into the access token: the default `profile` client scope maps
+  it to the `locale` claim. `AuthUser::locale` reads the claim, and `ensure_profile` prefers it
+  to the request's `Accept-Language`, which is the site page's language (D-202).
+- Before the first "confirm your e-mail" message, `VerifyEmailConsumer` gives the identity
+  provider the profile's language (`sync_locale`, best effort as in D-202).
+
+— Why: the real stack showed both gaps:
+  - A learner who signed up from `/ru` or `/en` got Keycloak's confirmation in Uzbek. The admin
+    API's `send-verify-email` takes no language, so Keycloak used the account's attribute. The
+    account had none: `ui_locales` is not stored. So the realm default applied.
+  - A learner who picked English on the sign-in page got core-api's welcome e-mail in Uzbek,
+    because the profile came from the Uzbek page they returned to.
+
+  The brief asks for e-mails in the chosen language.
+— Reverse: drop the `locale` claim from `AuthUser` and the `sync_locale` call in the consumer.
+Profiles and the identity provider can then disagree again until the person changes their
+language.
+
 ### D-200
 DECISION (2026-12-22, step 19, worker W3a) — One mechanism for every text the backend writes for
 a person: `platform::text` and the `platform::texts!` macro.

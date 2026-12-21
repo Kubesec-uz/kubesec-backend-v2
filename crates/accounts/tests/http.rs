@@ -238,6 +238,29 @@ async fn a_new_profile_starts_in_the_first_requests_language() {
 }
 
 #[tokio::test]
+async fn a_language_chosen_on_the_sign_in_page_wins_over_the_request() {
+    let ctx = setup().await;
+    // The token's `locale` (the account's attribute) decides a new profile's language; a value
+    // that is none of ours leaves it to the request (D-199).
+    for (claim, request, want) in [
+        ("en", "ru", "en"),
+        ("ru-RU", "en-GB", "ru"),
+        ("de", "en-GB", "en"),
+    ] {
+        let user = Uuid::now_v7();
+        let mut claims = ctx.issuer.claims(user, &["student"]);
+        claims["locale"] = json!(claim);
+        let token = ctx.issuer.sign(&claims);
+        let first = ctx
+            .client
+            .in_language(request)
+            .get("/api/v1/me/settings", Some(&token))
+            .await;
+        assert_eq!(first.json["locale"], want, "{claim}");
+    }
+}
+
+#[tokio::test]
 async fn a_new_language_also_goes_to_the_identity_provider() {
     let ctx = setup().await;
     let user = Uuid::now_v7();
@@ -685,6 +708,28 @@ fn registered_event(user: Uuid) -> EventEnvelope {
         actor: Actor::User { id: user },
         data: json!({ "userId": user }),
     }
+}
+
+#[tokio::test]
+async fn registration_gives_the_identity_provider_the_profiles_language_first() {
+    let ctx = setup().await;
+    let consumer = VerifyEmailConsumer::new(
+        PgAccounts::new(ctx.db.pool.clone()),
+        ctx.verification.clone(),
+    );
+    // Signed up from the Russian site: the identity provider has no language for the account
+    // and would write in its default, Uzbek (D-199).
+    let user = Uuid::now_v7();
+    ctx.client
+        .in_language("ru")
+        .get("/api/v1/me", Some(&ctx.unconfirmed_token(user)))
+        .await;
+    consumer.handle(&registered_event(user)).await.unwrap();
+    assert_eq!(
+        *ctx.identity.locales.lock().unwrap(),
+        vec![(user, Locale::Ru)]
+    );
+    assert_eq!(ctx.links(), vec![(user, LinkPurpose::VerifyEmail)]);
 }
 
 #[tokio::test]

@@ -155,8 +155,9 @@ impl PgAccounts {
         .await?)
     }
 
-    /// The caller's profile, created on first use in `locale` (the first request's language,
-    /// D-202). An invited account has a profile already, in the invitation's language; its first
+    /// The caller's profile, created on first use in the language chosen on the sign-in page (the
+    /// token's `locale`, D-199), else in `locale` (the first request's language, D-202). An
+    /// invited account has a profile already, in the invitation's language; its first
     /// call accepts the invitation. Either way `user.registered` is emitted once. Keeps the stored
     /// e-mail and roles in step with the token (roles only from a newer token); never changes the
     /// language.
@@ -170,6 +171,7 @@ impl PgAccounts {
         {
             return Ok(row);
         }
+        let locale = user.locale.unwrap_or(locale);
         let mut tx = self.pool.begin().await?;
         let display_name = initial_display_name(user.name.as_deref(), user.email.as_deref());
         // The comparison of the times is in the statement, so an administrator's change that

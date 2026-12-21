@@ -75,6 +75,10 @@ pub struct Claims {
     /// Username.
     #[serde(default)]
     pub preferred_username: Option<String>,
+    /// The account's language (`profile` scope, user attribute `locale`): set once the person
+    /// chose a language on the sign-in page, or an administrator gave the account one.
+    #[serde(default)]
+    pub locale: Option<String>,
     /// Realm roles.
     #[serde(default)]
     pub realm_access: RealmAccess,
@@ -96,6 +100,8 @@ pub struct AuthUser {
     pub roles: HashSet<String>,
     /// When the token was issued (`iat`): the roles are Keycloak's as of then.
     pub issued_at: Option<time::OffsetDateTime>,
+    /// The account's language at the identity provider, if it has one of ours (D-199).
+    pub locale: Option<Locale>,
 }
 
 impl AuthUser {
@@ -116,6 +122,7 @@ impl AuthUser {
             issued_at: claims
                 .iat
                 .and_then(|at| time::OffsetDateTime::from_unix_timestamp(at).ok()),
+            locale: claims.locale.as_deref().and_then(Locale::from_tag),
         })
     }
 }
