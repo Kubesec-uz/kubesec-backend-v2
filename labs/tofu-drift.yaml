@@ -1,0 +1,148 @@
+# Track 9, hard. The platform applies a configuration with OpenTofu as the learner (local state in
+# the learner's home), then changes the Deployment behind OpenTofu's back: more replicas and
+# another value of an environment variable (drift). The learner brings the cluster back to the
+# configuration with OpenTofu. Graded by the platform: the replica count and the variable's value
+# drawn per session, and that OpenTofu set both again (their managedFields owner, D-183), so
+# fixing the values with kubectl does not pass. End-to-end test:
+# bins/lab-checker/tests/catalogue/tofu-drift.yaml.
+id: tofu-drift
+version: 1
+title: "Konfiguratsiyadan chetlanish (drift)"
+description: "jobs namespace'idagi worker Deployment'i ~/tofu/worker konfiguratsiyasi bilan yaratilgan, lekin keyin kimdir uni qo'lda o'zgartirgan. Klasterni yana konfiguratsiyaga moslang."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [opentofu, drift, plan, state]
+  prerequisites: [tofu-variables, tofu-import]
+  status: ready
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  mode: "batch-{hex:6}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: jobs
+  - write_file:
+      path: /home/student/tofu/worker/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        resource "kubernetes_deployment_v1" "worker" {
+          metadata {
+            name      = "worker"
+            namespace = "jobs"
+          }
+          spec {
+            replicas = 2
+            selector {
+              match_labels = { app = "worker" }
+            }
+            template {
+              metadata {
+                labels = { app = "worker" }
+              }
+              spec {
+                termination_grace_period_seconds = 1
+                container {
+                  name    = "worker"
+                  image   = "{registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
+                  command = ["sh", "-c", "echo \"rejim: $MODE\"; exec sleep 86400"]
+                  env {
+                    name  = "MODE"
+                    value = "{mode}"
+                  }
+                  resources {
+                    requests = { cpu = "10m", memory = "16Mi" }
+                    limits   = { cpu = "50m", memory = "32Mi" }
+                  }
+                }
+              }
+            }
+          }
+        }
+  # Applied as the learner, in the learner's shell: the state stays in their home.
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "cd ~/tofu/worker && tofu init -input=false -no-color && tofu apply -auto-approve -input=false -no-color"]
+      timeout_seconds: 300
+  # The drift, as a colleague with kubectl would make it.
+  - run: { command: [kubectl, --namespace, jobs, scale, deployment/worker, --replicas=4] }
+  - run: { command: [kubectl, --namespace, jobs, set, env, deployment/worker, MODE=debug] }
+  - wait: { target: deployment/worker, namespace: jobs, for: "jsonpath={.status.readyReplicas}=4", timeout_seconds: 180 }
+tasks:
+  - id: t1
+    text: "worker Deployment'ini ~/tofu/worker konfiguratsiyasidagi holatga OpenTofu yordamida qaytaring: nusxalar soni ham, MODE o'zgaruvchisi ham konfiguratsiyadagidek bo'lsin. Konfiguratsiyani o'zgartirmang."
+    checks: [replicas, mode, by-tofu]
+checks:
+  - id: replicas
+    type: k8s_resource
+    title: "Nusxalar soni konfiguratsiyadagidek"
+    fail_message: "worker Deployment'ining nusxalar soni konfiguratsiyadagidan farq qiladi."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: jobs
+    name: worker
+    expect:
+      fields:
+        - { path: "$.spec.replicas", equals: 2 }
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 20
+  - id: mode
+    type: k8s_resource
+    title: "MODE konfiguratsiyadagidek"
+    fail_message: "worker konteyneridagi MODE o'zgaruvchisi konfiguratsiyadagi qiymatga teng emas."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: jobs
+    name: worker
+    expect:
+      fields:
+        - { path: "$.spec.template.spec.containers[?@.name == 'worker'].env[?@.name == 'MODE'].value", equals: "{mode}" }
+    points: 20
+  - id: by-tofu
+    type: policy
+    title: "Ikkala qiymatni OpenTofu qaytargan"
+    fail_message: "Nusxalar soni yoki MODE qiymati OpenTofu orqali qaytarilmagan."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: jobs }
+    rego: |
+      package lab
+
+      # Who set each field: OpenTofu's kubernetes provider updates as "HashiCorp" (D-183); kubectl
+      # scale and kubectl set env leave their own managers.
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "replicas" if {
+        not owned(["f:spec", "f:replicas"])
+      }
+
+      deny contains "MODE" if {
+        not owned(["f:spec", "f:template", "f:spec", "f:containers", "k:{\"name\":\"worker\"}", "f:env", "k:{\"name\":\"MODE\"}", "f:value"])
+      }
+
+      owned(path) if {
+        some d in input.objects
+        d.metadata.name == "worker"
+        some m in d.metadata.managedFields
+        tofu[m.manager]
+        object.get(m.fieldsV1, path, null) != null
+      }
+    points: 60
+hints:
+  - "tofu plan klasterdagi haqiqiy holatni konfiguratsiya bilan solishtiradi va farqlarni ko'rsatadi."
+  - "-refresh-only rejimi klasterni emas, holat faylini o'zgartiradi."
+pass_points: 100

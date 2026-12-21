@@ -3,7 +3,7 @@
 # session. Graded by the platform: the ConfigMap's data, and what the app answers through its
 # Service to a probe pod. End-to-end test: bins/lab-checker/tests/catalogue/k8s-configmap-env.yaml.
 id: k8s-configmap-env
-version: 1
+version: 2
 title: "ConfigMap orqali sozlang"
 description: "shop namespace'idagi greeter ilovasi ishga tushmayapti: u kutayotgan ConfigMap yo'q. ConfigMapni yarating va ilova ~/salom.txt dagi matnni qaytarsin."
 kind: k8s
@@ -14,8 +14,7 @@ catalogue:
   estimated_minutes: 20
   tags: [configmaps, env, troubleshooting]
   prerequisites: [k8s-service-expose]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
 seed:
   greeting: "Salom-{rand:6}"
@@ -42,7 +41,7 @@ setup:
             spec:
               containers:
                 - name: greeter
-                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
                   command: ["sh", "-c", "mkdir -p /tmp/www && echo \"$GREETING\" > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
                   env:
                     - name: GREETING
@@ -73,7 +72,7 @@ setup:
         spec:
           containers:
             - name: client
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "86400"]
               resources:
                 requests: { cpu: 10m, memory: 16Mi }

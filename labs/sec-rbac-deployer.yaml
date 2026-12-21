@@ -3,7 +3,7 @@
 # (`kubectl auth can-i` as the ServiceAccount), so any correct set of RBAC objects passes. End-to-end
 # test: bins/lab-checker/tests/catalogue/sec-rbac-deployer.yaml.
 id: sec-rbac-deployer
-version: 1
+version: 2
 title: "RBAC: CI uchun eng kam huquq"
 description: "apps namespace'idagi ci ServiceAccount'i CI tizimi nomidan ishlaydi: u apps'da Deploymentlarni yaratishi, ko'rishi va yangilashi kerak. Unga Secret'larni o'qish va apps'dan tashqarida ishlash huquqini bermang."
 kind: k8s
@@ -14,8 +14,7 @@ catalogue:
   estimated_minutes: 20
   tags: [rbac, least-privilege]
   prerequisites: [sec-rbac-read-pods]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
 setup:
   - apply:

@@ -1,0 +1,126 @@
+# Track 9, medium. The learner moves a configuration's state into the cluster with OpenTofu's
+# kubernetes backend (a Secret per workspace, a Lease for locking) and applies. Graded by the
+# platform: the state Secret written by OpenTofu itself (manager "OpenTofu" owns its tfstate data,
+# measured, D-183), the ConfigMap the configuration makes, and that OpenTofu wrote it.
+# End-to-end test: bins/lab-checker/tests/catalogue/tofu-kubernetes-backend.yaml.
+id: tofu-kubernetes-backend
+version: 1
+title: "Holatni klasterda saqlash (kubernetes backend)"
+description: "~/tofu/inventory konfiguratsiyasining holati (state) hozircha mahalliy faylda. Uni klasterdagi tfstate namespace'ida saqlanadigan qiling va konfiguratsiyani qo'llang."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: medium
+  estimated_minutes: 25
+  tags: [opentofu, backend, state, secrets]
+  prerequisites: [tofu-first-apply]
+  status: ready
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  build: "B-{hex:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: tfstate
+        ---
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ops
+  - write_file:
+      path: /home/student/tofu/inventory/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        resource "kubernetes_config_map_v1" "inventory" {
+          metadata {
+            name      = "inventory"
+            namespace = "ops"
+          }
+          data = {
+            build = "{build}"
+          }
+        }
+tasks:
+  - id: t1
+    text: "~/tofu/inventory uchun kubernetes backend'ini sozlang: holat tfstate namespace'ida, secret_suffix qiymati inventory bo'lsin."
+    checks: [state]
+  - id: t2
+    text: "Konfiguratsiyani qo'llang: ops namespace'idagi inventory ConfigMap'ini OpenTofu yaratsin."
+    checks: [inventory, by-tofu]
+checks:
+  - id: state
+    type: policy
+    title: "Holat tfstate namespace'ida"
+    fail_message: "tfstate namespace'ida OpenTofu yozgan inventory holati topilmadi."
+    collect:
+      - { api_version: v1, kind: Secret, namespace: tfstate }
+    rego: |
+      package lab
+
+      # The kubernetes backend keeps workspace default's state in Secret tfstate-default-<suffix>
+      # and writes it as manager "OpenTofu" (measured, D-183).
+      deny contains "tfstate-default-inventory" if {
+        not state
+      }
+
+      state if {
+        some s in input.objects
+        s.metadata.name == "tfstate-default-inventory"
+        some m in s.metadata.managedFields
+        m.manager == "OpenTofu"
+        m.fieldsV1["f:data"]["f:tfstate"]
+      }
+    points: 40
+  - id: inventory
+    type: k8s_resource
+    title: "inventory ConfigMap'i yaratilgan"
+    fail_message: "ops namespace'ida konfiguratsiyadagi build qiymatli inventory ConfigMap'i topilmadi."
+    api_version: v1
+    kind: ConfigMap
+    namespace: ops
+    name: inventory
+    expect:
+      fields:
+        - { path: "$.data.build", equals: "{build}" }
+    points: 30
+  - id: by-tofu
+    type: policy
+    title: "inventory'ni OpenTofu yaratgan"
+    fail_message: "inventory ConfigMap'i OpenTofu orqali yaratilmagan."
+    collect:
+      - { api_version: v1, kind: ConfigMap, namespace: ops }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" or "Terraform" (D-183).
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "inventory" if {
+        not by_tofu
+      }
+
+      by_tofu if {
+        some cm in input.objects
+        cm.metadata.name == "inventory"
+        some m in cm.metadata.managedFields
+        tofu[m.manager]
+      }
+    points: 30
+hints:
+  - "Backend terraform bloki ichida sozlanadi: backend \"kubernetes\" { ... }. Pod ichidan ulanish uchun backend'ning in_cluster_config argumentini ko'ring."
+  - "Backend o'zgarganda tofu init qayta ishga tushiriladi; mavjud mahalliy holatni ko'chirish uchun -migrate-state bor."
+pass_points: 100

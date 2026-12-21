@@ -1,0 +1,24 @@
+# Solutions of lab tofu-variables, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: the -var flag
+    run: |
+      cd ~/tofu/shop
+      n=$(kubectl -n shop get configmap sizing -o jsonpath='{.data.replicas}')
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color -var "replicas=$n"
+  - name: a terraform.tfvars file
+    run: |
+      cd ~/tofu/shop
+      echo "replicas = $(kubectl get cm sizing -n shop -o go-template='{{.data.replicas}}')" > terraform.tfvars
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: applied with one replica, then scaled with kubectl
+  run: |
+    cd ~/tofu/shop
+    n=$(kubectl -n shop get configmap sizing -o jsonpath='{.data.replicas}')
+    tofu init -input=false -no-color
+    tofu apply -auto-approve -input=false -no-color -var replicas=1
+    kubectl -n shop scale deployment web --replicas="$n"
+    kubectl -n shop rollout status deployment web --timeout=120s
+  fails: by-tofu

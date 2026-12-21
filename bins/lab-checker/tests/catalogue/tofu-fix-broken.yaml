@@ -1,0 +1,25 @@
+# Solutions of lab tofu-fix-broken, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: the mirror's version, a declared variable, the selector fixed
+    run: |
+      cd ~/tofu/web
+      sed -i 's/version = "~> 2.30"/version = "3.6.0"/; s/app = "frontend"/app = "web"/' main.tf
+      printf 'variable "replicas" {\n  type    = number\n  default = 2\n}\n' > variables.tf
+      tofu init -input=false -no-color
+      tofu validate -no-color
+      tofu apply -auto-approve -input=false -no-color
+  - name: a looser constraint, a literal count, the pods relabelled
+    run: |
+      cd ~/tofu/web
+      sed -i 's/"~> 2.30"/">= 3.0.0"/; s/replicas = var.replicas/replicas = 1/; s/{ app = "web" }/{ app = "frontend" }/g' main.tf
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: init and the variable fixed, the selector left as it is
+  run: |
+    cd ~/tofu/web
+    sed -i 's/version = "~> 2.30"/version = "3.6.0"/' main.tf
+    sed -i 's/replicas = var.replicas/replicas = 2/' main.tf
+    tofu init -input=false -no-color
+    tofu apply -auto-approve -input=false -no-color
+  fails: reachable

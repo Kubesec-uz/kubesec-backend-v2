@@ -4,7 +4,7 @@
 # Graded by the platform: the Deployment's status and the quota's own spec. End-to-end test:
 # bins/lab-checker/tests/catalogue/k8s-resource-quota.yaml.
 id: k8s-resource-quota
-version: 1
+version: 2
 title: "ResourceQuota ostida ishlash"
 description: "team namespace'ida ResourceQuota bor, va worker Deploymentining birorta ham podi yaratilmayapti. Sababini toping va podlar kvota ichida ishlasin. Kvotani o'chirmang va o'zgartirmang."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 20
   tags: [resourcequota, limitrange, resources]
   prerequisites: [k8s-deployment-scale]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
 setup:
   - apply:
@@ -52,7 +51,7 @@ setup:
             spec:
               containers:
                 - name: worker
-                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
                   command: ["sleep", "86400"]
 tasks:
   - id: t1

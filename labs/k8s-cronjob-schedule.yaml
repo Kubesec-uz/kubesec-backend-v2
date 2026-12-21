@@ -4,7 +4,7 @@
 # CronJob controller) and its spec. End-to-end test:
 # bins/lab-checker/tests/catalogue/k8s-cronjob-schedule.yaml.
 id: k8s-cronjob-schedule
-version: 1
+version: 2
 title: "Hech qachon ishlamagan CronJob"
 description: "ops namespace'idagi report CronJob'i hech qachon muvaffaqiyatli ishlamagan. Uni har daqiqada ishga tushadigan qiling va ishlari muvaffaqiyatli tugasin. CronJob'ni o'chirib, boshqa nom bilan yaratmang."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 30
   tags: [cronjobs, jobs, troubleshooting]
   prerequisites: [k8s-pod-logs]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
 seed:
   token: "RPT-{rand:8}"

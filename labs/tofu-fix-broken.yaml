@@ -1,0 +1,161 @@
+# Track 9, hard. A given configuration has three faults, each found differently: a provider
+# version the lab's offline mirror does not have (tofu init fails), a reference to an undeclared
+# variable (validation fails), and a Service whose selector matches no pod (the apply succeeds but
+# the site does not answer). Graded by the platform: an HTTP request from a pod in the namespace
+# returns the page with the code drawn per session, and OpenTofu wrote the Deployment
+# (managedFields, D-183; a Service's are rewritten by vcluster's syncer). End-to-end test: bins/lab-checker/tests/catalogue/tofu-fix-broken.yaml.
+id: tofu-fix-broken
+version: 1
+title: "Buzilgan konfiguratsiyani tuzating"
+description: "~/tofu/web dagi konfiguratsiya web saytini joylashtirishi kerak edi, lekin ishlamayapti. Xatolarni topib tuzating va saytni ishga tushiring."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: hard
+  estimated_minutes: 35
+  tags: [opentofu, troubleshooting, providers, services]
+  prerequisites: [tofu-deployment-service]
+  status: ready
+resources: { cpu: "2", memory: "2Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
+seed:
+  code: "WEB-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: web
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: page
+          namespace: web
+        data:
+          index.html: "<h1>web</h1><p>{code}</p>\n"
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: web
+          labels: { app: client }
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+  - write_file:
+      path: /home/student/tofu/web/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "~> 2.30"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        resource "kubernetes_deployment_v1" "web" {
+          metadata {
+            name      = "web"
+            namespace = "web"
+          }
+          spec {
+            replicas = var.replicas
+            selector {
+              match_labels = { app = "web" }
+            }
+            template {
+              metadata {
+                labels = { app = "web" }
+              }
+              spec {
+                container {
+                  name  = "nginx"
+                  image = "{registry}/library/nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
+                  volume_mount {
+                    name       = "page"
+                    mount_path = "/usr/share/nginx/html"
+                  }
+                }
+                volume {
+                  name = "page"
+                  config_map {
+                    name = "page"
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        resource "kubernetes_service_v1" "web" {
+          metadata {
+            name      = "web"
+            namespace = "web"
+          }
+          spec {
+            selector = { app = "frontend" }
+            port {
+              port        = 80
+              target_port = 80
+            }
+          }
+        }
+tasks:
+  - id: t1
+    text: "~/tofu/web dagi konfiguratsiya tofu init va tofu apply bosqichlaridan o'tadigan bo'lsin (laboratoriyada internet yo'q: provayderlar faqat ichki ko'zgudan)."
+    checks: [by-tofu]
+  - id: t2
+    text: "web sayti web namespace'idagi web Service'i orqali page ConfigMap'idagi sahifani ko'rsatsin."
+    checks: [reachable]
+checks:
+  - id: reachable
+    type: http
+    title: "web sayti sahifani ko'rsatadi"
+    fail_message: "client podidan http://web.web/ manziliga so'rov page sahifasini qaytarmadi."
+    from: web/client
+    url: "http://web.web.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{code}" }
+    points: 60
+  - id: by-tofu
+    type: policy
+    title: "web Deployment'ini OpenTofu yaratgan"
+    fail_message: "web Deployment'i OpenTofu orqali yaratilmagan."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: web }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" or "Terraform" (D-183). Not the
+      # Service's writer: in a session vcluster's syncer rewrites a Service's managedFields and
+      # only its own entry stays (measured), so the http check grades the Service.
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "web" if {
+        not by_tofu
+      }
+
+      by_tofu if {
+        some d in input.objects
+        d.metadata.name == "web"
+        some m in d.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:spec"]["f:template"]
+      }
+    points: 40
+hints:
+  - "tofu init xabarini diqqat bilan o'qing. Ko'zguda qaysi provayder versiyalari borligini /usr/local/share/tofu/providers katalogida ko'rish mumkin."
+  - "tofu validate konfiguratsiyadagi havola xatolarini ko'rsatadi."
+  - "Sayt javob bermasa: kubectl get endpoints Service qaysi podlarga yo'naltirayotganini ko'rsatadi."
+pass_points: 100

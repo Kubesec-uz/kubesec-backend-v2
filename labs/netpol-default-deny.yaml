@@ -2,7 +2,7 @@
 # all traffic between team-a's pods with a default-deny policy and keeps DNS working. Graded on
 # behaviour from a probe pod with test's labels, plus the policy object.
 id: netpol-default-deny
-version: 2
+version: 3
 title: "NetworkPolicy default-deny"
 description: "team-a namespace'idagi barcha podlar orasidagi trafikni bloklang, DNS'ga ruxsat bering."
 kind: k8s
@@ -13,8 +13,7 @@ catalogue:
   estimated_minutes: 25
   tags: [networkpolicy, dns]
   prerequisites: []
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
 setup:
   - apply:
@@ -39,7 +38,7 @@ setup:
             spec:
               containers:
                 - name: web
-                  image: {registry}/library/nginx:1.29-alpine@sha256:5616878291a2eed594aee8db4dade5878cf7edcb475e59193904b198d9b830de
+                  image: {registry}/library/nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
                   ports:
                     - containerPort: 80
         ---
@@ -62,7 +61,7 @@ setup:
         spec:
           containers:
             - name: test
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "infinity"]
   - wait: { target: deployment/web, namespace: team-a, for: condition=Available, timeout_seconds: 180 }
 tasks:

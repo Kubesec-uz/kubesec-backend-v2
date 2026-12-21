@@ -1,0 +1,110 @@
+# Track 9, easy. The learner's first OpenTofu resources: a namespace and a ConfigMap whose value
+# comes from a ConfigMap the platform made (a seed). Graded by the platform: the objects and the
+# value in the API server, and that OpenTofu's kubernetes provider wrote the ConfigMap (its
+# managedFields, D-183). Not the namespace's: a namespace applied with only a name gives its
+# manager no field, and server-side apply then keeps no entry for it (measured with
+# kubernetes_manifest). End-to-end test: bins/lab-checker/tests/catalogue/tofu-first-apply.yaml.
+id: tofu-first-apply
+version: 1
+title: "OpenTofu bilan birinchi resurslar"
+description: "~/tofu/hello katalogida kubernetes provayderi sozlangan OpenTofu konfiguratsiyasi bor. Unga namespace va ConfigMap qo'shing va ularni OpenTofu bilan yarating."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: easy
+  estimated_minutes: 15
+  tags: [opentofu, init, apply, configmap]
+  prerequisites: []
+  status: ready
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  ticket: "TK-{rand:6}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ops
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: ticket
+          namespace: ops
+        data:
+          id: "{ticket}"
+  - write_file:
+      path: /home/student/tofu/hello/main.tf
+      content: |
+        # Provayderlar laboratoriya ichidagi ko'zgudan (mirror) o'rnatiladi: internetga chiqish yo'q.
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        # Sozlamasiz provayder pod ichidagi ServiceAccount token'i bilan klasterga ulanadi.
+        provider "kubernetes" {}
+tasks:
+  - id: t1
+    text: "~/tofu/hello dagi konfiguratsiyaga hello nomli namespace qo'shing va uni OpenTofu bilan yarating (tofu init, tofu apply)."
+    checks: [namespace]
+  - id: t2
+    text: "Shu konfiguratsiya orqali hello namespace'ida greeting nomli ConfigMap yarating: uning ticket kaliti ops namespace'idagi ticket ConfigMap'ining id qiymatiga teng bo'lsin."
+    checks: [greeting, by-tofu]
+checks:
+  - id: namespace
+    type: k8s_resource
+    title: "hello namespace'i mavjud"
+    fail_message: "hello namespace'i topilmadi."
+    api_version: v1
+    kind: Namespace
+    name: hello
+    expect: { exists: true }
+    points: 20
+  - id: greeting
+    type: k8s_resource
+    title: "greeting ConfigMap'ida to'g'ri ticket"
+    fail_message: "hello namespace'idagi greeting ConfigMap'ining ticket kaliti ops/ticket dagi id qiymatiga mos emas."
+    api_version: v1
+    kind: ConfigMap
+    namespace: hello
+    name: greeting
+    expect:
+      fields:
+        - { path: "$.data.ticket", equals: "{ticket}" }
+    points: 40
+  - id: by-tofu
+    type: policy
+    title: "greeting ConfigMap'ini OpenTofu yaratgan"
+    fail_message: "greeting ConfigMap'i OpenTofu orqali yaratilmagan."
+    collect:
+      - { api_version: v1, kind: ConfigMap, namespace: hello }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" (its typed resources) or "Terraform"
+      # (kubernetes_manifest): measured, D-183. The ticket must be among the fields it set.
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "greeting" if {
+        not by_tofu
+      }
+
+      by_tofu if {
+        some cm in input.objects
+        cm.metadata.name == "greeting"
+        some m in cm.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:data"]["f:ticket"]
+      }
+    points: 40
+hints:
+  - "Namespace uchun kubernetes_namespace_v1, ConfigMap uchun kubernetes_config_map_v1 resurslari bor; kubernetes_manifest ham ishlaydi."
+  - "Klasterdagi mavjud obyektni OpenTofu ichida o'qish uchun data manbalari (data sources) bor."
+pass_points: 100

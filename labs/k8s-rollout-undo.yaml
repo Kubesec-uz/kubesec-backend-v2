@@ -4,7 +4,7 @@
 # the Service answers a probe pod. End-to-end test:
 # bins/lab-checker/tests/catalogue/k8s-rollout-undo.yaml.
 id: k8s-rollout-undo
-version: 1
+version: 2
 title: "Muvaffaqiyatsiz yangilanishni qaytaring"
 description: "shop namespace'idagi web Deploymentining so'nggi yangilanishi buzilgan: podlar qayta-qayta qulayapti va sayt javob bermayapti. Ishlaydigan versiyani qaytaring."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 20
   tags: [deployments, rollouts, troubleshooting]
   prerequisites: [k8s-deployment-scale]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
 seed:
   token: "REV1-{rand:8}"
@@ -42,9 +41,10 @@ setup:
             metadata:
               labels: { app: web }
             spec:
+              terminationGracePeriodSeconds: 1
               containers:
                 - name: web
-                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
                   command: ["sh", "-c", "mkdir -p /tmp/www && echo {token} > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
                   ports:
                     - containerPort: 8080
@@ -71,7 +71,7 @@ setup:
         spec:
           containers:
             - name: client
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "86400"]
               resources:
                 requests: { cpu: 10m, memory: 16Mi }
@@ -93,15 +93,21 @@ setup:
             metadata:
               labels: { app: web }
             spec:
+              terminationGracePeriodSeconds: 1
               containers:
                 - name: web
-                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
                   command: ["sh", "-c", "echo 'xato: /etc/web/config.yaml topilmadi' >&2; exit 1"]
                   ports:
                     - containerPort: 8080
                   resources:
                     requests: { cpu: 20m, memory: 16Mi }
                     limits: { cpu: 100m, memory: 32Mi }
+  # Revision 2's ReplicaSet exists: with Recreate the controller makes it only once the old pods are
+  # gone, and before that `kubectl rollout undo` finds no history (the end-to-end test hit it). The
+  # controller first records generation 2 with updatedReplicas 0, then the new ReplicaSet's pods.
+  - wait: { target: deployment/web, namespace: shop, for: "jsonpath={.status.observedGeneration}=2", timeout_seconds: 120 }
+  - wait: { target: deployment/web, namespace: shop, for: "jsonpath={.status.updatedReplicas}=2", timeout_seconds: 120 }
 tasks:
   - id: t1
     text: "web Deploymentini oxirgi ishlagan versiyasiga qaytaring: ikkala pod tayyor bo'lsin va web Service'i orqali sayt yana javob bersin."

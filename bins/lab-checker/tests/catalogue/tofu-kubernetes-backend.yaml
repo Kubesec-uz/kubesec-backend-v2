@@ -1,0 +1,34 @@
+# Solutions of lab tofu-kubernetes-backend, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: a backend block from the start
+    run: |
+      cd ~/tofu/inventory
+      cat > backend.tf <<'EOF'
+      terraform {
+        backend "kubernetes" {
+          secret_suffix     = "inventory"
+          namespace         = "tfstate"
+          in_cluster_config = true
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+  - name: applied with local state, then migrated with -backend-config
+    run: |
+      cd ~/tofu/inventory
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+      printf 'terraform {\n  backend "kubernetes" {}\n}\n' > backend.tf
+      tofu init -input=false -no-color -migrate-state -force-copy \
+        -backend-config="secret_suffix=inventory" \
+        -backend-config="namespace=tfstate" \
+        -backend-config="in_cluster_config=true"
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: applied with the local state only
+  run: |
+    cd ~/tofu/inventory
+    tofu init -input=false -no-color
+    tofu apply -auto-approve -input=false -no-color
+  fails: state

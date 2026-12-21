@@ -1,0 +1,62 @@
+# Solutions of lab tofu-for-each, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: for_each over a map(string) with kubernetes_namespace_v1
+    run: |
+      cd ~/tofu/teams
+      cat >> main.tf <<'EOF'
+
+      variable "teams" {
+        type = map(string)
+      }
+
+      resource "kubernetes_namespace_v1" "team" {
+        for_each = var.teams
+        metadata {
+          name   = each.key
+          labels = { lead = each.value }
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+  - name: an untyped variable, for_each over kubernetes_manifest
+    run: |
+      cd ~/tofu/teams
+      cat > teams.tf <<'EOF'
+      variable "teams" {}
+
+      resource "kubernetes_manifest" "team" {
+        for_each = var.teams
+        manifest = {
+          apiVersion = "v1"
+          kind       = "Namespace"
+          metadata = {
+            name   = each.key
+            labels = { lead = each.value, "app.kubernetes.io/managed-by" = "opentofu" }
+          }
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: the lead under the label owner
+  run: |
+    cd ~/tofu/teams
+    cat >> main.tf <<'EOF'
+
+    variable "teams" {
+      type = map(string)
+    }
+
+    resource "kubernetes_namespace_v1" "team" {
+      for_each = var.teams
+      metadata {
+        name   = each.key
+        labels = { owner = each.value }
+      }
+    }
+    EOF
+    tofu init -input=false -no-color
+    tofu apply -auto-approve -input=false -no-color
+  fails: leads

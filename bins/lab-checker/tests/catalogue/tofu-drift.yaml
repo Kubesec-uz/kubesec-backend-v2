@@ -1,0 +1,19 @@
+# Solutions of lab tofu-drift, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: plan to a file, then apply it
+    run: |
+      cd ~/tofu/worker
+      tofu plan -input=false -no-color -out=fix.plan
+      tofu apply -input=false -no-color fix.plan
+  - name: the Deployment replaced
+    run: |
+      cd ~/tofu/worker
+      tofu apply -auto-approve -input=false -no-color -replace=kubernetes_deployment_v1.worker
+wrong:
+  name: the values put back with kubectl
+  run: |
+    mode=$(sed -n 's/.*value = "\(.*\)"/\1/p' ~/tofu/worker/main.tf)
+    kubectl -n jobs scale deployment/worker --replicas=2
+    kubectl -n jobs set env deployment/worker MODE="$mode"
+    kubectl -n jobs rollout status deployment/worker --timeout=120s
+  fails: by-tofu

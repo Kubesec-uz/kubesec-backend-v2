@@ -1,0 +1,129 @@
+# Track 9, medium. With OpenTofu the learner deploys nginx serving a page the platform put in a
+# ConfigMap (with a code drawn per session) and exposes it with a Service. Graded by the platform:
+# an HTTP request from a pod in the namespace must return the page, the Deployment runs two ready
+# replicas, and OpenTofu wrote the Deployment (managedFields, D-183; a Service's are rewritten by
+# vcluster's syncer).
+# End-to-end test: bins/lab-checker/tests/catalogue/tofu-deployment-service.yaml.
+id: tofu-deployment-service
+version: 1
+title: "Deployment va Service OpenTofu bilan"
+description: "shop namespace'ida site ConfigMap'idagi sahifani ko'rsatadigan nginx ilovasini OpenTofu bilan joylashtiring va uni Service orqali oching."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: medium
+  estimated_minutes: 25
+  tags: [opentofu, deployments, services, configmap-volume]
+  prerequisites: [tofu-first-apply]
+  status: ready
+resources: { cpu: "2", memory: "2Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
+seed:
+  code: "SHOP-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: site
+          namespace: shop
+        data:
+          index.html: "<h1>Do'kon</h1><p>{code}</p>\n"
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: shop
+          labels: { app: client }
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+  - write_file:
+      path: /home/student/tofu/shop/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        # Laboratoriyada faqat ichki ko'zgudagi tasvirlar ishlaydi.
+        locals {
+          nginx_image = "{registry}/library/nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
+        }
+tasks:
+  - id: t1
+    text: "~/tofu/shop dagi konfiguratsiyaga api nomli Deployment qo'shing: local.nginx_image tasviridan 2 ta nusxa, site ConfigMap'i nginx'ning sahifalar katalogiga (/usr/share/nginx/html) ulangan."
+    checks: [ready]
+  - id: t2
+    text: "api podlarini shop namespace'ida api nomli Service orqali 80-portda oching. Hammasini OpenTofu bilan qo'llang."
+    checks: [reachable, by-tofu]
+checks:
+  - id: ready
+    type: k8s_resource
+    title: "api Deployment'ining 2 nusxasi tayyor"
+    fail_message: "shop/api Deployment'ida 2 ta tayyor (Ready) nusxa yo'q."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: api
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", equals: 2 }
+    points: 20
+  - id: reachable
+    type: http
+    title: "Sahifa api Service'i orqali ochiladi"
+    fail_message: "client podidan http://api.shop/ manziliga so'rov site sahifasini qaytarmadi."
+    from: shop/client
+    url: "http://api.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{code}" }
+    points: 50
+  - id: by-tofu
+    type: policy
+    title: "api Deployment'ini OpenTofu yaratgan"
+    fail_message: "api Deployment'i OpenTofu orqali yaratilmagan."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: shop }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" or "Terraform" (D-183). Not the
+      # Service's writer: in a session vcluster's syncer rewrites a Service's managedFields and
+      # only its own entry stays (measured), so the http check grades the Service.
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "api" if {
+        not by_tofu
+      }
+
+      by_tofu if {
+        some d in input.objects
+        d.metadata.name == "api"
+        some m in d.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:spec"]["f:template"]
+      }
+    points: 30
+hints:
+  - "kubernetes_deployment_v1 va kubernetes_service_v1 resurslari bor; ConfigMap'ni volume sifatida ulash uchun pod spec'idagi volume va volume_mount bloklarini ko'ring."
+  - "Service podlarni yorliqlar orqali topadi: selector Deployment shablonidagi yorliqlarga mos bo'lsin."
+pass_points: 100

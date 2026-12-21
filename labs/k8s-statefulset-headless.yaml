@@ -4,9 +4,9 @@
 # replica, the Service's clusterIP, and the StatefulSet's status. End-to-end test:
 # bins/lab-checker/tests/catalogue/k8s-statefulset-headless.yaml.
 id: k8s-statefulset-headless
-version: 1
+version: 2
 title: "StatefulSet va headless Service"
-description: "data namespace'ida db nomli StatefulSet (2 ta replika) va unga tegishli db nomli headless Service yarating. Har bir replika barqaror DNS nomiga ega bo'lsin va 8080-portda db-page ConfigMap'idagi index.html sahifasini bersin. Obraz sifatida busybox:1.37 dan foydalaning: unda `httpd -f -p 8080 -h <katalog>` buyrug'i bor."
+description: "data namespace'ida db nomli StatefulSet (2 ta replika) va unga tegishli db nomli headless Service yarating. Har bir replika barqaror DNS nomiga ega bo'lsin va 8080-portda db-page ConfigMap'idagi index.html sahifasini bersin. Obraz sifatida busybox:1.38 dan foydalaning: unda `httpd -f -p 8080 -h <katalog>` buyrug'i bor."
 kind: k8s
 category: Kubernetes
 catalogue:
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 40
   tags: [statefulsets, headless-services, dns]
   prerequisites: [k8s-service-expose, k8s-configmap-env]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
 seed:
   token: "DB-{rand:8}"
@@ -45,7 +44,7 @@ setup:
         spec:
           containers:
             - name: client
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "86400"]
               resources:
                 requests: { cpu: 10m, memory: 16Mi }

@@ -1,0 +1,144 @@
+# Track 9, easy. A given configuration takes the replica count as an input variable without a
+# default; the learner finds the count the platform drew (a ConfigMap) and applies with it.
+# Graded by the platform: the Deployment's spec and ready replicas, and that OpenTofu set the
+# replica count (its managedFields, D-183), so a kubectl scale after the apply does not pass.
+# End-to-end test: bins/lab-checker/tests/catalogue/tofu-variables.yaml.
+id: tofu-variables
+version: 1
+title: "OpenTofu o'zgaruvchilari"
+description: "~/tofu/shop dagi konfiguratsiya web Deployment'ini yaratadi, lekin nusxalar sonini replicas o'zgaruvchisidan oladi. To'g'ri qiymat bilan qo'llang."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: easy
+  estimated_minutes: 15
+  tags: [opentofu, variables, tfvars, deployments]
+  prerequisites: [tofu-first-apply]
+  status: ready
+resources: { cpu: "2", memory: "2Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  replicas: "{int:2-4}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: sizing
+          namespace: shop
+        data:
+          replicas: "{replicas}"
+  - write_file:
+      path: /home/student/tofu/shop/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        variable "replicas" {
+          type        = number
+          description = "web Deployment'ining nusxalari soni"
+        }
+
+        variable "image" {
+          type    = string
+          default = "{registry}/library/nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
+        }
+
+        resource "kubernetes_deployment_v1" "web" {
+          metadata {
+            name      = "web"
+            namespace = "shop"
+          }
+          spec {
+            replicas = var.replicas
+            selector {
+              match_labels = { app = "web" }
+            }
+            template {
+              metadata {
+                labels = { app = "web" }
+              }
+              spec {
+                container {
+                  name  = "web"
+                  image = var.image
+                  resources {
+                    requests = { cpu = "20m", memory = "32Mi" }
+                    limits   = { cpu = "200m", memory = "64Mi" }
+                  }
+                }
+              }
+            }
+          }
+        }
+tasks:
+  - id: t1
+    text: "shop namespace'idagi sizing ConfigMap'idan kerakli nusxalar sonini toping va ~/tofu/shop dagi konfiguratsiyani shu replicas qiymati bilan OpenTofu orqali qo'llang. Barcha nusxalar ishga tushsin."
+    checks: [replicas, ready, by-tofu]
+checks:
+  - id: replicas
+    type: k8s_resource
+    title: "web Deployment'ida to'g'ri nusxalar soni"
+    fail_message: "shop/web Deployment'ining nusxalar soni sizing ConfigMap'idagi qiymatga teng emas."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: web
+    expect:
+      fields:
+        - { path: "$.spec.replicas", matches: "^{replicas}$" }
+    points: 30
+  - id: ready
+    type: k8s_resource
+    title: "Barcha nusxalar tayyor"
+    fail_message: "shop/web Deployment'ining hamma nusxalari tayyor (Ready) emas."
+    api_version: apps/v1
+    kind: Deployment
+    namespace: shop
+    name: web
+    expect:
+      fields:
+        - { path: "$.status.readyReplicas", matches: "^{replicas}$" }
+    points: 30
+  - id: by-tofu
+    type: policy
+    title: "Nusxalar sonini OpenTofu o'rnatgan"
+    fail_message: "web Deployment'ining nusxalar sonini OpenTofu o'rnatmagan: uni konfiguratsiya orqali qo'llang."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: shop }
+    rego: |
+      package lab
+
+      # The manager that owns spec.replicas: "HashiCorp" for kubernetes_deployment_v1 (D-183).
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "web" if {
+        not replicas_by_tofu
+      }
+
+      replicas_by_tofu if {
+        some d in input.objects
+        d.metadata.name == "web"
+        some m in d.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:spec"]["f:replicas"]
+      }
+    points: 40
+hints:
+  - "Qiymatni -var bayrog'i, terraform.tfvars fayli yoki TF_VAR_ bilan boshlanadigan muhit o'zgaruvchisi orqali berish mumkin."
+  - "kubectl get configmap -o yaml ConfigMap ichidagi qiymatlarni ko'rsatadi."
+pass_points: 100

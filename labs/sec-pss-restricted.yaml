@@ -1,13 +1,16 @@
-# Track 7, medium. secure enforces Pod Security "restricted", and the web Deployment's pods are
-# refused. The learner makes the pod spec meet the restricted profile (non-root, no privilege
-# escalation, all capabilities dropped, a seccomp profile) and keeps the namespace's enforcement.
-# Graded by the platform: the Deployment's status, the namespace's labels, and a probe that a
-# non-compliant pod is still refused there. End-to-end test:
-# bins/lab-checker/tests/catalogue/sec-pss-restricted.yaml.
+# Track 7, medium. secure is to move to Pod Security "restricted", and the web Deployment's pods
+# do not meet it. The learner makes the pod template meet the restricted profile (non-root, no
+# privilege escalation, all capabilities dropped, a seccomp profile) while the app keeps serving.
+# In a session the platform keeps every namespace at "baseline" (vcluster's
+# policies.podSecurityStandard rewrites the labels, D-185), so the namespace cannot be switched
+# for real: the learner can check with the API server's dry run, and the lab grades the template
+# against the profile's controls (Rego, from the Pod Security Standards page), the finished
+# rollout, and the page through the Service from another namespace.
+# End-to-end test: bins/lab-checker/tests/catalogue/sec-pss-restricted.yaml.
 id: sec-pss-restricted
-version: 1
+version: 2
 title: "Pod Security: restricted profiliga moslash"
-description: "secure namespace'i Pod Security restricted rejimida, shuning uchun web Deploymentining podlari rad etilyapti. Deploymentni restricted talablariga moslang. Namespace sozlamasini o'zgartirmang."
+description: "secure namespace'ini Pod Security restricted profiliga o'tkazish rejalashtirilgan, lekin web Deploymentining podlari bu profilga mos emas. web Deploymentini restricted talablariga moslang: ilova ishlashda va http://web.secure.svc.cluster.local/ sahifasini qaytarishda davom etsin. Bu muhitda namespace'larning Pod Security yorliqlarini platforma boshqaradi (hammasi baseline), shuning uchun yorliqni o'zgartirmang."
 kind: k8s
 category: Xavfsizlik
 catalogue:
@@ -16,9 +19,10 @@ catalogue:
   estimated_minutes: 25
   tags: [pod-security, securitycontext]
   prerequisites: [pss-fix-privileged]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  page: "SECURE-{rand:8}"
 setup:
   - apply:
       manifest: |
@@ -26,8 +30,11 @@ setup:
         kind: Namespace
         metadata:
           name: secure
-          labels:
-            pod-security.kubernetes.io/enforce: restricted
+        ---
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: ops
         ---
         apiVersion: apps/v1
         kind: Deployment
@@ -42,66 +49,169 @@ setup:
             metadata:
               labels: { app: web }
             spec:
+              terminationGracePeriodSeconds: 2
               containers:
                 - name: web
-                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
-                  command: ["sh", "-c", "mkdir -p /tmp/www && echo secure > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
+                  image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+                  command: ["sh", "-c", "mkdir -p /tmp/www && echo {page} > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
                   ports:
                     - { containerPort: 8080 }
                   resources:
                     requests: { cpu: 20m, memory: 16Mi }
                     limits: { cpu: 100m, memory: 32Mi }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: web
+          namespace: secure
+        spec:
+          selector: { app: web }
+          ports:
+            - { port: 80, targetPort: 8080 }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: ops
+          labels: { app: client }
+        spec:
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
 tasks:
   - id: t1
-    text: "web Deploymentining podi secure namespace'ida ishga tushsin."
-    checks: [ready]
+    text: "web Deploymentining pod shabloni Pod Security restricted talablariga mos bo'lsin."
+    checks: [compliant]
   - id: t2
-    text: "secure namespace'i restricted rejimida qolsin."
-    checks: [still-restricted, root-refused]
+    text: "Yangilangan web podi ishlab tursin va http://web.secure.svc.cluster.local/ sahifasini qaytarsin."
+    checks: [rolled-out, serving]
 checks:
-  - id: ready
+  - id: compliant
+    type: policy
+    title: "web pod shabloni restricted talablariga mos"
+    fail_message: "web Deploymentining pod shabloni Pod Security restricted talablariga to'liq mos emas."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: secure }
+    rego: |
+      package lab
+
+      # The restricted profile's controls on a pod template
+      # (https://kubernetes.io/docs/concepts/security/pod-security-standards/, "Restricted").
+      # Baseline's controls hold already: the platform enforces baseline, and rolled-out needs
+      # the pod running.
+      template := t if {
+        some d in input.objects
+        d.metadata.name == "web"
+        t := d.spec.template.spec
+      }
+
+      containers := array.concat(object.get(template, "containers", []), object.get(template, "initContainers", []))
+
+      pod_context := object.get(template, "securityContext", {})
+
+      seccomp_types := {"RuntimeDefault", "Localhost"}
+
+      volume_types := {"configMap", "csi", "downwardAPI", "emptyDir", "ephemeral", "persistentVolumeClaim", "projected", "secret"}
+
+      deny contains "web Deployment topilmadi" if {
+        not template
+      }
+
+      deny contains sprintf("%s: allowPrivilegeEscalation", [c.name]) if {
+        some c in containers
+        object.get(c, ["securityContext", "allowPrivilegeEscalation"], true) != false
+      }
+
+      deny contains sprintf("%s: runAsNonRoot", [c.name]) if {
+        some c in containers
+        not non_root(c)
+      }
+
+      non_root(c) if {
+        object.get(c, ["securityContext", "runAsNonRoot"], null) == true
+      }
+
+      non_root(c) if {
+        object.get(c, ["securityContext", "runAsNonRoot"], null) == null
+        object.get(pod_context, "runAsNonRoot", false) == true
+      }
+
+      deny contains "pod: runAsUser 0" if {
+        object.get(pod_context, "runAsUser", 1) == 0
+      }
+
+      deny contains sprintf("%s: runAsUser 0", [c.name]) if {
+        some c in containers
+        object.get(c, ["securityContext", "runAsUser"], 1) == 0
+      }
+
+      deny contains sprintf("%s: seccompProfile", [c.name]) if {
+        some c in containers
+        not seccomp(c)
+      }
+
+      seccomp(c) if {
+        object.get(c, ["securityContext", "seccompProfile", "type"], "") in seccomp_types
+      }
+
+      seccomp(c) if {
+        object.get(c, ["securityContext", "seccompProfile", "type"], "") == ""
+        object.get(pod_context, ["seccompProfile", "type"], "") in seccomp_types
+      }
+
+      deny contains "pod: seccompProfile" if {
+        kind := object.get(pod_context, ["seccompProfile", "type"], "")
+        kind != ""
+        not kind in seccomp_types
+      }
+
+      deny contains sprintf("%s: capabilities.drop", [c.name]) if {
+        some c in containers
+        not "ALL" in object.get(c, ["securityContext", "capabilities", "drop"], [])
+      }
+
+      deny contains sprintf("%s: capabilities.add %s", [c.name, added]) if {
+        some c in containers
+        some added in object.get(c, ["securityContext", "capabilities", "add"], [])
+        added != "NET_BIND_SERVICE"
+      }
+
+      deny contains sprintf("volume %s", [v.name]) if {
+        some v in object.get(template, "volumes", [])
+        some key, _ in v
+        key != "name"
+        not key in volume_types
+      }
+    points: 50
+  - id: rolled-out
     type: k8s_resource
-    title: "web podi tayyor"
-    fail_message: "web Deploymentida tayyor pod yo'q."
+    title: "Yangilangan web podi tayyor"
+    fail_message: "web Deploymentida yangilangan va tayyor pod yo'q (yoki eski podlar hali qolgan)."
     api_version: apps/v1
     kind: Deployment
     namespace: secure
     name: web
     expect:
       fields:
+        - { path: "$.status.updatedReplicas", equals: 1 }
         - { path: "$.status.readyReplicas", equals: 1 }
-    points: 50
-  - id: still-restricted
-    type: k8s_resource
-    title: "secure restricted rejimida"
-    fail_message: "secure namespace'ining Pod Security rejimi o'zgartirilgan."
-    api_version: v1
-    kind: Namespace
-    name: secure
-    expect:
-      fields:
-        - { path: "$.metadata.labels['pod-security.kubernetes.io/enforce']", equals: "restricted" }
+        - { path: "$.status.replicas", equals: 1 }
     points: 20
-  - id: root-refused
-    type: behaviour_probe
-    title: "Talabga zid pod hali ham rad etiladi"
-    fail_message: "secure'da restricted talablariga zid pod yaratildi."
-    action: create
-    manifest: |
-      apiVersion: v1
-      kind: Pod
-      metadata:
-        name: kubesec-probe-{session}
-        namespace: secure
-      spec:
-        containers:
-          - name: c
-            image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
-            command: ["sleep", "1"]
-    expect: denied
-    message_matches: "violates PodSecurity"
+  - id: serving
+    type: http
+    title: "Sahifa web Service'i orqali ochiladi"
+    fail_message: "http://web.secure.svc.cluster.local/ web ilovasining sahifasini qaytarmadi."
+    from: ops/client
+    url: "http://web.secure.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{page}" }
     points: 30
 hints:
-  - "kubectl -n secure describe replicaset xabari qaysi maydonlar yetishmayotganini aytadi."
+  - "Namespace'ni o'zgartirmasdan tekshirish: kubectl label --dry-run=server --overwrite ns secure pod-security.kubernetes.io/enforce=restricted. API server qaysi podlar mos emasligini va nima yetishmayotganini ogohlantirishda aytadi."
   - "restricted: runAsNonRoot, allowPrivilegeEscalation: false, capabilities.drop: [ALL], seccompProfile.type: RuntimeDefault."
 pass_points: 100

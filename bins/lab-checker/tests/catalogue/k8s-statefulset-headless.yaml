@@ -23,7 +23,7 @@ solutions:
           spec:
             containers:
               - name: db
-                image: busybox:1.37
+                image: busybox:1.38
                 command: [httpd, -f, -p, "8080", -h, /www]
                 ports: [{containerPort: 8080}]
                 volumeMounts: [{name: page, mountPath: /www}]
@@ -47,12 +47,12 @@ solutions:
           spec:
             initContainers:
               - name: copy
-                image: busybox:1.37
+                image: busybox:1.38
                 command: [sh, -c, "cp /page/index.html /www/index.html"]
                 volumeMounts: [{name: page, mountPath: /page}, {name: www, mountPath: /www}]
             containers:
               - name: db
-                image: busybox:1.37
+                image: busybox:1.38
                 command: [httpd, -f, -p, "8080", -h, /www]
                 volumeMounts: [{name: www, mountPath: /www}]
             volumes:
@@ -83,7 +83,7 @@ wrong:
         spec:
           containers:
             - name: db
-              image: busybox:1.37
+              image: busybox:1.38
               command: [httpd, -f, -p, "8080", -h, /www]
               volumeMounts: [{name: page, mountPath: /www}]
           volumes: [{name: page, configMap: {name: db-page}}]

@@ -3,7 +3,7 @@
 # a probe pod (with the client pod's labels) through the Service's name. End-to-end test:
 # bins/lab-checker/tests/catalogue/k8s-service-expose.yaml.
 id: k8s-service-expose
-version: 1
+version: 2
 title: "Ilovani Service orqali oching"
 description: "shop namespace'idagi api Deploymenti 8080-portda javob beradi, lekin unga Service yo'q. Klaster ichidan api nomi va 80-port orqali murojaat qilish mumkin bo'lsin."
 kind: k8s
@@ -14,8 +14,7 @@ catalogue:
   estimated_minutes: 15
   tags: [services, networking, dns]
   prerequisites: [k8s-deployment-scale]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
 seed:
   token: "API-{rand:8}"
@@ -42,7 +41,7 @@ setup:
             spec:
               containers:
                 - name: api
-                  image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+                  image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
                   command: ["sh", "-c", "mkdir -p /tmp/www && echo {token} > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
                   ports:
                     - containerPort: 8080
@@ -59,7 +58,7 @@ setup:
         spec:
           containers:
             - name: client
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "86400"]
               resources:
                 requests: { cpu: 10m, memory: 16Mi }

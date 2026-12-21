@@ -1,0 +1,70 @@
+# Solutions of lab tofu-first-apply, for its end-to-end test only: never shown to learners. Each
+# `run` is a bash script that runs in the learner's shell as the learner.
+solutions:
+  - name: typed resources, the value read with kubectl
+    run: |
+      cd ~/tofu/hello
+      ticket=$(kubectl -n ops get configmap ticket -o jsonpath='{.data.id}')
+      cat >> main.tf <<EOF
+
+      resource "kubernetes_namespace_v1" "hello" {
+        metadata {
+          name = "hello"
+        }
+      }
+
+      resource "kubernetes_config_map_v1" "greeting" {
+        metadata {
+          name      = "greeting"
+          namespace = kubernetes_namespace_v1.hello.metadata[0].name
+        }
+        data = {
+          ticket = "$ticket"
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+  - name: a data source and kubernetes_manifest
+    run: |
+      cd ~/tofu/hello
+      cat >> main.tf <<'EOF'
+
+      data "kubernetes_config_map_v1" "ticket" {
+        metadata {
+          name      = "ticket"
+          namespace = "ops"
+        }
+      }
+
+      resource "kubernetes_manifest" "namespace" {
+        manifest = {
+          apiVersion = "v1"
+          kind       = "Namespace"
+          metadata   = { name = "hello" }
+        }
+      }
+
+      resource "kubernetes_manifest" "greeting" {
+        manifest = {
+          apiVersion = "v1"
+          kind       = "ConfigMap"
+          metadata = {
+            name      = "greeting"
+            namespace = kubernetes_manifest.namespace.manifest.metadata.name
+          }
+          data = {
+            ticket = data.kubernetes_config_map_v1.ticket.data.id
+          }
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: both objects made with kubectl
+  run: |
+    ticket=$(kubectl -n ops get configmap ticket -o jsonpath='{.data.id}')
+    kubectl create namespace hello
+    kubectl -n hello create configmap greeting --from-literal=ticket="$ticket"
+  fails: by-tofu

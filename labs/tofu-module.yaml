@@ -1,0 +1,149 @@
+# Track 9, hard. The learner writes a local module (a Deployment serving a ConfigMap's page and
+# its Service) and uses it for two sites, blue and green, each with a page holding a code drawn per
+# session. A module is the intended tool; the result is what is graded: an HTTP request from a pod
+# in the namespace reaches each site's own page, and OpenTofu wrote both Deployments
+# (managedFields, D-183; a Service's are rewritten by vcluster's syncer). End-to-end test: bins/lab-checker/tests/catalogue/tofu-module.yaml.
+id: tofu-module
+version: 1
+title: "O'z modulingiz: blue va green saytlari"
+description: "shop namespace'ida blue va green saytlari kerak. Bitta sayt uchun OpenTofu moduli yozing va undan ikkala sayt uchun foydalaning."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: hard
+  estimated_minutes: 40
+  tags: [opentofu, modules, deployments, services]
+  prerequisites: [tofu-deployment-service, tofu-for-each]
+  status: ready
+resources: { cpu: "2", memory: "2Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
+seed:
+  blue: "BLUE-{rand:8}"
+  green: "GREEN-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: shop
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: blue-page
+          namespace: shop
+        data:
+          index.html: "<h1>blue</h1><p>{blue}</p>\n"
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: green-page
+          namespace: shop
+        data:
+          index.html: "<h1>green</h1><p>{green}</p>\n"
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: client
+          namespace: shop
+          labels: { app: client }
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: client
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+  - write_file:
+      path: /home/student/tofu/shop/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        # Laboratoriyada faqat ichki ko'zgudagi tasvirlar ishlaydi.
+        locals {
+          nginx_image = "{registry}/library/nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce"
+        }
+  - write_file:
+      path: /home/student/tofu/modules/site/variables.tf
+      content: |
+        variable "name" {
+          type        = string
+          description = "Sayt nomi: Deployment va Service shu nom bilan, sahifa <name>-page ConfigMap'idan"
+        }
+
+        variable "namespace" {
+          type = string
+        }
+
+        variable "image" {
+          type = string
+        }
+tasks:
+  - id: t1
+    text: "~/tofu/modules/site da modul yozing: name nomli Deployment (image tasviridan nginx, <name>-page ConfigMap'i /usr/share/nginx/html ga ulangan) va 80-portli name nomli Service."
+    checks: [by-tofu]
+  - id: t2
+    text: "~/tofu/shop konfiguratsiyasida modulni blue va green uchun ishlating va OpenTofu bilan qo'llang: har bir sayt o'z sahifasini ko'rsatsin."
+    checks: [blue, green]
+checks:
+  - id: blue
+    type: http
+    title: "blue sayti o'z sahifasini ko'rsatadi"
+    fail_message: "client podidan http://blue.shop/ manziliga so'rov blue-page sahifasini qaytarmadi."
+    from: shop/client
+    url: "http://blue.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{blue}" }
+    points: 30
+  - id: green
+    type: http
+    title: "green sayti o'z sahifasini ko'rsatadi"
+    fail_message: "client podidan http://green.shop/ manziliga so'rov green-page sahifasini qaytarmadi."
+    from: shop/client
+    url: "http://green.shop.svc.cluster.local/"
+    expect: { status: 200, body_matches: "{green}" }
+    points: 30
+  - id: by-tofu
+    type: policy
+    title: "Saytlarni OpenTofu yaratgan"
+    fail_message: "blue va green Deployment'lari OpenTofu orqali yaratilmagan."
+    collect:
+      - { api_version: apps/v1, kind: Deployment, namespace: shop }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" or "Terraform" (D-183). Not the
+      # Services' writer: in a session vcluster's syncer rewrites a Service's managedFields and
+      # only its own entry stays (measured), so the http checks grade the Services.
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains name if {
+        some name in {"blue", "green"}
+        not by_tofu(name)
+      }
+
+      by_tofu(name) if {
+        some d in input.objects
+        d.metadata.name == name
+        some m in d.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:spec"]["f:template"]
+      }
+    points: 40
+hints:
+  - "Modul — bu .tf fayllari bor katalog; uni module bloki va source = \"../modules/site\" bilan chaqirasiz. Modul qo'shilgach tofu init qayta ishga tushiriladi."
+  - "Bitta module blokida for_each ham ishlatish mumkin; modul ichida var.name ni nomlarda ishlating."
+pass_points: 100

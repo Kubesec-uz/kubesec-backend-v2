@@ -1,0 +1,128 @@
+# Track 9, medium. A tfvars file holds a map of three teams (names and leads drawn per session);
+# the learner declares the variable and creates one namespace per team, labelled with its lead.
+# for_each is the intended tool, but the result is what counts. Graded by the platform: each
+# team's namespace and lead label in the API server, written by OpenTofu (managedFields, D-183).
+# End-to-end test: bins/lab-checker/tests/catalogue/tofu-for-each.yaml.
+id: tofu-for-each
+version: 1
+title: "for_each bilan bir nechta resurs"
+description: "~/tofu/teams/teams.auto.tfvars faylida jamoalar ro'yxati bor. Har bir jamoa uchun OpenTofu bilan alohida namespace yarating."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [opentofu, for-each, variables, namespaces]
+  prerequisites: [tofu-variables]
+  status: ready
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  team_a: "alpha-{hex:4}"
+  team_b: "beta-{hex:4}"
+  team_c: "gamma-{hex:4}"
+  lead_a: "lead-{hex:6}"
+  lead_b: "lead-{hex:6}"
+  lead_c: "lead-{hex:6}"
+setup:
+  - write_file:
+      path: /home/student/tofu/teams/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+  - write_file:
+      path: /home/student/tofu/teams/teams.auto.tfvars
+      content: |
+        # Jamoa nomi = jamoa rahbari
+        teams = {
+          "{team_a}" = "{lead_a}"
+          "{team_b}" = "{lead_b}"
+          "{team_c}" = "{lead_c}"
+        }
+tasks:
+  - id: t1
+    text: "~/tofu/teams dagi konfiguratsiyada teams o'zgaruvchisini e'lon qiling va undagi har bir jamoa uchun jamoa nomi bilan namespace yarating."
+    checks: [namespaces]
+  - id: t2
+    text: "Har bir namespace'ga lead yorlig'ini qo'ying: qiymati shu jamoaning rahbari. Hammasini OpenTofu bilan qo'llang."
+    checks: [leads, by-tofu]
+checks:
+  - id: namespaces
+    type: policy
+    title: "Har bir jamoaning namespace'i bor"
+    fail_message: "teams o'zgaruvchisidagi jamoalarning hammasi uchun namespace topilmadi."
+    collect:
+      - { api_version: v1, kind: Namespace }
+    rego: |
+      package lab
+
+      deny contains team if {
+        some team in {"{team_a}", "{team_b}", "{team_c}"}
+        not exists(team)
+      }
+
+      exists(name) if {
+        some ns in input.objects
+        ns.metadata.name == name
+      }
+    points: 30
+  - id: leads
+    type: policy
+    title: "Namespace'larda to'g'ri lead yorlig'i"
+    fail_message: "Jamoa namespace'larining lead yorlig'i teams o'zgaruvchisidagi rahbarga mos emas."
+    collect:
+      - { api_version: v1, kind: Namespace }
+    rego: |
+      package lab
+
+      leads := {"{team_a}": "{lead_a}", "{team_b}": "{lead_b}", "{team_c}": "{lead_c}"}
+
+      deny contains team if {
+        some team, lead in leads
+        not labelled(team, lead)
+      }
+
+      labelled(name, lead) if {
+        some ns in input.objects
+        ns.metadata.name == name
+        ns.metadata.labels.lead == lead
+      }
+    points: 30
+  - id: by-tofu
+    type: policy
+    title: "Namespace'larni OpenTofu yaratgan"
+    fail_message: "Jamoa namespace'lari yoki ularning lead yorlig'i OpenTofu orqali yozilmagan."
+    collect:
+      - { api_version: v1, kind: Namespace }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" or "Terraform" (D-183); the lead label
+      # must be among the fields it set.
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains team if {
+        some team in {"{team_a}", "{team_b}", "{team_c}"}
+        not by_tofu(team)
+      }
+
+      by_tofu(name) if {
+        some ns in input.objects
+        ns.metadata.name == name
+        some m in ns.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:metadata"]["f:labels"]["f:lead"]
+      }
+    points: 40
+hints:
+  - "*.auto.tfvars fayllari avtomatik o'qiladi, lekin o'zgaruvchi konfiguratsiyada e'lon qilingan bo'lishi kerak (masalan map(string) turi bilan)."
+  - "for_each = var.teams bilan resurs ichida each.key va each.value ishlatiladi."
+pass_points: 100

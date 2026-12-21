@@ -6,7 +6,7 @@
 # account of the same name gets the right back. End-to-end test:
 # bins/lab-checker/tests/catalogue/sec-rbac-audit.yaml.
 id: sec-rbac-audit
-version: 1
+version: 2
 title: "RBAC auditi: ortiqcha huquqni toping"
 description: "Klasterdagi ServiceAccount'lardan biri barcha namespace'lardagi Secret'larni o'qiy oladi. Uni toping, nomini javob sifatida yuboring va bu huquqni olib tashlang. Boshqa ServiceAccount'larning ishiga kerakli huquqlarini buzmang."
 kind: k8s
@@ -17,8 +17,7 @@ catalogue:
   estimated_minutes: 30
   tags: [rbac, audit]
   prerequisites: [sec-rbac-deployer]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
 seed:
   culprit: "agent-{hex:4}"

@@ -4,7 +4,7 @@
 # that must not, and a name lookup that must still work. End-to-end test:
 # bins/lab-checker/tests/catalogue/sec-netpol-egress.yaml.
 id: sec-netpol-egress
-version: 1
+version: 2
 title: "NetworkPolicy: chiquvchi trafikni cheklash"
 description: "payments namespace'ini himoyalang: api podlari faqat db podlariga 5432-port orqali va klaster DNS'iga chiqa olsin, boshqa hech qayerga emas. db podlariga esa faqat api podlari ulana olsin."
 kind: k8s
@@ -15,8 +15,7 @@ catalogue:
   estimated_minutes: 35
   tags: [networkpolicy, egress, dns]
   prerequisites: [sec-netpol-allow-frontend]
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 50, extend_minutes: 15, max_extends: 1 }
 setup:
   - apply:
@@ -40,7 +39,7 @@ setup:
         spec:
           containers:
             - name: db
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sh", "-c", "mkdir -p /tmp/www && exec httpd -f -p 5432 -h /tmp/www"]
               ports:
                 - { containerPort: 5432 }
@@ -67,7 +66,7 @@ setup:
         spec:
           containers:
             - name: api
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "86400"]
               resources:
                 requests: { cpu: 10m, memory: 16Mi }
@@ -82,7 +81,7 @@ setup:
         spec:
           containers:
             - name: worker
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "86400"]
               resources:
                 requests: { cpu: 10m, memory: 16Mi }
@@ -97,7 +96,7 @@ setup:
         spec:
           containers:
             - name: web
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sh", "-c", "mkdir -p /tmp/www && echo public > /tmp/www/index.html && exec httpd -f -p 8080 -h /tmp/www"]
               ports:
                 - { containerPort: 8080 }

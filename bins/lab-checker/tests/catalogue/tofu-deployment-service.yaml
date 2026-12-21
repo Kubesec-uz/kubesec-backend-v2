@@ -1,0 +1,162 @@
+# Solutions of lab tofu-deployment-service, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: kubernetes_deployment_v1 and kubernetes_service_v1
+    run: |
+      cd ~/tofu/shop
+      cat >> main.tf <<'EOF'
+
+      resource "kubernetes_deployment_v1" "api" {
+        metadata {
+          name      = "api"
+          namespace = "shop"
+        }
+        spec {
+          replicas = 2
+          selector {
+            match_labels = { app = "api" }
+          }
+          template {
+            metadata {
+              labels = { app = "api" }
+            }
+            spec {
+              container {
+                name  = "nginx"
+                image = local.nginx_image
+                port {
+                  container_port = 80
+                }
+                volume_mount {
+                  name       = "site"
+                  mount_path = "/usr/share/nginx/html"
+                }
+              }
+              volume {
+                name = "site"
+                config_map {
+                  name = "site"
+                }
+              }
+            }
+          }
+        }
+      }
+
+      resource "kubernetes_service_v1" "api" {
+        metadata {
+          name      = "api"
+          namespace = "shop"
+        }
+        spec {
+          selector = { app = "api" }
+          port {
+            port        = 80
+            target_port = 80
+          }
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+  - name: kubernetes_manifest for both, a named port
+    run: |
+      cd ~/tofu/shop
+      cat > app.tf <<'EOF'
+      resource "kubernetes_manifest" "deployment" {
+        manifest = {
+          apiVersion = "apps/v1"
+          kind       = "Deployment"
+          metadata   = { name = "api", namespace = "shop" }
+          spec = {
+            replicas = 2
+            selector = { matchLabels = { tier = "web", app = "api" } }
+            template = {
+              metadata = { labels = { tier = "web", app = "api" } }
+              spec = {
+                containers = [{
+                  name         = "nginx"
+                  image        = local.nginx_image
+                  ports        = [{ name = "http", containerPort = 80 }]
+                  volumeMounts = [{ name = "site", mountPath = "/usr/share/nginx/html", readOnly = true }]
+                }]
+                volumes = [{ name = "site", configMap = { name = "site" } }]
+              }
+            }
+          }
+        }
+        wait {
+          rollout = true
+        }
+      }
+
+      resource "kubernetes_manifest" "service" {
+        manifest = {
+          apiVersion = "v1"
+          kind       = "Service"
+          metadata   = { name = "api", namespace = "shop" }
+          spec = {
+            selector = { tier = "web" }
+            ports    = [{ port = 80, targetPort = "http" }]
+          }
+        }
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: the Service selects a label the pods do not have
+  run: |
+    cd ~/tofu/shop
+    cat >> main.tf <<'EOF'
+
+    resource "kubernetes_deployment_v1" "api" {
+      metadata {
+        name      = "api"
+        namespace = "shop"
+      }
+      spec {
+        replicas = 2
+        selector {
+          match_labels = { app = "api" }
+        }
+        template {
+          metadata {
+            labels = { app = "api" }
+          }
+          spec {
+            container {
+              name  = "nginx"
+              image = local.nginx_image
+              volume_mount {
+                name       = "site"
+                mount_path = "/usr/share/nginx/html"
+              }
+            }
+            volume {
+              name = "site"
+              config_map {
+                name = "site"
+              }
+            }
+          }
+        }
+      }
+    }
+
+    resource "kubernetes_service_v1" "api" {
+      metadata {
+        name      = "api"
+        namespace = "shop"
+      }
+      spec {
+        selector = { app = "shop-api" }
+        port {
+          port        = 80
+          target_port = 80
+        }
+      }
+    }
+    EOF
+    tofu init -input=false -no-color
+    tofu apply -auto-approve -input=false -no-color
+  fails: reachable

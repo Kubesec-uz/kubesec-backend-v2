@@ -245,8 +245,8 @@ async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development()
     );
     for seed in [
         ("logs-find-crash", "published", 3),
-        ("netpol-default-deny", "published", 2),
-        ("pss-fix-privileged", "published", 2),
+        ("netpol-default-deny", "published", 3),
+        ("pss-fix-privileged", "published", 3),
     ] {
         assert!(published.contains(&seed), "{seed:?}");
     }

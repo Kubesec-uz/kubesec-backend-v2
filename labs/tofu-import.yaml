@@ -1,0 +1,128 @@
+# Track 9, medium. A namespace made outside OpenTofu (with a running pod in it) must come under
+# OpenTofu's management without being recreated, and then get a label through OpenTofu. Graded by
+# the platform: the label's value and its owner (OpenTofu, managedFields, D-183), and the pod still
+# running, which a deleted and recreated namespace would not have.
+# End-to-end test: bins/lab-checker/tests/catalogue/tofu-import.yaml.
+id: tofu-import
+version: 1
+title: "Mavjud resursni OpenTofu'ga olish (import)"
+description: "billing namespace'i qo'lda yaratilgan va unda keeper podi ishlayapti. Uni o'chirmasdan OpenTofu boshqaruviga oling va konfiguratsiyadagi o'zgarishni qo'llang."
+kind: k8s
+category: OpenTofu
+catalogue:
+  track: opentofu
+  difficulty: medium
+  estimated_minutes: 25
+  tags: [opentofu, import, state, namespaces]
+  prerequisites: [tofu-first-apply]
+  status: ready
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  owner: "fin-{hex:6}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: billing
+          labels: { team: finance }
+        ---
+        apiVersion: v1
+        kind: Pod
+        metadata:
+          name: keeper
+          namespace: billing
+        spec:
+          terminationGracePeriodSeconds: 1
+          containers:
+            - name: keeper
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
+              command: ["sleep", "86400"]
+              resources:
+                requests: { cpu: 10m, memory: 16Mi }
+                limits: { cpu: 50m, memory: 32Mi }
+  - wait: { target: pod/keeper, namespace: billing, for: condition=Ready, timeout_seconds: 180 }
+  - write_file:
+      path: /home/student/tofu/billing/main.tf
+      content: |
+        terraform {
+          required_providers {
+            kubernetes = {
+              source  = "hashicorp/kubernetes"
+              version = "3.6.0"
+            }
+          }
+        }
+
+        provider "kubernetes" {}
+
+        # billing namespace'i allaqachon klasterda bor: bu resurs uni tasvirlaydi.
+        resource "kubernetes_namespace_v1" "billing" {
+          metadata {
+            name = "billing"
+            labels = {
+              team  = "finance"
+              owner = "{owner}"
+            }
+          }
+        }
+tasks:
+  - id: t1
+    text: "~/tofu/billing dagi kubernetes_namespace_v1.billing resursini klasterdagi mavjud billing namespace'iga bog'lang (import): namespace va undagi keeper podi o'chmasin."
+    checks: [keeper]
+  - id: t2
+    text: "Konfiguratsiyani OpenTofu bilan qo'llang: billing namespace'ida owner yorlig'i paydo bo'lsin."
+    checks: [owner, by-tofu]
+checks:
+  - id: keeper
+    type: k8s_resource
+    title: "keeper podi hali ham ishlayapti"
+    fail_message: "billing namespace'idagi keeper podi ishlamayapti: namespace o'chirib qayta yaratilganga o'xshaydi."
+    api_version: v1
+    kind: Pod
+    namespace: billing
+    name: keeper
+    expect:
+      fields:
+        - { path: "$.status.phase", equals: "Running" }
+    points: 30
+  - id: owner
+    type: k8s_resource
+    title: "billing namespace'ida owner yorlig'i"
+    fail_message: "billing namespace'ining owner yorlig'i konfiguratsiyadagi qiymatga teng emas."
+    api_version: v1
+    kind: Namespace
+    name: billing
+    expect:
+      fields:
+        - { path: "$.metadata.labels.owner", equals: "{owner}" }
+    points: 30
+  - id: by-tofu
+    type: policy
+    title: "owner yorlig'ini OpenTofu qo'ygan"
+    fail_message: "billing namespace'idagi owner yorlig'ini OpenTofu qo'ymagan."
+    collect:
+      - { api_version: v1, kind: Namespace }
+    rego: |
+      package lab
+
+      # OpenTofu's kubernetes provider writes as "HashiCorp" or "Terraform" (D-183).
+      tofu := {"HashiCorp", "Terraform"}
+
+      deny contains "billing" if {
+        not owner_by_tofu
+      }
+
+      owner_by_tofu if {
+        some ns in input.objects
+        ns.metadata.name == "billing"
+        some m in ns.metadata.managedFields
+        tofu[m.manager]
+        m.fieldsV1["f:metadata"]["f:labels"]["f:owner"]
+      }
+    points: 40
+hints:
+  - "Mavjud obyektni holatga (state) olishning ikki yo'li bor: tofu import buyrug'i va konfiguratsiyadagi import bloki."
+  - "kubernetes_namespace_v1 resursi namespace nomi bilan import qilinadi. Qo'llashdan oldin tofu plan nima o'zgarishini ko'rsatadi."
+pass_points: 100

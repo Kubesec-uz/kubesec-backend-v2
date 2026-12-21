@@ -3,7 +3,7 @@
 # the pod. Graded on outcomes: the namespace still refuses privileged pods, the fixed pod runs, and
 # no container in team-a is privileged.
 id: pss-fix-privileged
-version: 2
+version: 3
 title: "Privileged podni tuzating"
 description: "team-a namespace'i Pod Security baseline rejimida. debug podi privileged bo'lgani uchun rad etiladi: manifestni tuzating va podni ishga tushiring."
 kind: k8s
@@ -14,8 +14,7 @@ catalogue:
   estimated_minutes: 15
   tags: [pod-security, securitycontext]
   prerequisites: []
-  status: draft
-  draft_reason: "e2e test not yet run on the lab host"
+  status: ready
 resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
 setup:
   - apply:
@@ -37,7 +36,7 @@ setup:
         spec:
           containers:
             - name: debug
-              image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+              image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sleep", "3600"]
               securityContext:
                 privileged: true
@@ -60,7 +59,7 @@ checks:
       spec:
         containers:
           - name: probe
-            image: {registry}/library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+            image: {registry}/library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
             securityContext:
               privileged: true
     expect: denied

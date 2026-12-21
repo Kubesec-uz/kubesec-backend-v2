@@ -1,0 +1,194 @@
+# Solutions of lab tofu-module, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: typed resources in the module, two module blocks
+    run: |
+      cat > ~/tofu/modules/site/main.tf <<'EOF'
+      resource "kubernetes_deployment_v1" "site" {
+        metadata {
+          name      = var.name
+          namespace = var.namespace
+        }
+        spec {
+          replicas = 1
+          selector {
+            match_labels = { site = var.name }
+          }
+          template {
+            metadata {
+              labels = { site = var.name }
+            }
+            spec {
+              container {
+                name  = "nginx"
+                image = var.image
+                volume_mount {
+                  name       = "page"
+                  mount_path = "/usr/share/nginx/html"
+                }
+              }
+              volume {
+                name = "page"
+                config_map {
+                  name = "${var.name}-page"
+                }
+              }
+            }
+          }
+        }
+      }
+
+      resource "kubernetes_service_v1" "site" {
+        metadata {
+          name      = var.name
+          namespace = var.namespace
+        }
+        spec {
+          selector = { site = var.name }
+          port {
+            port        = 80
+            target_port = 80
+          }
+        }
+      }
+      EOF
+      cd ~/tofu/shop
+      cat >> main.tf <<'EOF'
+
+      module "blue" {
+        source    = "../modules/site"
+        name      = "blue"
+        namespace = "shop"
+        image     = local.nginx_image
+      }
+
+      module "green" {
+        source    = "../modules/site"
+        name      = "green"
+        namespace = "shop"
+        image     = local.nginx_image
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+  - name: kubernetes_manifest in the module, one module block with for_each
+    run: |
+      cat > ~/tofu/modules/site/main.tf <<'EOF'
+      locals {
+        labels = { "app.kubernetes.io/name" = var.name }
+      }
+
+      resource "kubernetes_manifest" "deployment" {
+        manifest = {
+          apiVersion = "apps/v1"
+          kind       = "Deployment"
+          metadata   = { name = var.name, namespace = var.namespace }
+          spec = {
+            replicas = 1
+            selector = { matchLabels = local.labels }
+            template = {
+              metadata = { labels = local.labels }
+              spec = {
+                containers = [{
+                  name         = "nginx"
+                  image        = var.image
+                  volumeMounts = [{ name = "page", mountPath = "/usr/share/nginx/html" }]
+                }]
+                volumes = [{ name = "page", configMap = { name = "${var.name}-page" } }]
+              }
+            }
+          }
+        }
+        wait {
+          rollout = true
+        }
+      }
+
+      resource "kubernetes_manifest" "service" {
+        manifest = {
+          apiVersion = "v1"
+          kind       = "Service"
+          metadata   = { name = var.name, namespace = var.namespace }
+          spec = {
+            selector = local.labels
+            ports    = [{ port = 80, targetPort = 80 }]
+          }
+        }
+      }
+      EOF
+      cd ~/tofu/shop
+      cat > sites.tf <<'EOF'
+      module "site" {
+        source    = "../modules/site"
+        for_each  = toset(["blue", "green"])
+        name      = each.key
+        namespace = "shop"
+        image     = local.nginx_image
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu apply -auto-approve -input=false -no-color
+wrong:
+  name: the module used for blue only
+  run: |
+    cat > ~/tofu/modules/site/main.tf <<'EOF'
+    resource "kubernetes_deployment_v1" "site" {
+      metadata {
+        name      = var.name
+        namespace = var.namespace
+      }
+      spec {
+        replicas = 1
+        selector {
+          match_labels = { site = var.name }
+        }
+        template {
+          metadata {
+            labels = { site = var.name }
+          }
+          spec {
+            container {
+              name  = "nginx"
+              image = var.image
+              volume_mount {
+                name       = "page"
+                mount_path = "/usr/share/nginx/html"
+              }
+            }
+            volume {
+              name = "page"
+              config_map {
+                name = "${var.name}-page"
+              }
+            }
+          }
+        }
+      }
+    }
+
+    resource "kubernetes_service_v1" "site" {
+      metadata {
+        name      = var.name
+        namespace = var.namespace
+      }
+      spec {
+        selector = { site = var.name }
+        port {
+          port        = 80
+          target_port = 80
+        }
+      }
+    }
+    EOF
+    cd ~/tofu/shop
+    cat >> main.tf <<'EOF'
+
+    module "blue" {
+      source    = "../modules/site"
+      name      = "blue"
+      namespace = "shop"
+      image     = local.nginx_image
+    }
+    EOF
+    tofu init -input=false -no-color
+    tofu apply -auto-approve -input=false -no-color
+  fails: green

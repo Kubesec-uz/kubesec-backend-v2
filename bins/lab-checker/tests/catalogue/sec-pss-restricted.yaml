@@ -14,9 +14,9 @@ solutions:
         "capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}}]'
       kubectl -n secure rollout status deployment web --timeout=180s
 wrong:
-  name: the namespace relaxed to baseline
+  name: non-root only, capabilities and seccomp left as they were
   run: |
-    kubectl label namespace secure pod-security.kubernetes.io/enforce=baseline --overwrite
-    kubectl -n secure rollout restart deployment web
+    kubectl -n secure patch deployment web -p '{"spec":{"template":{"spec":{
+      "securityContext":{"runAsNonRoot":true,"runAsUser":1000}}}}}'
     kubectl -n secure rollout status deployment web --timeout=180s
-  fails: still-restricted
+  fails: compliant

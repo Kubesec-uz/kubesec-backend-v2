@@ -1,0 +1,26 @@
+# Solutions of lab tofu-import, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: tofu import, then apply
+    run: |
+      cd ~/tofu/billing
+      tofu init -input=false -no-color
+      tofu import -input=false -no-color kubernetes_namespace_v1.billing billing
+      tofu apply -auto-approve -input=false -no-color
+  - name: an import block, planned to a file and applied
+    run: |
+      cd ~/tofu/billing
+      cat > import.tf <<'EOF'
+      import {
+        to = kubernetes_namespace_v1.billing
+        id = "billing"
+      }
+      EOF
+      tofu init -input=false -no-color
+      tofu plan -input=false -no-color -out=billing.plan
+      tofu apply -input=false -no-color billing.plan
+wrong:
+  name: the label added with kubectl
+  run: |
+    owner=$(sed -n 's/.*owner = "\(.*\)"/\1/p' ~/tofu/billing/main.tf)
+    kubectl label namespace billing owner="$owner"
+  fails: by-tofu
