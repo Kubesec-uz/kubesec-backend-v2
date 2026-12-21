@@ -3,4 +3,5 @@
 //! `cargo test -p core-api --test it e2e::`.
 
 mod e2e;
+mod i18n;
 mod openapi;

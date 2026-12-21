@@ -161,6 +161,10 @@ test-clean: ## Remove the test containers and their volumes (after a plain `carg
 openapi: ## Regenerate api/openapi.json
 	UPDATE_OPENAPI=1 $(CARGO) test -p core-api --test it openapi::committed_openapi_is_current
 
+.PHONY: i18n-review
+i18n-review: ## Regenerate docs/i18n-review-{ru,en}.md (the backend's texts for proofreaders)
+	UPDATE_I18N_REVIEW=1 $(CARGO) test -p core-api --test it i18n::committed_review_files_are_current
+
 .PHONY: event-schemas
 event-schemas: ## Regenerate api/events/*.schema.json (event contracts)
 	UPDATE_EVENT_SCHEMAS=1 $(CARGO) test -p worker --test it event_schemas::committed_event_schemas_are_current
