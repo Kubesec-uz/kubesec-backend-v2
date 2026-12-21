@@ -38,7 +38,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 15. The learners' lab catalogue | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `a81c257`, `b5e7e30`, `c423a21`; frontend `a807904`, `ffe9146` |
 | 16. Design v2.4: /play and the dashboard heatmap; catalogue passes in `/me/stats`; the Bash and Git labs `ready` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `4a165b7`, (this file); frontend `3a24574` |
 | 17. The wordmark's ".uz" in green; the 30 k8s labs rerun on image 2026.12.21.3 | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `6da9c20` (this file); frontend `9beaf28` |
-| 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`; deploy `79163e7` |
+| 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers); deploy `79163e7`, `0efd60c` (README) |
 
 ## Step 10 (done)
 
@@ -835,11 +835,17 @@ and worker with `cargo run`, web and admin with `pnpm dev`, one `.env`); measure
   - No image was pulled from GHCR: nothing is pushed (no remote), and this run sent no request to
     ghcr.io. The pull is covered by `scripts/test-images.sh` only.
   - CI's image job compiles from scratch each run (GitHub's cache does not keep cache mounts;
-    `buildkit-cache-dance` not adopted).
-  - `next dev` writes `apps/{web,admin}/AGENTS.md` (untracked) in kubesec-frontend; commit, ignore
-    or turn off (`agentRules: false`), the owner's choice.
+    `buildkit-cache-dance` not adopted). The owner's answer: later, so it is in the backlog below.
   - The `maven-repo` cache mount of the theme build stays empty after a build, so its Maven
     downloads are not cached; older than this step, not looked into.
+- **The owner's answers** (2026-12-21, frontend `00ce28c`, `10b5067`):
+  - The sign-in e-mails are white, and their wordmark takes `#078A57` (D-18.2). All six e-mails
+    were checked in Mailpit, sent by Keycloak with the new theme. That check also found and fixed
+    an older fault: the general action e-mail showed "markupOutput(…)" instead of the action's
+    name.
+  - `next dev` no longer writes `AGENTS.md` (D-18.3). This needs `agentRules: false` and
+    `experimental.agentUpgrade: false`; with the first alone the file still appeared.
+  - The CI build cache waits (backlog).
 
 ## Backlog: before production
 
@@ -850,6 +856,13 @@ and worker with `cargo run`, web and admin with `pnpm dev`, one `.env`); measure
 - **The weekly check needs a remote.** kubesec-deploy has none, so `lab-images.yml` has not run on
   GitHub yet; `make lab-images-check` runs it locally.
 - **The stack's labs test after D-188** has not run against a stack yet.
+- **A build cache for CI's image jobs** (the owner's answer of 2026-12-21: later). Backend and
+  frontend images compile from scratch on every CI run. The cache mounts of D-194 and D-18.1 help
+  only local builds: "BuildKit doesn't preserve cache mounts in the GitHub Actions cache by
+  default" ([Cache management with GitHub
+  Actions](https://docs.docker.com/build/ci/github-actions/cache/)). That page names the
+  workaround `reproducible-containers/buildkit-cache-dance`. Measure a CI run before and after,
+  once there is a remote.
 
 ## Step 11 in parts (motion)
 
