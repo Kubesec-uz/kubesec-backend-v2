@@ -34,7 +34,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
 | 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `b9a671c`, `2c6a7ba`, (this file); deploy `79debba`, `bb9f698` |
-| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks not started (D-176); on `wip/step-14` (not merged) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, (this file); frontend `d81c1de`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `3bbbf9e` |
+| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks not started (D-176); on `wip/step-14` (not merged) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, (this file); frontend `d81c1de`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `62bf41a` |
 
 ## Step 10 (done)
 
@@ -644,13 +644,15 @@ only.
     - Pod Security labels in sessions (D-185, sec-pss-restricted rewritten).
   - Run 5, the run of record, on the final image and content: 30 labs × 3 runs = 90 runs, all
     as intended. It took 1992 s in all; a run takes 65 s on average (42 to 170 s).
+  - Run 6, a stability run on the committed content: again 90 of 90 runs, in 1761 s. Every lab
+    has passed six runs in a row.
 - **Versions.** Every lab changed since its last commit has a new version: a changed template is a
   new version (D-181).
 - **Commits.** backend `616cb09` (the catalogue block, the access probe, tracks 6 and 7 as
   drafts), `69cdc2b` (checker and test: field managers, Secrets, the learner's kubeconfig, D-183
-  to D-185), `b6e9298` (track 9 and the 30 labs `ready`), (this file); deploy `4d25fa2` (the
-  images registry and the k8s track image), `3bbbf9e` (the learner's kubeconfig, workload images,
-  install log).
+  to D-185), `b6e9298` (track 9 and the 30 labs `ready`), (this file), and the report
+  `docs/REPORT-step14.md`; deploy `4d25fa2` (the images registry and the k8s track image),
+  `62bf41a` (the learner's kubeconfig, workload images, install log).
 - **Not done:** the seven linux tracks, 70 labs. Of these only logs-find-crash (track 10) exists,
   as a draft. They need a lab host that runs KubeVirt VMs (bare metal, or a cloud VM with nested
   virtualization), plus a package mirror for offline installs.
