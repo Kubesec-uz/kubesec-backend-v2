@@ -8,7 +8,7 @@ use super::db::PgCatalog;
 use super::edit::content_from;
 use crate::app::{
     AdminArticleDetailRow, AdminArticleRow, AdminCourseRow, AdminLessonRow, CatalogAdmin,
-    CourseTexts,
+    CourseTexts, TranslationKindCounts,
 };
 use crate::domain::{ContentStatus, effective_article_status};
 
@@ -191,5 +191,9 @@ impl CatalogAdmin for PgCatalog {
             })
         })
         .transpose()
+    }
+
+    async fn translation_counts(&self) -> anyhow::Result<Vec<TranslationKindCounts>> {
+        self.count_translations().await
     }
 }

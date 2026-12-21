@@ -265,7 +265,8 @@ async fn the_catalogue_lists_published_labs_by_track() {
         &json!({"templateId": "git-easy", "title": "[LAB] git-easy", "description": "[TAVSIF]",
                 "track": "git", "difficulty": "easy", "environment": "container",
                 "estimatedMinutes": 10, "points": 20, "plan": "free", "locked": false,
-                "status": "new", "sessionId": null, "tags": ["tag"]})
+                "status": "new", "sessionId": null, "tags": ["tag"],
+                "locale": "uz", "localeFallback": false})
     );
     assert_eq!(lab(&got, 0, "git-pro")["locked"], true);
     assert_eq!(lab(&got, 0, "git-hard")["points"], 50);
@@ -273,7 +274,8 @@ async fn the_catalogue_lists_published_labs_by_track() {
     assert_eq!(pods["labs"][0]["environment"], "kubernetes");
     assert_eq!(
         pods["course"],
-        json!({"slug": "pods-course", "title": "[KURS] pods-course"})
+        json!({"slug": "pods-course", "title": "[KURS] pods-course", "locale": "uz",
+               "localeFallback": false})
     );
     let upcoming = got["upcoming"].as_array().unwrap();
     assert_eq!(upcoming.len(), 8);

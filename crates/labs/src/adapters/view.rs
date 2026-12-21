@@ -2,6 +2,7 @@
 //! the latest check run. Seeds, `setup`, expected values, the driver's handle and the pool are
 //! never read into it.
 
+use catalog::domain::TextLocale;
 use platform::i18n::Locale;
 use platform::time_fmt::rfc3339;
 
@@ -34,7 +35,7 @@ pub(crate) fn check_title(check: &Check, locale: Locale) -> String {
 }
 
 /// The tasks with their checks; statuses from `run` (`pending` without one), whose messages are
-/// already in `locale` ([`CheckRun::localize`]).
+/// already in `locale` ([`CheckRun::localize`]). Checks without a title are named in `locale`.
 pub(crate) fn tasks(
     spec: &LabTemplate,
     run: Option<&CheckRun>,
@@ -75,10 +76,12 @@ pub(crate) fn tasks(
         .collect()
 }
 
-/// The browser's view of a session, in `locale`.
+/// The browser's view of a session: `spec` is in the language `text` names (D-213); the names of
+/// checks without a title and the checker's messages are in the request's `locale` (D-206).
 pub(crate) fn session(
     row: &SessionRow,
     spec: &LabTemplate,
+    text: TextLocale,
     mut last_check: Option<CheckRun>,
     queue_position: Option<u32>,
     locale: Locale,
@@ -132,5 +135,7 @@ pub(crate) fn session(
         tasks: tasks(spec, last_check.as_ref(), locale),
         hints: spec.hints.clone(),
         last_check,
+        locale: text.locale,
+        locale_fallback: text.fallback,
     })
 }

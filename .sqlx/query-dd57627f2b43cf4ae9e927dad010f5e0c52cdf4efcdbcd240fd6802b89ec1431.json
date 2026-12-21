@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.slug, c.code, c.title, c.level, c.price_plan, c.status,\n                   c.authors -> 0 ->> 'name' AS author,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS \"lessons!\"\n            FROM catalog.courses c WHERE c.id = ANY($1)\n            ",
+  "query": "\n            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS \"title!\", c.level,\n                   c.price_plan, c.status,\n                   coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS \"lessons!\",\n                   t.course_id IS NOT NULL AS \"translated!\"\n            FROM catalog.courses c\n            LEFT JOIN catalog.course_translations t\n              ON t.course_id = c.id AND t.locale = $3 AND t.status = 'reviewed'\n            WHERE c.status = 'published'\n            ORDER BY coalesce(c.featured_rank, $1), c.id\n            LIMIT $2\n            ",
   "describe": {
     "columns": [
       {
@@ -38,14 +38,9 @@
       },
       {
         "ordinal": 3,
-        "name": "title",
+        "name": "title!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "title"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 4,
@@ -91,24 +86,33 @@
         "name": "lessons!",
         "type_info": "Int8",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "translated!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
       "Left": [
-        "UuidArray"
+        "Int4",
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
       false,
       false,
       false,
-      false,
+      null,
       false,
       false,
       false,
       null,
+      null,
       null
     ]
   },
-  "hash": "9e0759142fbc749f8961491111fa4dc112ef22f4c1535e83e70534b2f60ec871"
+  "hash": "dd57627f2b43cf4ae9e927dad010f5e0c52cdf4efcdbcd240fd6802b89ec1431"
 }

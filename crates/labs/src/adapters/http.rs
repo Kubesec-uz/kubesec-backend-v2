@@ -31,7 +31,7 @@ use super::checks::CheckRuns;
 use super::db::{ExtendRefusal, NewSession, PgLabs, SessionRow, StartRefusal, TemplateRow};
 use super::stream::{Notifier, SessionEvents};
 use super::terminal_ticket::{TerminalTickets, TicketCaller};
-use super::view;
+use super::{translations, view};
 use crate::app::LabsConfig;
 use crate::check::{CheckRequest, CheckRun};
 use crate::codes::LabProblemCode;
@@ -186,7 +186,8 @@ impl LabsState {
             .ok_or_else(|| ApiError::not_found(texts::session_not_found()))
     }
 
-    /// The browser's view of a session, in `locale`.
+    /// The browser's view of a session: its template's texts in a reader's language (D-213), the
+    /// checker's messages in `locale` (D-206).
     pub(crate) async fn view(&self, row: &SessionRow, locale: Locale) -> ApiResult<LabSession> {
         let template = self
             .db
@@ -196,19 +197,21 @@ impl LabsState {
         self.view_with(row, &template.spec, locale).await
     }
 
+    /// [`Self::view`] with the session's template version (`spec`, in Uzbek) at hand.
     async fn view_with(
         &self,
         row: &SessionRow,
         spec: &LabTemplate,
         locale: Locale,
     ) -> ApiResult<LabSession> {
+        let (spec, text) = translations::localize(self.db.pool(), spec, locale).await?;
         let last = self.db.last_check_run(row.id).await?;
         let position = if row.state == "queued" {
             Some(self.db.queue_position(row).await?)
         } else {
             None
         };
-        Ok(view::session(row, spec, last, position, locale)?)
+        Ok(view::session(row, &spec, text, last, position, locale)?)
     }
 
     /// The lab lesson `lesson` of a published course the caller is enrolled in on a plan that
@@ -267,8 +270,8 @@ fn start_refused(refusal: StartRefusal) -> ApiError {
     }
 }
 
-/// Creates a session for `user` under the limits, wakes the orchestrator and returns the view.
-/// Administrators' test runs skip the daily minutes (D-121).
+/// Creates a session for `user` under the limits, wakes the orchestrator and returns the view in
+/// a reader's language. Administrators' test runs skip the daily minutes (D-121).
 pub(crate) async fn start_session(
     state: &LabsState,
     new: NewSession,
@@ -334,6 +337,12 @@ pub struct LabCard {
     pub session: Option<LabSession>,
     /// The lesson is verified by a passed session of this lab.
     pub passed: bool,
+    /// Language of the template's texts (`title`, `description`, tasks; D-213): the request's
+    /// (`Accept-Language`) when the published version has a reviewed translation into it, else
+    /// `uz`.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// A playground on `/play`.
@@ -354,6 +363,10 @@ pub struct PlaygroundCard {
     pub plan: Plan,
     /// Minutes a session lasts before extensions.
     pub ttl_minutes: u32,
+    /// Language of `title`, `description` and `category` (D-213).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// Filter of the caller's sessions.
@@ -397,7 +410,7 @@ async fn lesson_labs(
         None => None,
     };
     let passed = state.db.lesson_passed(user.id, id).await?;
-    let spec = &template.spec;
+    let (spec, text) = translations::localize(state.db.pool(), &template.spec, locale).await?;
     Ok(Json(vec![LabCard {
         template_id: template.id.clone(),
         template_version: u32::try_from(template.version).map_err(anyhow::Error::from)?,
@@ -408,9 +421,11 @@ async fn lesson_labs(
         ttl_minutes: spec.resources.ttl_minutes,
         max_points: spec.max_points(),
         pass_points: spec.pass_points,
-        tasks: view::tasks(spec, None, locale),
+        tasks: view::tasks(&spec, None, locale),
         session,
         passed,
+        locale: text.locale,
+        locale_fallback: text.fallback,
     }]))
 }
 
@@ -426,13 +441,13 @@ async fn lesson_labs(
 async fn lab_playgrounds(
     State(state): State<LabsState>,
     _user: AuthUser,
+    RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<Vec<PlaygroundCard>>> {
-    let cards = state
-        .db
-        .playgrounds()
+    let playgrounds = state.db.playgrounds().await?;
+    let cards = translations::localize_all(state.db.pool(), playgrounds, locale)
         .await?
         .into_iter()
-        .map(|TemplateRow { id, spec, .. }| PlaygroundCard {
+        .map(|(TemplateRow { id, spec, .. }, text)| PlaygroundCard {
             template_id: id,
             title: spec.title,
             description: spec.description,
@@ -440,6 +455,8 @@ async fn lab_playgrounds(
             category: spec.category,
             plan: spec.access.plan,
             ttl_minutes: spec.resources.ttl_minutes,
+            locale: text.locale,
+            locale_fallback: text.fallback,
         })
         .collect();
     Ok(Json(cards))
@@ -602,10 +619,10 @@ async fn lab_session_events(
         EventStream {
             state,
             session: id,
+            locale,
             nudges,
             seq: 0,
             done: false,
-            locale,
         },
         EventStream::next,
     );
@@ -617,11 +634,11 @@ async fn lab_session_events(
 struct EventStream {
     state: LabsState,
     session: Uuid,
+    /// The language the stream's opener asked for.
+    locale: Locale,
     nudges: broadcast::Receiver<LabNudge>,
     seq: u64,
     done: bool,
-    /// The language of the request that opened the stream.
-    locale: Locale,
 }
 
 impl EventStream {

@@ -232,7 +232,7 @@ impl LabsAdmin for LabsState {
                 lesson_id: None,
                 course_id: None,
             },
-            // The admin port carries no language yet: the session view is in Uzbek.
+            // Administrators read the Uzbek source texts (the admin port carries no language).
             Locale::Uz,
         )
         .await

@@ -4,6 +4,7 @@ use axum::Json;
 use axum::extract::State;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiPath, ApiQuery};
+use platform::i18n::{Locale, RequestLocale};
 use platform::pagination::{Page, PageQuery, bad_cursor};
 use platform::time_fmt::{parse_rfc3339, rfc3339};
 use platform::vocab::Plan;
@@ -76,6 +77,11 @@ pub struct CourseCard {
     pub author: Option<String>,
     /// Length of all videos together.
     pub video_seconds: i64,
+    /// Language of `title`, `description` and `author` (D-211): the request's (`Accept-Language`)
+    /// when the course has a reviewed translation into it, else `uz`.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 impl From<CardRow> for CourseCard {
@@ -92,6 +98,8 @@ impl From<CardRow> for CourseCard {
             plan: r.plan,
             author: r.author,
             video_seconds: r.video_seconds,
+            locale: r.text.locale,
+            locale_fallback: r.text.fallback,
         }
     }
 }
@@ -113,7 +121,8 @@ pub struct CourseQuery {
     pub track: Option<String>,
     /// Certification facet.
     pub cert: Option<String>,
-    /// Text search in title and code (1–100 characters).
+    /// Text search in the title (Uzbek, or the reviewed translation the reader gets) and the code
+    /// (1–100 characters).
     pub q: Option<String>,
     /// Only featured courses (home page "top" tab), in featured order.
     pub featured: Option<bool>,
@@ -125,6 +134,9 @@ pub struct CourseQuery {
 }
 
 /// Published courses: featured first, then in creation order.
+///
+/// Texts come in the request's language (`Accept-Language`) when the course has a reviewed
+/// translation into it, else in Uzbek; `locale` says which.
 #[utoipa::path(
     get, path = "/api/v1/courses", tag = "catalog",
     params(CourseQuery),
@@ -136,6 +148,7 @@ pub struct CourseQuery {
 )]
 async fn list_courses(
     State(state): State<CatalogState>,
+    RequestLocale(locale): RequestLocale,
     ApiQuery(query): ApiQuery<CourseQuery>,
 ) -> ApiResult<Json<Page<CourseCard>>> {
     let page = PageQuery {
@@ -176,6 +189,7 @@ async fn list_courses(
         featured: query.featured.unwrap_or(false),
         after,
         fetch: page.fetch_limit()?,
+        locale,
     };
     let rows = state.db.list_cards(&filter).await?;
     let page = Page::from_rows(rows, limit, |r| vec![r.rank.to_string(), r.id.to_string()]);
@@ -219,9 +233,16 @@ pub struct CourseDetail {
     pub stats: CourseStats,
     /// Whether finishing the course earns a certificate.
     pub has_certificate: bool,
+    /// Language of the course's own texts (D-211); each module and lesson says its own.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// A published course with its outline.
+///
+/// Texts come in the request's language (`Accept-Language`) where a reviewed translation exists,
+/// else in Uzbek; `locale` says which, for the course and for each module and lesson.
 #[utoipa::path(
     get, path = "/api/v1/courses/{slug}", tag = "catalog",
     params(("slug" = String, Path, description = "Course slug")),
@@ -232,11 +253,12 @@ pub struct CourseDetail {
 )]
 async fn get_course(
     State(state): State<CatalogState>,
+    RequestLocale(locale): RequestLocale,
     ApiPath(slug): ApiPath<String>,
 ) -> ApiResult<Json<CourseDetail>> {
     let page = state
         .db
-        .course_page(&slug)
+        .course_page(&slug, locale)
         .await?
         .filter(|p| p.outline.is_published())
         .ok_or_else(|| ApiError::not_found(texts::course_not_found()))?;
@@ -268,6 +290,8 @@ async fn get_course(
         modules: o.modules,
         stats,
         has_certificate: o.has_certificate,
+        locale: o.text.locale,
+        locale_fallback: o.text.fallback,
     }))
 }
 

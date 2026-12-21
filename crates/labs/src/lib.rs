@@ -16,6 +16,7 @@ pub mod session;
 pub mod template;
 pub mod terminal;
 pub mod texts;
+pub mod translations;
 pub mod validate;
 
 mod adapters;

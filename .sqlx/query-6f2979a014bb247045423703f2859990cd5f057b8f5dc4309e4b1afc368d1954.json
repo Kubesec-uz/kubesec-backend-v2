@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.slug, c.code, c.title, c.level, c.tag, c.cover, c.blurb, c.price_plan,\n                   c.authors -> 0 ->> 'name' AS author,\n                   (SELECT coalesce(sum(l.duration_seconds), 0) FROM catalog.lessons l\n                    WHERE l.course_id = c.id) AS \"video_seconds!\",\n                   coalesce(c.featured_rank, $9) AS \"rank!\"\n            FROM catalog.courses c\n            WHERE c.status = 'published'\n              AND ($1::smallint IS NULL OR c.level = $1)\n              AND ($2::text IS NULL OR c.tag = $2)\n              AND ($3::text IS NULL OR c.price_plan = $3)\n              AND ($4::text IS NULL OR EXISTS (\n                    SELECT 1 FROM catalog.course_tags t\n                    WHERE t.course_id = c.id AND t.kind = 'track' AND t.value = $4))\n              AND ($5::text IS NULL OR EXISTS (\n                    SELECT 1 FROM catalog.course_tags t\n                    WHERE t.course_id = c.id AND t.kind = 'cert' AND t.value = $5))\n              AND ($6::text IS NULL OR c.title ILIKE $6 ESCAPE '\\' OR c.code ILIKE $6 ESCAPE '\\')\n              AND (NOT $7::bool OR c.featured_rank IS NOT NULL)\n              AND ($8::int IS NULL OR (coalesce(c.featured_rank, $9), c.id) > ($8, $10::uuid))\n            ORDER BY coalesce(c.featured_rank, $9), c.id\n            LIMIT $11\n            ",
+  "query": "\n            SELECT c.id, c.slug, c.code, coalesce(tr.title, c.title) AS \"title!\", c.level, c.tag,\n                   c.cover, coalesce(tr.blurb, c.blurb) AS \"blurb!\", c.price_plan,\n                   coalesce(tr.authors, c.authors) -> 0 ->> 'name' AS author,\n                   (SELECT coalesce(sum(l.duration_seconds), 0) FROM catalog.lessons l\n                    WHERE l.course_id = c.id) AS \"video_seconds!\",\n                   coalesce(c.featured_rank, $9) AS \"rank!\",\n                   tr.course_id IS NOT NULL AS \"translated!\"\n            FROM catalog.courses c\n            LEFT JOIN catalog.course_translations tr\n              ON tr.course_id = c.id AND tr.locale = $12 AND tr.status = 'reviewed'\n            WHERE c.status = 'published'\n              AND ($1::smallint IS NULL OR c.level = $1)\n              AND ($2::text IS NULL OR c.tag = $2)\n              AND ($3::text IS NULL OR c.price_plan = $3)\n              AND ($4::text IS NULL OR EXISTS (\n                    SELECT 1 FROM catalog.course_tags t\n                    WHERE t.course_id = c.id AND t.kind = 'track' AND t.value = $4))\n              AND ($5::text IS NULL OR EXISTS (\n                    SELECT 1 FROM catalog.course_tags t\n                    WHERE t.course_id = c.id AND t.kind = 'cert' AND t.value = $5))\n              AND ($6::text IS NULL OR c.title ILIKE $6 ESCAPE '\\' OR tr.title ILIKE $6 ESCAPE '\\'\n                   OR c.code ILIKE $6 ESCAPE '\\')\n              AND (NOT $7::bool OR c.featured_rank IS NOT NULL)\n              AND ($8::int IS NULL OR (coalesce(c.featured_rank, $9), c.id) > ($8, $10::uuid))\n            ORDER BY coalesce(c.featured_rank, $9), c.id\n            LIMIT $11\n            ",
   "describe": {
     "columns": [
       {
@@ -38,14 +38,9 @@
       },
       {
         "ordinal": 3,
-        "name": "title",
+        "name": "title!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "title"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 4,
@@ -82,14 +77,9 @@
       },
       {
         "ordinal": 7,
-        "name": "blurb",
+        "name": "blurb!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.courses",
-            "name": "blurb"
-          }
-        }
+        "origin": "Expression"
       },
       {
         "ordinal": 8,
@@ -119,6 +109,12 @@
         "name": "rank!",
         "type_info": "Int4",
         "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "translated!",
+        "type_info": "Bool",
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -133,23 +129,25 @@
         "Int4",
         "Int4",
         "Uuid",
-        "Int8"
+        "Int8",
+        "Text"
       ]
     },
     "nullable": [
       false,
       false,
       false,
+      null,
       false,
       false,
       false,
+      null,
       false,
-      false,
-      false,
+      null,
       null,
       null,
       null
     ]
   },
-  "hash": "7d9eb7b1ca9ab79b86ff15515cfa5d87ff76cce3da15236977e40287e4b0670a"
+  "hash": "6f2979a014bb247045423703f2859990cd5f057b8f5dc4309e4b1afc368d1954"
 }

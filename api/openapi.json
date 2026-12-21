@@ -4805,6 +4805,53 @@
         ]
       }
     },
+    "/api/v1/admin/translations/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Content translation counters.",
+        "description": "Per kind of content: how many exist (every status), and per language how many have no\ntranslation (`missing`), an unreviewed one (`draft`) or a `reviewed` one, which learners get.\nUzbek is the source and always complete. A lab template's translation counts as reviewed only\nfor the version learners start now.",
+        "operationId": "translation_summary",
+        "responses": {
+          "200": {
+            "description": "Counters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -7914,6 +7961,7 @@
           "catalog"
         ],
         "summary": "Published courses: featured first, then in creation order.",
+        "description": "Texts come in the request's language (`Accept-Language`) when the course has a reviewed\ntranslation into it, else in Uzbek; `locale` says which.",
         "operationId": "list_courses",
         "parameters": [
           {
@@ -7967,7 +8015,7 @@
           {
             "name": "q",
             "in": "query",
-            "description": "Text search in title and code (1–100 characters).",
+            "description": "Text search in the title (Uzbek, or the reviewed translation the reader gets) and the code\n(1–100 characters).",
             "required": false,
             "schema": {
               "type": "string"
@@ -8044,6 +8092,7 @@
           "catalog"
         ],
         "summary": "A published course with its outline.",
+        "description": "Texts come in the request's language (`Accept-Language`) where a reviewed translation exists,\nelse in Uzbek; `locale` says which, for the course and for each module and lesson.",
         "operationId": "get_course",
         "parameters": [
           {
@@ -15552,7 +15601,9 @@
           "plan",
           "locked",
           "status",
-          "tags"
+          "tags",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "description": {
@@ -15572,6 +15623,14 @@
             "format": "int32",
             "description": "About how long it takes, in minutes.",
             "minimum": 0
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` and `description` (D-213): the request's (`Accept-Language`) when the\npublished version has a reviewed translation into it, else `uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "locked": {
             "type": "boolean",
@@ -17024,7 +17083,9 @@
           "cover",
           "description",
           "plan",
-          "videoSeconds"
+          "videoSeconds",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "author": {
@@ -17057,6 +17118,14 @@
             "description": "Level 1–3.",
             "maximum": 3,
             "minimum": 1
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title`, `description` and `author` (D-211): the request's (`Accept-Language`)\nwhen the course has a reviewed translation into it, else `uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "plan": {
             "$ref": "#/components/schemas/Plan",
@@ -17100,7 +17169,9 @@
           "outcomes",
           "modules",
           "stats",
-          "hasCertificate"
+          "hasCertificate",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "authors": {
@@ -17137,6 +17208,14 @@
             "description": "Level 1–3.",
             "maximum": 3,
             "minimum": 1
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the course's own texts (D-211); each module and lesson says its own."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "modules": {
             "type": "array",
@@ -17543,7 +17622,9 @@
           "plan",
           "title",
           "level",
-          "progress"
+          "progress",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "author": {
@@ -17559,6 +17640,14 @@
             "description": "Level 1–3.",
             "maximum": 3,
             "minimum": 1
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` and `author` (D-211): the request's (`Accept-Language`) when the course\nhas a reviewed translation into it, else `uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "plan": {
             "$ref": "#/components/schemas/Plan",
@@ -18570,7 +18659,9 @@
           "maxPoints",
           "passPoints",
           "tasks",
-          "passed"
+          "passed",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "description": {
@@ -18580,6 +18671,14 @@
           "kind": {
             "$ref": "#/components/schemas/EnvironmentKind",
             "description": "Environment kind."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the template's texts (`title`, `description`, tasks; D-213): the request's\n(`Accept-Language`) when the published version has a reviewed translation into it, else\n`uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "maxPoints": {
             "type": "integer",
@@ -18694,7 +18793,9 @@
           "description",
           "steps",
           "hint",
-          "files"
+          "files",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "courseCode": {
@@ -18724,6 +18825,14 @@
             "type": "string",
             "format": "uuid",
             "description": "Lesson id."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the lesson's texts (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "name": {
             "type": "string",
@@ -18897,7 +19006,9 @@
           "passPoints",
           "passed",
           "tasks",
-          "hints"
+          "hints",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "description": {
@@ -18982,6 +19093,14 @@
             ],
             "format": "uuid",
             "description": "The lab lesson it counts for (`purpose: lesson`)."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the template's texts (`title`, `description`, tasks, check names, `hints`;\nD-213): the request's (`Accept-Language`) when the session's template version has a\nreviewed translation into it, else `uz`. Check results' messages stay as the checker wrote\nthem."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "maxPoints": {
             "type": "integer",
@@ -19298,12 +19417,22 @@
           "code",
           "title",
           "progress",
-          "modules"
+          "modules",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "code": {
             "type": "string",
             "description": "Course code."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211); each module and lesson says its own."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "modules": {
             "type": "array",
@@ -19337,7 +19466,9 @@
           "kind",
           "title",
           "done",
-          "pending"
+          "pending",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "done": {
@@ -19360,6 +19491,14 @@
           "kind": {
             "$ref": "#/components/schemas/LessonKind",
             "description": "Kind."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` and `short` (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "pending": {
             "type": "boolean",
@@ -19398,7 +19537,9 @@
           "title",
           "progress",
           "started",
-          "items"
+          "items",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "id": {
@@ -19412,6 +19553,14 @@
               "$ref": "#/components/schemas/LearnItem"
             },
             "description": "Lessons in order."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211); each lesson says its own."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "progress": {
             "type": "integer",
@@ -19627,7 +19776,9 @@
           "id",
           "slug",
           "kind",
-          "title"
+          "title",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "durationSeconds": {
@@ -19646,6 +19797,14 @@
           "kind": {
             "$ref": "#/components/schemas/LessonKind",
             "description": "Kind."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` and `short` (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "questionCount": {
             "type": [
@@ -19730,7 +19889,7 @@
             "items": {
               "$ref": "#/components/schemas/DocBlock"
             },
-            "description": "Content of a text lesson; empty for other kinds."
+            "description": "Content of a text lesson, in the language of `lesson.locale`; empty for other kinds."
           },
           "lesson": {
             "$ref": "#/components/schemas/LearnItem",
@@ -20246,6 +20405,8 @@
         "required": [
           "id",
           "title",
+          "locale",
+          "localeFallback",
           "lessons"
         ],
         "properties": {
@@ -20261,6 +20422,14 @@
             },
             "description": "Lessons in order."
           },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211); each lesson has its own."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
+          },
           "title": {
             "type": "string",
             "description": "Title."
@@ -20272,13 +20441,23 @@
         "description": "A module reference.",
         "required": [
           "id",
-          "title"
+          "title",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "id": {
             "type": "string",
             "format": "uuid",
             "description": "Module id."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "title": {
             "type": "string",
@@ -20635,7 +20814,10 @@
           "courseSlug",
           "lessonSlug",
           "title",
-          "moduleTitle"
+          "moduleTitle",
+          "locale",
+          "localeFallback",
+          "moduleLocale"
         ],
         "properties": {
           "courseSlug": {
@@ -20645,6 +20827,18 @@
           "lessonSlug": {
             "type": "string",
             "description": "Lesson slug."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
+          },
+          "moduleLocale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `moduleTitle`."
           },
           "moduleTitle": {
             "type": "string",
@@ -21270,7 +21464,9 @@
                 "cover",
                 "description",
                 "plan",
-                "videoSeconds"
+                "videoSeconds",
+                "locale",
+                "localeFallback"
               ],
               "properties": {
                 "author": {
@@ -21303,6 +21499,14 @@
                   "description": "Level 1–3.",
                   "maximum": 3,
                   "minimum": 1
+                },
+                "locale": {
+                  "$ref": "#/components/schemas/Locale",
+                  "description": "Language of `title`, `description` and `author` (D-211): the request's (`Accept-Language`)\nwhen the course has a reviewed translation into it, else `uz`."
+                },
+                "localeFallback": {
+                  "type": "boolean",
+                  "description": "True when `locale` is not the language the request asked for."
                 },
                 "plan": {
                   "$ref": "#/components/schemas/Plan",
@@ -21708,7 +21912,9 @@
           "description",
           "kind",
           "plan",
-          "ttlMinutes"
+          "ttlMinutes",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "category": {
@@ -21725,6 +21931,14 @@
           "kind": {
             "$ref": "#/components/schemas/EnvironmentKind",
             "description": "Kind (`linux` ones are the board's \"servers\")."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title`, `description` and `category` (D-213)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "plan": {
             "$ref": "#/components/schemas/Plan",
@@ -22227,7 +22441,9 @@
         "required": [
           "kind",
           "title",
-          "level"
+          "level",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
           "kind": {
@@ -22240,6 +22456,14 @@
             "description": "Level 1–3.",
             "maximum": 3,
             "minimum": 1
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "slug": {
             "type": [
@@ -23107,9 +23331,19 @@
         "description": "A course that teaches a track's labs as lessons.",
         "required": [
           "slug",
-          "title"
+          "title",
+          "locale",
+          "localeFallback"
         ],
         "properties": {
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` (D-211)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
+          },
           "slug": {
             "type": "string",
             "description": "Course slug (`/courses/{slug}`)."
@@ -23117,6 +23351,100 @@
           "title": {
             "type": "string",
             "description": "Course title."
+          }
+        }
+      },
+      "TranslatableKind": {
+        "type": "string",
+        "description": "Content with texts per language (the kinds of the translation counters, D-214).",
+        "enum": [
+          "course",
+          "module",
+          "lesson",
+          "labTemplate"
+        ]
+      },
+      "TranslationCounts": {
+        "type": "object",
+        "description": "How many entities of a kind are `missing`, `draft` and `reviewed` in one language.",
+        "required": [
+          "missing",
+          "draft",
+          "reviewed"
+        ],
+        "properties": {
+          "draft": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Translated, not reviewed (or, for lab templates, reviewed for an older version)."
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Without a translation."
+          },
+          "reviewed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reviewed: learners asking for the language get it."
+          }
+        }
+      },
+      "TranslationKindCounts": {
+        "type": "object",
+        "description": "The translation counters of one kind of content (D-214).",
+        "required": [
+          "kind",
+          "total",
+          "locales"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TranslatableKind",
+            "description": "Kind of content."
+          },
+          "locales": {
+            "$ref": "#/components/schemas/TranslationLocales",
+            "description": "Per language."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many exist (every status)."
+          }
+        }
+      },
+      "TranslationLocales": {
+        "type": "object",
+        "description": "The counts per language (Uzbek is the source and always complete).",
+        "required": [
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "$ref": "#/components/schemas/TranslationCounts",
+            "description": "English."
+          },
+          "ru": {
+            "$ref": "#/components/schemas/TranslationCounts",
+            "description": "Russian."
+          }
+        }
+      },
+      "TranslationSummary": {
+        "type": "object",
+        "description": "How far the content is translated into Russian and English.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranslationKindCounts"
+            },
+            "description": "Courses, modules, lessons and lab templates, in that order."
           }
         }
       },

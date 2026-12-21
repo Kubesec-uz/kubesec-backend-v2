@@ -112,6 +112,10 @@ async fn insert(
 
 #[async_trait::async_trait]
 impl LabTemplates for PgLabTemplates {
+    async fn translation_counts(&self) -> anyhow::Result<catalog::app::TranslationKindCounts> {
+        super::translations::counts(&self.pool).await
+    }
+
     async fn list(&self) -> anyhow::Result<Vec<TemplateSummary>> {
         let rows = sqlx::query!(
             r#"

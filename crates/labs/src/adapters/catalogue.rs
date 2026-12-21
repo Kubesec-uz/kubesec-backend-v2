@@ -7,9 +7,10 @@ use std::collections::HashMap;
 use axum::Json;
 use axum::extract::State;
 use catalog::app::CourseLab;
+use catalog::domain::TextLocale;
 use platform::auth::AuthUser;
 use platform::error::{ApiResult, Problem};
-use platform::i18n::RequestLocale;
+use platform::i18n::{Locale, RequestLocale};
 use platform::vocab::Plan;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -17,6 +18,7 @@ use uuid::Uuid;
 
 use super::db::{LabProgressRow, TemplateRow};
 use super::http::LabsState;
+use super::translations;
 use crate::session::LabSession;
 use crate::template::{Difficulty, LabEnvironment, Track, environment};
 
@@ -103,6 +105,10 @@ pub struct TrackCourse {
     pub slug: String,
     /// Course title.
     pub title: String,
+    /// Language of `title` (D-211).
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// One lab of the catalogue.
@@ -135,6 +141,11 @@ pub struct CatalogueLab {
     pub session_id: Option<Uuid>,
     /// Topic tags.
     pub tags: Vec<String>,
+    /// Language of `title` and `description` (D-213): the request's (`Accept-Language`) when the
+    /// published version has a reviewed translation into it, else `uz`.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
 }
 
 /// The lab catalogue for the caller.
@@ -152,8 +163,9 @@ pub(crate) async fn lab_catalogue(
     RequestLocale(locale): RequestLocale,
 ) -> ApiResult<Json<LabCatalogue>> {
     let templates = state.db.catalogue_templates().await?;
+    let templates = translations::localize_all(state.db.pool(), templates, locale).await?;
     let progress = state.db.lab_progress(user.id).await?;
-    let course_labs = state.ports.catalog.published_course_labs().await?;
+    let course_labs = state.ports.catalog.published_course_labs_in(locale).await?;
     let plan = state.ports.entitlements.plan(user.id).await?;
     let (tracks, upcoming) = tracks(&templates, &progress, &course_labs, plan);
     let settings = state.db.settings().await?;
@@ -194,10 +206,10 @@ pub(crate) async fn lab_catalogue(
     }))
 }
 
-/// Groups the published catalogue labs by track with the caller's status of each, and lists the
-/// tracks that have none yet.
+/// Groups the published catalogue labs (each with the language of its texts) by track with the
+/// caller's status of each, and lists the tracks that have none yet.
 fn tracks(
-    templates: &[TemplateRow],
+    templates: &[(TemplateRow, TextLocale)],
     progress: &[LabProgressRow],
     course_labs: &[CourseLab],
     plan: Plan,
@@ -207,7 +219,7 @@ fn tracks(
         .map(|row| (row.template_id.as_str(), row))
         .collect();
     let mut by_track: HashMap<Track, Vec<CatalogueLab>> = HashMap::new();
-    for TemplateRow { id, spec, .. } in templates {
+    for (TemplateRow { id, spec, .. }, text) in templates {
         let Some(catalogue) = &spec.catalogue else {
             continue;
         };
@@ -234,6 +246,8 @@ fn tracks(
                 status,
                 session_id: mine.and_then(|row| row.live_session),
                 tags: catalogue.tags.clone(),
+                locale: text.locale,
+                locale_fallback: text.fallback,
             });
     }
     let mut tracks = Vec::new();
@@ -295,6 +309,8 @@ fn course_for(labs: &[CatalogueLab], course_labs: &[CourseLab]) -> Option<TrackC
         .map(|(course, _)| TrackCourse {
             slug: course.course_slug.clone(),
             title: course.course_title.clone(),
+            locale: course.text.locale,
+            locale_fallback: course.text.fallback,
         })
 }
 
@@ -306,7 +322,13 @@ mod tests {
     use crate::app::TemplateStatus;
     use crate::template::LabTemplate;
 
-    fn template(id: &str, track: &str, difficulty: &str, minutes: u32, plan: &str) -> TemplateRow {
+    fn template(
+        id: &str,
+        track: &str,
+        difficulty: &str,
+        minutes: u32,
+        plan: &str,
+    ) -> (TemplateRow, TextLocale) {
         let spec: LabTemplate = serde_json::from_value(json!({
             "id": id, "version": 1, "title": format!("{id} lab"), "kind": "k8s",
             "description": "[TAVSIF]",
@@ -318,18 +340,20 @@ mod tests {
             "pass_points": 100
         }))
         .unwrap();
-        TemplateRow {
+        let row = TemplateRow {
             id: id.to_owned(),
             version: 1,
             status: TemplateStatus::Published,
             spec,
-        }
+        };
+        (row, TextLocale::SOURCE)
     }
 
     fn course_lab(course: &str, template: &str) -> CourseLab {
         CourseLab {
             course_slug: course.to_owned(),
             course_title: format!("{course} title"),
+            text: TextLocale::SOURCE,
             template: template.to_owned(),
         }
     }
