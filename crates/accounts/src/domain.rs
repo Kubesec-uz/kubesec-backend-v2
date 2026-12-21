@@ -2,17 +2,8 @@
 
 use platform::error::FieldError;
 
-platform::string_enum! {
-    /// Interface language.
-    pub enum Locale {
-        /// Uzbek (default).
-        Uz = "uz",
-        /// Russian.
-        Ru = "ru",
-        /// English.
-        En = "en",
-    }
-}
+/// Interface language; shared with every module that writes for people (D-198).
+pub use platform::i18n::Locale;
 
 platform::string_enum! {
     /// Account status as the admin sees it.

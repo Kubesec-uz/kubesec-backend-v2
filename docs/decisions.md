@@ -3745,3 +3745,29 @@ machine, the same addresses as `make up` (kubesec-deploy `compose.dev.yaml`, `sc
 an image.
 — Reverse: delete `compose.dev.yaml`, `scripts/dev.sh` and the `dev` target; the Caddyfile's
 defaults are the old upstreams.
+
+### D-198
+DECISION (2026-12-22, step 19, brief "Three languages, phase 1") — One locale type for every
+module, and the request's language from `Accept-Language` (`platform::i18n`).
+- `Locale` (`uz`, `ru`, `en`; Uzbek in Latin script is the default and the fallback) moves from
+  `accounts::domain` to `platform::i18n`, and `accounts` re-exports it. Notifications, e-mails,
+  exports, certificates and problems all need it, and they must not depend on `accounts`.
+- `Locale::negotiate` reads an `Accept-Language` value as RFC 9110 §12.5.4 describes it. The
+  entry with the highest `q` that names one of our languages wins, by its primary subtag
+  (`ru-RU` → `ru`, `uz-Cyrl` → `uz`; there are no Cyrillic Uzbek texts). On a tie, the earlier
+  entry wins. `q=0`, `*` and malformed entries count for nothing. The `RequestLocale` extractor
+  never rejects: no match means Uzbek.
+- `plural_category` gives the CLDR category of a whole count
+  ([plural rules](https://www.unicode.org/cldr/charts/latest/supplemental/language_plural_rules.html)):
+  Russian has `one`, `few` and `many` (1, 21 → one; 2–4, 22 → few; 0, 5–20, 111 → many),
+  English has `one` and `other`, Uzbek has `other` only. CLDR's Uzbek `one` has the same text,
+  because nouns do not change after a number ("1 dars", "5 dars"). Texts with a count pick
+  their form by category, never by joining strings.
+- The web and admin apps send `Accept-Language` with the page's language (frontend D-19.1). A
+  problem's `title`, `detail` and field messages come back in that language. A new profile starts
+  in it.
+- The contract the step's workers share: [step19-contract.md](step19-contract.md).
+— Why: the brief asks for human texts in the request's or the recipient's language, with
+Uzbek as the fallback. One type and one negotiation keep the modules consistent.
+— Reverse: nothing is stored differently. Removing the module means moving `Locale` back to
+`accounts`.
