@@ -99,8 +99,7 @@ impl VclusterConfig {
             None if role == Role::Gateway => "registry.invalid".to_owned(),
             None => anyhow::bail!("KUBESEC_LABS_REGISTRY is required for the real drivers"),
         };
-        let shell_image = var("KUBESEC_LABS_SHELL_IMAGE")
-            .unwrap_or_else(|| format!("{registry}/alpine/k8s:1.36.8"));
+        let shell_image = labs::seed::shell_image(&registry, var("KUBESEC_LABS_SHELL_IMAGE"));
         let capacity = match var("KUBESEC_LABS_K8S_CAPACITY") {
             Some(v) => v
                 .parse()
@@ -449,18 +448,26 @@ impl EnvironmentDriver for VclusterDriver {
         env: &EnvironmentHandle,
         request: &ExecRequest,
     ) -> Result<ExecOutput, DriverError> {
-        let argv = remote::checker_argv(request, &self.config.probe_image)?;
-        let request = ExecRequest {
-            argv,
-            ..request.clone()
+        let sandbox = request.principal == ExecPrincipal::Sandbox;
+        let sent = if sandbox {
+            remote::sandbox_request(request)
+        } else {
+            request.clone()
         };
+        let argv = remote::checker_argv(&sent, &self.config.probe_image, &self.config.shell_image)?;
+        let sent = ExecRequest { argv, ..sent };
         let name = objects::namespace_name(env.environment_id);
         let client = self.client().await?;
         let pods: Api<Pod> = Api::namespaced(client.clone(), &name);
         if pods.get_opt(TOOLBOX).await.map_err(other)?.is_none() {
             return Err(DriverError::Gone);
         }
-        remote::run(&client, &name, TOOLBOX, &request).await
+        let output = remote::run(&client, &name, TOOLBOX, &sent).await?;
+        if sandbox {
+            remote::sandbox_output(output)
+        } else {
+            Ok(output)
+        }
     }
 
     async fn attach_terminal(

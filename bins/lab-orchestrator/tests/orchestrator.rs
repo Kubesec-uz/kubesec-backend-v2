@@ -74,6 +74,7 @@ async fn setup(capacity: u32, warm_pool: u32) -> Ctx {
         LabSettings::conservative(),
         Settings {
             registry: "registry.invalid:5000".to_owned(),
+            shell_image: None,
             provision_timeout: Duration::from_secs(5),
             status_every: Duration::from_millis(10),
         },

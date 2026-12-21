@@ -317,6 +317,67 @@ async fn script_tests_run_in_the_sandbox() {
     passed(&lab.run(&script, &[]).await);
 }
 
+/// In a `k8s` session the learner's script is read from their shell and run at the same path in
+/// a sandbox pod; the lab's own `probe_script` runs there too (D-187).
+#[tokio::test]
+async fn k8s_scripts_are_read_from_the_shell_and_run_in_the_sandbox() {
+    let lab = lab(EnvironmentKind::K8s).await;
+    let script = check(
+        json!({"id": "s", "type": "script_test", "path": "/home/student/sum.sh",
+                              "cases": [{"args": ["2", "3"], "expect": {"stdout": "5"}},
+                                        {"args": ["x"], "expect": {"exit_code": 2}}],
+                              "points": 30}),
+    );
+    lab.driver.answer(&["kubectl", "exec"], failed(126, ""));
+    failed_with(
+        &lab.run(&script, &[]).await,
+        "/home/student/sum.sh skripti topilmadi yoki ishga tushirib bo'lmadi.",
+    );
+    lab.driver.answer(&["kubectl", "exec"], failed(125, ""));
+    failed_with(
+        &lab.run(&script, &[]).await,
+        "/home/student/sum.sh skripti juda katta (32 KiB dan ortiq).",
+    );
+    lab.driver
+        .answer(&["kubectl", "exec"], failed(1, "pod not found"));
+    assert_eq!(lab.run(&script, &[]).await.status, CheckStatus::Error);
+    lab.driver
+        .answer(&["kubectl", "exec"], ok("IyEvYmluL3NoCg==\n"));
+    lab.driver.answer(&["sh", "-c"], ok("5\n"));
+    failed_with(
+        &lab.run(&script, &[]).await,
+        "/home/student/sum.sh skripti 2-sinovda kutilgan natijani bermadi.",
+    );
+    let commands = lab.driver.commands();
+    let read = &commands[commands.len() - 3];
+    assert_eq!(read[..5], ["kubectl", "exec", "-n", "default", "shell"]);
+    assert_eq!(read[read.len() - 2..], ["/home/student/sum.sh", "32768"]);
+    let first = &commands[commands.len() - 2];
+    assert_eq!(first[..2], ["sh", "-c"]);
+    assert_eq!(
+        first[3..],
+        ["sh", "IyEvYmluL3NoCg==", "/home/student/sum.sh", "2", "3"]
+    );
+
+    let probe = check(json!({"id": "p", "type": "probe_script",
+                              "script": "git ls-remote git://git.git/{error_id}.git",
+                              "expect": {"stdout_matches": "refs/heads/{error_id}"},
+                              "points": 20}));
+    lab.driver
+        .answer(&["bash", "-c"], ok("abc\trefs/heads/main\n"));
+    failed_with(&lab.run(&probe, &[]).await, "Natija kutilganidek emas.");
+    let commands = lab.driver.commands();
+    assert_eq!(
+        commands.last().unwrap(),
+        &["bash", "-c", "git ls-remote git://git.git/ERR-AB12C.git"]
+    );
+    lab.driver
+        .answer(&["bash", "-c"], ok("abc\trefs/heads/ERR-AB12C\n"));
+    passed(&lab.run(&probe, &[]).await);
+    lab.driver.answer(&["bash", "-c"], failed(1, "unreachable"));
+    failed_with(&lab.run(&probe, &[]).await, "Natija kutilganidek emas.");
+}
+
 #[tokio::test]
 async fn kubernetes_objects_fields_and_policies() {
     let lab = lab(EnvironmentKind::K8s).await;

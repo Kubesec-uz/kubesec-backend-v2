@@ -51,7 +51,8 @@ VALUES
 ON CONFLICT (id) DO NOTHING;
 
 -- Lesson lab-01 runs the seed lab logs-find-crash (step 13, D-127); databases seeded before it
--- had a placeholder template.
+-- had a placeholder template. It is a catalogue draft (no lab VMs on this lab host), so the dev
+-- stack does not publish it (D-188): an administrator publishes it in the admin app.
 UPDATE catalog.lessons SET lab_template = 'logs-find-crash'
 WHERE id = '01900000-0000-7000-8002-000000000121' AND lab_template = '[SHABLON]';
 

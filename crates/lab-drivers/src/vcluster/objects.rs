@@ -442,6 +442,41 @@ spec:
     )
 }
 
+/// A sandbox pod's `kubectl run` overrides (strategic merge, so `name` is the container's): the
+/// learner's Unix user and home as in the shell, no token, the request's memory (D-187).
+pub fn sandbox_overrides(name: &str, memory_mib: u32) -> Value {
+    json!({
+        "apiVersion": "v1",
+        "spec": {
+            "automountServiceAccountToken": false,
+            "enableServiceLinks": false,
+            "terminationGracePeriodSeconds": 0,
+            "securityContext": {
+                "runAsNonRoot": true,
+                "runAsUser": 1000,
+                "runAsGroup": 1000,
+                "fsGroup": 1000,
+                "seccompProfile": {"type": "RuntimeDefault"},
+            },
+            "containers": [{
+                "name": name,
+                "env": [{"name": "HOME", "value": "/home/student"}],
+                "workingDir": "/home/student",
+                "securityContext": {
+                    "allowPrivilegeEscalation": false,
+                    "capabilities": {"drop": ["ALL"]},
+                },
+                "resources": {
+                    "requests": {"cpu": "50m", "memory": format!("{}Mi", memory_mib.min(64))},
+                    "limits": {"cpu": "500m", "memory": format!("{memory_mib}Mi")},
+                },
+                "volumeMounts": [{"name": "home", "mountPath": "/home/student"}],
+            }],
+            "volumes": [{"name": "home", "emptyDir": {"sizeLimit": "64Mi"}}],
+        },
+    })
+}
+
 /// A probe pod's `kubectl run` overrides: no token, unprivileged.
 pub fn probe_overrides() -> Value {
     json!({

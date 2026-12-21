@@ -8,9 +8,9 @@
 # rollout, and the page through the Service from another namespace.
 # End-to-end test: bins/lab-checker/tests/catalogue/sec-pss-restricted.yaml.
 id: sec-pss-restricted
-version: 2
+version: 3
 title: "Pod Security: restricted profiliga moslash"
-description: "secure namespace'ini Pod Security restricted profiliga o'tkazish rejalashtirilgan, lekin web Deploymentining podlari bu profilga mos emas. web Deploymentini restricted talablariga moslang: ilova ishlashda va http://web.secure.svc.cluster.local/ sahifasini qaytarishda davom etsin. Bu muhitda namespace'larning Pod Security yorliqlarini platforma boshqaradi (hammasi baseline), shuning uchun yorliqni o'zgartirmang."
+description: "secure namespace'ini Pod Security restricted profiliga o'tkazish rejalashtirilgan, lekin web Deploymentining podlari bu profilga mos emas. web Deploymentini restricted talablariga moslang: ilova ishlashda va http://web.secure.svc.cluster.local/ sahifasini qaytarishda davom etsin. Bu muhitda namespace'larning Pod Security yorliqlarini platforma boshqaradi (hammasi baseline), shuning uchun yorliqni o'zgartirmang: tekshiruv yorliqni emas, web Deploymentining pod spetsifikatsiyasini restricted profil qoidalari bo'yicha tekshiradi."
 kind: k8s
 category: Xavfsizlik
 catalogue:
@@ -86,7 +86,7 @@ setup:
                 limits: { cpu: 50m, memory: 32Mi }
 tasks:
   - id: t1
-    text: "web Deploymentining pod shabloni Pod Security restricted talablariga mos bo'lsin."
+    text: "web Deploymentining pod shabloni Pod Security restricted talablariga mos bo'lsin. Tekshiruv pod spetsifikatsiyasini restricted profil qoidalari bo'yicha birma-bir tekshiradi (namespace yorlig'iga qaramaydi)."
     checks: [compliant]
   - id: t2
     text: "Yangilangan web podi ishlab tursin va http://web.secure.svc.cluster.local/ sahifasini qaytarsin."

@@ -90,9 +90,16 @@ pub enum ExecPrincipal {
     /// own credentials are never used.
     Learner,
     /// A throw-away unprivileged user with the request's limits, for learner scripts
-    /// (`script_test`).
+    /// (`script_test`) and the checker's own scripts (`probe_script`): on a `linux` machine a
+    /// transient user; in a `k8s` session a throw-away pod of the track image, as the learner's
+    /// Unix user without Kubernetes credentials (D-187). `timeout` is the command's own; the
+    /// driver may take [`SANDBOX_START`] more to start it.
     Sandbox,
 }
+
+/// Time a driver may add to a [`ExecPrincipal::Sandbox`] command's `timeout` to start it (a pod in
+/// a `k8s` session's virtual cluster: 1–3 s on the lab host, D-187).
+pub const SANDBOX_START: Duration = Duration::from_secs(15);
 
 /// Where a checker command runs.
 #[derive(Debug, Clone, PartialEq, Eq)]

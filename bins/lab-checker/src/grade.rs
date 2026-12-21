@@ -6,7 +6,7 @@
 //! Commands per kind (what the drivers' machines and probe pods must have, docs/labs-notes.md):
 //! `linux` runs `systemctl`, `curl`, `bash` (`/dev/tcp`), `getent`, `stat` and `head` as root on the
 //! machine; `k8s` runs `kubectl` in the checker's pod and `nc`, `nslookup`, `wget` (busybox) in
-//! probe pods.
+//! probe pods, and `script_test` and `probe_script` in a sandbox pod of the track image (D-187).
 //!
 //! `http` and `tcp` checks `from: outside` (`linux`, D-168) run nothing in the machine: the driver
 //! opens a connection to the machine's port from outside it
@@ -21,11 +21,11 @@ use hyper_util::rt::TokioIo;
 use labs::check::{
     AnswerMatch, CheckResult, CheckSpec, CheckStatus, Collect, DnsExpect, FieldExpect, FileExpect,
     HttpExpect, MACHINE, OUTSIDE, OutsideUrl, ProbeAction, ProbeOutcome, ResourceExpect,
-    ScriptCase, ScriptLimits, ServiceExpect,
+    ScriptCase, ScriptExpect, ScriptLimits, ServiceExpect,
 };
 use labs::driver::{
     Connection, DriverError, EnvironmentDriver, EnvironmentHandle, ExecOutput, ExecPrincipal,
-    ExecRequest, ExecTarget,
+    ExecRequest, ExecTarget, SANDBOX_START,
 };
 use labs::seed::{self, Builtins};
 use labs::template::{Check, EnvironmentKind};
@@ -51,6 +51,23 @@ pub const PROBE_WAIT: &str = r#"sleep 3; exec "$@""#;
 /// [`PROBE_WAIT`]. Without it, a probe whose name lookup a learner's NetworkPolicy blocks took
 /// 11.1–11.8 s and a correct block ended in `error` (D-180).
 const PROBE_START: Duration = Duration::from_secs(8);
+/// The learner's shell in a `k8s` session's virtual cluster (`namespace`, pod: the driver's inner
+/// manifest), where `script_test` reads the learner's script.
+const LEARNER_SHELL: [&str; 2] = ["default", "shell"];
+/// The largest learner script a `k8s` session sends to its sandbox (bytes).
+const SCRIPT_BYTES: u32 = 32 * 1024;
+/// Reads a learner's script in the shell (`sh -c READ_SCRIPT sh <path> <bytes>`), as base64 so
+/// that any bytes travel as one argument: 126 when it is not an executable file, 125 when it is
+/// larger than `<bytes>`.
+const READ_SCRIPT: &str = r#"test -f "$1" && test -x "$1" || exit 126
+test "$(wc -c < "$1")" -le "$2" || exit 125
+base64 -w 0 "$1""#;
+/// Writes the learner's script at its own path in the sandbox pod and runs it with the case's
+/// arguments (`sh -c RUN_SCRIPT sh <base64> <path> <args…>`).
+const RUN_SCRIPT: &str = r#"mkdir -p "${2%/*}" && printf '%s' "$1" | base64 -d > "$2" && chmod 700 "$2" || exit 125
+script=$2
+shift 2
+exec "$script" "$@""#;
 /// Body characters an `http` check reads.
 const BODY_LIMIT: usize = 64 * 1024;
 /// The checker's `User-Agent` on outside `http` checks.
@@ -141,15 +158,17 @@ pub async fn grade(
 }
 
 /// The most a check may take before it ends in `error`: twice [`CHECK_TIMEOUT`] (each command has
-/// its own [`CHECK_TIMEOUT`]) and a probe pod's [`PROBE_START`]; a script test also gets its cases'
-/// own limits.
+/// its own [`CHECK_TIMEOUT`]) and a probe pod's [`PROBE_START`]; a sandbox command also gets its
+/// own limit and its pod's [`SANDBOX_START`], once per script case.
 fn hard_stop(check: &Check) -> Duration {
     let base = CHECK_TIMEOUT * 2 + PROBE_START;
+    let sandboxed = |runs: usize, limits: &ScriptLimits| {
+        let each = Duration::from_secs(u64::from(limits.seconds)) + SANDBOX_START;
+        base + each * u32::try_from(runs).unwrap_or(u32::MAX)
+    };
     match &check.spec {
-        CheckSpec::ScriptTest { cases, limits, .. } => {
-            let cases = u64::try_from(cases.len()).unwrap_or(u64::MAX);
-            base + Duration::from_secs(cases.saturating_mul(u64::from(limits.seconds)))
-        }
+        CheckSpec::ScriptTest { cases, limits, .. } => sandboxed(cases.len(), limits),
+        CheckSpec::ProbeScript { limits, .. } => sandboxed(1, limits),
         _ => base,
     }
 }
@@ -245,6 +264,11 @@ async fn decide(
             cases,
             limits,
         } => run.script(path, cases, limits).await,
+        CheckSpec::ProbeScript {
+            script,
+            expect,
+            limits,
+        } => run.probe_script(script, expect, limits).await,
         CheckSpec::Policy { collect, rego } => run.policy(collect, rego).await,
     }
 }
@@ -891,6 +915,87 @@ impl Runner<'_> {
         }
     }
 
+    /// Runs `argv` as the sandbox principal with a script check's limits.
+    async fn sandbox(
+        &self,
+        argv: Vec<String>,
+        stdin: Option<Vec<u8>>,
+        limits: &ScriptLimits,
+    ) -> Result<ExecOutput, Undecided> {
+        let request = ExecRequest {
+            target: ExecTarget::Checker,
+            principal: ExecPrincipal::Sandbox,
+            argv,
+            stdin,
+            timeout: Duration::from_secs(u64::from(limits.seconds)),
+            memory_limit_mib: Some(limits.memory_mib),
+        };
+        Ok(self.driver.exec_for_checker(self.ctx.env, &request).await?)
+    }
+
+    /// Whether a sandbox's output is what `expect` asks for.
+    fn expected(&self, out: &ExecOutput, expect: &ScriptExpect) -> Result<bool, Undecided> {
+        let stdout = text(&out.stdout);
+        let mut right = out.exit_code == expect.exit_code.unwrap_or(0);
+        if let Some(wanted) = &expect.stdout {
+            right &= stdout.trim_end() == self.fill(wanted)?.trim_end();
+        }
+        if let Some(pattern) = &expect.stdout_matches {
+            right &= labs::validate::compile(&self.fill(pattern)?)
+                .map_err(|error| Undecided::Broken(format!("stdout regex: {error}")))?
+                .is_match(&stdout);
+        }
+        Ok(right)
+    }
+
+    /// The command that runs the learner's script in the sandbox: the script itself on a `linux`
+    /// machine; in a `k8s` session, the script read from the learner's shell and written at the
+    /// same path in the sandbox pod (D-187). `Err` is the learner's message.
+    async fn script_command(&self, path: &str) -> Result<Result<Vec<String>, String>, Undecided> {
+        if self.ctx.kind == EnvironmentKind::Linux {
+            return Ok(Ok(vec![path.to_owned()]));
+        }
+        let [namespace, pod] = LEARNER_SHELL;
+        let bytes = SCRIPT_BYTES.to_string();
+        let read = self
+            .checker(argv(&[
+                "kubectl",
+                "exec",
+                "-n",
+                namespace,
+                pod,
+                "--",
+                "sh",
+                "-c",
+                READ_SCRIPT,
+                "sh",
+                path,
+                &bytes,
+            ]))
+            .await?;
+        match read.exit_code {
+            0 => Ok(Ok(argv(&[
+                "sh",
+                "-c",
+                RUN_SCRIPT,
+                "sh",
+                text(&read.stdout).trim(),
+                path,
+            ]))),
+            125 => Ok(Err(format!(
+                "{path} skripti juda katta ({} KiB dan ortiq).",
+                SCRIPT_BYTES / 1024
+            ))),
+            126 => Ok(Err(format!(
+                "{path} skripti topilmadi yoki ishga tushirib bo'lmadi."
+            ))),
+            code => Err(Undecided::Broken(format!(
+                "reading {path} in the shell: exit {code}: {}",
+                text(&read.stderr).trim()
+            ))),
+        }
+    }
+
     async fn script(
         &self,
         path: &str,
@@ -898,8 +1003,12 @@ impl Runner<'_> {
         limits: &ScriptLimits,
     ) -> Result<Verdict, Undecided> {
         let path = self.fill(path)?;
+        let command = match self.script_command(&path).await? {
+            Ok(command) => command,
+            Err(message) => return Ok(Err(message)),
+        };
         for (n, case) in cases.iter().enumerate() {
-            let mut parts = vec![path.clone()];
+            let mut parts = command.clone();
             for arg in &case.args {
                 parts.push(self.fill(arg)?);
             }
@@ -907,15 +1016,7 @@ impl Runner<'_> {
                 Some(stdin) => Some(self.fill(stdin)?.into_bytes()),
                 None => None,
             };
-            let request = ExecRequest {
-                target: ExecTarget::Checker,
-                principal: ExecPrincipal::Sandbox,
-                argv: parts,
-                stdin,
-                timeout: Duration::from_secs(u64::from(limits.seconds)),
-                memory_limit_mib: Some(limits.memory_mib),
-            };
-            let out = self.driver.exec_for_checker(self.ctx.env, &request).await?;
+            let out = self.sandbox(parts, stdin, limits).await?;
             let number = n + 1;
             if out.timed_out {
                 return Ok(Err(format!(
@@ -927,24 +1028,37 @@ impl Runner<'_> {
                     "{path} skripti topilmadi yoki ishga tushirib bo'lmadi."
                 )));
             }
-            let stdout = text(&out.stdout);
-            let expect = &case.expect;
-            let mut right = out.exit_code == expect.exit_code.unwrap_or(0);
-            if let Some(wanted) = &expect.stdout {
-                right &= stdout.trim_end() == self.fill(wanted)?.trim_end();
-            }
-            if let Some(pattern) = &expect.stdout_matches {
-                right &= labs::validate::compile(&self.fill(pattern)?)
-                    .map_err(|error| Undecided::Broken(format!("stdout regex: {error}")))?
-                    .is_match(&stdout);
-            }
-            if !right {
+            if !self.expected(&out, &case.expect)? {
                 return Ok(Err(format!(
                     "{path} skripti {number}-sinovda kutilgan natijani bermadi."
                 )));
             }
         }
         Ok(Ok(()))
+    }
+
+    /// The lab's own script (`bash -c`) in the sandbox: what the learner built, seen from a pod
+    /// that starts fresh for each check (D-187).
+    async fn probe_script(
+        &self,
+        script: &str,
+        expect: &ScriptExpect,
+        limits: &ScriptLimits,
+    ) -> Result<Verdict, Undecided> {
+        let script = self.fill(script)?;
+        let out = self
+            .sandbox(argv(&["bash", "-c", &script]), None, limits)
+            .await?;
+        if out.timed_out {
+            return Ok(Err(
+                "Tekshiruv vaqt chegarasida natija olmadi: xizmat javob bermayapti.".to_owned(),
+            ));
+        }
+        Ok(if self.expected(&out, expect)? {
+            Ok(())
+        } else {
+            Err("Natija kutilganidek emas.".to_owned())
+        })
     }
 
     async fn policy(&self, collect: &[Collect], rego: &str) -> Result<Verdict, Undecided> {

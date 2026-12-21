@@ -38,6 +38,9 @@ const NOTICES: [i32; 3] = [10, 5, 1];
 pub struct Settings {
     /// `{registry}`: the internal registry mirror (`KUBESEC_LABS_REGISTRY`).
     pub registry: String,
+    /// `{shell_image}`: the track image (`KUBESEC_LABS_SHELL_IMAGE`); `None` is the default of
+    /// [`labs::seed::shell_image`].
+    pub shell_image: Option<String>,
     /// How long an environment may take to become ready before the session errs.
     pub provision_timeout: Duration,
     /// Pause between two status reads while an environment is created.
@@ -48,6 +51,7 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             registry: "registry.invalid".to_owned(),
+            shell_image: None,
             provision_timeout: Duration::from_secs(600),
             status_every: Duration::from_secs(1),
         }
@@ -598,7 +602,10 @@ impl Orchestrator {
                 .seeds(row.id, &template)
                 .await
                 .map_err(|e| failure(LabErrorCode::LabSeed, e))?;
-            let builtins = Builtins::new(self.inner.settings.registry.clone(), row.id);
+            let settings = &self.inner.settings;
+            let builtins = Builtins::new(settings.registry.clone(), row.id).with_shell_image(
+                labs::seed::shell_image(&settings.registry, settings.shell_image.clone()),
+            );
             for step in &template.setup {
                 let commands = setup::commands(kind, step, &seeds, &builtins)
                     .map_err(|e| failure(LabErrorCode::LabSetup, e))?;

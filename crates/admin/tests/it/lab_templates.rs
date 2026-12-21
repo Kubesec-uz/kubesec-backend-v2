@@ -219,13 +219,26 @@ async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development()
         assert!(statuses.iter().any(|(seed, _)| *seed == id), "{id}");
     }
 
+    // The dev stack publishes the catalogue's ready labs only; a draft stays for an administrator
+    // to test and publish (D-188).
+    let ready: Vec<String> = labs::SEED_LABS
+        .iter()
+        .map(|(_, source)| labs::validate::validate(source).unwrap().template)
+        .filter(|t| {
+            t.catalogue
+                .as_ref()
+                .is_some_and(|c| c.status == labs::template::CatalogueStatus::Ready)
+        })
+        .map(|t| t.id)
+        .collect();
+    assert!(!ready.is_empty() && ready.len() < labs::SEED_LABS.len());
     let dev = setup().await;
     assert_eq!(
         labs::import_seed_labs(&dev.db.pool, true).await.unwrap(),
         seeds
     );
     let listed = dev.get(TEMPLATES).await.json;
-    let published: Vec<(&str, &str, u64)> = listed
+    let statuses: Vec<(&str, &str, Option<u64>)> = listed
         .as_array()
         .unwrap()
         .iter()
@@ -233,21 +246,25 @@ async fn the_seed_labs_are_imported_once_as_drafts_or_published_in_development()
             (
                 t["id"].as_str().unwrap(),
                 t["status"].as_str().unwrap(),
-                t["publishedVersion"].as_u64().unwrap(),
+                t["publishedVersion"].as_u64(),
             )
         })
         .collect();
-    assert_eq!(published.len(), labs::SEED_LABS.len());
-    assert!(
-        published
-            .iter()
-            .all(|(_, status, _)| *status == "published")
-    );
+    assert_eq!(statuses.len(), labs::SEED_LABS.len());
+    for (id, status, published) in &statuses {
+        let wanted = if ready.iter().any(|r| r == id) {
+            "published"
+        } else {
+            "draft"
+        };
+        assert_eq!(*status, wanted, "{id}");
+        assert_eq!(published.is_some(), wanted == "published", "{id}");
+    }
     for seed in [
-        ("logs-find-crash", "published", 3),
-        ("netpol-default-deny", "published", 3),
-        ("pss-fix-privileged", "published", 3),
+        ("logs-find-crash", "draft", None),
+        ("netpol-default-deny", "published", Some(3)),
+        ("pss-fix-privileged", "published", Some(3)),
     ] {
-        assert!(published.contains(&seed), "{seed:?}");
+        assert!(statuses.contains(&seed), "{seed:?}");
     }
 }

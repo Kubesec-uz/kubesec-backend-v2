@@ -996,6 +996,85 @@
         "cases"
       ]
     },
+    "check_probe_script": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "k8s only: the lab's own Bash script, placeholders filled, in a throw-away pod of the track image as the learner's Unix user, without Kubernetes credentials (D-187). Never shown to the learner.",
+      "properties": {
+        "id": {
+          "$ref": "#/definitions/localId"
+        },
+        "type": {
+          "const": "probe_script"
+        },
+        "points": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "fail_message": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        },
+        "script": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20000,
+          "description": "Run with bash -c"
+        },
+        "expect": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "stdout": {
+              "type": "string",
+              "maxLength": 100000
+            },
+            "stdout_matches": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 500,
+              "description": "Regular expression (Rust regex syntax)"
+            },
+            "exit_code": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "minProperties": 1,
+          "description": "Default: exit code 0"
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "seconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 60
+            },
+            "memory_mib": {
+              "type": "integer",
+              "minimum": 16,
+              "maximum": 1024
+            }
+          }
+        }
+      },
+      "required": [
+        "id",
+        "type",
+        "points",
+        "script"
+      ]
+    },
     "check_policy": {
       "type": "object",
       "additionalProperties": false,
@@ -1084,6 +1163,7 @@
             "file",
             "answer",
             "script_test",
+            "probe_script",
             "policy"
           ]
         }
@@ -1222,6 +1302,21 @@
           },
           "then": {
             "$ref": "#/definitions/check_script_test"
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "type": {
+                "const": "probe_script"
+              }
+            },
+            "required": [
+              "type"
+            ]
+          },
+          "then": {
+            "$ref": "#/definitions/check_probe_script"
           }
         },
         {

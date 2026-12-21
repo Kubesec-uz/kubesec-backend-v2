@@ -10,6 +10,7 @@ use crate::app::{
     AdminTemplate, LabTemplates, TemplateError, TemplateStatus, TemplateSummary,
     TemplateValidation, TemplateVersion,
 };
+use crate::template::CatalogueStatus;
 use crate::validate::{self, Validated};
 
 // Every `labs/*.yaml`, by the build script (D-181).
@@ -321,9 +322,10 @@ impl LabTemplates for PgLabTemplates {
 }
 
 /// Imports the seed labs: each `(id, version)` that is absent is inserted as `draft`, or as
-/// `published` when `publish` is set (`KUBESEC_DEV_AUTOPUBLISH_LABS`, the dev stack only) and the
-/// template has no published version. Existing rows are never changed (D-127). Returns how many
-/// were inserted.
+/// `published` when `publish` is set (`KUBESEC_DEV_AUTOPUBLISH_LABS`, the dev stack only), the
+/// lab's catalogue status is `ready` and the template has no published version. A draft stays a
+/// draft for an administrator to test and publish (D-188). Existing rows are never changed
+/// (D-127). Returns how many were inserted.
 pub async fn import_seed_labs(pool: &PgPool, publish: bool) -> anyhow::Result<u32> {
     let mut inserted = 0;
     for &(file, source) in SEED_LABS {
@@ -338,7 +340,12 @@ pub async fn import_seed_labs(pool: &PgPool, publish: bool) -> anyhow::Result<u3
         )
         .fetch_one(&mut *tx)
         .await?;
-        let status = if publish && published == 0 {
+        let ready = valid
+            .template
+            .catalogue
+            .as_ref()
+            .is_some_and(|catalogue| catalogue.status == CatalogueStatus::Ready);
+        let status = if publish && ready && published == 0 {
             TemplateStatus::Published
         } else {
             TemplateStatus::Draft

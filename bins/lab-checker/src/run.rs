@@ -32,6 +32,7 @@ pub struct Checker {
     keys: RedisKeys,
     drivers: Vec<Arc<dyn EnvironmentDriver>>,
     registry: String,
+    shell_image: String,
     verification: Arc<dyn LessonVerification>,
     courses: Arc<dyn CatalogQueries>,
     metrics: Arc<Metrics>,
@@ -95,11 +96,20 @@ impl Checker {
             redis,
             keys: RedisKeys::new(redis_prefix),
             drivers,
+            shell_image: labs::seed::shell_image(&registry, None),
             registry,
             verification,
             courses,
             metrics,
         }
+    }
+
+    /// The same checker with the track image for `{shell_image}` (`KUBESEC_LABS_SHELL_IMAGE`);
+    /// `None` or empty keeps the default.
+    #[must_use]
+    pub fn with_shell_image(mut self, image: Option<String>) -> Self {
+        self.shell_image = labs::seed::shell_image(&self.registry, image);
+        self
     }
 
     /// Runs queued runs until none is left; returns how many ran.
@@ -244,7 +254,8 @@ impl Checker {
                 .await?;
             return Ok(Ended::Error);
         };
-        let builtins = Builtins::new(self.registry.clone(), claimed.session);
+        let builtins = Builtins::new(self.registry.clone(), claimed.session)
+            .with_shell_image(self.shell_image.clone());
         let ctx = Context {
             env,
             kind: session.kind,

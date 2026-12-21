@@ -65,7 +65,8 @@ async fn serve(health_addr: SocketAddr) -> anyhow::Result<()> {
         Arc::new(learning::PgLearning::new(pool.clone())),
         Arc::new(catalog::PgCatalog::new(pool.clone())),
         Arc::clone(&metrics),
-    );
+    )
+    .with_shell_image(var("KUBESEC_LABS_SHELL_IMAGE")?);
 
     let checks: Vec<Arc<dyn ReadinessCheck>> =
         vec![Arc::new(PostgresCheck(pool)), Arc::new(RedisCheck(redis))];

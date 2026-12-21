@@ -6,6 +6,7 @@
 //!
 //! Configuration besides the shared database and Redis settings: `KUBESEC_LABS_DRIVER` (`fake` or
 //! `real`), `KUBESEC_LABS_REGISTRY` (the registry mirror, for `{registry}`; required with `real`),
+//! `KUBESEC_LABS_SHELL_IMAGE` (the track image, for `{shell_image}` as for the shell itself),
 //! `KUBESEC_LAB_ORCHESTRATOR_KUBECONFIG` (this service's own lab-cluster credentials, with
 //! `real`; the vcluster driver's other settings are in `lab_drivers::vcluster::VclusterConfig`,
 //! D-136), `KUBESEC_LABS_REAP_SECONDS` (default 60).
@@ -72,6 +73,7 @@ async fn serve(health_addr: SocketAddr) -> anyhow::Result<()> {
     let drivers = lab_drivers::build(&labs.driver, lab_drivers::Role::Orchestrator)?;
     let settings = Settings {
         registry: registry.unwrap_or_else(|| Settings::default().registry),
+        shell_image: var("KUBESEC_LABS_SHELL_IMAGE")?,
         ..Settings::default()
     };
     let keys = RedisKeys::new(config.redis_prefix.clone());

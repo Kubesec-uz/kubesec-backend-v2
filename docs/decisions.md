@@ -3108,7 +3108,8 @@ each lab states its place and its readiness in a `catalogue` block.
   (`easy`, `medium`, `hard`), `estimated_minutes`, `tags`, `prerequisites` (lab ids), and `status`:
   `ready` or `draft` with a `draft_reason`. The schema states the fields and that a draft has a
   reason and a ready lab none; the validator states that the track fits the kind, that a lab is not
-  its own prerequisite, and that a playground is no catalogue lab.
+  its own prerequisite, and that a playground is no catalogue lab. *Amended by D-186: each lab
+  chooses its kind; the track no longer fixes it.*
 - Every `labs/*.yaml` is a seed lab: a build script embeds them all (`SEED_LABS`), sorted by file
   name, and `crates/labs/tests/catalogue.rs` checks that each has a `catalogue` block, that its
   prerequisites exist, and that a `ready` lab has an end-to-end spec
@@ -3119,8 +3120,8 @@ each lab states its place and its readiness in a `catalogue` block.
   the learner, graded by the checker's own code; both solutions pass, the wrong one stays below
   `pass_points` and its check fails with the template's own message. Solutions live only in the
   specs.
-- Publishing is unchanged (D-127): production imports every seed lab as `draft` and an
-  administrator publishes; only the dev stack's `KUBESEC_DEV_AUTOPUBLISH_LABS` publishes, and it
+- Publishing is unchanged (D-127) *(amended by D-188: the dev stack publishes `ready` labs only)*:
+  production imports every seed lab as `draft` and an administrator publishes; only the dev stack's `KUBESEC_DEV_AUTOPUBLISH_LABS` publishes, and it
   still publishes every seed lab, ready or not, because the fake-driver tests and the dev stack use
   the linux seed lab, which is a draft on this host (D-176). The catalogue's `status` is the
   author's record of the end-to-end test, kept honest by the test above.
@@ -3266,6 +3267,9 @@ DECISION (2026-12-21, step 14 part 2) — In a `k8s` session every namespace is 
   - Version 1 graded the namespace's label and refused a non-compliant probe pod. Both failed for
     every solution in catalogue run 4.
 - **pss-fix-privileged is unaffected.** Its namespace is `baseline`, as the platform keeps it.
+- **Kept (the user's answer 3, 2026-12-21).** vcluster's `baseline` enforcement stays. Version 3 of
+  sec-pss-restricted tells the learner plainly, in the description and in the first task, that
+  the check reads the pod spec against the restricted rules and not the namespace's label.
 
 — Why: grade the result. What a restricted task asks for is a pod spec that the restricted level
 admits, and running pods that keep working. In these sessions the namespace label cannot hold
@@ -3273,3 +3277,154 @@ admits, and running pods that keep working. In these sessions the namespace labe
 — Reverse: a lab that enforces `restricted` for real needs sessions without vcluster's
 `podSecurityStandard`. Isolation would then rest on the host namespace's `baseline` and gVisor.
 That is a decision about isolation, not about one lab.
+
+### D-186
+DECISION (2026-12-21, step 14 part 2, the user's answers 1 and 2; amends D-181) — Each lab chooses
+its environment kind; the track no longer fixes it. Bash scripting (track 2) and Git (track 3) are
+written now as `k8s` labs: the learner works in the session's shell pod, on the current lab host.
+- The validator no longer ties a track to a kind (`Track::kind` is gone). Everything else in
+  D-181 stands: the `catalogue` block, the specs, and "ready only after the real-host e2e".
+- Labs that need a machine of their own (systemd units, users, firewalls, disks) stay `linux` and
+  are not written yet. They will run on the user's bare-metal Ryzen server later; this host is a
+  VirtualBox VM and runs no lab VMs (D-176).
+- The shell image gains what these tracks use (kubesec-deploy `lab-images/k8s`, tag
+  2026.12.21.3): `git` and `git-daemon` 2.56.1, and the GNU `coreutils`, `grep`, `sed`, `gawk`,
+  `findutils` and `diffutils` in place of busybox's, so that a learner's script behaves as on
+  any Linux machine. `/etc/gitconfig` gives every commit an author (`Talaba
+  <talaba@lab.local>`) and `main` as the default branch; a learner's `--global` settings win
+  (git-config(1), "FILES"). Trivy: C0 H16 M11, unchanged; every HIGH is in the kubectl and tofu
+  binaries.
+
+— Why: Bash and Git need a shell, files and processes, not a machine. A pod gives them that, starts
+in about 40 s instead of a VM's minutes, and runs on the host we have. The kind of a lab follows
+what it teaches, not the name of its track.
+— Reverse: the validator rule comes back in `catalogue()` if tracks must again be one kind. A Bash or
+Git lab can move to `linux` by changing `kind` and its checks (`script_test` works in both kinds).
+
+### D-187
+DECISION (2026-12-21, step 14 part 2) — In a `k8s` session, the `Sandbox` principal is a
+throw-away pod of the shell image. `script_test` works in `k8s` sessions through it. A new check,
+`probe_script`, runs the lab's own script there. A new built-in, `{shell_image}`, names the image
+for a lab's own workloads.
+- **The sandbox pod.** It is created by `kubectl run --rm -i` in the virtual cluster's `default`
+  namespace, from the toolbox. `crates/lab-drivers/src/vcluster/remote.rs` holds
+  `checker_argv`, `sandbox_request` and `sandbox_output`; `objects::sandbox_overrides` holds the
+  pod spec. The pod:
+  - runs the shell image, as the learner's Unix user (uid/gid 1000, `HOME` and working directory
+    `/home/student`, a 64 MiB `emptyDir`), with no ServiceAccount token, no service links,
+    `allowPrivilegeEscalation: false`, all capabilities dropped and seccomp `RuntimeDefault`;
+  - has the request's memory as its limit and 500m CPU;
+  - is under gVisor, like every synced pod.
+  The overrides are a strategic merge (`--override-type=strategic`), so the container keeps
+  `kubectl run`'s image and command (`kubectl run --help`, v1.36.8: "The method used to override
+  the generated object: json, merge, or strategic").
+- **Timing.** The command runs as `timeout -k 1 <seconds>` inside the pod, so its seconds do not
+  include the pod's start. The toolbox gives the whole command `SANDBOX_START` (15 s) more. In
+  `timeout`'s own words (coreutils 9.11 `--help`): "124 if COMMAND times out". Exit 124 is
+  reported as `timed_out`; the GNU manual page was unreachable from here, and the code was
+  measured in the image instead (124 on timeout, the command's own code otherwise). `grade.rs`
+  `hard_stop` adds `SANDBOX_START` once per script case.
+- **Standard input.** The pod first reads all of its standard input into a file, then prints a
+  start mark, then runs the command with that file as its input. With `-i`, `kubectl run` sets
+  `stdinOnce`. The API reference for `stdinOnce` says: "stdin is opened on container start, is
+  empty until the first client attaches to stdin, and then remains open and accepts data until
+  the client disconnects, at which time stdin is closed"
+  (https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/). So the command
+  starts only after `kubectl` has attached, and its output reaches the attached streams. A pod
+  that ends before the attach never happens; in that case `kubectl run` would print the logs,
+  with standard error mixed in. The driver always sends a standard input that ends (empty when the
+  check has none).
+- **The start mark.** Standard output without the mark means that the command never ran: the pod
+  was refused (quota), did not start, or `kubectl` failed. The driver reports that as an
+  environment error (`LabExec`, so the check ends `error`, "not your fault"), never as the
+  learner's failing result.
+- **`script_test` in `k8s`.** The `path` is the learner's script in their shell's home
+  (`/home/student/…`; the validator refuses other paths in a `k8s` lab). The checker reads the
+  script with `kubectl exec` into `default/shell`, as base64:
+  - 126 when it is not an executable file: "topilmadi yoki ishga tushirib bo'lmadi", as on
+    `linux`;
+  - 125 when it is larger than 32 KiB: "juda katta";
+  - another code is an `error`.
+  Each case then writes the script at the same path in a new sandbox pod and runs it there with
+  the case's arguments and standard input. Nothing of the learner's shell takes part: no
+  background job, alias or file there can change what a case sees. A script reads only its
+  arguments and standard input, and the lab text says so. Hidden cases are seeded, so the only
+  way to print the right output for them is to compute it.
+- **`probe_script`** (`k8s` only; fields `script`, `expect` as a script case's (default: exit 0),
+  `limits`). It runs `bash -c <script>` in a sandbox pod, with placeholders filled. It looks at
+  what the learner built from outside their shell. A Git lab clones the session's Git server and
+  checks the history the learner pushed. It is graded like a script case; its default message is
+  "Natija kutilganidek emas.", and labs give their own `fail_message`. The learner sees only its
+  title (default "Natija tashqaridan tekshiriladi"), never the script.
+- **`{shell_image}`** is the image of the learner's shell (`KUBESEC_LABS_SHELL_IMAGE`; default the
+  mirror's `alpine/k8s`, `labs::seed::shell_image`). The orchestrator fills it in `setup` and the
+  checker in checks, as `{registry}`. A Git lab's server pod runs it, so the server's `git` is
+  the learner's.
+- **Limits of the guarantee.** The learner is cluster-admin of their own virtual cluster, and the
+  sandbox pod runs there. A learner who writes an admission webhook could change the pod, as with
+  probe pods (D-148). A changed pod still has to print the right output for seeded inputs it has
+  never seen, so it still has to solve the task.
+
+— Why: the learner's script runs where nothing of theirs can reach the run, with the image their
+shell has, and under the same limits and isolation as every session pod. The checker's own
+scripts (clone, inspect) need the same: a fresh place that holds only what the learner published.
+`kubectl run` from the toolbox is what probes already do (D-148, D-180), so no new rights or
+components are needed.
+— Reverse: remove the `Sandbox` arm of `checker_argv` (vcluster sessions then refuse it again, as
+before) and the `probe_script` check; `{shell_image}` is harmless on its own.
+
+### D-188
+DECISION (2026-12-21, step 14 part 2, the user's answer 6; amends D-181's publishing bullet) — The
+dev stack's autopublish (`KUBESEC_DEV_AUTOPUBLISH_LABS=true`) publishes only seed labs whose
+catalogue status is `ready`. A draft is imported as a draft there too, for an administrator to
+test and publish. Production is unchanged: every seed lab arrives as a draft (D-127).
+- `import_seed_labs` reads the lab's `catalogue.status`; the other conditions stay (the
+  `(id, version)` is new and the template has no published version yet).
+- The admin import test now expects the ready labs published and the drafts left as drafts
+  (`logs-find-crash` is a draft on this host, D-176). The checker's run tests start sessions on
+  the template's latest version directly and need no publishing.
+- The frontend stack test of lab-01 (`logs-find-crash`, the linux seed lab on the fake driver)
+  first publishes it in the admin app as `admin@kubesec.example`, through the template page's
+  "Nashr qilish" (e2e/stack/lab-page.ts `publishSeedLab`). That is what an administrator does
+  with a draft.
+
+— Why: a lab is `ready` only after its end-to-end test passed on the real host (D-181). The dev
+stack should show learners those labs and no others, so a draft never reaches a learner by
+default, not even in development.
+— Reverse: drop the `ready` condition in `import_seed_labs`; the stack test's publish step is then
+a no-op (it publishes only a draft).
+
+### D-189
+DECISION (2026-12-21, step 14 part 2, the user's answer 5) — A weekly scheduled job in
+kubesec-deploy rebuilds the k8s track image, scans it and the workload images with Trivy, and
+reports new releases and fixes for kubectl, OpenTofu and nginx (and busybox, the other workload
+image). The workflow is `.github/workflows/lab-images.yml` (Mondays 05:17 UTC, and
+`workflow_dispatch`); the same check runs locally as `make lab-images-check`.
+- **Sources**, all official and none needing a token:
+  - kubectl: Kubernetes' per-minor release channel `https://dl.k8s.io/release/stable-1.36.txt`
+    (it answered `v1.36.8`, our pin, on 2026-12-21);
+  - OpenTofu: the release tags of `github.com/opentofu/opentofu` through `git ls-remote`. The
+    GitHub REST API refused unauthenticated requests from here (403), and tags need no token;
+    get.opentofu.org's `api.json` agreed (1.13.12, our pin);
+  - the workload images: Docker Hub's token and a `HEAD` on the tag's manifest, whose
+    `Docker-Content-Digest` is the index digest
+    (https://distribution.github.io/distribution/spec/api/). It matched `skopeo inspect` for
+    `nginx:1.30-alpine` and our pinned digests for both images.
+- **The pins** are read from where they live: `ARG KUBECTL_VERSION` and `ARG TOFU_VERSION` in
+  `lab-images/k8s/Containerfile`, and a new `lab-images/workloads.lock` for the workload images.
+  The templates keep their own digests; the docs say to change both together.
+- **When it fails.** The job fails when something can be updated: a newer kubectl or OpenTofu
+  patch, a new image behind a workload tag, or an Alpine package of the track image with a fixed
+  version. Findings inside the kubectl and tofu binaries are reported without failing: only their
+  next release fixes them, and that release is what the check reports. Measured on 2026-12-21:
+  everything current; the report lists 28 findings with a fix in the binaries and 19 in the pinned
+  nginx (busybox and zlib in its Alpine 3.24.4), none of them fixed yet in the tag's current image.
+  A copy with kubectl pinned at 1.36.7 reported the update and exited 1.
+- **Security.** The workflow is read-only (`contents: read`), pushes nothing and reaches no lab
+  host. Actions are pinned by commit SHA, and Trivy 0.77.0 by its tarball's SHA-256 from the
+  release's checksums file. actionlint passes.
+- kubesec-deploy has no remote yet, so the schedule starts once it is pushed to GitHub.
+
+— Why: the image pins only change when someone looks. A red scheduled run is the cheapest
+reminder, and it fails only on what we can act on now.
+— Reverse: delete the workflow and the make target; the pins and `build.sh` do not depend on them.

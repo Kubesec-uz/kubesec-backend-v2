@@ -304,8 +304,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     )
 }
 
-/// Imports the seed labs (`labs/*.yaml`) whose version is missing: as drafts, or as published on
-/// the dev stack (`KUBESEC_DEV_AUTOPUBLISH_LABS`, D-127). Existing rows are never changed. A
+/// Imports the seed labs (`labs/*.yaml`) whose version is missing: as drafts, or, on the dev stack
+/// (`KUBESEC_DEV_AUTOPUBLISH_LABS`, D-127), the `ready` ones as published (D-188). Existing rows are never changed. A
 /// failure (such as migrations not run yet) is logged and core-api serves anyway.
 pub async fn import_seed_labs(deps: &Deps) {
     match labs::import_seed_labs(&deps.pool, deps.labs.dev_autopublish_labs).await {

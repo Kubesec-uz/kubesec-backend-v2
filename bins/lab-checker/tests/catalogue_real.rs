@@ -165,7 +165,10 @@ async fn grade_all(
 fn summary(results: &BTreeMap<String, CheckResult>) -> String {
     results
         .iter()
-        .map(|(id, r)| format!("{id}={:?}:{}", r.status, r.points))
+        .map(|(id, r)| {
+            let seconds = f64::from(r.duration_ms) / 1000.0;
+            format!("{id}={:?}:{}:{seconds:.1}s", r.status, r.points)
+        })
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -188,10 +191,24 @@ async fn session(
         options: template.environment.clone(),
         outside_ports: template.outside_ports(),
     };
-    let env = orchestrator
-        .provision(&request)
-        .await
-        .map_err(|e| format!("provision: {e:?}"))?;
+    let env = match orchestrator.provision(&request).await {
+        Ok(env) => env,
+        Err(e) => {
+            // What a failed provision made stays until the reaper removes it (in production):
+            // here the test removes it, as the reaper does, so a failed run leaves nothing.
+            if let Ok(listed) = orchestrator.list().await {
+                for left in listed
+                    .iter()
+                    .filter(|h| h.environment_id == request.environment_id)
+                {
+                    if let Err(e) = orchestrator.destroy(left).await {
+                        eprintln!("{}: destroy failed: {e:?}", template.id);
+                    }
+                }
+            }
+            return Err(format!("provision: {e:?}"));
+        }
+    };
     let outcome = run_in(
         &orchestrator,
         &checker,
@@ -232,7 +249,10 @@ async fn run_in(
     }
 
     let seeds = seed::draw(&template.seed).map_err(|e| format!("seeds: {e}"))?;
-    let builtins = Builtins::new(registry, env.environment_id);
+    let builtins = Builtins::new(registry, env.environment_id).with_shell_image(seed::shell_image(
+        registry,
+        std::env::var("KUBESEC_LABS_SHELL_IMAGE").ok(),
+    ));
     for step in &template.setup {
         let commands =
             lab_orchestrator::setup::commands(EnvironmentKind::K8s, step, &seeds, &builtins)
@@ -395,6 +415,13 @@ async fn policy_objects(
 #[tokio::test]
 #[ignore = "needs the lab host (make test-labs-catalogue LAB_KUBECONFIG=…)"]
 async fn the_catalogue_labs_on_the_lab_host() {
+    // A check that could not run says why only in its `warn!` (the learner sees a generic
+    // message): print those, so a report's `Error` has its reason next to it.
+    tracing_subscriber::fmt()
+        .with_env_filter("warn")
+        .with_writer(std::io::stderr)
+        .with_target(false)
+        .init();
     let sessions: usize = std::env::var("CATALOGUE_SESSIONS")
         .ok()
         .and_then(|v| v.parse().ok())

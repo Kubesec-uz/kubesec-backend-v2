@@ -24,6 +24,7 @@ pub(crate) fn check_title(check: &Check) -> String {
         CheckSpec::File { .. } => "Fayl holati".to_owned(),
         CheckSpec::Answer { prompt, .. } => prompt.clone(),
         CheckSpec::ScriptTest { .. } => "Skript testlardan o'tadi".to_owned(),
+        CheckSpec::ProbeScript { .. } => "Natija tashqaridan tekshiriladi".to_owned(),
         CheckSpec::Policy { .. } => "Siyosat talablari".to_owned(),
     }
 }

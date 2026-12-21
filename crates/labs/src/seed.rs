@@ -18,29 +18,51 @@ pub struct Builtins {
     pub registry: String,
     /// `{session}`: the last 8 hex digits of the session id (its random part).
     pub session: String,
+    /// `{shell_image}`: the track image the session's shell runs (`KUBESEC_LABS_SHELL_IMAGE`),
+    /// for the workloads of a lab that need its tools, such as a Git server (D-187).
+    pub shell_image: String,
 }
 
 impl Builtins {
     /// The built-ins of one session.
+    /// The built-ins of one session, with the default shell image (see [`shell_image`]).
     pub fn new(registry: impl Into<String>, session: uuid::Uuid) -> Self {
+        let registry = registry.into();
         let id = session.simple().to_string();
         Self {
-            registry: registry.into(),
+            shell_image: shell_image(&registry, None),
+            registry,
             session: id[id.len() - 8..].to_owned(),
         }
+    }
+
+    /// The same built-ins with another shell image.
+    #[must_use]
+    pub fn with_shell_image(mut self, image: impl Into<String>) -> Self {
+        self.shell_image = image.into();
+        self
     }
 
     fn get(&self, name: &str) -> Option<&str> {
         match name {
             "registry" => Some(&self.registry),
             "session" => Some(&self.session),
+            "shell_image" => Some(&self.shell_image),
             _ => None,
         }
     }
 }
 
+/// The image of a k8s session's shell: `configured` (`KUBESEC_LABS_SHELL_IMAGE`, the track image
+/// by digest) or, when that is unset or empty, the mirror's `alpine/k8s`.
+pub fn shell_image(registry: &str, configured: Option<String>) -> String {
+    configured
+        .filter(|image| !image.is_empty())
+        .unwrap_or_else(|| format!("{registry}/alpine/k8s:1.36.8"))
+}
+
 /// Names the platform gives every session.
-pub const BUILTIN_NAMES: [&str; 2] = ["registry", "session"];
+pub const BUILTIN_NAMES: [&str; 3] = ["registry", "session", "shell_image"];
 
 /// What is wrong with a seed or a placeholder.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -51,7 +73,7 @@ pub enum SeedError {
     )]
     Generator(String),
     /// A placeholder that is neither a seed nor a built-in.
-    #[error("{{{0}}} is not a seed of this template, nor registry or session")]
+    #[error("{{{0}}} is not a seed of this template, nor registry, session or shell_image")]
     Unknown(String),
 }
 
@@ -250,6 +272,24 @@ mod tests {
         );
         assert_eq!(fill("{", &seeds(), &builtins()).unwrap(), "{");
         assert_eq!(fill("a}b{c", &seeds(), &builtins()).unwrap(), "a}b{c");
+    }
+
+    #[test]
+    fn the_shell_image_defaults_to_the_mirrors_alpine_k8s() {
+        assert_eq!(
+            fill("{shell_image}", &seeds(), &builtins()).unwrap(),
+            "registry.lab:5000/alpine/k8s:1.36.8"
+        );
+        let track = builtins().with_shell_image("10.0.0.2:5000/kubesec/lab-k8s@sha256:ab");
+        assert_eq!(
+            fill("{shell_image}", &seeds(), &track).unwrap(),
+            "10.0.0.2:5000/kubesec/lab-k8s@sha256:ab"
+        );
+        assert_eq!(
+            shell_image("r:5000", Some(String::new())),
+            "r:5000/alpine/k8s:1.36.8",
+            "empty is unset"
+        );
     }
 
     #[test]

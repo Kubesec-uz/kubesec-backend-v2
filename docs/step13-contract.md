@@ -71,11 +71,13 @@ After the JSON Schema, the validator (W2) checks, each error with its line and c
 - check ids and task ids are unique; every id in a task's `checks` names a check; every check is
   in a task (playgrounds have neither);
 - `pass_points` is at most the sum of the points;
-- every `{name}` in `setup` and `checks` is a seed or `{registry}` or `{session}`; every seed
+- every `{name}` in `setup` and `checks` is a seed or `{registry}`, `{session}` or `{shell_image}`
+  (D-187); every seed
   generator is well formed (`{rand:N}`, `{hex:N}` with N 1–32, `{int:A-B}` with A ≤ B);
 - regular expressions compile (Rust `regex` syntax; no look-around);
-- by kind: `k8s` only: `apply`, `wait`, `k8s_resource`, `policy`, `behaviour_probe` with
-  `create`; `linux` only: `write_log`, `start_service`, `stop_service`, `enable_service`,
+- by kind: `k8s` only: `apply`, `wait`, `k8s_resource`, `policy`, `probe_script`,
+  `behaviour_probe` with `create`; a `k8s` lab's `script_test` path is under `/home/student/`
+  (D-187); `linux` only: `write_log`, `start_service`, `stop_service`, `enable_service`,
   `disable_service`, `service`;
 - `from`: `namespace/pod` in `k8s` labs; in `linux` labs absent or `outside`, on `http` and `tcp`
   only. An outside URL is `http://machine[:port]/…` and an outside `tcp` host is `machine`, with a
@@ -92,7 +94,8 @@ Live sessions keep their version; a disabled version starts no new session.
 
 Seed labs: `labs/*.yaml` are embedded in the binary and inserted as `draft` at core-api start when
 their `(id, version)` is absent (as `published` with `KUBESEC_DEV_AUTOPUBLISH_LABS=true`, the dev
-stack only); an existing row is never changed (D-127). The dev seed lesson
+stack only, when the lab's catalogue status is `ready`, D-188); an existing row is never changed
+(D-127). The dev seed lesson
 `lab-01` gets `lab_template: logs-find-crash` in `seed/dev.sql` (W2).
 
 A lesson's lab is `catalog.lessons.lab_template` (set in the course editor). `GET
@@ -162,7 +165,8 @@ tickets or credentials. Admin actions write audit rows (`lab.template_*`, `lab.s
 | `KUBESEC_LAB_ORCHESTRATOR_HEALTH_ADDR` | orchestrator | health and metrics (default `127.0.0.1:8091`) |
 | `KUBESEC_LAB_CHECKER_HEALTH_ADDR` | checker | health and metrics (default `127.0.0.1:8092`) |
 | `KUBESEC_LABS_REGISTRY` | orchestrator, checker | host of the internal registry mirror, for `{registry}` |
-| `KUBESEC_DEV_AUTOPUBLISH_LABS` | core-api | `true` imports the seed labs as published (dev stack only; default `false`) |
+| `KUBESEC_LABS_SHELL_IMAGE` | orchestrator, checker | the learner's shell image (the track image by digest), for the shell, sandbox pods and `{shell_image}` (D-187) |
+| `KUBESEC_DEV_AUTOPUBLISH_LABS` | core-api | `true` imports the catalogue's `ready` seed labs as published; drafts stay drafts (dev stack only; default `false`; D-188) |
 
 Each service gets its own lab-cluster credentials (W1 names the variables from the kube-rs docs).
 Placeholders only in `.env.example`; never a real value anywhere.

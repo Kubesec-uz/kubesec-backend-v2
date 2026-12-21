@@ -326,24 +326,14 @@ fn rules(
     manifests(template, positions, errors)
 }
 
-/// The catalogue block's rules a schema cannot state (D-181): the track fixes the kind, a lab is
-/// not its own prerequisite, and a playground has no place in the catalogue. Whether the
-/// prerequisites exist is a property of `labs/` as a whole (`tests/catalogue.rs`).
+/// The catalogue block's rules a schema cannot state (D-181): a lab is not its own prerequisite,
+/// and a playground has no place in the catalogue. Each lab chooses its environment kind, whatever
+/// its track (D-186). Whether the prerequisites exist is a property of `labs/` as a whole
+/// (`tests/catalogue.rs`).
 fn catalogue(template: &LabTemplate, positions: &Positions, errors: &mut Vec<TemplateError>) {
     let Some(catalogue) = &template.catalogue else {
         return;
     };
-    if catalogue.track.kind() != template.kind {
-        errors.push(positions.error(
-            "/catalogue/track",
-            format!(
-                "track `{}` runs in `{}` environments, not `{}`",
-                catalogue.track,
-                catalogue.track.kind(),
-                template.kind
-            ),
-        ));
-    }
     if let Some(i) = catalogue
         .prerequisites
         .iter()
@@ -501,6 +491,11 @@ fn regexes(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templ
                     }
                 }
             }
+            CheckSpec::ProbeScript { expect, .. } => {
+                if let Some(pattern) = &expect.stdout_matches {
+                    found.push((at("expect/stdout_matches"), pattern.clone()));
+                }
+            }
             _ => {}
         }
     }
@@ -558,7 +553,9 @@ fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templat
     }
     for (i, check) in template.checks.iter().enumerate() {
         let only = match &check.spec {
-            CheckSpec::K8sResource { .. } | CheckSpec::Policy { .. } => Some(EnvironmentKind::K8s),
+            CheckSpec::K8sResource { .. }
+            | CheckSpec::Policy { .. }
+            | CheckSpec::ProbeScript { .. } => Some(EnvironmentKind::K8s),
             CheckSpec::BehaviourProbe {
                 action: ProbeAction::Create | ProbeAction::Access,
                 ..
@@ -570,6 +567,16 @@ fn kinds(template: &LabTemplate, positions: &Positions, errors: &mut Vec<Templat
             errors.push(positions.error(
                 &format!("/checks/{i}/type"),
                 format!("this check is for `{only}` labs only, not `{kind}`"),
+            ));
+        }
+        // A `k8s` lab's script is the learner's, in their shell's home; the sandbox writes it at
+        // the same path (D-187).
+        if let (EnvironmentKind::K8s, CheckSpec::ScriptTest { path, .. }) = (kind, &check.spec)
+            && !path.starts_with(LEARNER_HOME)
+        {
+            errors.push(positions.error(
+                &format!("/checks/{i}/path"),
+                format!("in a `k8s` lab, the learner's script is under {LEARNER_HOME}"),
             ));
         }
         let target = match &check.spec {
@@ -858,14 +865,8 @@ mod tests {
         assert!(!messages(&k8s_lab(&draft)).is_empty());
         assert!(validate(&k8s_lab(&format!("{draft}  draft_reason: not tested\n"))).is_ok());
         assert!(!messages(&k8s_lab(&format!("{ready}  draft_reason: x\n"))).is_empty());
-        // The track fixes the kind.
-        let found = messages(&k8s_lab(&ready.replace("k8s-basics", "linux-basics")));
-        assert!(
-            found
-                .iter()
-                .any(|m| m.contains("runs in `linux` environments")),
-            "{found:?}"
-        );
+        // A lab chooses its kind, whatever its track (D-186).
+        assert!(validate(&k8s_lab(&ready.replace("k8s-basics", "linux-basics"))).is_ok());
         // Not its own prerequisite.
         let found = messages(&k8s_lab(&ready.replace("other-lab", "k-lab")));
         assert!(
@@ -875,6 +876,49 @@ mod tests {
         // Unknown tracks and fields are refused by the schema.
         assert!(!messages(&k8s_lab(&ready.replace("k8s-basics", "cooking"))).is_empty());
         assert!(!messages(&k8s_lab(&format!("{ready}  colour: red\n"))).is_empty());
+    }
+
+    #[test]
+    fn scripts_in_a_k8s_lab_run_in_its_sandbox_pod() {
+        let check = |spec: &str| {
+            k8s_lab("").replace(
+                "  - { id: a, type: answer, prompt: P, expect: x, points: 10 }",
+                &format!("  - {{ id: a, points: 10, {spec} }}"),
+            )
+        };
+        let probe = "type: probe_script, script: \"git clone -q git://git.git/{repo}.git r\", \
+                     expect: { stdout_matches: \"^ok\" }";
+        assert!(validate(&check(probe)).is_err(), "{{repo}} is not a seed");
+        let seeded = check(probe).replace("tasks:", "seed: { repo: \"app-{hex:4}\" }\ntasks:");
+        assert!(validate(&seeded).is_ok());
+        let linux = seeded.replace("kind: k8s", "kind: linux");
+        let found = errors(&linux);
+        assert!(
+            found
+                .iter()
+                .any(|e| e.message.contains("for `k8s` labs only")),
+            "{found:?}"
+        );
+        assert!(
+            validate(&check(
+                "type: probe_script, script: x, expect: { stdout_matches: \"(\" }"
+            ))
+            .is_err(),
+            "a bad regex"
+        );
+        let script = |path: &str| {
+            check(&format!(
+                "type: script_test, path: {path}, cases: [{{ args: [\"1\"], expect: {{ stdout: \"1\" }} }}]"
+            ))
+        };
+        assert!(validate(&script("/home/student/sum.sh")).is_ok());
+        let found = errors(&script("/usr/local/bin/sum.sh"));
+        assert!(
+            found
+                .iter()
+                .any(|e| e.path.as_deref() == Some("/checks/0/path")),
+            "{found:?}"
+        );
     }
 
     #[test]

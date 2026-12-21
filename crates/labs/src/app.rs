@@ -274,7 +274,8 @@ pub struct LabsConfig {
     /// (`ws://terminal.<domain>:<port>`).
     pub terminal_public_url: String,
     /// `KUBESEC_DEV_AUTOPUBLISH_LABS` (default `false`; the dev stack only): the seed labs
-    /// (`labs/*.yaml`) are imported as `published` instead of `draft` (D-127).
+    /// (`labs/*.yaml`) whose catalogue status is `ready` are imported as `published` instead of
+    /// `draft` (D-127, D-188).
     pub dev_autopublish_labs: bool,
 }
 

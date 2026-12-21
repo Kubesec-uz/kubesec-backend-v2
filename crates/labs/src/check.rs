@@ -148,6 +148,20 @@ pub enum CheckSpec {
         #[serde(default)]
         limits: ScriptLimits,
     },
+    /// `k8s`: the lab's own Bash script, placeholders filled, in a throw-away pod of the track
+    /// image as the learner's Unix user, without Kubernetes credentials (D-187): to look at what
+    /// the learner built from outside their shell, such as cloning the session's Git server and
+    /// reading the history the learner pushed. Never shown to the learner.
+    ProbeScript {
+        /// The script (`bash -c`).
+        script: String,
+        /// Expected output; default: exit code 0.
+        #[serde(default)]
+        expect: ScriptExpect,
+        /// Limits.
+        #[serde(default)]
+        limits: ScriptLimits,
+    },
     /// Rego (OPA) over objects the checker collects: passes when `data.lab.deny` is empty.
     Policy {
         /// What to collect into `input.objects`.
@@ -391,7 +405,7 @@ pub struct ScriptCase {
 }
 
 /// What a script case expects.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ScriptExpect {
     /// Standard output, compared after trimming trailing whitespace.

@@ -81,8 +81,8 @@ pub struct LabTemplate {
 }
 
 platform::string_enum! {
-    /// The ten tracks of the lab catalogue (D-181). A track fixes the environment kind
-    /// ([`Track::kind`]).
+    /// The ten tracks of the lab catalogue (D-181). Each lab chooses its environment kind (D-186):
+    /// bash-scripting and git labs run in `k8s` sessions as well as in `linux` machines.
     pub enum Track {
         /// Files, users, permissions, processes.
         LinuxBasics = "linux-basics",
@@ -104,22 +104,6 @@ platform::string_enum! {
         Opentofu = "opentofu",
         /// journald, logs, systemd failures, Prometheus metrics.
         Observability = "observability",
-    }
-}
-
-impl Track {
-    /// The environment kind every lab of the track runs in.
-    pub fn kind(self) -> EnvironmentKind {
-        match self {
-            Self::K8sBasics | Self::K8sSecurity | Self::Opentofu => EnvironmentKind::K8s,
-            Self::LinuxBasics
-            | Self::BashScripting
-            | Self::Git
-            | Self::Containers
-            | Self::Networking
-            | Self::Ansible
-            | Self::Observability => EnvironmentKind::Linux,
-        }
     }
 }
 
@@ -460,6 +444,7 @@ mod tests {
                 "file",
                 "answer",
                 "script_test",
+                "probe_script",
                 "policy"
             ])
         );

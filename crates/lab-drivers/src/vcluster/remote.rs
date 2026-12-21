@@ -12,8 +12,8 @@ use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use labs::driver::{
-    DriverError, ExecOutput, ExecPrincipal, ExecRequest, ExecTarget, LabErrorCode, Terminal,
-    TerminalSize,
+    DriverError, ExecOutput, ExecPrincipal, ExecRequest, ExecTarget, LabErrorCode, SANDBOX_START,
+    Terminal, TerminalSize,
 };
 
 use super::objects::{self, HOST_SHELL_POD, LEARNER_USER, SHELL_CONTAINER};
@@ -30,24 +30,76 @@ fn failed(code: LabErrorCode, message: impl std::fmt::Display) -> DriverError {
     }
 }
 
+/// What a sandbox pod writes to standard output before the command: its absence means that the
+/// command never ran (the pod did not start, or `kubectl run` failed), not that it failed.
+pub const SANDBOX_MARK: &str = "kubesec-sandbox-started";
+
+/// What a sandbox pod runs (`sh -c SANDBOX_RUN sh <mark> <seconds> <argv…>`). It first reads all
+/// of its standard input, which ends only once `kubectl run -i` has attached: the command then
+/// writes to an attached stdout, and a pod that ends before the attach (when `kubectl run` prints
+/// the logs instead, standard error mixed in) cannot happen. `timeout` (coreutils in the track
+/// image) ends with 124 when the command outlives its seconds.
+pub const SANDBOX_RUN: &str = r#"cat > /tmp/.kubesec-stdin || exit 125
+printf '%s\n' "$1"
+seconds=$2
+shift 2
+exec timeout -k 1 "$seconds" "$@" < /tmp/.kubesec-stdin"#;
+
 /// The command the toolbox runs for a checker or setup request: `Learner` impersonates the
 /// learner's ServiceAccount (kubectl only); a probe is a throw-away pod in the virtual cluster with
-/// the request's labels (`kubectl run --rm`), under gVisor like every synced pod; `Sandbox` has no
-/// meaning in a virtual cluster.
-pub fn checker_argv(request: &ExecRequest, probe_image: &str) -> Result<Vec<String>, DriverError> {
+/// the request's labels (`kubectl run --rm`), under gVisor like every synced pod; `Sandbox` is a
+/// throw-away pod of the shell image in `default`, as the learner's Unix user without a token,
+/// with the request's memory (D-187): its seconds run inside the pod, and the request's `timeout`
+/// must allow for the pod's start ([`sandbox_request`]).
+pub fn checker_argv(
+    request: &ExecRequest,
+    probe_image: &str,
+    shell_image: &str,
+) -> Result<Vec<String>, DriverError> {
     if request.argv.is_empty() {
         return Err(failed(LabErrorCode::LabExec, "an empty command"));
     }
-    if request.principal == ExecPrincipal::Sandbox {
-        return Err(failed(
+    match (&request.target, request.principal) {
+        (ExecTarget::Checker, ExecPrincipal::Sandbox) => {
+            let name = format!("sandbox-{}", &Uuid::new_v4().simple().to_string()[..8]);
+            let memory = request.memory_limit_mib.unwrap_or(128);
+            let seconds = request
+                .timeout
+                .saturating_sub(SANDBOX_START)
+                .as_secs()
+                .max(1);
+            let mut argv = vec![
+                "kubectl".to_string(),
+                "run".into(),
+                name.clone(),
+                "--namespace=default".into(),
+                format!("--image={shell_image}"),
+                "--restart=Never".into(),
+                "--rm".into(),
+                "-i".into(),
+                "--quiet".into(),
+                "--override-type=strategic".into(),
+                format!("--overrides={}", objects::sandbox_overrides(&name, memory)),
+                format!("--pod-running-timeout={}s", SANDBOX_START.as_secs()),
+                "--command".into(),
+                "--".into(),
+                "sh".into(),
+                "-c".into(),
+                SANDBOX_RUN.into(),
+                "sh".into(),
+                SANDBOX_MARK.into(),
+                seconds.to_string(),
+            ];
+            argv.extend(request.argv.iter().cloned());
+            Ok(argv)
+        }
+        (_, ExecPrincipal::Sandbox) => Err(failed(
             LabErrorCode::LabExec,
-            "the vcluster driver has no sandbox principal",
-        ));
-    }
-    match &request.target {
-        ExecTarget::Checker => {
+            "a sandbox runs at the checker's vantage point only",
+        )),
+        (ExecTarget::Checker, principal) => {
             let mut argv = request.argv.clone();
-            if request.principal == ExecPrincipal::Learner {
+            if principal == ExecPrincipal::Learner {
                 if argv[0] != "kubectl" {
                     return Err(failed(
                         LabErrorCode::LabExec,
@@ -58,7 +110,7 @@ pub fn checker_argv(request: &ExecRequest, probe_image: &str) -> Result<Vec<Stri
             }
             Ok(argv)
         }
-        ExecTarget::Probe { namespace, labels } => {
+        (ExecTarget::Probe { namespace, labels }, _) => {
             let name = format!("probe-{}", &Uuid::new_v4().simple().to_string()[..8]);
             let labels: Vec<String> = labels.iter().map(|(k, v)| format!("{k}={v}")).collect();
             let mut argv = vec![
@@ -86,6 +138,43 @@ pub fn checker_argv(request: &ExecRequest, probe_image: &str) -> Result<Vec<Stri
             Ok(argv)
         }
     }
+}
+
+/// A sandbox request as the toolbox runs it: [`SANDBOX_START`] more time, for the pod to start
+/// (the command's own seconds run inside it), and a standard input that ends, which the pod waits
+/// for ([`SANDBOX_RUN`]).
+pub fn sandbox_request(request: &ExecRequest) -> ExecRequest {
+    ExecRequest {
+        timeout: request.timeout + SANDBOX_START,
+        stdin: Some(request.stdin.clone().unwrap_or_default()),
+        ..request.clone()
+    }
+}
+
+/// A sandbox's output as the command's: without [`SANDBOX_MARK`] the command never ran (an error
+/// of the environment, not the command's result); exit 124 is `timeout`'s, the command outlived
+/// its seconds.
+pub fn sandbox_output(output: ExecOutput) -> Result<ExecOutput, DriverError> {
+    let mark = format!("{SANDBOX_MARK}\n");
+    let Some(stdout) = output.stdout.strip_prefix(mark.as_bytes()) else {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(failed(
+            LabErrorCode::LabExec,
+            format!(
+                "the sandbox pod did not run the command (exit {}{}): {}",
+                output.exit_code,
+                if output.timed_out { ", timed out" } else { "" },
+                stderr.trim()
+            ),
+        ));
+    };
+    let timed_out = output.timed_out || output.exit_code == 124;
+    Ok(ExecOutput {
+        exit_code: if timed_out { -1 } else { output.exit_code },
+        stdout: stdout.to_vec(),
+        stderr: output.stderr,
+        timed_out,
+    })
 }
 
 async fn read_capped(reader: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
@@ -295,6 +384,7 @@ mod tests {
                 &["kubectl", "get", "pods"],
             ),
             "busybox",
+            "shell",
         )
         .unwrap();
         assert_eq!(
@@ -306,16 +396,14 @@ mod tests {
             ExecPrincipal::Learner,
             &["cat", "/etc/passwd"],
         );
-        assert!(checker_argv(&as_learner, "busybox").is_err());
-        let sandbox = request(ExecTarget::Checker, ExecPrincipal::Sandbox, &["sh"]);
-        assert!(checker_argv(&sandbox, "busybox").is_err());
+        assert!(checker_argv(&as_learner, "busybox", "shell").is_err());
         let checker = request(
             ExecTarget::Checker,
             ExecPrincipal::Checker,
             &["kubectl", "get"],
         );
         assert_eq!(
-            checker_argv(&checker, "busybox").unwrap(),
+            checker_argv(&checker, "busybox", "shell").unwrap(),
             ["kubectl", "get"]
         );
     }
@@ -334,6 +422,7 @@ mod tests {
                 &["wget", "-qO-", "http://api"],
             ),
             "mirror/library/busybox:1.37",
+            "shell",
         )
         .unwrap();
         assert_eq!(argv[..2], ["kubectl", "run"]);
@@ -345,6 +434,88 @@ mod tests {
                 .any(|a| a.contains("\"automountServiceAccountToken\":false"))
         );
         assert_eq!(argv[argv.len() - 3..], ["wget", "-qO-", "http://api"]);
+    }
+
+    #[test]
+    fn a_sandbox_is_a_pod_of_the_shell_image_as_the_learner_without_a_token() {
+        let mut sandbox = request(
+            ExecTarget::Checker,
+            ExecPrincipal::Sandbox,
+            &["bash", "-c", "git clone git://git.git/app"],
+        );
+        sandbox.timeout = Duration::from_secs(7);
+        sandbox.memory_limit_mib = Some(96);
+        let sent = sandbox_request(&sandbox);
+        assert_eq!(sent.timeout, Duration::from_secs(7) + SANDBOX_START);
+        assert_eq!(sent.stdin.as_deref(), Some(&b""[..]), "a stdin that ends");
+        let argv = checker_argv(&sent, "busybox", "registry/lab-k8s@sha256:ab").unwrap();
+        assert_eq!(argv[..2], ["kubectl", "run"]);
+        assert!(argv[2].starts_with("sandbox-"));
+        for flag in [
+            "--namespace=default",
+            "--image=registry/lab-k8s@sha256:ab",
+            "--rm",
+            "-i",
+            "--override-type=strategic",
+        ] {
+            assert!(argv.contains(&flag.to_string()), "{flag}: {argv:?}");
+        }
+        let overrides: serde_json::Value = serde_json::from_str(
+            argv.iter()
+                .find_map(|a| a.strip_prefix("--overrides="))
+                .unwrap(),
+        )
+        .unwrap();
+        let spec = &overrides["spec"];
+        assert_eq!(spec["automountServiceAccountToken"], false);
+        assert_eq!(spec["securityContext"]["runAsUser"], 1000);
+        assert_eq!(spec["containers"][0]["name"], argv[2].as_str());
+        assert_eq!(
+            spec["containers"][0]["resources"]["limits"]["memory"],
+            "96Mi"
+        );
+        // The seconds run in the pod; the pod's start is the toolbox's extra time.
+        assert_eq!(
+            argv[argv.len() - 6..],
+            [
+                "sh",
+                SANDBOX_MARK,
+                "7",
+                "bash",
+                "-c",
+                "git clone git://git.git/app"
+            ]
+        );
+        let probe = ExecTarget::Probe {
+            namespace: "a".into(),
+            labels: BTreeMap::new(),
+        };
+        assert!(
+            checker_argv(
+                &request(probe, ExecPrincipal::Sandbox, &["sh"]),
+                "busybox",
+                "shell"
+            )
+            .is_err()
+        );
+    }
+
+    #[test]
+    fn a_sandbox_without_its_mark_never_ran_and_124_is_its_timeout() {
+        let out = |stdout: &str, exit_code: i32| ExecOutput {
+            exit_code,
+            stdout: stdout.as_bytes().to_vec(),
+            stderr: b"Error from server (Forbidden): exceeded quota".to_vec(),
+            timed_out: false,
+        };
+        let ran = sandbox_output(out(&format!("{SANDBOX_MARK}\n42\n"), 3)).unwrap();
+        assert_eq!((ran.exit_code, ran.stdout.as_slice()), (3, &b"42\n"[..]));
+        assert!(!ran.timed_out);
+        let slow = sandbox_output(out(&format!("{SANDBOX_MARK}\npart"), 124)).unwrap();
+        assert!(slow.timed_out);
+        assert_eq!(slow.exit_code, -1);
+        let never = sandbox_output(out("", 1)).unwrap_err();
+        assert!(format!("{never:?}").contains("exceeded quota"), "{never:?}");
     }
 
     #[test]
