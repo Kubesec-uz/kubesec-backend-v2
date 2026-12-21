@@ -5254,6 +5254,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "463ad781640cf7750bfc84b22cda8dffd529feb10d058d8796e2200e7209dfe7"
 dependencies = [
  "anyhow",
+ "data-encoding",
  "indexmap 2.15.0",
  "lazy_static",
  "msvc_spectre_libs",

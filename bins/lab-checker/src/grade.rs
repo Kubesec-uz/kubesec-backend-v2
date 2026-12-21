@@ -729,7 +729,14 @@ impl Runner<'_> {
         if let Some(selector) = selector {
             parts.extend(argv(&["-l", &self.fill(selector)?]));
         }
-        parts.extend(argv(&["-o", "json", "--ignore-not-found"]));
+        // With managedFields: a policy can tell who set a field, such as OpenTofu's kubernetes
+        // provider (D-183); kubectl leaves them out of JSON by default.
+        parts.extend(argv(&[
+            "-o",
+            "json",
+            "--show-managed-fields",
+            "--ignore-not-found",
+        ]));
         let out = self.checker(parts).await?;
         if out.exit_code != 0 {
             return Err(Undecided::Broken(format!(

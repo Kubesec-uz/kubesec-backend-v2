@@ -53,7 +53,7 @@ const RUNTIME_CLASS: &str = "gvisor";
 /// Probe pods' image under the registry mirror, by its index digest (Docker Hub, 2026-12-21), so a
 /// moved tag cannot change what probes run (D-181).
 const PROBE_IMAGE: &str =
-    "library/busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028";
+    "library/busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5";
 /// How long applying the learner's objects inside the virtual cluster may take.
 const INNER_APPLY_TIMEOUT: Duration = Duration::from_secs(60);
 /// The namespace annotation recording when the learner's objects were applied.

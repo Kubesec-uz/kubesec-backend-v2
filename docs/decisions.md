@@ -3126,7 +3126,7 @@ each lab states its place and its readiness in a `catalogue` block.
   author's record of the end-to-end test, kept honest by the test above.
 - The three step-13 seed labs got their block and a new version each (a changed template is a new
   version), and their images are now pinned by digest. So is the checker's default probe image
-  in vcluster sessions (`busybox:1.37` through the registry mirror, `PROBE_IMAGE` in
+  in vcluster sessions (`busybox:1.38` through the registry mirror, `PROBE_IMAGE` in
   `crates/lab-drivers/src/vcluster/mod.rs`): a tag the mirror re-pulls could change what grades.
 
 — Why: authors add a lab by adding a file, and nobody can mark a lab ready without a spec that
@@ -3153,3 +3153,123 @@ Exit 0 is allowed, 1 denied, anything else the checker's own problem (`error`).
 task asks for, and it cannot be faked from the learner's shell.
 — Reverse: grade RBAC objects with `policy` checks (Rego over Roles and bindings), which must then
 know every way to grant the same access.
+
+### D-183
+DECISION (2026-12-21, step 14 part 2) — OpenTofu labs (track 9) grade what OpenTofu changed through
+the API server: the objects, their values, and the field manager that set them.
+- The checker's `kubectl get` (checks `k8s_resource` and `policy`) asks for `--show-managed-fields`,
+  since kubectl leaves them out of JSON by default ("If true, keep the managedFields when printing
+  objects in JSON or YAML format", `kubectl get --help`, kubectl 1.36). A policy reads
+  `metadata.managedFields`.
+- Measured on the lab host (OpenTofu 1.13.12, hashicorp/kubernetes 3.6.0, 2026-12-21):
+  - the typed resources (`kubernetes_config_map_v1`, …) write as manager `HashiCorp` (Update);
+  - `kubernetes_manifest` writes as `Terraform` (Apply);
+  - the kubernetes backend keeps the state of workspace `default` in Secret
+    `tfstate-default-<secret_suffix>`, written as manager `OpenTofu`, with a lock Lease beside it.
+    The state inside is gzip, so a policy checks the Secret's name and its writer, not the state;
+  - kubectl writes under its own `kubectl-…` names;
+  - under server-side apply a manager that owns no field keeps no entry: a Namespace applied
+    with `kubernetes_manifest` and only a name shows no `Terraform` (measured in a session). So
+    a `by-tofu` check names a field OpenTofu sets, such as a label or a data key;
+  - in a session, vcluster's syncer rewrites a virtual Service's managedFields and only its own
+    entry (`vcluster`) stays (measured), so `by-tofu` checks Deployments, ConfigMaps, Secrets
+    and Namespaces, and an `http` check grades a Service by what it does.
+- A track 9 lab's points need fields OpenTofu set (a `by-tofu` policy), so the same objects made or
+  fixed with kubectl do not pass. A learner can claim a manager name only on purpose (`kubectl
+  --field-manager`). The values carry the per-session seeds.
+- regorus is built with its `base64` feature (`data-encoding`, already in the lockfile), so a policy
+  can read a Secret's value with `base64.decode`.
+- Offline providers:
+  - the k8s track image carries hashicorp/kubernetes 3.6.0, random 3.9.1, local 2.9.1 and null
+    3.3.2 in a filesystem mirror, and its tofurc allows nothing else (kubesec-deploy
+    `lab-images/k8s`);
+  - `tofu init` works with no internet, and asks for a version the mirror lacks fail
+    (tofu-fix-broken uses that);
+  - `provider "kubernetes" {}` connects in-cluster with the learner's token, measured in a session;
+  - the kubernetes provider unpacks to 66 MB, so each lab uses one working directory, well inside
+    the learner's 256 MiB home.
+
+— Why: "grade the result, never the commands". What OpenTofu changed in the cluster is the result of
+an OpenTofu task. The field manager tells it apart from kubectl's, without reading the learner's
+files or state, which the learner controls.
+— Reverse: drop the flag and the `by-tofu` checks, and grade OpenTofu labs by the objects' values
+only; kubectl solutions then pass too.
+
+### D-184
+DECISION (2026-12-21, step 14 part 2) — The learner's shell has a kubeconfig. The k8s track image's
+login profile writes `~/.kube/config` from the in-cluster values when `KUBECONFIG` is unset and the
+file does not exist:
+- the server from `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`;
+- the mounted CA (`certificate-authority`);
+- the mounted token by path (`tokenFile`);
+- the mounted `namespace` file.
+
+The catalogue's end-to-end test runs the learner's scripts as a login shell (`bash -l -s`), as the
+terminal is (`bash -l`).
+- **What happened.** In catalogue run 4 (sec-rbac-audit), `kubectl auth can-i list secrets -n
+  kube-system --as=system:serviceaccount:tools:<name>` in the shell went to `localhost:8080` and
+  failed, while `kubectl get` worked.
+  - Without a kubeconfig, kubectl uses the in-cluster configuration only while the merged
+    configuration equals the default one, and `--as` changes it. In client-go
+    `tools/clientcmd/merged_client_builder.go`, `DeferredLoadingClientConfig.ClientConfig` returns
+    `if !config.loader.IsDefaultConfig(mergedConfig) { return mergedConfig, nil }` before it checks
+    `config.icc.Possible()`; `IsDefaultConfig` in `loader.go` compares with `reflect.DeepEqual`.
+  - With the file, the same command reached the virtual API server: it answered `no` for a missing
+    account (measured in a session).
+- **What the file holds.** The fields come from the kubeconfig reference
+  (https://kubernetes.io/docs/reference/config-api/kubeconfig.v1/). The token is the shell's
+  learner token, as before, so nothing new is granted. The file belongs to the learner (mode 600, in
+  the home emptyDir), so `kubectl config set-context --current --namespace=…` works too.
+- **Where it is written.** The toolbox (the checker's kubectl) sets `KUBECONFIG=/kube/config`, so
+  the profile writes nothing there. A non-login `kubectl exec … -- kubectl` keeps the in-cluster
+  configuration.
+- **The image.** kubesec-deploy `lab-images/k8s/profile.sh`; image `lab-k8s@sha256:1cf69ee9…`
+  (tag `2026.12.21.2`), Trivy unchanged (C0 H16 M11). Every catalogue lab ran again on it (run 5).
+
+— Why: an RBAC audit is checked with `kubectl auth can-i --as`, and the terminal must behave like
+any kubectl with a kubeconfig. The test runs scripts the way the terminal does; otherwise it would
+not see the file.
+— Reverse: drop the profile's block and rebuild the image. Learners then pass `--server`,
+`--certificate-authority` and `--token` themselves to impersonate.
+
+### D-185
+DECISION (2026-12-21, step 14 part 2) — In a `k8s` session every namespace is Pod Security
+`baseline`, and labs do not rely on any other level's namespace labels. vcluster's
+`policies.podSecurityStandard: baseline` (`crates/lab-drivers/src/vcluster/values.yaml`) stays.
+- **What vcluster does (measured in a session; the docs don't say).** vcluster labels every
+  namespace of the virtual cluster `pod-security.kubernetes.io/enforce=baseline` and
+  `warn=baseline` (both versions `latest`), and puts the labels back when they change:
+  - a namespace applied with `enforce: restricted` had `enforce: baseline` when the checker read it;
+  - a learner's `kubectl label --overwrite ns secure pod-security.kubernetes.io/enforce=restricted`
+    was answered `namespace/secure labeled`, and the label read `baseline` 5 s later;
+  - `default`, `kube-system`, `kube-public`, `kube-node-lease` and `secure` all read `baseline`;
+  - vcluster's page for the setting
+    (https://www.vcluster.com/docs/vcluster/configure/policies/pod-security-standard) says only
+    that "Pod security standards prevent Pods from starting if they request permissions beyond
+    what's allowed".
+- **Why the setting stays.** It is one layer of isolation, besides the host namespace's own
+  `baseline` and gVisor, and isolation is never weakened.
+- **sec-pss-restricted (version 2)** grades the result another way:
+  - **The pod template.** The Deployment's pod template is checked against the restricted
+    profile's controls with Rego. The controls are those in the "Restricted" table of
+    https://kubernetes.io/docs/concepts/security/pod-security-standards/: privilege escalation,
+    non-root, non-root user, seccomp, capabilities and volume types.
+  - **The rollout and the page.** The rollout must be finished, and the page must answer through
+    the Service.
+  - **The learner's check.** Learners check their work with the API server's dry run: `kubectl
+    label --dry-run=server --overwrite ns secure pod-security.kubernetes.io/enforce=restricted`
+    lists the pods that would violate the level, and why. Measured: `existing pods in namespace
+    "secure" violate the new PodSecurity enforce level "restricted:latest"` and `allowPrivilegeEscalation
+    != false, unrestricted capabilities, runAsNonRoot != true, seccompProfile`. The dry run stores
+    nothing, so vcluster has nothing to rewrite. Its warnings also name pods that are still
+    terminating, so the lab's pods stop within 2 s.
+  - Version 1 graded the namespace's label and refused a non-compliant probe pod. Both failed for
+    every solution in catalogue run 4.
+- **pss-fix-privileged is unaffected.** Its namespace is `baseline`, as the platform keeps it.
+
+— Why: grade the result. What a restricted task asks for is a pod spec that the restricted level
+admits, and running pods that keep working. In these sessions the namespace label cannot hold
+`restricted`, so it is not part of the result.
+— Reverse: a lab that enforces `restricted` for real needs sessions without vcluster's
+`podSecurityStandard`. Isolation would then rest on the host namespace's `baseline` and gVisor.
+That is a decision about isolation, not about one lab.

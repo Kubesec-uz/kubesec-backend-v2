@@ -353,6 +353,7 @@ async fn kubernetes_objects_fields_and_policies() {
         "debug".to_owned(),
         "-o".to_owned(),
         "json".to_owned(),
+        "--show-managed-fields".to_owned(),
         "--ignore-not-found".to_owned()
     ]));
 
@@ -386,6 +387,38 @@ async fn kubernetes_objects_fields_and_policies() {
     );
     lab.driver.answer(&["kubectl", "get", "pod"], pods(false));
     passed(&lab.run(&policy, &[]).await);
+
+    // A policy reads a Secret's value (base64.decode, D-183) and who set a field (managedFields).
+    let secret = check(json!({"id": "s", "type": "policy",
+        "collect": [{"api_version": "v1", "kind": "Secret", "namespace": "app"}],
+        "rego": "package lab\n\ndeny contains s.metadata.name if {\n  some s in input.objects\n  not regex.match(\"^[A-Za-z0-9]{24}$\", base64.decode(s.data.password))\n}\n\ndeny contains s.metadata.name if {\n  some s in input.objects\n  not by_tofu(s)\n}\n\nby_tofu(s) if {\n  some m in s.metadata.managedFields\n  m.manager == \"HashiCorp\"\n}\n",
+        "points": 30}));
+    // base64 of "Ab3dEf6hIj9kLm2nOp5qRs8t" (24 letters and digits) and of "short-with-dash".
+    let (strong, weak) = ("QWIzZEVmNmhJajlrTG0ybk9wNXFSczh0", "c2hvcnQtd2l0aC1kYXNo");
+    let secrets = |password: &str, manager: &str| {
+        ok(&json!({"kind": "List", "items": [{
+            "metadata": {"name": "db", "managedFields": [{"manager": manager, "operation": "Update"}]},
+            "data": {"password": password}
+        }]})
+        .to_string())
+    };
+    lab.driver
+        .answer(&["kubectl", "get", "secret"], secrets(strong, "HashiCorp"));
+    passed(&lab.run(&secret, &[]).await);
+    lab.driver.answer(
+        &["kubectl", "get", "secret"],
+        secrets(strong, "kubectl-create"),
+    );
+    failed_with(
+        &lab.run(&secret, &[]).await,
+        "Siyosat tekshiruvi 1 ta qoidabuzarlik topdi.",
+    );
+    lab.driver
+        .answer(&["kubectl", "get", "secret"], secrets(weak, "HashiCorp"));
+    failed_with(
+        &lab.run(&secret, &[]).await,
+        "Siyosat tekshiruvi 1 ta qoidabuzarlik topdi.",
+    );
 }
 
 #[tokio::test]

@@ -81,7 +81,7 @@ saphyr = "0.4"
 jsonschema = { version = "0.66", default-features = false }
 regex = "1"
 serde_json_path = "0.7"
-regorus = { version = "0.15", default-features = false, features = ["std", "arc", "regex"] }
+regorus = { version = "0.15", default-features = false, features = ["std", "arc", "regex", "base64"] }
 
 # Errors, auth, crypto
 thiserror = "2"

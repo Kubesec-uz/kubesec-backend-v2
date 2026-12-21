@@ -198,6 +198,13 @@ Rules for every catalogue lab:
   different solution passes (the spec's two solutions are there to prove it).
 - Images are pinned by digest. Labs pull through `{registry}`; the learner's shell is the track
   image from `kubesec-deploy/lab-images/` (docs/lab-images.md there).
+- The learner's shell (`bash -l`) has `~/.kube/config`, the in-cluster values as a file, so flags
+  such as `--as` work (D-184). Spec scripts run as a login shell too.
+- In a `k8s` session every namespace is Pod Security `baseline`: vcluster puts the labels back when
+  they change (D-185). Do not build a task on another level's namespace label. Grade the pod spec
+  against the level's controls instead (sec-pss-restricted); the API server's
+  `kubectl label --dry-run=server --overwrite ns <ns> pod-security.kubernetes.io/enforce=<level>`
+  shows learners what would be refused.
 
 ### RBAC tasks: the `access` probe
 
@@ -214,3 +221,37 @@ Rules for every catalogue lab:
 
 The checker asks the API server (`kubectl auth can-i … --as=<subject>`), so a Role, a ClusterRole
 bound in one namespace, or an aggregated role all pass when the access is right.
+
+### OpenTofu tasks: who set the field
+
+Track 9 grades what OpenTofu changed in the virtual cluster (D-183). The checker's objects carry
+`metadata.managedFields`. OpenTofu's kubernetes provider writes as `HashiCorp` (typed resources) or
+`Terraform` (`kubernetes_manifest`), and its kubernetes backend writes the state Secret as
+`OpenTofu`. A `by-tofu` policy holds the points that kubectl cannot earn:
+
+```rego
+package lab
+
+tofu := {"HashiCorp", "Terraform"}
+
+deny contains "web" if {
+  not replicas_by_tofu
+}
+
+replicas_by_tofu if {
+  some d in input.objects
+  d.metadata.name == "web"
+  some m in d.metadata.managedFields
+  tofu[m.manager]
+  m.fieldsV1["f:spec"]["f:replicas"]
+}
+```
+
+Name a field OpenTofu sets: under server-side apply a manager that owns no field keeps no entry. Do
+not check a Service's writer: in a session vcluster's syncer rewrites a Service's managedFields, so
+an `http` check grades the Service instead. For a deeper field, `object.get(m.fieldsV1,
+["f:spec", …], null) != null` walks a path. A
+Secret's value is readable with `base64.decode`. Starter files go to the learner's home with
+`write_file`. A step that must run OpenTofu as the learner, such as a first apply before drift,
+is a `run` of `kubectl exec --namespace default shell -- bash -lc "…"`. Use one working directory
+per lab: the kubernetes provider unpacks to 66 MB in a 256 MiB home.

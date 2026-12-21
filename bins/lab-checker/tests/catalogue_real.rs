@@ -6,7 +6,8 @@
 //! - lab-orchestrator's driver provisions the session and runs the template's setup with
 //!   `setup::commands`, the orchestrator's own code;
 //! - the learner's script runs in the learner's shell, as the learner (`kubectl exec` into the
-//!   shell pod, with the shell's own ServiceAccount): nothing the learner could not do;
+//!   shell pod, a login shell as the terminal's, with the shell's own ServiceAccount and the
+//!   kubeconfig the image's profile writes): nothing the learner could not do;
 //! - lab-checker's driver grades every check with `grade`, the checker's own code.
 //!
 //! A solution passes when its points reach `pass_points` (a learner may press "Tekshirish" again:
@@ -29,7 +30,7 @@ use futures::stream;
 use lab_checker::grade::{Context, grade};
 use lab_drivers::Role;
 use lab_drivers::vcluster::{VclusterConfig, VclusterDriver};
-use labs::check::{CheckResult, CheckStatus};
+use labs::check::{CheckResult, CheckSpec, CheckStatus};
 use labs::driver::{
     EnvironmentDriver, EnvironmentHandle, EnvironmentStatus, ExecPrincipal, ExecRequest,
     ExecTarget, ProvisionRequest,
@@ -253,10 +254,11 @@ async fn run_in(
     }
 
     // The learner, in the shell: `kubectl exec` from the toolbox runs bash in the shell container,
-    // as uid 1000 with the learner's ServiceAccount and home.
+    // as uid 1000 with the learner's ServiceAccount and home. A login shell, as the learner's
+    // terminal is (`bash -l`), so the image's profile has run: it writes ~/.kube/config (D-184).
     let learner = exec(
         &[
-            "kubectl", "exec", "-i", "-n", "default", "shell", "--", "bash", "-s",
+            "kubectl", "exec", "-i", "-n", "default", "shell", "--", "bash", "-l", "-s",
         ],
         Some(format!("set -euo pipefail\ncd ~\n{script}")),
         300,
@@ -288,6 +290,7 @@ async fn run_in(
     match fails {
         None => {
             let mut last = String::new();
+            let mut last_results = BTreeMap::new();
             for attempt in 0..4 {
                 if attempt > 0 {
                     tokio::time::sleep(Duration::from_secs(10)).await;
@@ -296,6 +299,7 @@ async fn run_in(
                     grade_all(checker, env, template, &seeds, &builtins, &answers).await?;
                 if results.values().any(|r| r.status == CheckStatus::Error) {
                     last = format!("an error: {}", summary(&results));
+                    last_results = results;
                     continue;
                 }
                 if points >= pass {
@@ -306,8 +310,12 @@ async fn run_in(
                     ));
                 }
                 last = format!("{points} < {pass}: {}", summary(&results));
+                last_results = results;
             }
-            Err(last)
+            Err(format!(
+                "{last}{}",
+                policy_objects(orchestrator, env, template, &last_results).await
+            ))
         }
         Some(check) => {
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -339,6 +347,49 @@ async fn run_in(
             Ok(format!("{points} < {pass}; {check}: {}", result.message))
         }
     }
+}
+
+/// For a solution that failed: what each failed policy collected, as kind/name and the managers of
+/// its fields, to tell why without the environment, which is gone by then.
+async fn policy_objects(
+    orchestrator: &VclusterDriver,
+    env: &EnvironmentHandle,
+    template: &LabTemplate,
+    results: &BTreeMap<String, CheckResult>,
+) -> String {
+    let mut out = String::new();
+    for check in &template.checks {
+        let CheckSpec::Policy { collect, .. } = &check.spec else {
+            continue;
+        };
+        if results
+            .get(&check.id)
+            .is_none_or(|r| r.status == CheckStatus::Passed)
+        {
+            continue;
+        }
+        for c in collect {
+            let resource = lab_checker::grade::resource_name(&c.api_version, &c.kind);
+            let mut argv = vec!["kubectl", "get", resource.as_str()];
+            match &c.namespace {
+                Some(namespace) => argv.extend(["-n", namespace.as_str()]),
+                None => argv.push("-A"),
+            }
+            argv.extend([
+                "-o",
+                "jsonpath={range .items[*]}{.kind}/{.metadata.name}:{range .metadata.managedFields[*]} {.manager}{end};{end}",
+            ]);
+            let shown = match orchestrator
+                .exec_for_checker(env, &exec(&argv, None, 30))
+                .await
+            {
+                Ok(out) => text(&out.stdout) + &text(&out.stderr),
+                Err(e) => format!("{e:?}"),
+            };
+            out.push_str(&format!("\n  [{}] {resource}: {shown}", check.id));
+        }
+    }
+    out
 }
 
 #[tokio::test]
