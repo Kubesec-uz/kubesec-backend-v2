@@ -4805,6 +4805,53 @@
         ]
       }
     },
+    "/api/v1/admin/translations/summary": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Content translation counters.",
+        "description": "Per kind of content: how many exist (every status), and per language how many have no\ntranslation (`missing`), an unreviewed one (`draft`) or a `reviewed` one, which learners get.\nUzbek is the source and always complete. A lab template's translation counts as reviewed only\nfor the version learners start now.",
+        "operationId": "translation_summary",
+        "responses": {
+          "200": {
+            "description": "Counters",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TranslationSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/users": {
       "get": {
         "tags": [
@@ -23293,6 +23340,100 @@
           "title": {
             "type": "string",
             "description": "Course title."
+          }
+        }
+      },
+      "TranslatableKind": {
+        "type": "string",
+        "description": "Content with texts per language (the kinds of the translation counters, D-214).",
+        "enum": [
+          "course",
+          "module",
+          "lesson",
+          "labTemplate"
+        ]
+      },
+      "TranslationCounts": {
+        "type": "object",
+        "description": "How many entities of a kind are `missing`, `draft` and `reviewed` in one language.",
+        "required": [
+          "missing",
+          "draft",
+          "reviewed"
+        ],
+        "properties": {
+          "draft": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Translated, not reviewed (or, for lab templates, reviewed for an older version)."
+          },
+          "missing": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Without a translation."
+          },
+          "reviewed": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Reviewed: learners asking for the language get it."
+          }
+        }
+      },
+      "TranslationKindCounts": {
+        "type": "object",
+        "description": "The translation counters of one kind of content (D-214).",
+        "required": [
+          "kind",
+          "total",
+          "locales"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TranslatableKind",
+            "description": "Kind of content."
+          },
+          "locales": {
+            "$ref": "#/components/schemas/TranslationLocales",
+            "description": "Per language."
+          },
+          "total": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many exist (every status)."
+          }
+        }
+      },
+      "TranslationLocales": {
+        "type": "object",
+        "description": "The counts per language (Uzbek is the source and always complete).",
+        "required": [
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "$ref": "#/components/schemas/TranslationCounts",
+            "description": "English."
+          },
+          "ru": {
+            "$ref": "#/components/schemas/TranslationCounts",
+            "description": "Russian."
+          }
+        }
+      },
+      "TranslationSummary": {
+        "type": "object",
+        "description": "How far the content is translated into Russian and English.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranslationKindCounts"
+            },
+            "description": "Courses, modules, lessons and lab templates, in that order."
           }
         }
       },

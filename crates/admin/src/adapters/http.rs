@@ -35,7 +35,7 @@ use uuid::Uuid;
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
     articles, courses, exams, exports, labs, live, live_youtube, moderation, payments, progress,
-    users,
+    translations, users,
 };
 use crate::settings::AdminSettings;
 
@@ -235,6 +235,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(labs::lab_sessions))
         .routes(routes!(labs::admin_stop_lab_session))
         .routes(routes!(labs::lab_settings, labs::update_lab_settings))
+        .routes(routes!(translations::translation_summary))
         .routes(routes!(settings))
         .routes(routes!(audit))
         .routes(routes!(revoke_certificate))

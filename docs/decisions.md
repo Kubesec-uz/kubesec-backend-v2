@@ -3877,3 +3877,22 @@ Learners get it only for that version, and only when it fits.
 keeps learners from getting a lab in two languages or with stale tasks.
 — Reverse: drop the table and `texts`; the views read `spec` as before.
 
+### D-214
+DECISION (2026-12-22, step 19, W3b) — `GET /api/v1/admin/translations/summary` returns the
+counters of courses, modules, lessons and lab templates (`labTemplate`), in that order.
+- It is an admin route (`crates/admin/src/adapters/translations.rs`) and needs `AdminUser`
+  (`kubesec-admin`), like the course and lab template editors. The `content-editor` role opens
+  no route yet.
+- `total` counts every entity in every status, because authors may translate before they
+  publish. For each of `ru` and `en`: `draft` and `reviewed` count the rows with that status,
+  and `missing` is `total` minus both.
+- Lab templates count once per id. A reviewed translation counts as `reviewed` only when it
+  names the version that learners start now (the published one, else the newest). A reviewed
+  translation of another version counts as `draft`, since learners do not get it. The counts
+  do not check whether a translation fits (D-213): SQL cannot see which tasks it covers. The
+  phase-2 editor will make a fitting translation a condition of `reviewed`.
+- `CatalogAdmin::translation_counts` and `LabTemplates::translation_counts` give the numbers:
+  one aggregate per kind, with two joins on the primary key. When the lab templates are not
+  wired, the item is left out.
+— Why: the contract's shape, and counters that agree with what learners are served.
+— Reverse: remove the route, the two trait methods and their queries.
