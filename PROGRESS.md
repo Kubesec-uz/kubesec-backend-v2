@@ -34,7 +34,9 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 13. Labs | **done**, merged into `main` (fast-forward) on 2026-12-20; report `docs/REPORT-step13.md` | backend `5dee401`…(this file); frontend `44f4c1b`…`528b28e`; deploy `a27e408`…`517f977` |
 | 13b. Follow-ups after step 13 (problem codes, the 4409 test, a lab host and the KubeVirt driver) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `bfc9660`…`e6aa150`, (this file); frontend `f8620f5`, `08e1de3`; deploy `2fc75f0`, `05c8837` |
 | 13c. Follow-ups after 13b (lab host firewall, linux points root cannot fake, token renewal) | **done**, merged into `main` (fast-forward) on 2026-12-20 | backend `b9a671c`, `2c6a7ba`, (this file); deploy `79debba`, `bb9f698` |
-| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2); the owner's answers (part 3) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks wait for the bare-metal host; part 3: answers 1–6 done, tracks 2 and 3 written (20 labs, `draft` until their e2e on the lab host) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, `2906530`, `1b982fb`, (this file); frontend `d81c1de`, `269170e`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `62bf41a`, `2fe8a1d`, `9a263bc`, `ab3fafe` |
+| 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2); the owner's answers (part 3) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks wait for the bare-metal host; part 3: answers 1–6 done, tracks 2 and 3 **done** (20 labs `ready` after their e2e on the lab host in step 16) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, `2906530`, `1b982fb`, (this file); frontend `d81c1de`, `269170e`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `62bf41a`, `2fe8a1d`, `9a263bc`, `ab3fafe` |
+| 15. The learners' lab catalogue | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `a81c257`, `b5e7e30`, `c423a21`; frontend `a807904`, `ffe9146` |
+| 16. Design v2.4: /play and the dashboard heatmap; catalogue passes in `/me/stats`; the Bash and Git labs `ready` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `4a165b7`, (this file); frontend `3a24574` |
 
 ## Step 10 (done)
 
@@ -610,8 +612,8 @@ only.
 | Track | Labs | Ready | Draft | Why not ready |
 | --- | --- | --- | --- | --- |
 | 1 Linux basics | 0 | – | – | not started: linux labs run in lab VMs (KubeVirt), and this VirtualBox lab host cannot run them (D-176) |
-| 2 Bash scripting | 10 (3, 4, 3), written in part 3 as `k8s` labs (D-186, D-187) | 0 | 10 | e2e on the lab host not run yet (part 3) |
-| 3 Git | 10 (3, 4, 3), written in part 3 as `k8s` labs (D-190) | 0 | 10 | e2e on the lab host not run yet (part 3) |
+| 2 Bash scripting | 10 (3, 4, 3), written in part 3 as `k8s` labs (D-186, D-187) | 10 | 0 | – (e2e of record in step 16) |
+| 3 Git | 10 (3, 4, 3), written in part 3 as `k8s` labs (D-190) | 10 | 0 | – (e2e of record in step 16) |
 | 4 Docker/Podman | 0 | – | – | not started, as track 1 |
 | 5 Networking | 0 | – | – | not started, as track 1 |
 | 6 Kubernetes basics | 10 (3 easy, 4 medium, 3 hard) | 10 | 0 | – |
@@ -686,7 +688,8 @@ The answers to report section 5, same rules (no push).
      catalogue test cannot share the host with it, and the stack is not mine to stop.
 - **To finish** (stack down, laptop quiet): `CATALOGUE_SESSIONS=3 make test-labs-catalogue
   LAB_KUBECONFIG=…/admin.conf` for all 50 k8s labs on image 2026.12.21.3 (the 30 ready ones
-  passed on 2026.12.21.2), then set each status from the report.
+  passed on 2026.12.21.2), then set each status from the report. Step 16 did this for the 20 Bash
+  and Git labs (all `ready`); the 30 k8s labs have not run on 2026.12.21.3 yet.
 
 ## Step 15: the learners' lab catalogue (2026-12-21)
 
@@ -720,11 +723,47 @@ follows the brief in the v2.3 design system.
   session had ended (the pass rate was a Postgres `numeric`, decoded as f64; there since step 13).
   After the fix, the same stack suite (15 passed) logged no core-api error, where the first run
   logged four.
-- **Open:**
+- **Open** (step 16 did the board, `/me/stats` and the 20 labs' e2e; the sudoers file stays):
   - the "Labs" design board: once it is shared, compare the page with it;
   - `/me/stats` `labs` still counts lab lessons only (D-192);
   - from step 14: the real-host e2e of the 20 Bash and Git labs, and removing
     `/etc/sudoers.d/90-kubesec-setup`.
+
+## Step 16: design v2.4, catalogue passes in /me/stats, the Bash and Git labs (2026-12-21)
+
+Brief: compare /play with the v2.4 Labs board and fix the differences (real data and D-192's points
+stay); check the dashboard heatmap against the v2.4 Dashboard board; count catalogue passes in
+`/me/stats`; run the catalogue e2e for the 20 Bash and Git labs with the owner's stack down and mark
+ready only labs whose three runs pass.
+
+- **Labs** (`4a165b7`): the e2e ran on the lab host with image 2026.12.21.3. Each of the 20 labs
+  had three runs (two solutions, one wrong), and all 60 ended as expected. All 20 labs are `ready`
+  at version 2. The run took 1333.6 s, 49 to 118 s a run. The lab host's load peaked at 13.2, with
+  a mean of 5.4, and no session namespace was left.
+- **Backend** (`4a165b7`, D-193):
+  - `/me/stats` `labs` adds the catalogue labs passed, each lab once (gamification's own ledger);
+  - the catalogue sends all KUBE from labs (`stats.points`) and, for each coming track, its labs
+    in preparation (`upcoming[].preparing`).
+
+  Workspace: 531 passed, 0 failed, 24 ignored, 81 suites. fmt, clippy, boundaries, deny and audit
+  pass.
+- **Frontend** (kubesec-frontend `3a24574`; UI decisions D-16.1 to D-16.3):
+  - /play follows the Labs board: the hero with four captioned tiles and the tabs, the banner below
+    them, blue difficulty pills, track chips, sections with a track-coloured tile and bar, the
+    board's cards, and "Tez orada" tiles with their count;
+  - the heatmap follows the Dashboard board: "FAOLLIK · 3 OY" with the count of active days,
+    months "Okt", "Seriya", the 10 px legend, days after today drawn empty and the 12 px link.
+    Weeks stay Monday-first;
+  - turbo lint, typecheck and test 23/23; prettier; fixture browser suite 474 passed, 0 flaky,
+    0 failed (3 workers).
+- **Real stack** (project `ks15` on 8100/8101, the fake lab driver; core-api, web and admin
+  rebuilt; the owner's stack down): the stack suite 15 passed, 4 skipped (real driver only);
+  core-api seeded 50 labs published and 1 draft; no service logged an ERROR. actionlint (1.7.12,
+  pinned) is clean in both repositories.
+- **Not in scope:** the v2.4 VisualLesson and HeroMotion boards.
+- **Open:**
+  - the 30 k8s labs have not run on image 2026.12.21.3;
+  - removing `/etc/sudoers.d/90-kubesec-setup` on the lab host (from step 14).
 
 ## Backlog: before production
 
