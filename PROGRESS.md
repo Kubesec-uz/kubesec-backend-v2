@@ -689,7 +689,7 @@ The answers to report section 5, same rules (no push).
 - **To finish** (stack down, laptop quiet): `CATALOGUE_SESSIONS=3 make test-labs-catalogue
   LAB_KUBECONFIG=…/admin.conf` for all 50 k8s labs on image 2026.12.21.3 (the 30 ready ones
   passed on 2026.12.21.2), then set each status from the report. Step 16 did this for the 20 Bash
-  and Git labs (all `ready`); the 30 k8s labs have not run on 2026.12.21.3 yet.
+  and Git labs, step 17 for the 30 k8s labs: all 50 are `ready` on 2026.12.21.3.
 
 ## Step 15: the learners' lab catalogue (2026-12-21)
 
@@ -761,9 +761,30 @@ ready only labs whose three runs pass.
   core-api seeded 50 labs published and 1 draft; no service logged an ERROR. actionlint (1.7.12,
   pinned) is clean in both repositories.
 - **Not in scope:** the v2.4 VisualLesson and HeroMotion boards.
-- **Open:**
-  - the 30 k8s labs have not run on image 2026.12.21.3;
+- **Open** (step 17 ran the 30 k8s labs on image 2026.12.21.3):
   - removing `/etc/sudoers.d/90-kubesec-setup` on the lab host (from step 14).
+
+## Step 17: the wordmark's ".uz" in green, the 30 k8s labs on image 2026.12.21.3 (2026-12-21)
+
+Brief: ".uz" in the wordmark takes the v2.4 Logo board's green everywhere (`#10D47A` on dark,
+`#078A57` on light; web, admin, the sign-in theme and its e-mails), replacing the 2026-12-18 "blue
+everywhere"; the avatar stays blue. Rerun the 30 Kubernetes, Kubernetes security and OpenTofu labs
+on image 2026.12.21.3 with the stack down and the laptop idle; keep `ready` only for labs whose
+three runs pass.
+
+- **Labs:** all 30 stay `ready` (no lab file changed). Each lab had three runs (two solutions,
+  one wrong), and all 90 ended as expected. The run took 1725.5 s, 41 to 126 s a run (mean 56.4 s).
+  The lab host's load peaked at 8.7, with a mean of 5.9; no session namespace was left.
+- **A first attempt was stopped** after 7 minutes, at 15:42. From 15:37 the owner's own image build
+  (19 rustc processes) drove the laptop to load 34 to 38 and the lab host, a VM on it, to 50; its
+  API server answered 504 Gateway Timeout. The runs that had passed by then do not count. My three
+  session namespaces of that attempt were deleted. The rerun started at 17:09, with no build and no
+  stack running (laptop load 1.9, lab host 1.5).
+- **Frontend** (kubesec-frontend `9beaf28`, UI decision D-17.1): a token `color.text.greenOnLight`
+  (`#078A57`); `Wordmark` and `Logo` take `surface="dark"|"light"` (dark by default). The sign-in
+  e-mails keep their dark body (`#07090F`), so their ".uz" is `#10D47A`. Checks: turbo
+  lint/typecheck/test 23/23, a vitest for the e-mail markup, the browser tests check the ".uz"
+  colour in web and admin; the fixture suite has 474 passing tests.
 
 ## Backlog: before production
 
