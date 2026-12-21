@@ -1,0 +1,83 @@
+# Track 2, hard. The learner writes ~/qayta.sh N BUYRUQ [ARG...]: it runs the command up to N times
+# until it succeeds, printing "urinish K" before each attempt, and exits with the last attempt's
+# code; the arguments reach the command exactly as given. Hidden cases: a command that succeeds on
+# its second attempt (seeded state file), one that always fails, seeded arguments with spaces, and
+# bad N. Graded in a sandbox pod (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-retry.yaml.
+id: bash-retry
+version: 1
+title: "Qayta urinish: \"$@\" va chiqish kodlari"
+description: "Buyruqni muvaffaqiyatli bo'lguncha N martagacha qayta ishga tushiradigan skript yozing; argumentlar o'zgarmasdan uzatilsin."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [loops, quoting, exit-codes, functions]
+  prerequisites: [bash-getopts-head]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  state: "qayta-{hex:8}"
+  w1: "soz{rand:3}"
+  w2: "gap{rand:3}"
+setup:
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/qayta.sh skriptini yozing:  qayta.sh N BUYRUQ [ARGUMENT...]
+          BUYRUQ ni ko'pi bilan N marta ishga tushiradi, 0 kodi bilan tugashi bilan to'xtaydi.
+          Har urinishdan oldin "urinish K" qatorini chiqaradi (K = 1, 2, ...).
+          Oxirgi urinishning chiqish kodi bilan tugaydi. Argumentlar aynan berilgandek uzatiladi.
+          N musbat butun son bo'lmasa yoki buyruq berilmasa: stdout bo'sh, xabar stderr ga, kod 2.
+        Misol:
+          ./qayta.sh 3 false       ->  urinish 1 / urinish 2 / urinish 3, kod 1
+          ./qayta.sh 2 echo "a  b" ->  urinish 1 / a  b, kod 0
+tasks:
+  - id: t1
+    text: "~/qayta.sh skriptini yozing (chmod +x): BUYRUQ ni ko'pi bilan N marta ishga tushirsin va u muvaffaqiyatli bo'lishi bilan to'xtasin; har urinishdan oldin \"urinish K\" ni chiqarsin va oxirgi urinishning kodi bilan tugasin. Batafsil: ~/README.txt."
+    checks: [retries]
+  - id: t2
+    text: "Buyruqqa argumentlar aynan berilgandek yetib borsin: bo'sh joyli argument bitta argument bo'lib qolsin."
+    checks: [quoting]
+  - id: t3
+    text: "N musbat butun son bo'lmasa yoki buyruq berilmasa: stdout ga hech narsa yozilmasin, xabar stderr ga, kod 2."
+    checks: [usage]
+checks:
+  - id: retries
+    type: script_test
+    title: "Qayta urinadi va kodni qaytaradi"
+    fail_message: "~/qayta.sh urinishlarni yoki chiqish kodini noto'g'ri bajardi: muvaffaqiyatdan keyin to'xtash, \"urinish K\" qatorlari va oxirgi urinish kodini tekshiring."
+    path: /home/student/qayta.sh
+    cases:
+      - args: ["5", "sh", "-c", "test -e /tmp/{state} || { touch /tmp/{state}; exit 4; }"]
+        expect: { stdout: "urinish 1\nurinish 2", exit_code: 0 }
+      - args: ["3", "sh", "-c", "echo {w1}; exit 7"]
+        expect: { stdout: "urinish 1\n{w1}\nurinish 2\n{w1}\nurinish 3\n{w1}", exit_code: 7 }
+    points: 50
+  - id: quoting
+    type: script_test
+    title: "Argumentlar o'zgarmasdan uzatiladi"
+    fail_message: "~/qayta.sh argumentlarni o'zgartirib uzatdi: bo'sh joyli argument bitta bo'lib qolishi kerak (\"$@\")."
+    path: /home/student/qayta.sh
+    cases:
+      - args: ["2", "printf", "%s|", "{w1}  {w2}", "*", ""]
+        expect: { stdout: "urinish 1\n{w1}  {w2}|*||", exit_code: 0 }
+    points: 25
+  - id: usage
+    type: script_test
+    title: "Noto'g'ri N da kod 2"
+    fail_message: "N musbat butun son bo'lmasa yoki buyruq berilmasa ~/qayta.sh stdout ga hech narsa yozmasligi va 2 kodi bilan tugashi kerak."
+    path: /home/student/qayta.sh
+    cases:
+      - { args: ["0", "true"], expect: { stdout: "", exit_code: 2 } }
+      - { args: ["uch", "true"], expect: { stdout: "", exit_code: 2 } }
+      - { args: ["3"], expect: { stdout: "", exit_code: 2 } }
+    points: 25
+hints:
+  - "N ni olgandan keyin shift qiling: qolgan \"$@\" buyruq va uning argumentlari."
+  - "\"$@\" har bir argumentni alohida va o'zgarmasdan beradi; $* va qo'shtirnoqsiz $@ bo'sh joylarda bo'linadi va * ni fayl nomlariga aylantiradi."
+  - "Buyruqdan keyin kod $? da; uni o'zgaruvchiga saqlang va oxirida exit \"$kod\" qiling."
+pass_points: 100

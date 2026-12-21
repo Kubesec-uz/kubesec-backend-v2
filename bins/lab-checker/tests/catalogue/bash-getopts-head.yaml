@@ -1,0 +1,54 @@
+# Solutions of lab bash-getopts-head, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: getopts, head and tac
+    run: |
+      cat > ~/bosh.sh <<'EOF'
+      #!/bin/bash
+      usage() { echo "foydalanish: bosh.sh [-n N] [-r]" >&2; exit 2; }
+      n=3
+      reverse=no
+      while getopts ':n:r' opt; do
+        case $opt in
+          n) n=$OPTARG ;;
+          r) reverse=yes ;;
+          *) usage ;;
+        esac
+      done
+      [[ $n =~ ^[0-9]+$ ]] && (( n > 0 )) || usage
+      if [ "$reverse" = yes ]; then
+        head -n "$n" | tac
+      else
+        head -n "$n"
+      fi
+      EOF
+      chmod +x ~/bosh.sh
+      test "$(printf '%s\n' a b c d | ~/bosh.sh -r -n 2 | tr '\n' ' ')" = "b a "
+  - name: a hand-written loop and awk
+    run: |
+      cat > ~/bosh.sh <<'EOF'
+      #!/bin/sh
+      n=3; rev=0
+      while [ $# -gt 0 ]; do
+        case $1 in
+          -n) [ $# -ge 2 ] || { echo "-n qiymatsiz" >&2; exit 2; }; n=$2; shift 2 ;;
+          -n*) n=${1#-n}; shift ;;
+          -rn) [ $# -ge 2 ] || { echo "-n qiymatsiz" >&2; exit 2; }; rev=1; n=$2; shift 2 ;;
+          -r) rev=1; shift ;;
+          *) echo "noma'lum: $1" >&2; exit 2 ;;
+        esac
+      done
+      case $n in ''|*[!0-9]*|0) echo "N musbat son bo'lsin" >&2; exit 2 ;; esac
+      awk -v n="$n" -v rev="$rev" 'NR <= n { line[NR] = $0; last = NR }
+        END { if (rev) for (i = last; i >= 1; i--) print line[i]; else for (i = 1; i <= last; i++) print line[i] }'
+      EOF
+      chmod +x ~/bosh.sh
+wrong:
+  name: positional arguments instead of options
+  run: |
+    cat > ~/bosh.sh <<'EOF'
+    #!/bin/bash
+    if [ "${1-}" = -n ]; then n=$2; else n=3; fi
+    if [ "${3-}" = -r ] || [ "${1-}" = -r ]; then head -n "$n" | tac; else head -n "$n"; fi
+    EOF
+    chmod +x ~/bosh.sh
+  fails: options

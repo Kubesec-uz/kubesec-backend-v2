@@ -1,0 +1,26 @@
+# Solutions of lab bash-count-errors, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: awk on the third field
+    run: |
+      printf '%s\n' '#!/bin/sh' 'awk '"'"'$3 == "ERROR" { n++ } END { print n + 0 }'"'" > ~/xatolar.sh
+      chmod +x ~/xatolar.sh
+      test "$(~/xatolar.sh < ~/namuna.log)" = 2
+  - name: a bash read loop
+    run: |
+      cat > ~/xatolar.sh <<'EOF'
+      #!/bin/bash
+      count=0
+      while read -r _date _time level _rest; do
+        if [ "$level" = "ERROR" ]; then
+          count=$((count + 1))
+        fi
+      done
+      echo "$count"
+      EOF
+      chmod +x ~/xatolar.sh
+wrong:
+  name: grep counts every line that mentions ERROR
+  run: |
+    printf '%s\n' '#!/bin/bash' 'grep -c ERROR || true' > ~/xatolar.sh
+    chmod +x ~/xatolar.sh
+  fails: counts

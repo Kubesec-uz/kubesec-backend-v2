@@ -1,0 +1,60 @@
+# Track 2, easy. The learner writes ~/salom.sh: it greets the name given as its argument, and
+# without one it writes a usage line to stderr and exits 1. Graded by running the script in a
+# sandbox pod against seeded names it has never seen (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-hello-args.yaml.
+id: bash-hello-args
+version: 1
+title: "Argumentli birinchi skript"
+description: "Bash skript yozing: u argument sifatida berilgan ismni salomlashsin, argument berilmasa esa xato haqida xabar berib, noldan farqli kod bilan tugasin."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: easy
+  estimated_minutes: 10
+  tags: [arguments, quoting, exit-codes]
+  prerequisites: []
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  first: "Ali-{rand:4}"
+  second: "Vali {rand:4}"
+setup:
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/salom.sh skriptini yozing.
+          ./salom.sh Ali    ->  Salom, Ali!
+          ./salom.sh        ->  hech narsa chiqarmaydi (stdout), xato xabari stderr ga, kod 1
+        Skript faqat argumentlari bilan ishlasin: tekshiruv uni alohida, toza muhitda ishga tushiradi.
+tasks:
+  - id: t1
+    text: "~/salom.sh skriptini yozing va uni bajariladigan qiling (chmod +x). ./salom.sh ISM buyrug'i aynan \"Salom, ISM!\" qatorini chiqarsin. Ism bo'sh joyli bo'lishi ham mumkin (\"Vali Aliyev\" bitta argument)."
+    checks: [greets]
+  - id: t2
+    text: "Argumentsiz ishga tushirilganda skript stdout ga hech narsa yozmasin, foydalanish haqidagi xabarni stderr ga yozsin va 1 kodi bilan tugasin."
+    checks: [usage]
+checks:
+  - id: greets
+    type: script_test
+    title: "Ism bilan salomlashadi"
+    fail_message: "~/salom.sh berilgan ism bilan aynan \"Salom, ISM!\" qatorini chiqarmadi (bo'sh joyli ismni ham tekshiring)."
+    path: /home/student/salom.sh
+    cases:
+      - { args: ["{first}"], expect: { stdout: "Salom, {first}!", exit_code: 0 } }
+      - { args: ["{second}"], expect: { stdout: "Salom, {second}!", exit_code: 0 } }
+    points: 60
+  - id: usage
+    type: script_test
+    title: "Argumentsiz xato bilan tugaydi"
+    fail_message: "Argumentsiz ishga tushirilganda ~/salom.sh stdout ga hech narsa yozmasligi va 1 kodi bilan tugashi kerak."
+    path: /home/student/salom.sh
+    cases:
+      - { args: [], expect: { stdout: "", exit_code: 1 } }
+    points: 40
+hints:
+  - "Skriptning birinchi qatori: #!/bin/bash. Keyin chmod +x ~/salom.sh."
+  - "$# argumentlar sonini beradi; \"$1\" birinchi argument (qo'shtirnoq bo'sh joyni saqlaydi)."
+  - "echo \"xabar\" >&2 stderr ga yozadi; exit 1 skriptni 1 kodi bilan tugatadi."
+pass_points: 100

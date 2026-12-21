@@ -1,0 +1,29 @@
+# Solutions of lab bash-lowercase-ext, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: bash parameter expansion
+    run: |
+      cat > ~/kengaytma.sh <<'EOF'
+      #!/bin/bash
+      while IFS= read -r name; do
+        base=${name%.*}
+        if [[ $name == *.* && -n $base ]]; then
+          ext=${name##*.}
+          printf '%s.%s\n' "$base" "${ext,,}"
+        else
+          printf '%s\n' "$name"
+        fi
+      done
+      EOF
+      chmod +x ~/kengaytma.sh
+      ~/kengaytma.sh < ~/nomlar.txt | grep -x 'Rasm 1.jpg' >/dev/null
+  - name: GNU sed with \L
+    run: |
+      printf '%s\n' '#!/bin/sh' "sed -E 's/^(.+)\\.([^.]+)\$/\\1.\\L\\2/'" > ~/kengaytma.sh
+      chmod +x ~/kengaytma.sh
+      ~/kengaytma.sh < ~/nomlar.txt | grep -x 'Hisobot.Yakuniy.pdf' >/dev/null
+wrong:
+  name: the whole name in lower case
+  run: |
+    printf '%s\n' '#!/bin/sh' "tr 'A-Z' 'a-z'" > ~/kengaytma.sh
+    chmod +x ~/kengaytma.sh
+  fails: lower

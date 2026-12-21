@@ -1,0 +1,25 @@
+# Solutions of lab git-first-commit, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: add, commit, push
+    run: |
+      cd ~/loyiha
+      tail -n 1 ~/vazifa.txt > salom.txt
+      git add salom.txt
+      git commit -m "salom.txt qo'shildi"
+      git push origin main
+  - name: two commits, then push with an explicit refspec
+    run: |
+      cd ~/loyiha
+      echo "qoralama" > salom.txt
+      git add -A && git commit -qm "qoralama"
+      printf '%s' "$(sed -n 2p ~/vazifa.txt)" > salom.txt
+      git commit -qam "salom.txt qo'shildi"
+      git push -q origin HEAD:refs/heads/main
+wrong:
+  name: committed but never pushed
+  run: |
+    cd ~/loyiha
+    tail -n 1 ~/vazifa.txt > salom.txt
+    git add salom.txt
+    git commit -m "salom.txt qo'shildi"
+  fails: pushed

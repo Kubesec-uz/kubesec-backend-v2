@@ -1,0 +1,155 @@
+# Track 3, medium. The session's Git server (git daemon in namespace git, D-187) has the repository
+# kutubxona with an annotated tag v1.0.0 and, two commits below main's tip, the commit where version
+# 1.N was ready (N drawn per session). The learner tags that commit (annotated, with a message) and
+# pushes the tag; the old tag stays. End-to-end test:
+# bins/lab-checker/tests/catalogue/git-tag-release.yaml.
+id: git-tag-release
+version: 1
+title: "Reliz tegi: annotated tag"
+description: "Reliz tayyor bo'lgan commitni annotated teg bilan belgilang va tegni serverga yuboring."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: medium
+  estimated_minutes: 15
+  tags: [tag, release]
+  prerequisites: [git-log-find]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  minor: "{int:2-9}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/kutubxona.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              at() { export GIT_AUTHOR_DATE="2026-12-01T$1:00Z" GIT_COMMITTER_DATE="2026-12-01T$1:00Z"; }
+              printf '# Kutubxona\n' > README.md
+              printf '1.0.0\n' > VERSION
+              git add -A
+              at 09:00; git commit -qm "Boshlang'ich commit"
+              git tag -a v1.0.0 -m "Reliz 1.0"
+              printf 'qidirish() { :; }\n' > kutubxona.sh
+              git add -A
+              at 09:10; git commit -qm "Funksiya qo'shildi"
+              printf '1.{minor}.0\n' > VERSION
+              at 09:20; git commit -qam "Versiya 1.{minor} tayyor"
+              printf '1.{minor}.1-dev\n' > VERSION
+              at 09:30; git commit -qam "Keyingi versiya ustida ish"
+              printf 'Foydalanish: . kutubxona.sh\n' >> README.md
+              at 09:40; git commit -qam "Hujjat yangilandi"
+              git push -q "$repo" main v1.0.0
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/kutubxona.git ~/kutubxona"]
+      timeout_seconds: 60
+tasks:
+  - id: t1
+    text: "~/kutubxona omboridagi \"Versiya 1.N tayyor\" commitini (N ni tarixdan toping) v1.N.0 nomli annotated teg bilan belgilang. Teg xabari: \"Reliz 1.N\". Teg main ning oxirgi commitiga emas, aynan shu commitga qo'yilsin."
+    checks: [tag]
+  - id: t2
+    text: "Tegni serverga yuboring. Mavjud v1.0.0 tegi joyida qolsin."
+    checks: [message]
+checks:
+  - id: tag
+    type: probe_script
+    title: "Serverda to'g'ri commitda annotated teg"
+    fail_message: "Serverda v1.N.0 annotated tegi topilmadi yoki u \"Versiya 1.N tayyor\" commitiga qo'yilmagan."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/kutubxona.git /tmp/r
+      cd /tmp/r
+      test "$(git cat-file -t v1.{minor}.0)" = tag
+      test "$(git log -1 --format=%s v1.{minor}.0)" = "Versiya 1.{minor} tayyor"
+    limits: { seconds: 20 }
+    points: 60
+  - id: message
+    type: probe_script
+    title: "Teg xabari to'g'ri, eski teg joyida"
+    fail_message: "Teg xabari \"Reliz 1.N\" emas yoki v1.0.0 tegi o'zgargan."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/kutubxona.git /tmp/r
+      cd /tmp/r
+      test "$(git tag -l --format='%(contents:subject)' v1.{minor}.0)" = "Reliz 1.{minor}"
+      test "$(git cat-file -t v1.0.0)" = tag
+      test "$(git log -1 --format=%s v1.0.0)" = "Boshlang'ich commit"
+    limits: { seconds: 20 }
+    points: 40
+hints:
+  - "git log --oneline kerakli commitni va uning qisqa hashini ko'rsatadi."
+  - "git tag -a <nom> -m <xabar> <commit> annotated teg yaratadi; commit ko'rsatilmasa, teg HEAD ga qo'yiladi."
+  - "git push teglarni o'zi yubormaydi: git push origin <teg>."
+pass_points: 100

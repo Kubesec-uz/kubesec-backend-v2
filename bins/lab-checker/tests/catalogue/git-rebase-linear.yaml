@@ -1,0 +1,22 @@
+# Solutions of lab git-rebase-linear, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: rebase onto origin/main, force-with-lease
+    run: |
+      cd ~/ilova
+      git switch xususiyat
+      git rebase origin/main
+      git push --force-with-lease origin xususiyat
+  - name: cherry-pick the range onto a new branch, forced push to xususiyat
+    run: |
+      cd ~/ilova
+      git switch -q -c yangi origin/main
+      git cherry-pick origin/main..origin/xususiyat
+      git push -q -f origin yangi:xususiyat
+wrong:
+  name: merged main into the branch instead
+  run: |
+    cd ~/ilova
+    git switch xususiyat
+    git merge --no-edit origin/main
+    git push origin xususiyat
+  fails: linear

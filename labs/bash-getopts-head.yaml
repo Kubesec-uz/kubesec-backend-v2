@@ -1,0 +1,85 @@
+# Track 2, medium. The learner writes ~/bosh.sh [-n N] [-r]: the first N lines of stdin (default 3),
+# with -r in reverse order; a bad option or N is a usage error (exit 2). Hidden cases combine the
+# options in different orders over seeded lines. Graded in a sandbox pod (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-getopts-head.yaml.
+id: bash-getopts-head
+version: 1
+title: "Parametrlar: getopts"
+description: "-n va -r parametrlarini tushunadigan, stdin dagi birinchi qatorlarni chiqaradigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: medium
+  estimated_minutes: 25
+  tags: [getopts, options, usage]
+  prerequisites: [bash-even-odd]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  l1: "bir-{rand:4}"
+  l2: "ikki-{rand:4}"
+  l3: "uch-{rand:4}"
+  l4: "tort-{rand:4}"
+  l5: "besh-{rand:4}"
+setup:
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/bosh.sh skriptini yozing:  bosh.sh [-n N] [-r]
+          -n N   birinchi N qator (standart 3; N musbat butun son)
+          -r     tanlangan qatorlarni teskari tartibda chiqarish
+        Parametrlar istalgan tartibda va birga kelishi mumkin: -r -n 2, -n2 -r, -rn 2.
+        Noto'g'ri parametr yoki N bo'lsa: stdout bo'sh, foydalanish xabari stderr ga, kod 2.
+          printf '%s\n' a b c d | ./bosh.sh -r -n 2   ->  b
+                                                          a
+tasks:
+  - id: t1
+    text: "~/bosh.sh skriptini yozing (chmod +x): u stdin dagi birinchi N qatorni chiqarsin (-n N, standart 3); -r bo'lsa shu qatorlar teskari tartibda chiqsin. Parametrlar istalgan tartibda kelishi mumkin. Batafsil: ~/README.txt."
+    checks: [options]
+  - id: t2
+    text: "Noma'lum parametr, qiymatsiz -n yoki musbat butun son bo'lmagan N bo'lsa: stdout ga hech narsa yozilmasin, foydalanish xabari stderr ga, kod 2."
+    checks: [usage]
+checks:
+  - id: options
+    type: script_test
+    title: "-n va -r ishlaydi"
+    fail_message: "~/bosh.sh parametrlarni to'g'ri talqin qilmadi: -n N va -r istalgan tartibda va birga kelishini tekshiring."
+    path: /home/student/bosh.sh
+    cases:
+      - args: []
+        stdin: "{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n"
+        expect: { stdout: "{l1}\n{l2}\n{l3}" }
+      - args: ["-n", "2"]
+        stdin: "{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n"
+        expect: { stdout: "{l1}\n{l2}" }
+      - args: ["-r"]
+        stdin: "{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n"
+        expect: { stdout: "{l3}\n{l2}\n{l1}" }
+      - args: ["-r", "-n", "4"]
+        stdin: "{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n"
+        expect: { stdout: "{l4}\n{l3}\n{l2}\n{l1}" }
+      - args: ["-n4", "-r"]
+        stdin: "{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n"
+        expect: { stdout: "{l4}\n{l3}\n{l2}\n{l1}" }
+      - args: ["-rn", "10"]
+        stdin: "{l1}\n{l2}\n{l3}\n{l4}\n{l5}\n"
+        expect: { stdout: "{l5}\n{l4}\n{l3}\n{l2}\n{l1}" }
+    points: 60
+  - id: usage
+    type: script_test
+    title: "Noto'g'ri parametrda kod 2"
+    fail_message: "Noto'g'ri parametr yoki N da ~/bosh.sh stdout ga hech narsa yozmasligi va 2 kodi bilan tugashi kerak."
+    path: /home/student/bosh.sh
+    cases:
+      - { args: ["-x"], stdin: "{l1}\n", expect: { stdout: "", exit_code: 2 } }
+      - { args: ["-n"], stdin: "{l1}\n", expect: { stdout: "", exit_code: 2 } }
+      - { args: ["-n", "uch"], stdin: "{l1}\n", expect: { stdout: "", exit_code: 2 } }
+      - { args: ["-n", "0"], stdin: "{l1}\n", expect: { stdout: "", exit_code: 2 } }
+    points: 40
+hints:
+  - "while getopts ':n:r' opt; do case $opt in ...; esac; done parametrlarni ketma-ket o'qiydi: -n4 va -rn 2 ham shunda ishlaydi."
+  - "':' bilan boshlangan getopts qatori xatolarni sizga qoldiradi: noma'lum parametrda opt='?', qiymatsiz -n da opt=':'."
+  - "head -n N birinchi qatorlarni, tac esa teskari tartibni beradi."
+pass_points: 100

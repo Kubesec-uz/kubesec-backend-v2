@@ -1,0 +1,159 @@
+# Track 3, medium. The session's Git server (git daemon in namespace git, D-187) has the repository
+# xizmat; one commit in the middle of main ("Tezlashtirish") broke the service. The learner undoes
+# that commit without rewriting the published history (later commits stay) and pushes main. The
+# later commits' values are drawn per session. End-to-end test:
+# bins/lab-checker/tests/catalogue/git-revert-bad.yaml.
+id: git-revert-bad
+version: 1
+title: "Xato commitni bekor qilish (revert)"
+description: "main dagi xato commitning o'zgarishlarini bekor qiling: tarix o'chirilmasin, keyingi commitlar saqlansin."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: medium
+  estimated_minutes: 15
+  tags: [revert, history]
+  prerequisites: [git-log-find]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  doc: "Hujjat {rand:6}"
+  wait: "{int:31-99}"
+  cache: "{hex:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/xizmat.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              at() { export GIT_AUTHOR_DATE="2026-12-01T$1:00Z" GIT_COMMITTER_DATE="2026-12-01T$1:00Z"; }
+              printf '# Xizmat\n' > README.md
+              printf 'limit=10\nnavbat=5\nishchi=4\njurnal=ha\nvaqt=30\n' > xizmat.conf
+              git add -A
+              at 09:00; git commit -qm "Boshlang'ich commit"
+              printf 'daraja=info\n' > log.conf
+              git add -A
+              at 09:10; git commit -qm "Log qo'shildi"
+              sed -i 's/^limit=10$/limit=0/' xizmat.conf
+              printf 'kesh={cache}\n' > kesh.txt
+              git add -A
+              at 09:20; git commit -qm "Tezlashtirish"
+              printf '{doc}\n' >> README.md
+              at 09:30; git commit -qam "Hujjat yangilandi"
+              sed -i 's/^vaqt=30$/vaqt={wait}/' xizmat.conf
+              at 09:40; git commit -qam "Vaqt sozlandi"
+              git push -q "$repo" main
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/xizmat.git ~/xizmat"]
+      timeout_seconds: 60
+tasks:
+  - id: t1
+    text: "~/xizmat omboridagi \"Tezlashtirish\" commiti xizmatni buzdi. Uning barcha o'zgarishlarini bekor qiling; undan keyingi commitlarning o'zgarishlari saqlansin."
+    checks: [undone]
+  - id: t2
+    text: "Tarix boshqalarda ham bor: uni qayta yozmang (commitlarni o'chirmang), yangi commit bilan bekor qiling va main ni serverga yuboring."
+    checks: [history-kept]
+checks:
+  - id: undone
+    type: probe_script
+    title: "Xato commit bekor qilingan, keyingilari saqlangan"
+    fail_message: "Serverdagi main da \"Tezlashtirish\" ning o'zgarishlari hali bor yoki keyingi commitlarning o'zgarishlari yo'qolgan."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/xizmat.git /tmp/r
+      cd /tmp/r
+      test "$(cat xizmat.conf)" = "$(printf 'limit=10\nnavbat=5\nishchi=4\njurnal=ha\nvaqt={wait}')"
+      test ! -e kesh.txt
+      grep -x '{doc}' README.md >/dev/null
+      grep -x 'daraja=info' log.conf >/dev/null
+    limits: { seconds: 20 }
+    points: 60
+  - id: history-kept
+    type: probe_script
+    title: "Tarix qayta yozilmagan"
+    fail_message: "Serverdagi main tarixida avvalgi besh commit tartibi bilan topilmadi: tarix qayta yozilgan."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/xizmat.git /tmp/r
+      cd /tmp/r
+      found=$(git log --reverse --format=%s | grep -x -e "Boshlang'ich commit" -e "Log qo'shildi" -e "Tezlashtirish" -e "Hujjat yangilandi" -e "Vaqt sozlandi")
+      test "$found" = "$(printf '%s\n' "Boshlang'ich commit" "Log qo'shildi" "Tezlashtirish" "Hujjat yangilandi" "Vaqt sozlandi")"
+    limits: { seconds: 20 }
+    points: 40
+hints:
+  - "git log --oneline commitlarni ko'rsatadi; git show <commit> bitta commitning o'zgarishlarini."
+  - "git revert <commit> commitning teskarisini yangi commit sifatida yaratadi: tarix o'zgarmaydi."
+  - "git reset va git rebase tarixni qayta yozadi: e'lon qilingan main uchun ular emas."
+pass_points: 100

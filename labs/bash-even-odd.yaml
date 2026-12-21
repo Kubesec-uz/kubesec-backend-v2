@@ -1,0 +1,68 @@
+# Track 2, easy. The learner writes ~/juft.sh N: "juft" or "toq" for an integer (negative too), and
+# for anything else a message on stderr and exit 2. Hidden cases use seeded numbers and malformed
+# input. Graded in a sandbox pod (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-even-odd.yaml.
+id: bash-even-odd
+version: 1
+title: "Shartlar va chiqish kodlari"
+description: "Berilgan son juft yoki toq ekanini aytadigan, noto'g'ri kiritishda esa 2 kodi bilan tugaydigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: easy
+  estimated_minutes: 15
+  tags: [conditions, regex, exit-codes]
+  prerequisites: [bash-hello-args]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  n: "{int:1-999}"
+  m: "{int:10-99}"
+setup:
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/juft.sh skriptini yozing.
+          ./juft.sh 42    ->  juft   (kod 0)
+          ./juft.sh -7    ->  toq    (kod 0)
+          ./juft.sh 4.5   ->  stdout bo'sh, xabar stderr ga, kod 2
+        Butun son: ixtiyoriy minus belgisi va faqat raqamlar. Argument yo'q yoki bo'sh bo'lsa ham kod 2.
+tasks:
+  - id: t1
+    text: "~/juft.sh skriptini yozing (chmod +x): butun son argumenti juft bo'lsa \"juft\", toq bo'lsa \"toq\" chiqarsin va 0 kodi bilan tugasin. Manfiy sonlar ham butun son."
+    checks: [parity]
+  - id: t2
+    text: "Argument butun son bo'lmasa (harf, kasr, bo'sh yoki umuman yo'q) skript stdout ga hech narsa yozmasin, xabarni stderr ga yozsin va 2 kodi bilan tugasin."
+    checks: [invalid]
+checks:
+  - id: parity
+    type: script_test
+    title: "Juft va toq to'g'ri aniqlanadi"
+    fail_message: "~/juft.sh butun son uchun \"juft\" yoki \"toq\" ni noto'g'ri chiqardi (manfiy sonlarni ham tekshiring)."
+    path: /home/student/juft.sh
+    cases:
+      - { args: ["{n}0"], expect: { stdout: "juft", exit_code: 0 } }
+      - { args: ["{n}7"], expect: { stdout: "toq", exit_code: 0 } }
+      - { args: ["-{m}4"], expect: { stdout: "juft", exit_code: 0 } }
+      - { args: ["-{m}1"], expect: { stdout: "toq", exit_code: 0 } }
+      - { args: ["0"], expect: { stdout: "juft", exit_code: 0 } }
+    points: 60
+  - id: invalid
+    type: script_test
+    title: "Noto'g'ri kiritishda kod 2"
+    fail_message: "Butun son bo'lmagan argumentda ~/juft.sh stdout ga hech narsa yozmasligi va 2 kodi bilan tugashi kerak."
+    path: /home/student/juft.sh
+    cases:
+      - { args: ["{n}x"], expect: { stdout: "", exit_code: 2 } }
+      - { args: ["{m}.5"], expect: { stdout: "", exit_code: 2 } }
+      - { args: ["-"], expect: { stdout: "", exit_code: 2 } }
+      - { args: [""], expect: { stdout: "", exit_code: 2 } }
+      - { args: [], expect: { stdout: "", exit_code: 2 } }
+    points: 40
+hints:
+  - "[[ $1 =~ ^-?[0-9]+$ ]] argument butun son ekanini tekshiradi."
+  - "Juftlikni oxirgi raqam aytadi; $(( son % 2 )) ham ishlaydi, lekin 08 kabi nol bilan boshlangan sonni bash sakkizlik deb o'qiydi."
+  - "exit 2 skriptni 2 kodi bilan tugatadi; echo \"xabar\" >&2 stderr ga yozadi."
+pass_points: 100

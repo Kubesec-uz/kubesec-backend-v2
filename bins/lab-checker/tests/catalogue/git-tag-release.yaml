@@ -1,0 +1,27 @@
+# Solutions of lab git-tag-release, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: tag -a on the commit found by its subject, push the tag
+    run: |
+      cd ~/kutubxona
+      subject=$(git log --format=%s | grep '^Versiya 1\.[0-9]* tayyor$')
+      n=$(echo "$subject" | cut -d. -f2 | cut -d' ' -f1)
+      c=$(git log --format=%H --grep="^Versiya 1.$n tayyor$")
+      git tag -a "v1.$n.0" -m "Reliz 1.$n" "$c"
+      git push origin "v1.$n.0"
+  - name: a detached checkout, the message from a file, push --tags
+    run: |
+      cd ~/kutubxona
+      n=$(git show HEAD~2:VERSION | cut -d. -f2)
+      git checkout -q HEAD~2
+      printf 'Reliz 1.%s\n' "$n" > ~/xabar.txt
+      git tag -a -F ~/xabar.txt "v1.$n.0"
+      git push -q --tags
+      git checkout -q main
+wrong:
+  name: a lightweight tag on the last commit
+  run: |
+    cd ~/kutubxona
+    n=$(git show HEAD~2:VERSION | cut -d. -f2)
+    git tag "v1.$n.0"
+    git push origin "v1.$n.0"
+  fails: tag

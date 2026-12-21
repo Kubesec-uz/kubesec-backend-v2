@@ -1,0 +1,41 @@
+# Solutions of lab git-bisect, for its end-to-end test only: never shown to learners. A line
+# `ANSWER <check> <value>` is what the learner submits.
+solutions:
+  - name: bisect run, then revert of the bad commit
+    run: |
+      cd ~/hisob
+      git bisect start HEAD "$(git rev-list --max-parents=0 HEAD)"
+      git bisect run sh test.sh
+      bad=$(git rev-parse refs/bisect/bad)
+      subject=$(git log -1 --format=%s "$bad")
+      git bisect reset
+      code=${subject##*[}
+      echo "ANSWER found ${code%]}"
+      git revert --no-edit "$bad"
+      git push origin main
+  - name: each commit's hisob.sh tried in order, the line fixed by hand
+    run: |
+      cd ~/hisob
+      bad=
+      for c in $(git rev-list --reverse HEAD); do
+        git show "$c:hisob.sh" > /tmp/h.sh
+        if [ "$(sh /tmp/h.sh 10 7)" != 17 ]; then bad=$c; break; fi
+      done
+      echo "ANSWER found $(git log -1 --format=%s "$bad" | grep -o '\[[A-Z0-9]*\]' | tr -d '[]')"
+      sed -i 's/^echo .*/echo $((a + b))/' hisob.sh
+      git commit -qam "Yig'indi tuzatildi"
+      git push -q origin main
+wrong:
+  name: the commit before the bad one (the last good), fixed correctly
+  run: |
+    cd ~/hisob
+    git bisect start HEAD "$(git rev-list --max-parents=0 HEAD)"
+    git bisect run sh test.sh
+    bad=$(git rev-parse refs/bisect/bad)
+    subject=$(git log -1 --format=%s "$bad~1")
+    git bisect reset
+    code=${subject##*[}
+    echo "ANSWER found ${code%]}"
+    git revert --no-edit "$bad"
+    git push origin main
+  fails: found

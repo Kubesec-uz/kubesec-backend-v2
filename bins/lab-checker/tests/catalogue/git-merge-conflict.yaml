@@ -1,0 +1,32 @@
+# Solutions of lab git-merge-conflict, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: merge, the file rewritten, commit, push
+    run: |
+      cd ~/sozlama
+      git merge origin/yangi-port || true
+      name=$(git show HEAD:app.conf | sed -n 's/^nom=//p')
+      port=$(git show origin/yangi-port:app.conf | sed -n 's/^port=//p')
+      printf 'nom=%s\nport=%s\nrejim=test\n' "$name" "$port" > app.conf
+      git add app.conf
+      git commit --no-edit
+      git push origin main
+  - name: rebase the branch onto main, then fast-forward main
+    run: |
+      cd ~/sozlama
+      git switch -c port origin/yangi-port
+      if ! git rebase main; then
+        port=$(git show origin/yangi-port:app.conf | sed -n 's/^port=//p')
+        git show main:app.conf | sed "s/^port=.*/port=$port/" > app.conf
+        git add app.conf
+        GIT_EDITOR=true git rebase --continue
+      fi
+      git switch main
+      git merge --ff-only port
+      git push -q origin main
+wrong:
+  name: merge that keeps main's side of every conflict
+  run: |
+    cd ~/sozlama
+    git merge --no-edit -X ours origin/yangi-port
+    git push origin main
+  fails: resolved

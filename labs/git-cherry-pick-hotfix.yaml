@@ -1,0 +1,175 @@
+# Track 3, hard. The session's Git server (git daemon in namespace git, D-187) has the repository
+# dokon: main moved on (two features, a fix, its test, version 2.0) after the release branch reliz-1
+# was cut. The learner brings only the fix and its test to reliz-1 (the fix conflicts with the
+# release's own header change) and pushes it; main stays. The release number and the test's text
+# are drawn per session. End-to-end test: bins/lab-checker/tests/catalogue/git-cherry-pick-hotfix.yaml.
+id: git-cherry-pick-hotfix
+version: 1
+title: "Tuzatishni reliz shoxchasiga o'tkazish (cherry-pick)"
+description: "main dagi tuzatish va uning testini, boshqa o'zgarishlarsiz, reliz-1 shoxchasiga o'tkazing."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [cherry-pick, conflict, release]
+  prerequisites: [git-merge-conflict, git-rebase-linear]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
+seed:
+  minor: "{int:1-9}"
+  code: "{hex:10}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/dokon.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              at() { export GIT_AUTHOR_DATE="2026-12-01T$1:00Z" GIT_COMMITTER_DATE="2026-12-01T$1:00Z"; }
+              narx() {
+                printf '%s\n' '#!/bin/sh' "# narx.sh: mahsulot narxi ($1)" "# narx.sh NARX CHEGIRMA_FOIZ$2" 'narx=$1' 'foiz=$2' "echo \$((narx - narx * foiz / $3))" > narx.sh
+              }
+              printf '# Dokon\n' > README.md
+              printf '1.0.0\n' > VERSION
+              narx "versiya 1" "" 10
+              git add -A
+              at 09:00; git commit -qm "Boshlang'ich commit"
+              git switch -qc reliz-1
+              printf '1.{minor}.0\n' > VERSION
+              narx "reliz 1.{minor}" "" 10
+              at 09:05; git commit -qam "Reliz 1.{minor} tayyorlandi"
+              git switch -q main
+              printf 'echo tolov\n' > tolov.sh
+              git add -A
+              at 09:10; git commit -qm "Yangi to'lov usuli"
+              narx "versiya 1" " (foiz 0-100)" 100
+              at 09:20; git commit -qam "Chegirma xatosi tuzatildi"
+              printf 'body { color: black; }\n' > style.css
+              git add -A
+              at 09:30; git commit -qm "Dizayn yangilandi"
+              mkdir test
+              printf '%s\n' '#!/bin/sh' '# {code}' 'test "$(sh narx.sh 200 15)" = 170' > test/narx_test.sh
+              git add -A
+              at 09:40; git commit -qm "Chegirma uchun test"
+              printf '2.0.0-dev\n' > VERSION
+              at 09:50; git commit -qam "Versiya 2.0 boshlandi"
+              git push -q "$repo" main reliz-1
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/dokon.git ~/dokon"]
+      timeout_seconds: 60
+tasks:
+  - id: t1
+    text: "~/dokon omboridagi reliz-1 shoxchasiga main dagi chegirma tuzatishi (\"Chegirma xatosi tuzatildi\") va uning testi (\"Chegirma uchun test\") kerak. Faqat shu ikkisini o'tkazing; konflikt chiqsa, relizning o'z sarlavhasi saqlansin. Natijada reliz-1 da sh test/narx_test.sh o'tsin."
+    checks: [hotfix]
+  - id: t2
+    text: "reliz-1 ni serverga yuboring. main dagi boshqa o'zgarishlar (to'lov usuli, dizayn, 2.0 versiya) relizga tushmasin, main ning o'zi o'zgarmasin."
+    checks: [no-features]
+checks:
+  - id: hotfix
+    type: probe_script
+    title: "Tuzatish va test reliz-1 da"
+    fail_message: "Serverdagi reliz-1 da chegirma tuzatishi yoki uning testi yo'q, test yiqilmoqda yoki relizning versiyasi va sarlavhasi o'zgargan."
+    script: |
+      set -eu
+      git clone -q --branch reliz-1 git://git.git.svc.cluster.local/dokon.git /tmp/r
+      cd /tmp/r
+      test "$(sh narx.sh 200 15)" = 170
+      sh test/narx_test.sh
+      grep -F '# {code}' test/narx_test.sh >/dev/null
+      test "$(cat VERSION)" = "1.{minor}.0"
+      grep -F -x '# narx.sh: mahsulot narxi (reliz 1.{minor})' narx.sh >/dev/null
+    limits: { seconds: 20 }
+    points: 60
+  - id: no-features
+    type: probe_script
+    title: "Relizga boshqa o'zgarishlar tushmagan"
+    fail_message: "Serverdagi reliz-1 ga main ning boshqa o'zgarishlari tushgan, reliz tarixi yo'qolgan yoki main o'zgargan."
+    script: |
+      set -eu
+      git clone -q --branch reliz-1 git://git.git.svc.cluster.local/dokon.git /tmp/r
+      cd /tmp/r
+      test ! -e tolov.sh
+      test ! -e style.css
+      log=$(git log --format=%s)
+      printf '%s\n' "$log" | grep -F -x "Reliz 1.{minor} tayyorlandi" >/dev/null
+      if printf '%s\n' "$log" | grep -F -x -e "Yangi to'lov usuli" -e "Dizayn yangilandi" -e "Versiya 2.0 boshlandi" >/dev/null; then exit 1; fi
+      test "$(git log --format=%s origin/main)" = "$(printf '%s\n' "Versiya 2.0 boshlandi" "Chegirma uchun test" "Dizayn yangilandi" "Chegirma xatosi tuzatildi" "Yangi to'lov usuli" "Boshlang'ich commit")"
+    limits: { seconds: 20 }
+    points: 40
+hints:
+  - "git log --oneline origin/main kerakli commitlarning hashlarini ko'rsatadi."
+  - "git cherry-pick <commit> bitta commitni joriy shoxchaga ko'chiradi; konfliktdan so'ng faylni tahrirlab, git add va git cherry-pick --continue."
+  - "git merge main ning hammasini olib keladi: bu yerda kerak emas."
+pass_points: 100

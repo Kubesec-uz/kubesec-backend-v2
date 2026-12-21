@@ -1,0 +1,160 @@
+# Track 3, medium. The session's Git server (git daemon in namespace git, D-187) has the repository
+# sozlama: main and the branch yangi-port both changed app.conf, so bringing yangi-port into main
+# conflicts. The learner resolves it (port from yangi-port, nom from main) and pushes main. Merge
+# or rebase both pass: the result on the server is graded. The values are drawn per session.
+# End-to-end test: bins/lab-checker/tests/catalogue/git-merge-conflict.yaml.
+id: git-merge-conflict
+version: 1
+title: "Merge konfliktini hal qilish"
+description: "yangi-port shoxchasini main ga qo'shing, app.conf dagi konfliktni hal qiling va main ni serverga yuboring."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [merge, conflict, branch]
+  prerequisites: [git-branch-push]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  name: "ilova-{hex:4}"
+  port: "{int:20000-29999}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/sozlama.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              at() { export GIT_AUTHOR_DATE="2026-12-01T$1:00Z" GIT_COMMITTER_DATE="2026-12-01T$1:00Z"; }
+              printf '# Sozlama\n' > README.md
+              printf 'nom=ilova\nport=8080\nrejim=test\n' > app.conf
+              git add -A
+              at 09:00; git commit -qm "Boshlang'ich commit"
+              git switch -qc yangi-port
+              printf 'nom=ilova\nport={port}\nrejim=test\n' > app.conf
+              mkdir docs
+              printf 'Xizmat {port} portida ishlaydi.\n' > docs/port.md
+              git add -A
+              at 09:20; git commit -qm "Port yangilandi"
+              git switch -q main
+              printf 'nom={name}\nport=8000\nrejim=test\n' > app.conf
+              printf '1.1: nom yangilandi\n' > CHANGELOG
+              git add -A
+              at 09:30; git commit -qm "Nom va port o'zgartirildi"
+              git push -q "$repo" main yangi-port
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/sozlama.git ~/sozlama"]
+      timeout_seconds: 60
+tasks:
+  - id: t1
+    text: "~/sozlama omborida yangi-port shoxchasining o'zgarishlarini main ga qo'shing. app.conf da konflikt chiqadi: port qiymati yangi-port dagidek, nom qiymati main dagidek bo'lsin, rejim=test o'zgarmasin. Konflikt belgilari (<<<<<<< va hokazo) qolmasin."
+    checks: [resolved]
+  - id: t2
+    text: "Natijani serverdagi main ga yuboring. Ikkala shoxchaning commitlari main tarixida saqlansin."
+    checks: [histories]
+checks:
+  - id: resolved
+    type: probe_script
+    title: "Serverdagi main da app.conf to'g'ri"
+    fail_message: "Serverdagi main da app.conf kutilganidek emas (port yangi-port dan, nom main dan, rejim=test) yoki fayllarda konflikt belgilari qolgan."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/sozlama.git /tmp/r
+      cd /tmp/r
+      test "$(cat app.conf)" = "$(printf 'nom={name}\nport={port}\nrejim=test')"
+      test -e docs/port.md
+      test -e CHANGELOG
+      if git grep -q -E '^(<<<<<<<|=======|>>>>>>>)' HEAD; then exit 1; fi
+    limits: { seconds: 20 }
+    points: 60
+  - id: histories
+    type: probe_script
+    title: "Ikkala shoxcha tarixi main da"
+    fail_message: "Serverdagi main tarixida ikkala shoxchaning commitlari topilmadi."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/sozlama.git /tmp/r
+      cd /tmp/r
+      log=$(git log --format=%s)
+      printf '%s\n' "$log" | grep -x "Port yangilandi" >/dev/null
+      printf '%s\n' "$log" | grep -x "Nom va port o'zgartirildi" >/dev/null
+      printf '%s\n' "$log" | grep -x "Boshlang'ich commit" >/dev/null
+    limits: { seconds: 20 }
+    points: 40
+hints:
+  - "git merge origin/yangi-port konfliktda to'xtaydi; git status qaysi fayl konfliktda ekanini ko'rsatadi."
+  - "Konfliktli faylni tahrirlang (<<<<<<<, ======= va >>>>>>> orasidagi qatorlardan keraklisini qoldiring), so'ng git add va git commit."
+  - "git show main:app.conf va git show origin/yangi-port:app.conf ikki tomonning qiymatlarini ko'rsatadi."
+pass_points: 100

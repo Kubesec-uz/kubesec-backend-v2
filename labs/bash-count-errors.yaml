@@ -1,0 +1,84 @@
+# Track 2, easy. The learner writes ~/xatolar.sh: it reads a log on stdin and prints how many lines
+# have the level ERROR (the third field), always exiting 0. Messages that merely mention ERROR, and
+# a log without errors, are in the hidden cases. Graded in a sandbox pod (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-count-errors.yaml.
+id: bash-count-errors
+version: 1
+title: "Logdagi xatolarni sanash"
+description: "Log qatorlarini stdin dan o'qib, darajasi ERROR bo'lgan qatorlar sonini chiqaradigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: easy
+  estimated_minutes: 15
+  tags: [stdin, awk, grep, exit-codes]
+  prerequisites: [bash-hello-args]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  svc: "tolov-{rand:3}"
+  disk: "disk-{rand:3}"
+  user: "user{int:100-999}"
+setup:
+  - write_file:
+      path: /home/student/namuna.log
+      content: |
+        2026-12-21 09:00:01 INFO xizmat ishga tushdi
+        2026-12-21 09:00:05 ERROR baza bilan ulanish uzildi
+        2026-12-21 09:00:09 WARN ERROR emas, faqat ogohlantirish
+        2026-12-21 09:00:12 INFO ERRORS soni: 0
+        2026-12-21 09:00:20 ERROR so'rov vaqti tugadi
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/xatolar.sh skriptini yozing.
+          ./xatolar.sh < namuna.log    ->  2
+        Har bir qator: SANA VAQT DARAJA XABAR. Faqat uchinchi maydoni aynan ERROR bo'lgan qatorlar sanaladi.
+        Xatosiz logda 0 chiqsin. Skript har doim 0 kodi bilan tugasin.
+tasks:
+  - id: t1
+    text: "~/xatolar.sh skriptini yozing (chmod +x): u logni stdin dan o'qib, darajasi (uchinchi maydon) aynan ERROR bo'lgan qatorlar sonini chiqarsin. Xabar ichida ERROR so'zi uchrashi qatorni xato qilmaydi. Namuna: ~/namuna.log uchun javob 2."
+    checks: [counts]
+  - id: t2
+    text: "Logda xato bo'lmasa yoki log bo'sh bo'lsa, skript 0 ni chiqarsin va 0 kodi bilan tugasin."
+    checks: [zero]
+checks:
+  - id: counts
+    type: script_test
+    title: "ERROR qatorlari to'g'ri sanaladi"
+    fail_message: "~/xatolar.sh darajasi ERROR bo'lgan qatorlar sonini noto'g'ri chiqardi. Faqat uchinchi maydonni solishtiring: xabar ichidagi ERROR so'zi hisobga kirmaydi."
+    path: /home/student/xatolar.sh
+    cases:
+      - stdin: |
+          2026-12-21 10:00:01 INFO {svc} ishga tushdi
+          2026-12-21 10:00:02 ERROR {disk} to'ldi
+          2026-12-21 10:00:03 WARN {user} ERROR sahifasini ochdi
+          2026-12-21 10:00:04 ERROR {svc} javob bermadi
+          2026-12-21 10:00:05 INFO ERRORS ro'yxati tozalandi
+          2026-12-21 10:00:06 DEBUG {user} so'rovi
+          2026-12-21 10:00:07 ERROR {user} uchun to'lov rad etildi
+        expect: { stdout: "3" }
+      - stdin: |
+          2026-12-21 11:00:00 ERROR {disk} o'qib bo'lmadi
+        expect: { stdout: "1" }
+    points: 60
+  - id: zero
+    type: script_test
+    title: "Xatosiz logda 0"
+    fail_message: "Xatosiz yoki bo'sh logda ~/xatolar.sh 0 ni chiqarishi va 0 kodi bilan tugashi kerak (grep topmasa 1 kodi bilan tugashini unutmang)."
+    path: /home/student/xatolar.sh
+    cases:
+      - stdin: |
+          2026-12-21 12:00:00 INFO {svc} ERROR kodini tekshirdi
+          2026-12-21 12:00:01 WARN {disk} 90% band
+        expect: { stdout: "0", exit_code: 0 }
+      - stdin: ""
+        expect: { stdout: "0", exit_code: 0 }
+    points: 40
+hints:
+  - "awk har bir qatorni maydonlarga ajratadi: $3 uchinchi maydon."
+  - "grep -c topilmasa ham 0 ni chiqaradi, lekin 1 kodi bilan tugaydi: kerak bo'lsa || true qo'shing."
+  - "while read -r sana vaqt daraja xabar; do ...; done ham har bir qatorni o'qiydi."
+pass_points: 100

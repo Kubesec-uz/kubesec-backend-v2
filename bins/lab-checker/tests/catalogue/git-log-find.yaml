@@ -1,0 +1,27 @@
+# Solutions of lab git-log-find, for its end-to-end test only: never shown to learners. A line
+# `ANSWER <check> <value>` is what the learner submits.
+solutions:
+  - name: log with a path and a diff filter, show of the first version
+    run: |
+      cd ~/jurnal
+      subject=$(git log --diff-filter=D --format=%s -- eski.conf)
+      code=${subject##*[}
+      echo "ANSWER gone ${code%]}"
+      first=$(git log --reverse --format=%H -- config.ini | sed -n 1p)
+      echo "ANSWER first-password $(git show "$first:config.ini" | sed -n 's/^parol=//p')"
+  - name: name-status read with awk, the first added line of the patch
+    run: |
+      cd ~/jurnal
+      code=$(git log --name-status --format='>%s' | awk '/^>/ {s=$0} /^D\teski\.conf$/ {print s}' | grep -o '\[[A-Z0-9]*\]' | tr -d '[]')
+      echo "ANSWER gone $code"
+      first=$(git log -p --reverse -- config.ini | grep '^+parol=' | sed -n 1p | cut -d= -f2)
+      echo "ANSWER first-password $first"
+wrong:
+  name: the current password instead of the first
+  run: |
+    cd ~/jurnal
+    subject=$(git log --diff-filter=D --format=%s -- eski.conf)
+    code=${subject##*[}
+    echo "ANSWER gone ${code%]}"
+    echo "ANSWER first-password $(sed -n 's/^parol=//p' config.ini)"
+  fails: first-password

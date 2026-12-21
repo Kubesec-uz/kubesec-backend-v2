@@ -1,0 +1,25 @@
+# Solutions of lab bash-hello-args, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: if on the argument count, printf
+    run: |
+      cat > ~/salom.sh <<'EOF'
+      #!/bin/bash
+      if [ "$#" -lt 1 ]; then
+        echo "foydalanish: $0 ISM" >&2
+        exit 1
+      fi
+      printf 'Salom, %s!\n' "$1"
+      EOF
+      chmod +x ~/salom.sh
+  - name: parameter expansion that fails, echo
+    run: |
+      printf '%s\n' '#!/usr/bin/env bash' \
+        ': "${1:?foydalanish: salom.sh ISM}"' \
+        'echo "Salom, $1!"' > ~/salom.sh
+      chmod 755 ~/salom.sh
+wrong:
+  name: no check for a missing argument
+  run: |
+    printf '%s\n' '#!/bin/bash' 'echo "Salom, $1!"' > ~/salom.sh
+    chmod +x ~/salom.sh
+  fails: usage

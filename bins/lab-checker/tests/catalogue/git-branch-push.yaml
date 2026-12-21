@@ -1,0 +1,29 @@
+# Solutions of lab git-branch-push, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: switch -c, commit, push -u
+    run: |
+      cd ~/loyiha
+      git switch -c tuzatish
+      tail -n 1 ~/vazifa.txt > TUZATISH.md
+      git add TUZATISH.md
+      git commit -m "Tuzatish qo'shildi"
+      git push -u origin tuzatish
+  - name: a worktree on a new branch, pushed with a refspec
+    run: |
+      cd ~/loyiha
+      git worktree add -q -b ish ~/ish origin/main
+      cd ~/ish
+      sed -n 2p ~/vazifa.txt > TUZATISH.md
+      git add -A
+      git commit -qm "TUZATISH.md"
+      git push -q origin ish:refs/heads/tuzatish
+wrong:
+  name: committed on the branch, but pushed main
+  run: |
+    cd ~/loyiha
+    git checkout -b tuzatish
+    tail -n 1 ~/vazifa.txt > TUZATISH.md
+    git add TUZATISH.md
+    git commit -m "Tuzatish qo'shildi"
+    git push origin main
+  fails: branch

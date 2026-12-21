@@ -1,0 +1,166 @@
+# Track 3, easy. The session's Git server (git daemon in namespace git, D-187) has the repository
+# jurnal, with a history by three authors; the learner's ~/jurnal is a clone. Two answers hidden in
+# the history: the code in the subject of the commit that deleted eski.conf, and the first value of
+# parol= in config.ini. Every commit's code is drawn per session, so the answers are too.
+# End-to-end test: bins/lab-checker/tests/catalogue/git-log-find.yaml.
+id: git-log-find
+version: 1
+title: "Tarixdan izlash: git log"
+description: "~/jurnal omborining tarixidan ikki ma'lumotni toping: faylni o'chirgan commit va sozlamaning birinchi qiymati."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: easy
+  estimated_minutes: 15
+  tags: [log, history, show]
+  prerequisites: [git-first-commit]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  gone: "{rand:5}"
+  old: "{hex:10}"
+  mid: "{hex:10}"
+  new: "{hex:10}"
+  c1: "{rand:5}"
+  c2: "{rand:5}"
+  c3: "{rand:5}"
+  c4: "{rand:5}"
+  c6: "{rand:5}"
+  c7: "{rand:5}"
+  c8: "{rand:5}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/jurnal.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              n=0
+              commit() {
+                n=$((n + 1))
+                export GIT_AUTHOR_NAME="$1" GIT_AUTHOR_EMAIL="$(echo "$1" | tr A-Z a-z)@lab.local"
+                export GIT_AUTHOR_DATE="2026-11-$(printf %02d $((n + 2)))T10:00:00Z"
+                export GIT_COMMITTER_DATE="$GIT_AUTHOR_DATE"
+                git add -A
+                git commit -qm "$2"
+              }
+              printf '# Jurnal\n' > README.md
+              printf 'port=8080\nparol={old}\n' > config.ini
+              printf 'eski=1\n' > eski.conf
+              commit Aziz "Boshlang'ich tuzilma [{c1}]"
+              printf 'port=9090\nparol={old}\n' > config.ini
+              commit Dilnoza "Port o'zgartirildi [{c2}]"
+              printf 'Jurnal xizmati.\n' >> README.md
+              commit Aziz "Tozalash [{c3}]"
+              printf 'port=9090\nparol={mid}\n' > config.ini
+              commit Bekzod "Sozlama yangilandi [{c4}]"
+              rm eski.conf
+              commit Dilnoza "Tozalash [{gone}]"
+              printf 'echo modul\n' > modul.sh
+              commit Bekzod "Yangi modul [{c6}]"
+              printf 'port=9090\nparol={new}\n' > config.ini
+              commit Aziz "Sozlama yangilandi [{c7}]"
+              printf 'echo modul 2\n' > modul.sh
+              commit Dilnoza "Modul tuzatildi [{c8}]"
+              git push -q "$repo" main
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/jurnal.git ~/jurnal"]
+      timeout_seconds: 60
+tasks:
+  - id: t1
+    text: "~/jurnal omborida eski.conf fayli bir commitda o'chirilgan. O'sha commit xabarining oxirida kvadrat qavs ichida kod bor (masalan [AB12C]). Kodni qavslarsiz yuboring."
+    checks: [gone]
+  - id: t2
+    text: "config.ini dagi parol= qiymati bir necha marta o'zgargan. Eng birinchi qiymatini yuboring."
+    checks: [first-password]
+checks:
+  - id: gone
+    type: answer
+    title: "eski.conf ni o'chirgan commit topildi"
+    fail_message: "Bu kod eski.conf ni o'chirgan commitniki emas. Faylning tarixiga qarang: git log -- <fayl>."
+    prompt: "eski.conf ni o'chirgan commitdagi kod"
+    expect: "{gone}"
+    points: 60
+  - id: first-password
+    type: answer
+    title: "Birinchi parol topildi"
+    fail_message: "Bu config.ini dagi eng birinchi parol= qiymati emas."
+    prompt: "config.ini dagi birinchi parol qiymati"
+    expect: "{old}"
+    points: 40
+hints:
+  - "git log --oneline tarixni qisqa ko'rsatadi; git log -- <fayl> faqat shu faylni o'zgartirgan commitlarni."
+  - "git log --stat yoki git log --name-status har commitda qaysi fayllar o'zgarganini ko'rsatadi."
+  - "git show <commit>:<fayl> faylning o'sha commitdagi holatini ko'rsatadi; git log -p o'zgarishlarning o'zini."
+pass_points: 100

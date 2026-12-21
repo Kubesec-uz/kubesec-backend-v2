@@ -1,0 +1,35 @@
+# Solutions of lab bash-log-top-ips, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: awk filter, sort, uniq
+    run: |
+      cat > ~/hisobot.sh <<'EOF'
+      #!/bin/bash
+      awk '$9 ~ /^5[0-9][0-9]$/ { print $1 }' | sort | uniq -c | sort -k1,1nr | head -n 3 | awk '{ print $1, $2 }'
+      EOF
+      chmod +x ~/hisobot.sh
+      test "$(~/hisobot.sh < ~/access.log | head -n 1)" = "2 10.0.0.5"
+  - name: a bash associative array
+    run: |
+      cat > ~/hisobot.sh <<'EOF'
+      #!/bin/bash
+      declare -A count=()
+      while read -r ip _ _ _ _ _ _ _ status _; do
+        if [[ $status == 5[0-9][0-9] ]]; then
+          count[$ip]=$(( ${count[$ip]:-0} + 1 ))
+        fi
+      done
+      for ip in "${!count[@]}"; do
+        printf '%s %s\n' "${count[$ip]}" "$ip"
+      done | sort -k1,1nr | head -n 3
+      exit 0
+      EOF
+      chmod +x ~/hisobot.sh
+wrong:
+  name: grep for a 5xx anywhere in the line
+  run: |
+    cat > ~/hisobot.sh <<'EOF'
+    #!/bin/bash
+    grep -E ' 5[0-9]{2}( |$)' | awk '{ print $1 }' | sort | uniq -c | sort -rn | head -n 3 | awk '{ print $1, $2 }'
+    EOF
+    chmod +x ~/hisobot.sh
+  fails: top

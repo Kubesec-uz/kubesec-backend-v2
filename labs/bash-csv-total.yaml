@@ -1,0 +1,90 @@
+# Track 2, medium. The learner writes ~/jami.sh MIJOZ: it reads a sales CSV on stdin and prints the
+# total of the customer's amounts. Hidden cases: seeded customer names, one a prefix of another, a
+# product name with a space, and a customer with no rows. Graded in a sandbox pod (D-187).
+# End-to-end test: bins/lab-checker/tests/catalogue/bash-csv-total.yaml.
+id: bash-csv-total
+version: 1
+title: "CSV fayldan yig'indi"
+description: "Savdo CSV faylini stdin dan o'qib, berilgan mijozning jami summasini hisoblaydigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [csv, awk, arithmetic, loops]
+  prerequisites: [bash-count-errors]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  first: "mijoz{rand:3}"
+  second: "dokon{rand:3}"
+setup:
+  - write_file:
+      path: /home/student/savdo.csv
+      content: |
+        mijoz,mahsulot,summa
+        anvar,non,12
+        anvar,qora choy,30
+        anvarjon,sut,500
+        bobur,non,12
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/jami.sh skriptini yozing.
+          ./jami.sh anvar < savdo.csv     ->  42
+          ./jami.sh nodira < savdo.csv    ->  0
+        Birinchi qator sarlavha. Mijoz nomi aynan mos kelishi kerak: anvarjon anvar emas.
+tasks:
+  - id: t1
+    text: "~/jami.sh skriptini yozing (chmod +x): u CSV ni (mijoz,mahsulot,summa; birinchi qator sarlavha) stdin dan o'qib, birinchi argumentdagi mijozning summalari yig'indisini chiqarsin. Mijoz nomi aynan mos kelishi kerak. Namuna: ~/savdo.csv."
+    checks: [totals]
+  - id: t2
+    text: "Mijozning birorta qatori bo'lmasa, skript 0 ni chiqarsin va 0 kodi bilan tugasin."
+    checks: [absent]
+checks:
+  - id: totals
+    type: script_test
+    title: "Mijoz summasi to'g'ri"
+    fail_message: "~/jami.sh mijozning jami summasini noto'g'ri chiqardi. Sarlavhani tashlab, birinchi maydonni aynan solishtiring (boshqa mijoz nomining boshi mos kelishi yetmaydi)."
+    path: /home/student/jami.sh
+    cases:
+      - args: ["{first}"]
+        stdin: |
+          mijoz,mahsulot,summa
+          {first},non,120
+          {second},sut,50
+          {first},qora choy,35
+          {first}2,kofe,1000
+          {second},non,50
+          {first},suv,7
+        expect: { stdout: "162" }
+      - args: ["{second}"]
+        stdin: |
+          mijoz,mahsulot,summa
+          {first},non,120
+          {second},sut,50
+          {first},qora choy,35
+          {first}2,kofe,1000
+          {second},non,50
+        expect: { stdout: "100" }
+    points: 70
+  - id: absent
+    type: script_test
+    title: "Qatori yo'q mijoz uchun 0"
+    fail_message: "Qatori yo'q mijoz uchun ~/jami.sh 0 ni chiqarishi va 0 kodi bilan tugashi kerak."
+    path: /home/student/jami.sh
+    cases:
+      - args: ["yoq{first}"]
+        stdin: |
+          mijoz,mahsulot,summa
+          {first},non,120
+          {second},sut,50
+        expect: { stdout: "0", exit_code: 0 }
+    points: 30
+hints:
+  - "awk -F, maydonlarni vergul bo'yicha ajratadi; NR > 1 sarlavhani o'tkazib yuboradi."
+  - "awk ga bash o'zgaruvchisini -v m=\"$1\" bilan bering va $1 == m deb aynan solishtiring."
+  - "END { print s + 0 } yig'indi bo'lmasa ham 0 ni chiqaradi."
+pass_points: 100

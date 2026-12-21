@@ -1,0 +1,35 @@
+# Solutions of lab bash-even-odd, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: a bash regex and the last digit
+    run: |
+      cat > ~/juft.sh <<'EOF'
+      #!/bin/bash
+      if [[ ! ${1-} =~ ^-?[0-9]+$ ]]; then
+        echo "xato: butun son kutilgan" >&2
+        exit 2
+      fi
+      case ${1: -1} in
+        [02468]) echo juft ;;
+        *) echo toq ;;
+      esac
+      EOF
+      chmod +x ~/juft.sh
+  - name: a POSIX case and arithmetic on the absolute value
+    run: |
+      cat > ~/juft.sh <<'EOF'
+      #!/bin/sh
+      n=${1-}
+      case $n in
+        ''|-|*[!0-9-]*|?*-*) echo "foydalanish: juft.sh BUTUN_SON" >&2; exit 2 ;;
+      esac
+      digits=${n#-}
+      last=$(printf '%s' "$digits" | tail -c 1)
+      if [ $((last % 2)) -eq 0 ]; then echo juft; else echo toq; fi
+      EOF
+      chmod +x ~/juft.sh
+wrong:
+  name: arithmetic without checking the argument
+  run: |
+    printf '%s\n' '#!/bin/bash' 'if (( $1 % 2 == 0 )); then echo juft; else echo toq; fi' > ~/juft.sh
+    chmod +x ~/juft.sh
+  fails: invalid

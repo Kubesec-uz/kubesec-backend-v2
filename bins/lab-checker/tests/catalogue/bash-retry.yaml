@@ -1,0 +1,53 @@
+# Solutions of lab bash-retry, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: a for loop over the attempts
+    run: |
+      cat > ~/qayta.sh <<'SCRIPT'
+      #!/bin/bash
+      usage() { echo "foydalanish: qayta.sh N BUYRUQ [ARGUMENT...]" >&2; exit 2; }
+      [[ ${1-} =~ ^[0-9]+$ ]] && (( 10#$1 > 0 )) && [ $# -ge 2 ] || usage
+      tries=$((10#$1))
+      shift
+      code=0
+      for ((i = 1; i <= tries; i++)); do
+        echo "urinish $i"
+        "$@" && exit 0
+        code=$?
+      done
+      exit "$code"
+      SCRIPT
+      chmod +x ~/qayta.sh
+      ~/qayta.sh 2 true | grep -x 'urinish 1' >/dev/null
+  - name: a POSIX while loop
+    run: |
+      cat > ~/qayta.sh <<'SCRIPT'
+      #!/bin/sh
+      n=${1-}
+      case $n in ''|*[!0-9]*) echo "N noto'g'ri" >&2; exit 2 ;; esac
+      [ "$n" -gt 0 ] && [ $# -ge 2 ] || { echo "N yoki buyruq yo'q" >&2; exit 2; }
+      shift
+      attempt=1
+      while :; do
+        printf 'urinish %d\n' "$attempt"
+        if "$@"; then exit 0; else rc=$?; fi
+        [ "$attempt" -ge "$n" ] && exit "$rc"
+        attempt=$((attempt + 1))
+      done
+      SCRIPT
+      chmod +x ~/qayta.sh
+wrong:
+  name: the command rebuilt from $*
+  run: |
+    cat > ~/qayta.sh <<'SCRIPT'
+    #!/bin/bash
+    [[ ${1-} =~ ^[1-9][0-9]*$ ]] && [ $# -ge 2 ] || exit 2
+    n=$1; shift
+    for i in $(seq "$n"); do
+      echo "urinish $i"
+      $* && exit 0
+      code=$?
+    done
+    exit "$code"
+    SCRIPT
+    chmod +x ~/qayta.sh
+  fails: quoting

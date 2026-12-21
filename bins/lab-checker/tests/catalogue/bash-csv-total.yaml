@@ -1,0 +1,32 @@
+# Solutions of lab bash-csv-total, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: awk with the customer as a variable
+    run: |
+      cat > ~/jami.sh <<'EOF'
+      #!/bin/sh
+      awk -F, -v m="$1" 'NR > 1 && $1 == m { s += $3 } END { print s + 0 }'
+      EOF
+      chmod +x ~/jami.sh
+      test "$(~/jami.sh anvar < ~/savdo.csv)" = 42
+  - name: a bash loop with IFS and arithmetic
+    run: |
+      cat > ~/jami.sh <<'EOF'
+      #!/bin/bash
+      want=$1
+      total=0
+      read -r _header
+      while IFS=, read -r name _item amount; do
+        [[ $name == "$want" ]] && total=$((total + amount))
+      done
+      echo "$total"
+      EOF
+      chmod +x ~/jami.sh
+wrong:
+  name: grep on the start of the line
+  run: |
+    cat > ~/jami.sh <<'EOF'
+    #!/bin/bash
+    grep "^$1" | awk -F, '{ s += $3 } END { print s }'
+    EOF
+    chmod +x ~/jami.sh
+  fails: totals

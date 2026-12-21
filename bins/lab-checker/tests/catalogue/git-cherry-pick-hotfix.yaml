@@ -1,0 +1,44 @@
+# Solutions of lab git-cherry-pick-hotfix, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: cherry-pick both, the conflict resolved from the two versions
+    run: |
+      cd ~/dokon
+      git switch reliz-1
+      fix=$(git log origin/main --format=%H --grep='^Chegirma xatosi tuzatildi$')
+      tst=$(git log origin/main --format=%H --grep='^Chegirma uchun test$')
+      if ! git cherry-pick "$fix"; then
+        { git show "$fix:narx.sh" | sed -n 1p; git show HEAD:narx.sh | sed -n 2p; git show "$fix:narx.sh" | sed -n '3,$p'; } > narx.sh
+        git add narx.sh
+        GIT_EDITOR=true git cherry-pick --continue
+      fi
+      git cherry-pick "$tst"
+      git push origin reliz-1
+  - name: format-patch and am -3, the file rewritten by hand
+    run: |
+      cd ~/dokon
+      git switch -q -c rel origin/reliz-1
+      fix=$(git log origin/main --format=%H --grep='^Chegirma xatosi tuzatildi$')
+      tst=$(git log origin/main --format=%H --grep='^Chegirma uchun test$')
+      git format-patch -1 --stdout "$fix" > ~/1.patch
+      git format-patch -1 --stdout "$tst" > ~/2.patch
+      if ! git am -3 ~/1.patch; then
+        minor=$(cut -d. -f2 VERSION)
+        printf '%s\n' '#!/bin/sh' "# narx.sh: mahsulot narxi (reliz 1.$minor)" '# narx.sh NARX CHEGIRMA_FOIZ (foiz 0-100)' 'narx=$1' 'foiz=$2' 'echo $((narx - narx * foiz / 100))' > narx.sh
+        git add narx.sh
+        git am --continue
+      fi
+      git am ~/2.patch
+      git push -q origin rel:reliz-1
+wrong:
+  name: only the fix, its test forgotten
+  run: |
+    cd ~/dokon
+    git switch reliz-1
+    fix=$(git log origin/main --format=%H --grep='^Chegirma xatosi tuzatildi$')
+    if ! git cherry-pick "$fix"; then
+      { git show "$fix:narx.sh" | sed -n 1p; git show HEAD:narx.sh | sed -n 2p; git show "$fix:narx.sh" | sed -n '3,$p'; } > narx.sh
+      git add narx.sh
+      GIT_EDITOR=true git cherry-pick --continue
+    fi
+    git push origin reliz-1
+  fails: hotfix

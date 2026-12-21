@@ -1,0 +1,97 @@
+# Track 2, hard. The learner writes ~/hisobot.sh: from a web server's access log on stdin, the three
+# client addresses with the most 5xx responses, as "COUNT IP" lines, most first. Hidden cases:
+# seeded addresses, 200 responses whose size looks like a 5xx status, a log with fewer than three
+# such clients and one with none. Graded in a sandbox pod (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-log-top-ips.yaml.
+id: bash-log-top-ips
+version: 1
+title: "Access logdan hisobot"
+description: "Veb-server access logidan eng ko'p 5xx javob olgan uchta IP manzilni sanab chiqaradigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [pipelines, awk, sort, logs]
+  prerequisites: [bash-csv-total]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  ip_a: "10.{int:0-255}.{int:0-255}.{int:1-254}"
+  ip_b: "172.16.{int:0-255}.{int:1-254}"
+  ip_c: "192.168.{int:0-255}.{int:1-254}"
+  ip_d: "100.64.{int:0-255}.{int:1-254}"
+setup:
+  - write_file:
+      path: /home/student/access.log
+      content: |
+        10.0.0.5 - - [21/Dec/2026:10:00:01 +0500] "GET / HTTP/1.1" 200 512
+        10.0.0.5 - - [21/Dec/2026:10:00:02 +0500] "GET /api HTTP/1.1" 502 0
+        10.0.0.7 - - [21/Dec/2026:10:00:03 +0500] "POST /api HTTP/1.1" 500 31
+        10.0.0.5 - - [21/Dec/2026:10:00:04 +0500] "GET /api HTTP/1.1" 503 0
+        10.0.0.9 - - [21/Dec/2026:10:00:05 +0500] "GET /rasm.png HTTP/1.1" 200 500
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/hisobot.sh skriptini yozing.
+          ./hisobot.sh < access.log  ->  2 10.0.0.5
+                                         1 10.0.0.7
+        Qator shakli: IP - - [vaqt] "METOD YO'L PROTOKOL" HOLAT HAJM
+        5xx: HOLAT 500-599. Eng ko'p 5xx olgan uchtagacha IP, ko'pidan ozigacha, "SON IP" shaklida
+        (qator boshida bo'sh joy yo'q). 5xx bo'lmasa hech narsa chiqmasin. Kod har doim 0.
+tasks:
+  - id: t1
+    text: "~/hisobot.sh skriptini yozing (chmod +x): access logni stdin dan o'qib, HOLAT maydoni 500–599 bo'lgan javoblarni IP bo'yicha sanasin va eng ko'p 5xx olgan uchta IP ni \"SON IP\" shaklida, ko'pidan ozigacha chiqarsin. Faqat HOLAT maydoni hisobga olinadi: HAJM maydonidagi 500 5xx emas. Namuna: ~/access.log."
+    checks: [top]
+  - id: t2
+    text: "5xx olgan IP uchtadan kam bo'lsa, borlarini chiqarsin; umuman bo'lmasa hech narsa chiqarmasin. Skript har doim 0 kodi bilan tugasin."
+    checks: [few]
+checks:
+  - id: top
+    type: script_test
+    title: "Eng ko'p 5xx olgan uchta IP"
+    fail_message: "~/hisobot.sh chiqargan hisobot kutilganidek emas. Faqat HOLAT maydonini (to'qqizinchi maydon) solishtiring, \"SON IP\" shaklida va qator boshida bo'sh joysiz chiqaring."
+    path: /home/student/hisobot.sh
+    cases:
+      - stdin: |
+          {ip_a} - - [21/Dec/2026:10:00:01 +0500] "GET /api HTTP/1.1" 500 12
+          {ip_b} - - [21/Dec/2026:10:00:02 +0500] "GET / HTTP/1.1" 200 4512
+          {ip_d} - - [21/Dec/2026:10:00:03 +0500] "GET /logo.png HTTP/1.1" 200 503
+          {ip_a} - - [21/Dec/2026:10:00:04 +0500] "POST /api HTTP/1.1" 502 0
+          {ip_b} - - [21/Dec/2026:10:00:05 +0500] "GET /api HTTP/1.1" 503 0
+          {ip_c} - - [21/Dec/2026:10:00:06 +0500] "GET /missing HTTP/1.1" 404 0
+          {ip_d} - - [21/Dec/2026:10:00:07 +0500] "GET /logo.png HTTP/1.1" 200 503
+          {ip_a} - - [21/Dec/2026:10:00:08 +0500] "GET /api HTTP/1.1" 504 0
+          {ip_b} - - [21/Dec/2026:10:00:09 +0500] "GET /api HTTP/1.1" 500 7
+          {ip_d} - - [21/Dec/2026:10:00:10 +0500] "GET /logo.png HTTP/1.1" 200 501
+          {ip_c} - - [21/Dec/2026:10:00:11 +0500] "GET /api HTTP/1.1" 500 9
+          {ip_a} - - [21/Dec/2026:10:00:12 +0500] "GET /api HTTP/1.1" 503 0
+          {ip_d} - - [21/Dec/2026:10:00:13 +0500] "GET /logo.png HTTP/1.1" 200 599
+          {ip_d} - - [21/Dec/2026:10:00:14 +0500] "GET /logo.png HTTP/1.1" 200 550
+          {ip_b} - - [21/Dec/2026:10:00:15 +0500] "GET /api HTTP/1.1" 500 4512
+        expect: { stdout: "4 {ip_a}\n3 {ip_b}\n1 {ip_c}" }
+    points: 60
+  - id: few
+    type: script_test
+    title: "Kam yoki 5xx siz logda to'g'ri"
+    fail_message: "5xx olgan IP uchtadan kam bo'lganda ~/hisobot.sh faqat borlarini, umuman bo'lmasa hech narsa chiqarmasligi va 0 kodi bilan tugashi kerak."
+    path: /home/student/hisobot.sh
+    cases:
+      - stdin: |
+          {ip_c} - - [21/Dec/2026:11:00:01 +0500] "GET /api HTTP/1.1" 502 0
+          {ip_a} - - [21/Dec/2026:11:00:02 +0500] "GET / HTTP/1.1" 200 500
+          {ip_c} - - [21/Dec/2026:11:00:03 +0500] "GET /api HTTP/1.1" 500 0
+          {ip_d} - - [21/Dec/2026:11:00:04 +0500] "GET /api HTTP/1.1" 503 0
+        expect: { stdout: "2 {ip_c}\n1 {ip_d}", exit_code: 0 }
+      - stdin: |
+          {ip_a} - - [21/Dec/2026:12:00:01 +0500] "GET / HTTP/1.1" 200 503
+          {ip_b} - - [21/Dec/2026:12:00:02 +0500] "GET /x HTTP/1.1" 404 500
+        expect: { stdout: "", exit_code: 0 }
+    points: 40
+hints:
+  - "awk '{print $9}' to'qqizinchi maydonni beradi: IP, ikkita tire, ikki qismli vaqt va qo'shtirnoq ichidagi uch so'zdan keyin."
+  - "sort | uniq -c | sort -rn | head -n 3 sanaydi va saralaydi; uniq -c son oldiga bo'sh joy qo'yadi, awk '{print $1, $2}' uni olib tashlaydi."
+  - "grep ' 5[0-9][0-9] ' HAJM maydonidagi 500 ni ham topadi."
+pass_points: 100

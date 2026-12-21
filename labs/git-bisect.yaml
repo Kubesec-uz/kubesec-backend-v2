@@ -1,0 +1,160 @@
+# Track 3, hard. The session's Git server (git daemon in namespace git, D-187) has the repository
+# hisob: 40 commits on main, and one of them (its position and the code in its subject drawn per
+# session) broke hisob.sh, which test.sh shows. The learner finds that commit (bisect or any other
+# way) and submits its code, then fixes main without losing history and pushes. End-to-end test:
+# bins/lab-checker/tests/catalogue/git-bisect.yaml.
+id: git-bisect
+version: 1
+title: "Xatoni keltirib chiqargan commitni topish (bisect)"
+description: "40 ta commit ichidan hisob.sh ni buzgan commitni toping, kodini yuboring va xatoni main da tuzating."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [bisect, debugging, history]
+  prerequisites: [git-revert-bad]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 60, extend_minutes: 15, max_extends: 1 }
+seed:
+  bad: "{int:8-34}"
+  code: "{rand:6}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/hisob.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              at() {
+                d=$(printf '2026-12-01T%02d:%02d:00Z' $((9 + $1 / 60)) $(($1 % 60)))
+                export GIT_AUTHOR_DATE="$d" GIT_COMMITTER_DATE="$d"
+              }
+              randcode() { tr -dc A-Z0-9 < /dev/urandom | head -c 6; }
+              printf '%s\n' '#!/bin/sh' "# hisob.sh A B: A va B ning yig'indisi" 'a=$1' 'b=$2' 'echo $((a + b))' '# --- izohlar ---' '#' > hisob.sh
+              printf '%s\n' '#!/bin/sh' 'test "$(sh hisob.sh 2 3)" = 5 && test "$(sh hisob.sh 10 7)" = 17' > test.sh
+              mkdir malumot
+              printf 'qator 0\n' > malumot/00.txt
+              git add -A
+              at 0; git commit -qm "Boshlang'ich commit [$(randcode)]"
+              i=1
+              while [ "$i" -lt 40 ]; do
+                printf 'qator %s\n' "$i" > "malumot/$(printf %02d "$i").txt"
+                if [ "$i" -eq {bad} ]; then
+                  sed -i 's/^echo \$((a + b))$/echo $((a + b - (b > 6)))/' hisob.sh
+                  code={code}
+                else
+                  if [ $((i % 3)) -eq 0 ]; then printf '# izoh %s\n' "$i" >> hisob.sh; fi
+                  code=$(randcode)
+                fi
+                git add -A
+                at "$i"; git commit -qm "O'zgarish $i [$code]"
+                i=$((i + 1))
+              done
+              git push -q "$repo" main
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/hisob.git ~/hisob"]
+      timeout_seconds: 60
+tasks:
+  - id: t1
+    text: "~/hisob omborida sh test.sh birinchi commitda muvaffaqiyatli o'tadi, oxirgisida esa yiqiladi. hisob.sh ni buzgan birinchi commitni toping: uning xabari oxirida kvadrat qavs ichida kod bor. Kodni qavslarsiz yuboring."
+    checks: [found]
+  - id: t2
+    text: "Xatoni main da tuzating (tarixni qayta yozmasdan, yangi commit bilan) va serverga yuboring: sh test.sh main ning oxirgi commitida o'tsin."
+    checks: [fixed]
+checks:
+  - id: found
+    type: answer
+    title: "Xato commit topildi"
+    fail_message: "Bu kod hisob.sh ni buzgan birinchi commitniki emas."
+    prompt: "Xato commit xabaridagi kod"
+    expect: "{code}"
+    points: 60
+  - id: fixed
+    type: probe_script
+    title: "main da test o'tadi, tarix saqlangan"
+    fail_message: "Serverdagi main da sh test.sh yiqilmoqda yoki avvalgi 40 commitdan ba'zilari yo'qolgan."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/hisob.git /tmp/r
+      cd /tmp/r
+      sh test.sh
+      test "$(git log --format=%s | grep -c -E "^(Boshlang'ich commit|O'zgarish [0-9]+) \[[A-Z0-9]{6}\]$")" = 40
+    limits: { seconds: 30 }
+    points: 40
+hints:
+  - "git bisect start, so'ng git bisect bad (yomon commit) va git bisect good <commit> (yaxshi commit): Git har qadamda o'rtadagi commitni ochadi."
+  - "git bisect run sh test.sh har qadamni o'zi tekshiradi; tugagach git bisect reset."
+  - "Topilgan commitni git revert bilan bekor qilish mumkin; git show <commit> uning nimani o'zgartirganini ko'rsatadi."
+pass_points: 100

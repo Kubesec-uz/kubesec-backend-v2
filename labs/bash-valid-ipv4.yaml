@@ -1,0 +1,84 @@
+# Track 2, medium. The learner writes ~/ip.sh: it prints, in input order, the lines of stdin that
+# are valid IPv4 addresses (four numbers 0-255). Hidden cases: seeded octets, one above 255, too
+# few and too many parts, trailing characters, and input with no valid address at all. Graded in a
+# sandbox pod (D-187). End-to-end test: bins/lab-checker/tests/catalogue/bash-valid-ipv4.yaml.
+id: bash-valid-ipv4
+version: 1
+title: "IPv4 manzillarni tekshirish"
+description: "Stdin dagi qatorlardan faqat to'g'ri IPv4 manzillarni ajratib chiqaradigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: medium
+  estimated_minutes: 25
+  tags: [regex, functions, validation]
+  prerequisites: [bash-even-odd]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  a: "{int:0-255}"
+  b: "{int:0-255}"
+  c: "{int:0-255}"
+  big: "{int:256-999}"
+setup:
+  - write_file:
+      path: /home/student/manzillar.txt
+      content: |
+        192.168.1.10
+        10.0.0.300
+        8.8.8.8
+        1.2.3
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/ip.sh skriptini yozing.
+          ./ip.sh < manzillar.txt   ->  192.168.1.10
+                                        8.8.8.8
+        To'g'ri IPv4: nuqta bilan ajratilgan aynan to'rtta o'nlik son, har biri 0 dan 255 gacha, boshqa belgisiz.
+        To'g'ri manzil bo'lmasa hech narsa chiqmasin. Skript har doim 0 kodi bilan tugasin.
+tasks:
+  - id: t1
+    text: "~/ip.sh skriptini yozing (chmod +x): stdin dagi qatorlardan faqat to'g'ri IPv4 manzillarni (to'rtta 0–255 son, nuqta bilan, boshqa belgisiz) kirish tartibida chiqarsin. Namuna: ~/manzillar.txt."
+    checks: [valid]
+  - id: t2
+    text: "Bitta ham to'g'ri manzil bo'lmasa, skript hech narsa chiqarmasin va 0 kodi bilan tugasin."
+    checks: [invalid]
+checks:
+  - id: valid
+    type: script_test
+    title: "To'g'ri manzillar ajratiladi"
+    fail_message: "~/ip.sh chiqargan manzillar kutilganidek emas: har bir son 0–255 oralig'ida, qismlar soni aynan 4 va boshqa belgilar yo'qligini tekshiring."
+    path: /home/student/ip.sh
+    cases:
+      - stdin: |
+          10.{a}.{b}.1
+          192.168.{c}.{big}
+          {a}.{b}.{c}
+          172.16.0.{c}
+          10.0.0.{a}x
+          255.255.255.255
+          1.2.3.4.5
+          0.0.0.0
+        expect: { stdout: "10.{a}.{b}.1\n172.16.0.{c}\n255.255.255.255\n0.0.0.0" }
+    points: 60
+  - id: invalid
+    type: script_test
+    title: "Noto'g'ri qatorlar chiqmaydi"
+    fail_message: "To'g'ri manzil bo'lmagan kirishda ~/ip.sh hech narsa chiqarmasligi va 0 kodi bilan tugashi kerak."
+    path: /home/student/ip.sh
+    cases:
+      - stdin: |
+          {big}.{a}.1.1
+          salom
+          1..2.3
+          -1.2.3.4
+          {a}.{b}.{c}.
+        expect: { stdout: "", exit_code: 0 }
+    points: 40
+hints:
+  - "IFS=. read -r a b c d ortiq <<< \"$qator\" qatorni nuqtalar bo'yicha bo'ladi."
+  - "Faqat raqamdan iboratligini [[ $x =~ ^[0-9]+$ ]] tekshiradi, oraliqni esa (( x <= 255 ))."
+  - "grep -E faqat shaklni tekshiradi: 300 ham uchta raqam. Oraliqni alohida tekshiring."
+pass_points: 100

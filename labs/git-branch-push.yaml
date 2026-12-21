@@ -1,0 +1,152 @@
+# Track 3, easy. The session's Git server (git daemon in namespace git, D-187) has the repository
+# loyiha; the learner's ~/loyiha is a clone. The learner makes a branch, commits a file whose text
+# is drawn per session and pushes the branch, leaving main as it was. Graded by cloning the server
+# in a sandbox pod: only what was pushed counts. End-to-end test:
+# bins/lab-checker/tests/catalogue/git-branch-push.yaml.
+id: git-branch-push
+version: 1
+title: "Shoxcha yaratish va uni serverga yuborish"
+description: "~/loyiha omborida yangi shoxcha oching, unda o'zgarish qiling va shoxchani serverga yuboring; main o'zgarmay qolsin."
+kind: k8s
+category: Git
+catalogue:
+  track: git
+  difficulty: easy
+  estimated_minutes: 10
+  tags: [branch, push, basics]
+  prerequisites: [git-first-commit]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 30, extend_minutes: 15, max_extends: 1 }
+seed:
+  code: "TZ-{rand:8}"
+setup:
+  - apply:
+      manifest: |
+        apiVersion: v1
+        kind: Namespace
+        metadata:
+          name: git
+        ---
+        apiVersion: v1
+        kind: ConfigMap
+        metadata:
+          name: repos
+          namespace: git
+        data:
+          init.sh: |
+            set -eu
+            repo=/srv/git/loyiha.git
+            if [ ! -d "$repo" ]; then
+              git init -q --bare "$repo"
+              work=$(mktemp -d)
+              cd "$work"
+              git init -q
+              printf '# Loyiha\n' > README.md
+              printf 'versiya=1\n' > sozlama.conf
+              git add -A
+              GIT_AUTHOR_DATE=2026-12-01T09:00:00Z GIT_COMMITTER_DATE=2026-12-01T09:00:00Z \
+                git commit -qm "Boshlang'ich commit"
+              printf 'Ishga tushirish: ./run.sh\n' >> README.md
+              GIT_AUTHOR_DATE=2026-12-01T09:10:00Z GIT_COMMITTER_DATE=2026-12-01T09:10:00Z \
+                git commit -qam "README to'ldirildi"
+              git push -q "$repo" main
+              cd /
+              rm -rf "$work"
+            fi
+        ---
+        apiVersion: apps/v1
+        kind: Deployment
+        metadata:
+          name: server
+          namespace: git
+        spec:
+          replicas: 1
+          selector:
+            matchLabels: { app: git-server }
+          template:
+            metadata:
+              labels: { app: git-server }
+            spec:
+              automountServiceAccountToken: false
+              enableServiceLinks: false
+              securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, fsGroup: 1000, seccompProfile: { type: RuntimeDefault } }
+              containers:
+                - name: git
+                  image: "{shell_image}"
+                  command: ["bash", "-c", "bash /init/init.sh && exec git daemon --reuseaddr --base-path=/srv/git --export-all --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git"]
+                  env:
+                    - { name: HOME, value: /tmp }
+                  ports:
+                    - containerPort: 9418
+                  readinessProbe:
+                    tcpSocket: { port: 9418 }
+                    periodSeconds: 2
+                  securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
+                  resources:
+                    requests: { cpu: 20m, memory: 32Mi }
+                    limits: { cpu: 200m, memory: 128Mi }
+                  volumeMounts:
+                    - { name: repos, mountPath: /srv/git }
+                    - { name: init, mountPath: /init }
+              volumes:
+                - name: repos
+                  emptyDir: { sizeLimit: 64Mi }
+                - name: init
+                  configMap: { name: repos }
+        ---
+        apiVersion: v1
+        kind: Service
+        metadata:
+          name: git
+          namespace: git
+        spec:
+          selector: { app: git-server }
+          ports:
+            - { port: 9418, targetPort: 9418 }
+  - wait: { target: deployment/server, namespace: git, for: condition=Available, timeout_seconds: 180 }
+  - run:
+      command: [kubectl, exec, --namespace, default, shell, --, bash, -lc, "git clone -q git://git.git.svc.cluster.local/loyiha.git ~/loyiha"]
+      timeout_seconds: 60
+  - write_file:
+      path: /home/student/vazifa.txt
+      content: |
+        tuzatish shoxchasidagi TUZATISH.md faylining yagona qatori:
+        {code}
+tasks:
+  - id: t1
+    text: "~/loyiha omborida main dan tuzatish nomli shoxcha oching. Unda TUZATISH.md faylini yarating (mazmuni ~/vazifa.txt da berilgan kod) va commit qiling."
+    checks: [branch]
+  - id: t2
+    text: "tuzatish shoxchasini serverga yuboring. main ga tegmang: serverdagi main avvalgidek ikki commitdan iborat qolishi kerak."
+    checks: [main-intact]
+checks:
+  - id: branch
+    type: probe_script
+    title: "Serverda tuzatish shoxchasi bor"
+    fail_message: "Serverda tuzatish shoxchasi topilmadi, unda to'g'ri mazmunli TUZATISH.md yo'q yoki u main dan boshlanmagan."
+    script: |
+      set -eu
+      git clone -q --branch tuzatish git://git.git.svc.cluster.local/loyiha.git /tmp/r
+      cd /tmp/r
+      test "$(cat TUZATISH.md)" = "{code}"
+      git merge-base --is-ancestor origin/main HEAD
+    limits: { seconds: 20 }
+    points: 60
+  - id: main-intact
+    type: probe_script
+    title: "Serverdagi main o'zgarmagan"
+    fail_message: "Serverdagi main o'zgargan: unda faqat avvalgi ikki commit bo'lishi kerak edi."
+    script: |
+      set -eu
+      git clone -q git://git.git.svc.cluster.local/loyiha.git /tmp/r
+      cd /tmp/r
+      test "$(git rev-list --count origin/main)" = 2
+      test "$(git log -1 --format=%s origin/main)" = "README to'ldirildi"
+    limits: { seconds: 20 }
+    points: 40
+hints:
+  - "git switch -c <nom> (yoki git checkout -b <nom>) yangi shoxcha ochib, unga o'tadi; git branch qaysi shoxchada turganingizni ko'rsatadi."
+  - "git push faqat ko'rsatilgan shoxchani yuboradi: git push origin <shoxcha>."
+  - "git ls-remote origin serverdagi shoxchalarni ko'rsatadi."
+pass_points: 100

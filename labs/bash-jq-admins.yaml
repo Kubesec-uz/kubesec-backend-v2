@@ -1,0 +1,85 @@
+# Track 2, hard. The learner writes ~/adminlar.sh: from a JSON array of users on stdin, the names of
+# the users that are active (the JSON value true) and have the role admin, in input order; invalid
+# JSON is an error (exit 1). Hidden cases: seeded names, "active": "true" as a string, a missing
+# roles field, a similar role name, an empty array and broken JSON. Graded in a sandbox pod
+# (D-187). End-to-end test: bins/lab-checker/tests/catalogue/bash-jq-admins.yaml.
+id: bash-jq-admins
+version: 1
+title: "jq bilan JSON filtrlash"
+description: "Foydalanuvchilar ro'yxatidan (JSON) faol administratorlarni ajratib chiqaradigan skript yozing."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: hard
+  estimated_minutes: 30
+  tags: [jq, json, error-handling]
+  prerequisites: [bash-valid-ipv4]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 45, extend_minutes: 15, max_extends: 1 }
+seed:
+  u1: "ali.{rand:4}"
+  u2: "vali.{rand:4}"
+  u3: "gani.{rand:4}"
+  u4: "soli.{rand:4}"
+  u5: "olim.{rand:4}"
+  u6: "zarif.{rand:4}"
+setup:
+  - write_file:
+      path: /home/student/users.json
+      content: |
+        [
+          {"name": "anvar", "active": true, "roles": ["dev", "admin"]},
+          {"name": "bobur", "active": false, "roles": ["admin"]},
+          {"name": "dilnoza", "active": true, "roles": ["dev"]}
+        ]
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/adminlar.sh skriptini yozing.
+          ./adminlar.sh < users.json  ->  anvar
+        Faol: "active" maydoni aynan true (JSON mantiqiy qiymati). Administrator: "roles" ro'yxatida
+        aynan "admin" bor. Nomlar kirish tartibida, har biri alohida qatorda. "roles" bo'lmasligi mumkin.
+        JSON buzilgan bo'lsa: stdout bo'sh, xabar stderr ga, kod 1. Bo'sh ro'yxat: hech narsa, kod 0.
+tasks:
+  - id: t1
+    text: "~/adminlar.sh skriptini yozing (chmod +x): stdin dagi JSON massivdan \"active\" maydoni aynan true va \"roles\" ro'yxatida aynan \"admin\" bo'lgan foydalanuvchilarning nomini kirish tartibida chiqarsin. Namuna: ~/users.json."
+    checks: [admins]
+  - id: t2
+    text: "JSON buzilgan bo'lsa, skript stdout ga hech narsa yozmasin va 1 kodi bilan tugasin; bo'sh massivda hech narsa chiqarmasin va 0 kodi bilan tugasin."
+    checks: [errors]
+checks:
+  - id: admins
+    type: script_test
+    title: "Faol administratorlar topiladi"
+    fail_message: "~/adminlar.sh chiqargan nomlar kutilganidek emas: active aynan true (\"true\" matni emas), roles da aynan \"admin\" bo'lsin, roles yo'q bo'lishi ham mumkin."
+    path: /home/student/adminlar.sh
+    cases:
+      - stdin: |
+          [
+            {"name": "{u1}", "active": true, "roles": ["dev", "admin"]},
+            {"name": "{u2}", "active": false, "roles": ["admin"]},
+            {"name": "{u3}", "active": true, "roles": ["administrator"]},
+            {"name": "{u4}", "active": true, "roles": ["admin"]},
+            {"name": "{u5}", "active": "true", "roles": ["admin"]},
+            {"name": "{u6}", "active": true}
+          ]
+        expect: { stdout: "{u1}\n{u4}", exit_code: 0 }
+    points: 60
+  - id: errors
+    type: script_test
+    title: "Buzilgan JSON va bo'sh ro'yxat"
+    fail_message: "Buzilgan JSON da ~/adminlar.sh stdout ga hech narsa yozmasligi va 1 kodi bilan tugashi, bo'sh massivda esa hech narsa chiqarmasdan 0 kodi bilan tugashi kerak."
+    path: /home/student/adminlar.sh
+    cases:
+      - stdin: "[{\"name\": \"{u1}\", \"active\": true, \"roles\": [\"admin\"]"
+        expect: { stdout: "", exit_code: 1 }
+      - stdin: "[]"
+        expect: { stdout: "", exit_code: 0 }
+    points: 40
+hints:
+  - "jq -r '.[] | select(...) | .name' har bir mos elementning nomini qo'shtirnoqsiz chiqaradi."
+  - "select(.active) \"true\" matnini ham o'tkazadi; mantiqiy qiymat uchun .active == true."
+  - "(.roles // []) yo'q ro'yxatni bo'sh deb oladi; index(\"admin\") yoki any(.[]; . == \"admin\") qidiradi. jq buzilgan JSON da 0 dan farqli kod bilan tugaydi: kodni o'zingiz 1 ga aylantiring."
+pass_points: 100

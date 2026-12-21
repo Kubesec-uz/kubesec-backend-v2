@@ -27,8 +27,8 @@ machine is the learner's to decide. A check that trusts that output can be passe
 task. `bins/lab-checker/tests/real_linux.rs` shows exactly that with a fake `systemctl`.
 
 `k8s` labs differ. The checker reads the virtual cluster's API server, and the learner cannot
-rewrite that. Behaviour probes there run in probe pods the platform starts. The rules below are for
-`linux` labs.
+rewrite that. Behaviour probes there run in probe pods the platform starts, and `script_test` and
+`probe_script` in sandbox pods it starts (D-187). The rules below are for `linux` labs.
 
 ## Checks the learner's root cannot fake
 
@@ -132,8 +132,9 @@ pass_points: 90
 A saved version never changes. Saving makes the next version (D-120), and sessions keep the
 version they started on. A seed lab in `labs/` gets a new `version:` in its file whenever its
 content changes. core-api inserts that version as a draft at start (D-127). With
-`KUBESEC_DEV_AUTOPUBLISH_LABS=true`, it is published only when the template has no published
-version yet. In a database that already has one, publish the new version in the admin.
+`KUBESEC_DEV_AUTOPUBLISH_LABS=true`, it is published only when its catalogue status is `ready` and
+the template has no published version yet (D-188); a draft stays a draft for an administrator to
+test and publish. In a database that already has one, publish the new version in the admin.
 
 ## The catalogue: `labs/` and the `catalogue` block
 
@@ -151,18 +152,20 @@ catalogue:
   draft_reason: "e2e test not yet run on the lab host"   # drafts only
 ```
 
-| Track | `track` | Kind |
+Each lab chooses its `kind`; the track does not fix it (D-186). The kind of the labs written so far:
+
+| Track | `track` | Labs so far |
 | --- | --- | --- |
-| 1. Linux basics | `linux-basics` | `linux` |
-| 2. Bash scripting | `bash-scripting` | `linux` |
-| 3. Git | `git` | `linux` |
-| 4. Docker and Podman | `containers` | `linux` |
-| 5. Networking | `networking` | `linux` |
+| 1. Linux basics | `linux-basics` | none yet (`linux`, on a bare-metal lab host) |
+| 2. Bash scripting | `bash-scripting` | `k8s` |
+| 3. Git | `git` | `k8s` |
+| 4. Docker and Podman | `containers` | none yet (`linux`) |
+| 5. Networking | `networking` | none yet (`linux`) |
 | 6. Kubernetes basics | `k8s-basics` | `k8s` |
 | 7. Kubernetes security | `k8s-security` | `k8s` |
-| 8. Ansible | `ansible` | `linux` |
+| 8. Ansible | `ansible` | none yet (`linux`) |
 | 9. OpenTofu | `opentofu` | `k8s` |
-| 10. Observability and troubleshooting | `observability` | `linux` |
+| 10. Observability and troubleshooting | `observability` | none yet (`linux`) |
 
 A lab is `ready` only when its end-to-end test passed on the real lab host. The test is a spec in
 `bins/lab-checker/tests/catalogue/<id>.yaml`, kept next to the checker and never shown to learners:
@@ -192,8 +195,9 @@ Rules for every catalogue lab:
 
 - What the learner must find is seeded per session (`seed:`), so answers cannot be shared.
 - `pass_points` is reached only with checks the learner cannot fake: probes from probe pods,
-  `access` probes (the API server's authorizer, D-182), seeded answers, and objects the platform
-  reads with its own credentials. A file in the learner's shell is supporting evidence at most.
+  `access` probes (the API server's authorizer, D-182), `script_test` and `probe_script` in sandbox
+  pods (D-187), seeded answers, and objects the platform reads with its own credentials. A file in
+  the learner's shell is supporting evidence at most.
 - Grade the result, not the commands: write the task as an outcome, and make sure a second,
   different solution passes (the spec's two solutions are there to prove it).
 - Images are pinned by digest. Labs pull through `{registry}`; the learner's shell is the track
@@ -255,3 +259,63 @@ Secret's value is readable with `base64.decode`. Starter files go to the learner
 `write_file`. A step that must run OpenTofu as the learner, such as a first apply before drift,
 is a `run` of `kubectl exec --namespace default shell -- bash -lc "…"`. Use one working directory
 per lab: the kubernetes provider unpacks to 66 MB in a 256 MiB home.
+
+### Bash tasks: the script runs in a sandbox pod
+
+In a `k8s` lab a `script_test` names a script under `/home/student/`. The checker reads it from
+the learner's shell (at most 32 KiB) and runs each case in its own sandbox pod: the track image, as
+uid 1000 with HOME `/home/student`, no ServiceAccount token, the check's `limits` (D-187). The pod
+sees the script and the case's arguments and stdin, nothing else of the shell, so a case must give
+the script everything it reads:
+
+```yaml
+- id: counts
+  type: script_test
+  path: /home/student/xatolar.sh
+  cases:
+    - { args: ["{word}"], stdin: "a\n{word} b\n", expect: { stdout: "1", exit_code: 0 } }
+  limits: { seconds: 10 }
+  points: 60
+```
+
+Draw the inputs per session (`seed:`) so a script that prints a remembered answer fails. Each case
+starts a pod (5 to 7 s each on the lab host, measured), so keep to a few cases per check. The track image has
+GNU coreutils, grep, sed, gawk, findutils and diffutils, and `jq`, so tasks may use their options.
+
+### Git tasks: a server in the session, graded by `probe_script`
+
+A Git lab runs its own server in the session: a `setup` `apply` of a namespace `git`, a ConfigMap
+`repos` whose `init.sh` builds the bare repositories under `/srv/git` (fixed `GIT_*_DATE`s, seeds
+for what the learner must find), a Deployment `server` of `{shell_image}` running `git daemon`
+(`--enable=receive-pack` when the learner pushes), and a Service `git` on port 9418. Then a `wait`
+for the Deployment and a `run` that clones into the learner's home:
+`git://git.git.svc.cluster.local/<repo>.git`. `labs/git-first-commit.yaml` is the model to copy.
+git-daemon's receive-pack has no authentication ("solely meant for a closed LAN",
+git-scm.com/docs/git-daemon): the server is reachable only inside the session's virtual cluster.
+
+What was pushed is graded by a `probe_script`: a bash script in a sandbox pod that clones the
+server and tests the result, passing on exit 0 (or on its `expect`):
+
+```yaml
+- id: pushed
+  type: probe_script
+  title: "Serverdagi main da salom.txt bor"
+  fail_message: "…"
+  script: |
+    set -eu
+    git clone -q git://git.git.svc.cluster.local/loyiha.git /tmp/r
+    cd /tmp/r
+    test "$(cat salom.txt)" = "{code}"
+  limits: { seconds: 20 }
+  points: 60
+```
+
+Grade the outcome that any method reaches: `git merge-base --is-ancestor` for "on top of",
+commit subjects for "history kept", `git check-ignore` for "ignored", a mirror clone
+(`git clone --mirror`) for "in no branch or tag". A merge and a rebase that give the same result
+both pass. Under `set -e` a pipeline fails only on its last command and `! cmd` never fails, so
+write `if cmd; then exit 1; fi` for "must not". An `answer` with a seeded `expect` grades what the
+learner finds in the history (git-log-find, git-bisect).
+
+Placeholders are filled in `setup` and `checks`, so a shell `${var}` there is read as the
+placeholder `{var}`: write `$var`, and `{{name}}` for a literal `{name}` (`rev^{{commit}}`).

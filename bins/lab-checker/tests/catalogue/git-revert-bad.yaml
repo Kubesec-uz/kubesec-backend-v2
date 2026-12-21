@@ -1,0 +1,22 @@
+# Solutions of lab git-revert-bad, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: revert found by its subject
+    run: |
+      cd ~/xizmat
+      git revert --no-edit "$(git log --format=%H --grep='^Tezlashtirish$')"
+      git push origin main
+  - name: the reverse diff applied by hand, then committed
+    run: |
+      cd ~/xizmat
+      bad=$(git log --format=%H -1 --grep='^Tezlashtirish$')
+      git diff "$bad" "$bad^" | git apply
+      git add -A
+      git commit -qm "Tezlashtirish bekor qilindi"
+      git push -q origin HEAD:main
+wrong:
+  name: reverted the last commit instead
+  run: |
+    cd ~/xizmat
+    git revert --no-edit HEAD
+    git push origin main
+  fails: undone

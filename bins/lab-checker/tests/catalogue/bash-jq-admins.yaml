@@ -1,0 +1,34 @@
+# Solutions of lab bash-jq-admins, for its end-to-end test only: never shown to learners.
+solutions:
+  - name: jq select with index, the exit code mapped
+    run: |
+      cat > ~/adminlar.sh <<'EOF'
+      #!/bin/bash
+      if ! names=$(jq -r '.[] | select(.active == true and ((.roles // []) | index("admin") != null)) | .name' 2>/dev/null); then
+        echo "xato: JSON o'qilmadi" >&2
+        exit 1
+      fi
+      if [ -n "$names" ]; then
+        printf '%s\n' "$names"
+      fi
+      EOF
+      chmod +x ~/adminlar.sh
+      test "$(~/adminlar.sh < ~/users.json)" = anvar
+  - name: jq any, input validated first
+    run: |
+      cat > ~/adminlar.sh <<'EOF'
+      #!/bin/sh
+      input=$(cat)
+      printf '%s' "$input" | jq -e 'type == "array"' >/dev/null 2>&1 || { echo "buzilgan JSON" >&2; exit 1; }
+      printf '%s' "$input" | jq -r 'map(select(.active == true and any(.roles[]?; . == "admin")))[].name'
+      EOF
+      chmod +x ~/adminlar.sh
+wrong:
+  name: truthiness instead of true
+  run: |
+    cat > ~/adminlar.sh <<'EOF'
+    #!/bin/bash
+    jq -r '.[] | select(.active) | select((.roles // []) | index("admin") != null) | .name' || exit 1
+    EOF
+    chmod +x ~/adminlar.sh
+  fails: admins

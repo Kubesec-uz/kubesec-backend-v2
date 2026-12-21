@@ -3428,3 +3428,39 @@ image). The workflow is `.github/workflows/lab-images.yml` (Mondays 05:17 UTC, a
 — Why: the image pins only change when someone looks. A red scheduled run is the cheapest
 reminder, and it fails only on what we can act on now.
 — Reverse: delete the workflow and the make target; the pins and `build.sh` do not depend on them.
+
+### D-190
+DECISION (2026-12-21, step 14 part 3, the owner's answer 2) — A Git lab (track 3) runs its own
+Git server inside the session: `git daemon` from the track image, with pushes allowed and no
+authentication. The checker grades what the server holds, never the learner's clone.
+- **The server.** The lab's `setup` applies, in the virtual cluster:
+  - a namespace `git`;
+  - a ConfigMap `repos` with an `init.sh` that builds the bare repositories under `/srv/git` (fixed
+    `GIT_AUTHOR_DATE`/`GIT_COMMITTER_DATE`, seeds where the learner must find or produce something);
+  - a Deployment `server` of `{shell_image}` (uid 1000, no token, all capabilities dropped, an
+    `emptyDir` of 64 MiB) running `git daemon --reuseaddr --base-path=/srv/git --export-all
+    --enable=receive-pack --listen=0.0.0.0 --port=9418 /srv/git` (labs the learner only reads leave
+    out `--enable=receive-pack`);
+  - a Service `git` on 9418.
+  The learner clones `git://git.git.svc.cluster.local/<repo>.git` (a `run` of setup does it into
+  their home). The track image has `git-daemon` 2.56.1 (kubesec-deploy `lab-images/k8s/`).
+- **No authentication.** git-daemon's receive-pack is "disabled by default, as there is no
+  authentication" and "solely meant for a closed LAN" (https://git-scm.com/docs/git-daemon). A
+  session is that closed network: the tenant boundary (D-178) lets a session's pods reach only the
+  same session's pods, the control plane and the mirror, so nobody outside the session can reach
+  port 9418. Only the learner, who may change the repository anyway, can push.
+- **Grading.** `probe_script` (D-187) clones the server in a sandbox pod and tests the outcome:
+  file contents with seeded values, `git merge-base --is-ancestor`, commit subjects in order,
+  `git check-ignore`, a mirror clone for "in no branch or tag". A merge and a rebase that give the
+  same history both pass. Answers found in the history are `answer` checks with seeded `expect`.
+- **Limits.** The repositories live in the pod's `emptyDir`. If the pod is recreated, `init.sh`
+  builds them again from the seeds, and what the learner pushed is gone (a container restart keeps
+  them). The learner is cluster-admin of their virtual cluster and can edit the server's bare
+  repository by hand; the result is graded the same way, so that is still doing the task.
+
+— Why: a real remote is what Git tasks are about (push, force-push, tags, branches), and it must
+work offline. `git daemon` is in the image the session already pulls, needs no second image, no
+credentials and no new platform component, and the session's network boundary already gives the
+isolation an unauthenticated push needs.
+— Reverse: an SSH or HTTP smart server with per-session credentials (another image, keys in the
+session); the labs' checks stay the same, only the URL and setup change.

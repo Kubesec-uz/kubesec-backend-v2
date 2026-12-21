@@ -1,0 +1,81 @@
+# Track 2, medium. The learner writes ~/kengaytma.sh: for each file name on stdin it prints the name
+# with its extension (after the last dot) in lower case and the rest unchanged; names without an
+# extension and dot files such as .bashrc stay as they are. Hidden cases use seeded upper-case
+# names. Graded in a sandbox pod (D-187). End-to-end test:
+# bins/lab-checker/tests/catalogue/bash-lowercase-ext.yaml.
+id: bash-lowercase-ext
+version: 1
+title: "Parametr kengaytmalari: fayl kengaytmasi"
+description: "Fayl nomlarining faqat kengaytmasini kichik harfga o'tkazadigan skript yozing: nomning qolgan qismi o'zgarmasin."
+kind: k8s
+category: Bash
+catalogue:
+  track: bash-scripting
+  difficulty: medium
+  estimated_minutes: 20
+  tags: [parameter-expansion, strings, edge-cases]
+  prerequisites: [bash-count-errors]
+  status: draft
+  draft_reason: "e2e test not yet run on the lab host"
+resources: { cpu: "1", memory: "1Gi", ttl_minutes: 40, extend_minutes: 15, max_extends: 1 }
+seed:
+  one: "{rand:4}"
+  two: "{rand:4}"
+setup:
+  - write_file:
+      path: /home/student/nomlar.txt
+      content: |
+        Rasm 1.JPG
+        Hisobot.Yakuniy.PDF
+        Makefile
+        .profile
+  - write_file:
+      path: /home/student/README.txt
+      content: |
+        Vazifa: ~/kengaytma.sh skriptini yozing.
+          ./kengaytma.sh < nomlar.txt  ->  Rasm 1.jpg
+                                           Hisobot.Yakuniy.pdf
+                                           Makefile
+                                           .profile
+        Kengaytma: oxirgi nuqtadan keyingi qism. Kengaytmasiz nomlar va .bashrc kabi nuqta bilan
+        boshlanib, boshqa nuqtasi yo'q nomlar o'zgarmaydi. Fayllarni o'zgartirmang, faqat nomni chiqaring.
+tasks:
+  - id: t1
+    text: "~/kengaytma.sh skriptini yozing (chmod +x): stdin dagi har bir fayl nomi uchun kengaytmasi (oxirgi nuqtadan keyingi qism) kichik harfga o'tgan nomni chiqarsin; nomning qolgan qismi o'zgarmasin, bo'sh joylar ham. Namuna: ~/nomlar.txt."
+    checks: [lower]
+  - id: t2
+    text: "Kengaytmasiz nomlar (Makefile) va nuqta bilan boshlanib, boshqa nuqtasi yo'q nomlar (.bashrc) o'zgarmasdan chiqsin."
+    checks: [edge]
+checks:
+  - id: lower
+    type: script_test
+    title: "Kengaytma kichik harfga o'tadi"
+    fail_message: "~/kengaytma.sh chiqargan nomlar kutilganidek emas: faqat oxirgi nuqtadan keyingi qism kichik harfga o'tishi kerak, nomning qolgani o'zgarmaydi."
+    path: /home/student/kengaytma.sh
+    cases:
+      - stdin: |
+          Rasm-{one}.JPG
+          hisobot {two}.Final.PDF
+          arxiv.tar.GZ
+          Eslatma-{two}.txt
+          .Sozlama-{one}.YML
+        expect: { stdout: "Rasm-{one}.jpg\nhisobot {two}.Final.pdf\narxiv.tar.gz\nEslatma-{two}.txt\n.Sozlama-{one}.yml" }
+    points: 60
+  - id: edge
+    type: script_test
+    title: "Kengaytmasiz nomlar o'zgarmaydi"
+    fail_message: "Kengaytmasiz nomlar yoki .bashrc kabi nomlar o'zgarmasdan chiqishi kerak."
+    path: /home/student/kengaytma.sh
+    cases:
+      - stdin: |
+          README-{one}
+          .bashrc
+          Makefile
+          arxiv-{two}.
+        expect: { stdout: "README-{one}\n.bashrc\nMakefile\narxiv-{two}." }
+    points: 40
+hints:
+  - "${nom##*.} oxirgi nuqtadan keyingi qismni, ${nom%.*} esa undan oldingisini beradi."
+  - "${kengaytma,,} bash da kichik harfga o'tkazadi."
+  - "Nomda nuqta bo'lmasa ${nom##*.} butun nomni qaytaradi: bu holatni alohida tekshiring. .bashrc da nuqtadan oldingi qism bo'sh."
+pass_points: 100
