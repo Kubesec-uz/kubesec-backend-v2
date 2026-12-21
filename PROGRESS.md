@@ -699,10 +699,32 @@ follows the brief in the v2.3 design system.
   - catalogue labs start without a lesson (purpose `catalogue`, migration 0005);
   - the first pass earns KUBE by difficulty (20/30/50), once per learner and lab
     (`labs.awards`, event `lab.passed`, consumed by gamification; the worker relays `labs`);
-  - the admin template figures count catalogue sessions too.
+  - the admin template figures count catalogue sessions too, in the overview and in the template
+    list (`b5e7e30`).
 - **Tests:** labs `learner_catalogue` (3), catalogue unit tests (2), gamification (1), lab-checker
-  runs (1). Workspace: 530 passed, 0 failed, 24 ignored.
-- **Frontend:** see kubesec-frontend PROGRESS.md, step 15.
+  runs (1), admin template figures (1). Workspace: 531 passed, 0 failed, 24 ignored, 81 suites;
+  fmt, clippy, boundaries, deny and audit pass.
+- **Frontend** (kubesec-frontend `a807904`, `ffe9146`; UI decisions D-15.1 to D-15.5 in its
+  `docs/decisions.md`):
+  - `/play` has three tabs: "Topshiriqli lablar" (the catalogue), "Erkin muhitlar" (the
+    playgrounds, now `/play/free`) and "CTF arena";
+  - stats row, active-session banner, search, difficulty, status and track filters kept in the
+    address, one section per track (first 4 cards, "Hammasi (N)"), "Tez orada";
+  - turbo lint, typecheck and test 23/23; prettier; fixture browser suite 474 passed, 0 flaky,
+    0 failed (new `catalogue.spec.ts`: filters, start and pass, the daily limit, a11y and overflow
+    at 1440/390, motion).
+- **Real stack** (project `ks15` on 8100/8101, the fake lab driver, every image rebuilt from these
+  trees; the owner's stack untouched): the new `e2e/stack/labs-catalogue.spec.ts` passed as the
+  seeded learner; the whole stack suite 15 passed, 4 skipped (`labs-real`, real driver only).
+- **Found there and fixed** (`b5e7e30`): `GET /api/v1/admin/labs` answered 500 once a counted
+  session had ended (the pass rate was a Postgres `numeric`, decoded as f64; there since step 13).
+  After the fix, the same stack suite (15 passed) logged no core-api error, where the first run
+  logged four.
+- **Open:**
+  - the "Labs" design board: once it is shared, compare the page with it;
+  - `/me/stats` `labs` still counts lab lessons only (D-192);
+  - from step 14: the real-host e2e of the 20 Bash and Git labs, and removing
+    `/etc/sudoers.d/90-kubesec-setup`.
 
 ## Backlog: before production
 
