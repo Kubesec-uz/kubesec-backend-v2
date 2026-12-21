@@ -37,6 +37,8 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 14. The lab host on k3s and the real lab tests (part 1); the lab catalogue (part 2); the owner's answers (part 3) | part 1 **done**; part 2: the three k8s tracks **done** (30 labs `ready`), the seven linux tracks wait for the bare-metal host; part 3: answers 1–6 done, tracks 2 and 3 **done** (20 labs `ready` after their e2e on the lab host in step 16) | backend `5517b63`…`8265f9d`, `f51d1d1`, `616cb09`, `69cdc2b`, `b6e9298`, `2906530`, `1b982fb`, (this file); frontend `d81c1de`, `269170e`; deploy `47eb38e`, `8dd4b4b`, `3cc5f9f`, `4d25fa2`, `62bf41a`, `2fe8a1d`, `9a263bc`, `ab3fafe` |
 | 15. The learners' lab catalogue | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `a81c257`, `b5e7e30`, `c423a21`; frontend `a807904`, `ffe9146` |
 | 16. Design v2.4: /play and the dashboard heatmap; catalogue passes in `/me/stats`; the Bash and Git labs `ready` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `4a165b7`, (this file); frontend `3a24574` |
+| 17. The wordmark's ".uz" in green; the 30 k8s labs rerun on image 2026.12.21.3 | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `6da9c20` (this file); frontend `9beaf28` |
+| 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`; deploy `79163e7` |
 
 ## Step 10 (done)
 
@@ -785,6 +787,59 @@ three runs pass.
   e-mails keep their dark body (`#07090F`), so their ".uz" is `#10D47A`. Checks: turbo
   lint/typecheck/test 23/23, a vitest for the e-mail markup, the browser tests check the ".uz"
   colour in web and admin; the fixture suite has 474 passing tests.
+
+## Step 18: faster local builds (2026-12-21)
+
+Brief: local builds took about 30 minutes; make them fast. Cache mounts (cargo registry, git and
+target, the pnpm store; check that Podman supports each); a fast Cargo profile for local images,
+release only in CI and production (mold if it helps); `make up` rebuilds only what changed; CI
+pushes images to GHCR (private, by commit SHA) and `make up` pulls them for unchanged commits
+(read-only token, documented, never committed); `make dev` (dependencies in containers, core-api
+and worker with `cargo run`, web and admin with `pnpm dev`, one `.env`); measure before and after.
+
+- **Measured** (kubesec-deploy against my Podman 6.2.1, Intel Core Ultra 7 165H, 22 threads; base
+  images present, build caches empty for the cold run; "before" is main at step 17):
+
+  | | Before | After |
+  | --- | --- | --- |
+  | Cold `make build`, then `make up` | 80 min 19 s | 17 min 37 s |
+  | `make up`, nothing changed | 46 s | 4.2 s |
+  | One line changed in `crates/platform`, `make up` | 26 min 37 s | 98 s |
+  | One line changed in a web page, `make up` | 135 s | 35 s |
+  | `make dev` from a fresh checkout, until the proxy serves | | 3 min 57 s |
+  | `make dev` again, nothing changed | | 8.1 s |
+  | `make dev` again after a one-line Rust change | | 28 s |
+  | A one-line web change under `make dev`, until served | | 0.8 s |
+
+  mold links core-api in 1.0 s, GNU ld in 8.4 to 9.2 s. Details in D-194.
+- **Backend** (D-194, D-196): one builder stage for the five binaries with cache mounts for
+  Cargo's home and `target/`, the toolchain's components in their own layer, `[profile.fast]`,
+  mold; `scripts/smoke-test.sh` covers the five binaries; CI builds, smoke-tests, scans and
+  pushes the five images with the full commit SHA tag (GitLab's mirror the same, without push).
+- **Frontend** (D-18.1): admin reads `KUBESEC_WEB_URL` at run time; `ARG APP` after the install;
+  `.next/cache` cache mounts; build arguments as labels; CI pushes `auth-theme` too and tags the
+  full SHA.
+- **Deploy** (D-195, D-197): `scripts/images.sh` (fingerprints, reuse, pull from CI), `make
+  up`/`images`/`build`/`dev`, `compose.dev.yaml`, the Caddyfile's upstreams as variables,
+  `.env.example`, README. `make dev` runs the binaries of one `cargo build`, not `cargo run`
+  (which compiled shared crates again per binary, D-197).
+- **Checks:** backend cargo fmt, check-boundaries, cargo deny, cargo audit (no Rust source
+  changed, `Cargo.lock` unchanged); the five images built and smoke-tested in `fast` and in
+  `release` (release: 19 min 50 s for the five, 75 min 36 s before); actionlint clean in both
+  repositories; `.gitlab-ci.yml` parses. Frontend turbo lint/typecheck/test 23/23 (a new unit test
+  for admin's `webUrl`), prettier. Deploy `make test` (sync-env 4 cases, images 7), `compose
+  config` for `make up` and `make dev`. The stack's browser suite (kubesec-frontend `pnpm stack`):
+  15 passed, 4 skipped (the real-driver lab tests) against `make up` and against
+  `make dev LABS=1`; without LABS=1 the two lab tests fail, as expected (no terminal-gateway).
+- **Open:**
+  - No image was pulled from GHCR: nothing is pushed (no remote), and this run sent no request to
+    ghcr.io. The pull is covered by `scripts/test-images.sh` only.
+  - CI's image job compiles from scratch each run (GitHub's cache does not keep cache mounts;
+    `buildkit-cache-dance` not adopted).
+  - `next dev` writes `apps/{web,admin}/AGENTS.md` (untracked) in kubesec-frontend; commit, ignore
+    or turn off (`agentRules: false`), the owner's choice.
+  - The `maven-repo` cache mount of the theme build stays empty after a build, so its Maven
+    downloads are not cached; older than this step, not looked into.
 
 ## Backlog: before production
 
