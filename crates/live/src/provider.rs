@@ -199,8 +199,9 @@ impl LiveProviders {
     ///   and tests; the real settings below are then ignored.
     /// - YouTube when `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET` are set; it needs
     ///   `KUBESEC_SEALER_KEY` (the channel's refresh token and the stream keys are sealed) and
-    ///   Redis (the `state` of the OAuth flow). Google sends the administrator back to
-    ///   `<KUBESEC_ADMIN_URL>/live/youtube/callback`.
+    ///   Redis (the nonce of the OAuth flow's `state`). Google sends the administrator back to
+    ///   `KUBESEC_YOUTUBE_REDIRECT_URI` (core-api's callback, D-219), which sends them on to
+    ///   `<KUBESEC_ADMIN_URL>/live`.
     /// - BigBlueButton when `BBB_URL` and `BBB_SECRET` are set (`BBB_CHECKSUM_ALGORITHM`,
     ///   default `sha256`; callbacks to `<KUBESEC_PUBLIC_API_URL>`, default
     ///   `http://localhost:8080`).
@@ -235,6 +236,10 @@ impl LiveProviders {
                     platform::sealer::SEALER_KEY_VAR
                 );
             };
+            tracing::info!(
+                redirect_uri = %youtube.redirect_uri,
+                "YouTube: register this redirect address on the Google OAuth client"
+            );
             let (provider, account) = crate::providers::youtube::youtube(
                 youtube,
                 pool.clone(),

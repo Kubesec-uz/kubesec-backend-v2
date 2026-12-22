@@ -204,7 +204,8 @@ async fn yt() -> Yt {
     let config = YoutubeConfig {
         client_id: "fake-client-id.apps.example.invalid".to_owned(),
         client_secret: SecretString::from("fake-client-secret".to_owned()),
-        redirect_uri: "http://localhost:3001/live/youtube/callback".to_owned(),
+        redirect_uri: "http://localhost:8000/api/v1/youtube/oauth/callback".to_owned(),
+        return_to: "http://localhost:3001/live".to_owned(),
         endpoints: GoogleEndpoints {
             authorize: format!("{base}/o/oauth2/v2/auth"),
             token: format!("{base}/token"),
@@ -240,10 +241,15 @@ async fn connected() -> Yt {
         200,
         "youtube/channels-mine.json",
     );
-    let authorization = yt.account.authorize("fake-code").await.unwrap();
+    let admin = Uuid::now_v7();
+    let address = yt.account.authorize_url(admin).await.unwrap();
+    let (_, query) = address.split_once('?').unwrap();
+    let state = find(&pairs(query), "state").unwrap();
+    let started = yt.account.take_state(&state).await.unwrap();
+    let authorization = yt.account.authorize("fake-code", &started).await.unwrap();
     let mut conn = yt.db.pool.acquire().await.unwrap();
     yt.account
-        .store(&mut conn, Uuid::now_v7(), &authorization)
+        .store(&mut conn, admin, &authorization)
         .await
         .unwrap();
     yt.mock.forget();

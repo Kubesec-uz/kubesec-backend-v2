@@ -215,7 +215,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
             live_youtube::youtube_disconnect
         ))
         .routes(routes!(live_youtube::youtube_connect))
-        .routes(routes!(live_youtube::youtube_callback))
+        .routes(routes!(live_youtube::youtube_oauth_callback))
         .routes(routes!(live::live_detail, live::update_live))
         .routes(routes!(live::start_live))
         .routes(routes!(live::end_live))

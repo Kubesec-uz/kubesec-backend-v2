@@ -1,8 +1,10 @@
 //! YouTube Live over the YouTube Data API v3, on one channel that belongs to the platform.
 //!
 //! - The channel is connected once by an administrator ([`YoutubeAccount`], OAuth 2.0 for web
-//!   server applications with offline access). Its refresh token is stored sealed in
-//!   `live.provider_accounts`; access tokens live only in memory.
+//!   server applications with offline access and PKCE). Google returns to core-api's own
+//!   [`CALLBACK_PATH`], which needs no session: the sealed, single-use `state` says who started
+//!   (D-219). Its refresh token is stored sealed in `live.provider_accounts`; access tokens live
+//!   only in memory.
 //! - [`YoutubeProvider::create`] makes the lesson's broadcast (so the link exists before the
 //!   lesson) and its own stream, binds them and stores the stream key sealed in
 //!   `live.stream_keys`. Monitor stream off, so going on air is one transition to `live`;
@@ -16,6 +18,7 @@
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use aws_lc_rs::digest;
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use platform::config::{ConfigError, var};
@@ -23,7 +26,7 @@ use platform::sealer::{Sealed, SecretSealer};
 use redis::AsyncCommands;
 use reqwest::{Method, StatusCode};
 use secrecy::{ExposeSecret, SecretString};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, PgPool};
 use time::OffsetDateTime;
@@ -40,8 +43,19 @@ use crate::provider::{
 pub const SCOPE: &str = "https://www.googleapis.com/auth/youtube";
 /// Sealing context of the channel's refresh token.
 const ACCOUNT_CONTEXT: &str = "live.provider_accounts:youtube";
+/// Sealing context of an authorization's `state` (D-219).
+const STATE_CONTEXT: &str = "live.youtube.oauth_state";
 /// How long an authorization address (its `state`) stays valid.
 const STATE_TTL_SECS: u64 = 600;
+/// A `state` longer than this is not ours (ours are about 300 characters).
+const STATE_MAX_LEN: usize = 2048;
+/// Where Google returns the browser: core-api's route, behind the address registered at Google
+/// (`KUBESEC_YOUTUBE_REDIRECT_URI`, whose path must be this one).
+pub const CALLBACK_PATH: &str = "/api/v1/youtube/oauth/callback";
+/// The redirect address when `KUBESEC_YOUTUBE_REDIRECT_URI` is not set: the local stack's
+/// proxy, which serves only this path on `localhost` (Google accepts plain HTTP for `localhost`
+/// alone, not for `*.localhost`).
+pub const LOCAL_REDIRECT_URI: &str = "http://localhost:8000/api/v1/youtube/oauth/callback";
 /// Embedded player of a video; a broadcast's id is its video's id.
 const EMBED: &str = "https://www.youtube.com/embed/";
 /// An access token is renewed this long before Google says it expires.
@@ -78,9 +92,13 @@ pub struct YoutubeConfig {
     pub client_id: String,
     /// `YOUTUBE_CLIENT_SECRET`.
     pub client_secret: SecretString,
-    /// Where Google sends the administrator back: the admin app's `/live/youtube/callback`. It
-    /// must be registered on the client exactly (scheme, host, port, path, no trailing slash).
+    /// Where Google sends the administrator back (`KUBESEC_YOUTUBE_REDIRECT_URI`): an address
+    /// that leads to core-api's [`CALLBACK_PATH`]. It must be registered on the client exactly
+    /// (scheme, host, port, path, no trailing slash).
     pub redirect_uri: String,
+    /// Where the callback sends the administrator afterwards, with `?youtube=<outcome>`: the
+    /// admin app's live page (`<KUBESEC_ADMIN_URL>/live`).
+    pub return_to: String,
     /// Google's addresses.
     pub endpoints: GoogleEndpoints,
 }
@@ -90,6 +108,7 @@ impl std::fmt::Debug for YoutubeConfig {
         f.debug_struct("YoutubeConfig")
             .field("client_id", &self.client_id)
             .field("redirect_uri", &self.redirect_uri)
+            .field("return_to", &self.return_to)
             .field("endpoints", &self.endpoints)
             .finish_non_exhaustive()
     }
@@ -98,7 +117,9 @@ impl std::fmt::Debug for YoutubeConfig {
 impl YoutubeConfig {
     /// From `YOUTUBE_CLIENT_ID` and `YOUTUBE_CLIENT_SECRET`: `None` when both are empty (YouTube
     /// is then disabled), an error when only one is set. The redirect address is
-    /// `<KUBESEC_ADMIN_URL>/live/youtube/callback` (default `http://localhost:3001`).
+    /// `KUBESEC_YOUTUBE_REDIRECT_URI` (default [`LOCAL_REDIRECT_URI`]), checked by
+    /// [`check_redirect_uri`]; the administrator returns to `<KUBESEC_ADMIN_URL>/live` (default
+    /// `http://localhost:3001`).
     pub fn from_env() -> Result<Option<Self>, ConfigError> {
         let id = var("YOUTUBE_CLIENT_ID")?;
         let secret = var("YOUTUBE_CLIENT_SECRET")?;
@@ -109,13 +130,49 @@ impl YoutubeConfig {
             (None, Some(_)) => return Err(ConfigError::Missing("YOUTUBE_CLIENT_ID".into())),
         };
         let admin = var("KUBESEC_ADMIN_URL")?.unwrap_or_else(|| "http://localhost:3001".into());
+        let redirect_uri =
+            var("KUBESEC_YOUTUBE_REDIRECT_URI")?.unwrap_or_else(|| LOCAL_REDIRECT_URI.into());
+        check_redirect_uri(&redirect_uri).map_err(|reason| ConfigError::Invalid {
+            name: "KUBESEC_YOUTUBE_REDIRECT_URI".into(),
+            reason,
+        })?;
         Ok(Some(Self {
             client_id,
             client_secret,
-            redirect_uri: format!("{}/live/youtube/callback", admin.trim_end_matches('/')),
+            redirect_uri,
+            return_to: format!("{}/live", admin.trim_end_matches('/')),
             endpoints: GoogleEndpoints::default(),
         }))
     }
+}
+
+/// Whether Google will take `uri` as a redirect address and it reaches [`CALLBACK_PATH`]. Google's
+/// rules ("Redirect URI validation rules", OAuth 2.0 for Web Server Applications): HTTPS, except
+/// for `localhost` and its IP addresses; no user info, no fragment. Plain HTTP on another name
+/// (`kubesec.localhost` among them) is refused here, before Google refuses it.
+pub fn check_redirect_uri(uri: &str) -> Result<(), String> {
+    let url = reqwest::Url::parse(uri).map_err(|e| format!("not an address ({e})"))?;
+    let local = matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"));
+    match url.scheme() {
+        "https" => {}
+        "http" if local => {}
+        "http" => {
+            return Err(
+                "plain http is allowed only for localhost, 127.0.0.1 or [::1]; use https".into(),
+            );
+        }
+        other => return Err(format!("scheme {other} is not http or https")),
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("no user info is allowed".into());
+    }
+    if url.fragment().is_some() || url.query().is_some() {
+        return Err("no query and no fragment are allowed".into());
+    }
+    if url.path() != CALLBACK_PATH {
+        return Err(format!("the path must be {CALLBACK_PATH}"));
+    }
+    Ok(())
 }
 
 /// The YouTube adapter: the provider and the channel's administration share one of these.
@@ -857,18 +914,58 @@ impl std::fmt::Debug for Authorization {
 /// Why connecting failed.
 #[derive(Debug, thiserror::Error)]
 pub enum ConnectError {
-    /// The `state` is unknown or older than 10 minutes.
+    /// The `state` is not one of ours (changed, or sealed for something else), older than 10
+    /// minutes, or used already.
     #[error("the authorization is unknown or expired: start connecting again")]
     UnknownState,
-    /// The `state` was made for another administrator.
-    #[error("the authorization was started by another administrator")]
-    OtherAdministrator,
-    /// Google refused, or the account cannot be used.
-    #[error("{0}")]
-    Refused(String),
+    /// Google refused, or the account cannot be used: why, and the details for the log (Google's
+    /// error code or message, never a token).
+    #[error("connecting was refused ({}): {detail}", .reason.as_str())]
+    Refused {
+        /// Why, for the administrator.
+        reason: Refusal,
+        /// Details for the log.
+        detail: String,
+    },
     /// Google is unreachable.
     #[error("Google is not reachable")]
     Unavailable(#[source] anyhow::Error),
+}
+
+/// Why connecting the channel was refused; the admin page explains each (D-219).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Refusal {
+    /// Google refused the authorization code (used already, too old, made for another client or
+    /// redirect address, or the PKCE verifier did not match).
+    Code,
+    /// The YouTube permission was not granted on Google's consent page.
+    Scope,
+    /// Google sent no refresh token (KubeSec's earlier access is still in the Google account).
+    NoRefreshToken,
+    /// The Google account has no YouTube channel.
+    NoChannel,
+    /// YouTube's API refused reading the channel.
+    Api,
+}
+
+impl Refusal {
+    /// Its name in the admin app's address (`?youtube=refused&reason=<name>`).
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Code => "code",
+            Self::Scope => "scope",
+            Self::NoRefreshToken => "no-refresh-token",
+            Self::NoChannel => "no-channel",
+            Self::Api => "api",
+        }
+    }
+}
+
+fn refused(reason: Refusal, detail: impl Into<String>) -> ConnectError {
+    ConnectError::Refused {
+        reason,
+        detail: detail.into(),
+    }
 }
 
 /// The administration of the platform's channel: connecting it with OAuth, its status,
@@ -901,9 +998,46 @@ struct ChannelSnippet {
     title: String,
 }
 
+/// What an authorization's `state` carries, sealed (D-219): who started it, the PKCE verifier,
+/// the nonce that makes it single-use, and when it expires (Unix seconds).
+#[derive(Serialize, Deserialize)]
+struct StateClaims {
+    admin: Uuid,
+    verifier: String,
+    nonce: String,
+    expires: i64,
+}
+
+/// A `state` that was ours, unused and in time: who started connecting, and the PKCE verifier
+/// for the code exchange.
+pub struct StartedBy {
+    /// The administrator who asked for the authorization address.
+    pub admin: Uuid,
+    verifier: SecretString,
+}
+
+impl std::fmt::Debug for StartedBy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StartedBy")
+            .field("admin", &self.admin)
+            .finish_non_exhaustive()
+    }
+}
+
+fn random_text(bytes: usize) -> anyhow::Result<String> {
+    let mut buffer = vec![0u8; bytes];
+    aws_lc_rs::rand::fill(&mut buffer).map_err(|_| anyhow::anyhow!("no randomness"))?;
+    Ok(URL_SAFE_NO_PAD.encode(buffer))
+}
+
 impl YoutubeAccount {
-    fn state_key(&self, state: &str) -> String {
-        format!("{}:live:youtube:oauth-state:{state}", self.prefix)
+    fn nonce_key(&self, nonce: &str) -> String {
+        format!("{}:live:youtube:oauth-nonce:{nonce}", self.prefix)
+    }
+
+    /// Where the administrator goes after the callback (the admin app's live page).
+    pub fn return_to(&self) -> &str {
+        &self.shared.config.return_to
     }
 
     /// The connected channel, if any.
@@ -923,15 +1057,37 @@ impl YoutubeAccount {
         ))
     }
 
-    /// Google's authorization address for `admin`. Its `state` is kept in Redis for 10 minutes,
-    /// bound to that administrator.
+    /// Google's authorization address for `admin` (D-219). Its `state` is sealed with the
+    /// platform's sealer: the administrator, a PKCE verifier (RFC 7636, S256), a nonce and the
+    /// expiry, 10 minutes ahead. The nonce is kept in Redis for those 10 minutes, so the state
+    /// works once; sealing keeps the verifier secret and the state unchangeable.
     pub async fn authorize_url(&self, admin: Uuid) -> anyhow::Result<String> {
-        let mut bytes = [0u8; 32];
-        aws_lc_rs::rand::fill(&mut bytes).map_err(|_| anyhow::anyhow!("no randomness"))?;
-        let state = URL_SAFE_NO_PAD.encode(bytes);
+        let verifier = random_text(32)?;
+        let challenge =
+            URL_SAFE_NO_PAD.encode(digest::digest(&digest::SHA256, verifier.as_bytes()));
+        let nonce = random_text(16)?;
+        let ttl = i64::try_from(STATE_TTL_SECS)?;
+        let claims = StateClaims {
+            admin,
+            verifier,
+            nonce,
+            expires: OffsetDateTime::now_utc().unix_timestamp() + ttl,
+        };
+        let sealed = self
+            .shared
+            .sealer
+            .seal(
+                &SecretString::from(serde_json::to_string(&claims)?),
+                STATE_CONTEXT,
+            )
+            .await?;
         let mut redis = self.redis.clone();
         let _: () = redis
-            .set_ex(self.state_key(&state), admin.to_string(), STATE_TTL_SECS)
+            .set_ex(
+                self.nonce_key(&claims.nonce),
+                admin.to_string(),
+                STATE_TTL_SECS,
+            )
             .await?;
         let config = &self.shared.config;
         let query = serde_urlencoded::to_string([
@@ -941,30 +1097,57 @@ impl YoutubeAccount {
             ("scope", SCOPE),
             ("access_type", "offline"),
             ("prompt", "consent"),
-            ("state", state.as_str()),
+            ("code_challenge", challenge.as_str()),
+            ("code_challenge_method", "S256"),
+            ("state", sealed.0.as_str()),
         ])?;
         Ok(format!("{}?{query}", config.endpoints.authorize))
     }
 
-    /// Consumes `state`: it must exist and belong to `admin`.
-    pub async fn take_state(&self, admin: Uuid, state: &str) -> Result<(), ConnectError> {
-        if !plain_id(state) {
-            return Err(ConnectError::UnknownState);
+    /// Consumes `state` (D-219): it must open with the platform's sealer for this purpose, be in
+    /// time, and its nonce must still be in Redis, which this removes. A changed, foreign, late or
+    /// repeated state is [`ConnectError::UnknownState`]; why is logged.
+    pub async fn take_state(&self, state: &str) -> Result<StartedBy, ConnectError> {
+        let refuse = |why: &str| {
+            tracing::warn!(reason = why, "a YouTube authorization state was refused");
+            ConnectError::UnknownState
+        };
+        if state.is_empty() || state.len() > STATE_MAX_LEN {
+            return Err(refuse("size"));
         }
+        let opened = self
+            .shared
+            .sealer
+            .open(&Sealed(state.to_owned()), STATE_CONTEXT)
+            .await
+            .map_err(|_| refuse("not sealed by us"))?;
+        let claims: StateClaims =
+            serde_json::from_str(opened.expose_secret()).map_err(|_| refuse("content"))?;
         let mut redis = self.redis.clone();
         let owner: Option<String> = redis
-            .get_del(self.state_key(state))
+            .get_del(self.nonce_key(&claims.nonce))
             .await
             .map_err(|e| ConnectError::Unavailable(e.into()))?;
+        if claims.expires < OffsetDateTime::now_utc().unix_timestamp() {
+            return Err(refuse("expired"));
+        }
         match owner {
-            None => Err(ConnectError::UnknownState),
-            Some(owner) if owner == admin.to_string() => Ok(()),
-            Some(_) => Err(ConnectError::OtherAdministrator),
+            Some(owner) if owner == claims.admin.to_string() => Ok(StartedBy {
+                admin: claims.admin,
+                verifier: SecretString::from(claims.verifier),
+            }),
+            Some(_) => Err(refuse("nonce of another administrator")),
+            None => Err(refuse("used or expired")),
         }
     }
 
-    /// Exchanges the code (offline access) and reads the channel of the account that consented.
-    pub async fn authorize(&self, code: &str) -> Result<Authorization, ConnectError> {
+    /// Exchanges the code (offline access, with the PKCE verifier of its state) and reads the
+    /// channel of the account that consented.
+    pub async fn authorize(
+        &self,
+        code: &str,
+        started: &StartedBy,
+    ) -> Result<Authorization, ConnectError> {
         let shared = &self.shared;
         let config = &shared.config;
         let form = [
@@ -973,13 +1156,15 @@ impl YoutubeAccount {
             ("client_secret", config.client_secret.expose_secret()),
             ("redirect_uri", config.redirect_uri.as_str()),
             ("grant_type", "authorization_code"),
+            ("code_verifier", started.verifier.expose_secret()),
         ];
         let grant = match shared.token_request(&form).await {
             Ok(grant) => grant,
             Err(TokenError::Refused(code)) => {
-                return Err(ConnectError::Refused(format!(
-                    "Google refused the authorization code ({code})"
-                )));
+                return Err(refused(
+                    Refusal::Code,
+                    format!("Google refused the authorization code ({code})"),
+                ));
             }
             Err(TokenError::Unavailable(error)) => return Err(ConnectError::Unavailable(error)),
         };
@@ -988,15 +1173,16 @@ impl YoutubeAccount {
             .as_deref()
             .is_some_and(|scope| scope.split(' ').any(|s| s == SCOPE));
         if !granted {
-            return Err(ConnectError::Refused(
-                "the YouTube permission was not granted on Google's consent page".to_owned(),
+            return Err(refused(
+                Refusal::Scope,
+                "the YouTube permission was not granted on Google's consent page",
             ));
         }
         let Some(refresh_token) = grant.refresh_token else {
-            return Err(ConnectError::Refused(
+            return Err(refused(
+                Refusal::NoRefreshToken,
                 "Google sent no refresh token: remove KubeSec's access in the Google account and \
-                 connect again"
-                    .to_owned(),
+                 connect again",
             ));
         };
         let response = shared
@@ -1015,14 +1201,15 @@ impl YoutubeAccount {
         if !status.is_success() {
             return Err(match api_error("/channels", status, &text) {
                 LiveProviderError::Unavailable(error) => ConnectError::Unavailable(error),
-                other => ConnectError::Refused(other.to_string()),
+                other => refused(Refusal::Api, other.to_string()),
             });
         }
         let list: List<Channel> =
             serde_json::from_str(&text).map_err(|e| ConnectError::Unavailable(e.into()))?;
         let Some(channel) = list.items.into_iter().next() else {
-            return Err(ConnectError::Refused(
-                "this Google account has no YouTube channel".to_owned(),
+            return Err(refused(
+                Refusal::NoChannel,
+                "this Google account has no YouTube channel",
             ));
         };
         Ok(Authorization {
@@ -1115,5 +1302,42 @@ impl YoutubeAccount {
     /// Drops the access token in memory, after the channel changed.
     pub fn reset(&self) {
         self.shared.forget_token();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CALLBACK_PATH, LOCAL_REDIRECT_URI, check_redirect_uri};
+
+    #[test]
+    fn google_takes_plain_http_only_on_localhost() {
+        assert_eq!(
+            LOCAL_REDIRECT_URI,
+            format!("http://localhost:8000{CALLBACK_PATH}")
+        );
+        for good in [
+            LOCAL_REDIRECT_URI,
+            "http://127.0.0.1:8000/api/v1/youtube/oauth/callback",
+            "http://[::1]:8000/api/v1/youtube/oauth/callback",
+            "https://kubesec.example.invalid/api/v1/youtube/oauth/callback",
+            "https://api.kubesec.example.invalid:8443/api/v1/youtube/oauth/callback",
+        ] {
+            assert_eq!(check_redirect_uri(good), Ok(()), "{good}");
+        }
+        for bad in [
+            // `.localhost` is not a public suffix: Google refuses it over plain HTTP.
+            "http://kubesec.localhost:8000/api/v1/youtube/oauth/callback",
+            "http://kubesec.example.invalid/api/v1/youtube/oauth/callback",
+            "ftp://localhost/api/v1/youtube/oauth/callback",
+            "http://user:pass@localhost:8000/api/v1/youtube/oauth/callback",
+            "http://localhost:8000/api/v1/youtube/oauth/callback?x=1",
+            "http://localhost:8000/api/v1/youtube/oauth/callback#top",
+            "http://localhost:8000/api/v1/youtube/oauth/callback/",
+            "http://localhost:3001/live/youtube/callback",
+            "https://api.kubesec.example.invalid/api/v1/youtube/oauth/callback?",
+            "localhost:8000/api/v1/youtube/oauth/callback",
+        ] {
+            assert!(check_redirect_uri(bad).is_err(), "{bad}");
+        }
     }
 }

@@ -4186,3 +4186,45 @@ one-time question; without the reset, a declined choice stays in Keycloak and th
 comes back at every sign-in.
 — Reverse: the condition back to `before.locale != locale`; the web app then asks again at each
 sign-in until the user says yes.
+
+### D-219
+DECISION (2026-12-22, YouTube redirect) — Google returns from YouTube OAuth to core-api's own
+`GET /api/v1/youtube/oauth/callback`, at the address `KUBESEC_YOUTUBE_REDIRECT_URI` (default
+`http://localhost:8000/api/v1/youtube/oauth/callback`), not to a page of the admin app. Replaces
+D-79 and the redirect address of D-105.
+- The address is checked at start: https, or plain http only for `localhost`, `127.0.0.1` or
+  `[::1]`; no user info, query or fragment; the path is the callback's. core-api logs it ("register
+  this redirect address"). The local proxy serves only that path on `localhost:8000` and sends
+  every other request there to `kubesec.localhost:8000` (kubesec-deploy).
+- The callback has no session. The flow is bound by its `state`: JSON `{admin, verifier, nonce,
+  expires}` sealed with the platform's sealer (AES-256-GCM, context `live.youtube.oauth_state`), so
+  it cannot be read or changed. `nonce` is kept in Redis for 10 minutes with the administrator's
+  id and taken with `GETDEL`, so a state works once; `expires` is 10 minutes too. A changed,
+  foreign, late, repeated or over-long (2 KiB) state is refused without calling Google. Google's
+  `error=access_denied` spends the state as well.
+- PKCE (RFC 7636, S256): `code_challenge` in the authorization address, `code_verifier` from the
+  state in the code exchange. Google's web-server page does not mention it; its installed-app page
+  documents the parameters on the same endpoints. To verify with real credentials
+  (providers-notes).
+- Only administrators connect the platform's one channel (D-79 stands for this): `connect` needs
+  the admin token; the callback checks that the state's administrator still has an active
+  profile, and audits as them (`live.youtube_connect`, outcome as before).
+- The callback answers 303 to `<KUBESEC_ADMIN_URL>/live?youtube=connected`, `denied`, `expired`,
+  `refused&reason=code|scope|no-refresh-token|no-channel|api`, `unavailable` or `failed`
+  (`Cache-Control: no-store`, `Referrer-Policy: no-referrer`); 404 when YouTube is not configured.
+  Google's extra parameters (`scope`, `authuser`, `prompt`…) are ignored. The refusal reasons are
+  `live::providers::youtube::Refusal`, so the admin app explains them in its own language;
+  Google's words go to the log only. The admin app's callback page, `POST
+  /api/v1/admin/live/youtube/callback` and its two problem texts are removed.
+— Why: Google refuses `http://kubesec.localhost:8000/…` as a redirect URI (`.localhost` is not a
+public suffix, and plain http is allowed only for localhost); on `localhost` the admin app's
+cookies and token do not exist, so the callback cannot rely on them. Google's rules:
+developers.google.com/identity/protocols/oauth2/web-server ("Redirect URI validation rules"; the
+redirect URI must match an authorized one exactly, `redirect_uri_mismatch` otherwise; `state`
+comes back unchanged); PKCE: developers.google.com/identity/protocols/oauth2/native-app
+(`code_challenge`, `code_challenge_method`, `code_verifier`).
+— Residual risk: whoever holds a fresh authorization address can finish it in another browser,
+once, within 10 minutes; the channel is then the one that consented there, audited as the
+administrator who started. The address is shown only to that administrator.
+— Reverse: the admin app's callback page and the bearer-authenticated `POST` callback back (D-79);
+that needs an https admin origin registered at Google, since `*.localhost` is refused.

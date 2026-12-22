@@ -167,16 +167,23 @@ order and compare with "look for". Keep real ids, tokens and keys out of the rep
 
 1. **Set-up.** Google Cloud project with the YouTube Data API v3 enabled; OAuth consent screen
    (in "Testing", add the test Google account as a test user: its refresh token then expires after
-   7 days; publish before production); OAuth client "Web application" with the redirect URI
-   `<KUBESEC_ADMIN_URL>/live/youtube/callback` exactly. The channel must be enabled for live
-   streaming. Set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`, `KUBESEC_SEALER_KEY`,
-   `KUBESEC_LIVE_FAKE=false`. Look for: core-api logs "YouTube is enabled";
+   7 days; publish before production); OAuth client "Web application" with the authorized
+   redirect URI `KUBESEC_YOUTUBE_REDIRECT_URI` exactly (local stack:
+   `http://localhost:8000/api/v1/youtube/oauth/callback`; core-api logs the value at start). The
+   channel must be enabled for live streaming. Set `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET`,
+   `KUBESEC_SEALER_KEY`, `KUBESEC_LIVE_FAKE=false`. Look for: core-api logs "YouTube is enabled";
    `GET /api/v1/live/providers` lists youtube.
-2. **Connect** (admin live page → connect → Google consent → back on the callback page). Look for:
-   the consent page names the YouTube permission; the callback answers 200 with the channel's id
-   and title; `live.provider_accounts.refresh_token_sealed` starts with `local:v1:`; audit
-   `live.youtube_connect` `done`. If Google sends no refresh token or another scope, the answer
-   is 422 with the reason.
+2. **Connect** (admin live page → connect → Google consent → core-api's callback → back on the
+   admin live page). Look for: the consent page names the YouTube permission; the browser lands
+   on `<KUBESEC_ADMIN_URL>/live?youtube=connected` with the channel shown;
+   `live.provider_accounts.refresh_token_sealed` starts with `local:v1:`; audit
+   `live.youtube_connect` `done`. `redirect_uri_mismatch` on Google's page means the registered
+   address differs (scheme, host, port, path or a trailing slash). **PKCE (D-219):** Google's
+   web-server page does not mention `code_challenge`; the installed-app page documents it on the
+   same endpoints. If Google ignores it, connecting still works; if it refuses it, the token
+   exchange fails with `youtube=refused&reason=code` and `invalid_grant` in core-api's log:
+   then report it before removing PKCE. Declining on the consent page lands on
+   `?youtube=denied`.
 3. **Plan a lesson** (YouTube, access `class`, record on). Calls: token refresh,
    `liveBroadcasts.insert`, `liveStreams.insert`, `liveBroadcasts.bind`. Look for: YouTube Studio
    shows an upcoming **unlisted** broadcast with the title and time; no `invalidEmbedSetting`

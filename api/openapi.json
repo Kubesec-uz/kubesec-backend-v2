@@ -3436,92 +3436,6 @@
         ]
       }
     },
-    "/api/v1/admin/live/youtube/callback": {
-      "post": {
-        "tags": [
-          "admin"
-        ],
-        "summary": "Finishes connecting: exchanges the code, seals the refresh token, reads the channel.",
-        "operationId": "admin_youtube_callback",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/YoutubeCallback"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "Connected",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/YoutubeChannel"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or invalid token",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Not an administrator, or another administrator's state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "YouTube is not configured on this server",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unknown or expired state, or Google refused the code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Google is not reachable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ]
-      }
-    },
     "/api/v1/admin/live/youtube/connect": {
       "post": {
         "tags": [
@@ -13297,6 +13211,53 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "/api/v1/youtube/oauth/callback": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Google's return from the YouTube consent page (D-219).",
+        "description": "No session: the sealed `state` says who started. Exchanges the code with the state's PKCE\nverifier, seals the refresh token, reads the channel, then sends the\nbrowser to the admin app's live page with `?youtube=connected`, or `denied`, `expired`,\n`refused&reason=<code|scope|no-refresh-token|no-channel|api>`, `unavailable` or `failed`.\nGoogle adds other parameters (`scope`, `authuser`, `prompt`…): they are ignored. Not served\n(404) when YouTube is not configured.",
+        "operationId": "youtube_oauth_callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "The authorization code (on consent)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "The sealed state from the authorization address",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "Google's error, e.g. `access_denied`",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "To `<KUBESEC_ADMIN_URL>/live?youtube=<outcome>`"
+          },
+          "404": {
+            "description": "YouTube is not configured on this server"
           }
         }
       }
@@ -23780,25 +23741,6 @@
             "description": "Google's authorization address (with `state`; valid for 10 minutes)."
           }
         }
-      },
-      "YoutubeCallback": {
-        "type": "object",
-        "description": "What Google sent back to the callback page.",
-        "required": [
-          "code",
-          "state"
-        ],
-        "properties": {
-          "code": {
-            "type": "string",
-            "description": "The authorization code."
-          },
-          "state": {
-            "type": "string",
-            "description": "The `state` from the authorization address."
-          }
-        },
-        "additionalProperties": false
       },
       "YoutubeChannel": {
         "type": "object",

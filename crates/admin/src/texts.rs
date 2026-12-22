@@ -169,21 +169,6 @@ platform::texts! {
         ru: "На этом сервере YouTube не настроен (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET).",
         en: "YouTube is not set up on this server (YOUTUBE_CLIENT_ID, YOUTUBE_CLIENT_SECRET).",
     }
-    /// Problem detail (422, `POST /api/v1/admin/live/youtube/callback`): the authorization is
-    /// unknown or older than 10 minutes.
-    youtube_authorization_expired() = "admin.youtube-authorization-expired" {
-        uz: "Ruxsat soʻrovi topilmadi yoki eskirgan. Ulashni qaytadan boshlang.",
-        ru: "Запрос авторизации не найден или устарел. Начните подключение заново.",
-        en: "The authorization is unknown or expired. Start connecting again.",
-    }
-    /// Problem detail (422, `POST /api/v1/admin/live/youtube/callback`): Google refused or the
-    /// account cannot be used; `reason` is the live module's explanation (English, with Google's
-    /// code when there is one).
-    youtube_connect_refused(reason) = "admin.youtube-connect-refused" {
-        uz: "YouTube kanalini ulab boʻlmadi: {reason}",
-        ru: "Не удалось подключить канал YouTube: {reason}",
-        en: "The YouTube channel could not be connected: {reason}",
-    }
     /// Problem detail (503, admin YouTube routes): Google cannot be reached.
     google_unreachable() = "admin.google-unreachable" {
         uz: "Google bilan bogʻlanib boʻlmadi. Keyinroq urinib koʻring.",
