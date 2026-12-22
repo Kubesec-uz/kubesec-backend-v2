@@ -42,6 +42,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 19. Three languages, phase 1 (brief `STEP16.md`): uz, ru, en for the platform's own texts | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `b557cb4`…`5e30efa`, (this file); frontend `2f79519`…`8f93477`; deploy `397e564` |
 | 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
 | 19c. YouTube OAuth on the local stack: redirect URI on localhost, sessionless callback with a sealed single-use state and PKCE | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `7a75430`, (this file); frontend `61185aa`, `a64c865`; deploy `115c70f` |
+| 19d. Lab host address: the VirtualBox VM on a host-only network (192.168.56.10), `LAB_KUBECONFIG` from `.env` | **done** on 2026-12-22 (deploy branch `wip/lab-env` fast-forwarded into `main`) | backend (this file, D-220); deploy `909e75f`, `cd813a0` |
 
 ## Step 10 (done)
 
@@ -994,6 +995,37 @@ repos, fast-forwarded into `main`.
   path must reach core-api; `https://api.<domain>/…` works with no proxy change.
 - **Cleanup**: the stack is down with its volumes; the env copy, the scratch override and the test
   containers are removed; the Podman service is stopped.
+
+## Lab host address (19d, 2026-12-22)
+
+The owner: "labs don't work". Measured: the laptop had moved to another Wi-Fi (10.22.0.190), the
+bridged VM got 10.22.0.50, and k3s, the host firewall and every kubeconfig still named
+192.168.100.189 and the laptop's old 192.168.100.146; the firewall dropped the laptop (`No route
+to host` on 6443, ping answering). The owner's stack also ran the fake lab driver, because
+`make up` had no `LAB_KUBECONFIG`. NAT with a port forward was ruled out: rootless Podman
+containers cannot reach the laptop's loopback (`Connection refused`, measured).
+
+- **VirtualBox**: host-only `vboxnet0` 192.168.56.1/24; the VM's first adapter on it (the
+  settings file kept it), the NAT adapter for downloads.
+- **On the VM** (console via `VBoxManage controlvm kuber keyboardputstring`, script sent as base64
+  because the console's layout has dead keys; the owner typed the sudo password): enp0s3 manual
+  192.168.56.10/24, no gateway, never-default; k3s `node-ip` and `tls-san`; firewalld's boot-window
+  rules for 6443 and SSH from 192.168.56.1/32; `systemctl restart k3s` (the certificate then named
+  192.168.56.10); Calico `nodeAddressAutodetectionV4: {kubernetes: NodeInternalIP}`; the host
+  firewall re-applied with 192.168.56.1/32 as admin and platform network (D-169, D-220).
+  Re-applying it before the restart failed: Calico's webhooks had no endpoints while the
+  `kubernetes` Service still named the old address.
+- **On the laptop**: the four kubeconfigs and `lab.env` name 192.168.56.10 (`lab.env`'s linux
+  driver is `fake`); kubesec-deploy `.env` has `LAB_KUBECONFIG=../.work/lab-host/admin.conf` and
+  `KUBESEC_LABS_LINUX_DRIVER=fake`, and its Makefile reads `LAB_KUBECONFIG` from `.env` (command
+  line and environment win); kubesec-backend `.env` got the 30 keys `.env.example` had and it
+  lacked (example values, which are the code's defaults; no value changed). Backups in
+  `.work/env-backups/` (mode 600).
+- **Checks**: `make lab-cluster-verify` (no argument, from `.env`): hostfw, kubevirt, mirror,
+  gvisor, netpol, tenants, rbac PASS; kvm FAIL by design on VirtualBox (D-176). The owner's stack
+  (real driver) started a `git-tag-release` session in 48 s; three sessions started during the
+  restart failed with `LAB-PROVISION` (webhook) and the reaper removed them. deploy `make test`:
+  sync-env 4, images 7 cases pass.
 
 ## Backlog: before production
 

@@ -4228,3 +4228,30 @@ once, within 10 minutes; the channel is then the one that consented there, audit
 administrator who started. The address is shown only to that administrator.
 — Reverse: the admin app's callback page and the bearer-authenticated `POST` callback back (D-79);
 that needs an https admin origin registered at Google, since `*.localhost` is refused.
+
+### D-220
+DECISION (2026-12-22, lab host address) — The VirtualBox lab host (D-176) reaches the laptop over a
+host-only network: the laptop's `vboxnet0` is 192.168.56.1/24, the VM's first adapter is host-only
+with a fixed 192.168.56.10 (no gateway, `ipv4.never-default`), and its NAT adapter keeps the
+default route for downloads. k3s `node-ip`/`tls-san`, the host firewall (`__NODE_IP__`, and
+`__ADMIN_NET__` = `__PLATFORM_NET__` = 192.168.56.1/32, D-169), firewalld's boot-window rules for
+6443 and SSH and every laptop kubeconfig name these addresses. Calico takes the node address from
+the node's InternalIP (`nodeAddressAutodetectionV4: {kubernetes: NodeInternalIP}`), not
+first-found. Order on a move: k3s restarted with the new `node-ip` before the host firewall is
+re-applied, since Calico's webhooks cannot reach the API server until then (measured).
+kubesec-deploy's `make` reads `LAB_KUBECONFIG` from `.env` when the command line and the environment
+do not set it, and `KUBESEC_LABS_LINUX_DRIVER=fake` there also reaches `lab.env` (remote.sh).
+— Why: the VM was bridged to the laptop's Wi-Fi. On another network (measured 2026-12-22) the VM
+and the laptop both got new addresses; everything still named the old ones and the host firewall
+dropped the laptop (`No route to host` on 6443 while ping answered), so labs stopped. NAT with a
+port forward lands on the laptop's loopback, which the stack's rootless Podman containers cannot
+reach (measured: `Connection refused` from host.containers.internal and from the laptop's own
+address). A host-only network does not depend on the laptop's physical network
+(docs.oracle.com/en/virtualization/virtualbox/7.2/user/networkingdetails.html, "Host-Only
+Networking"; on Linux only 192.168.56.0/21 without /etc/vbox/networks.conf). First-found may pick
+the NAT adapter's address on a two-adapter VM
+(docs.tigera.io/calico/latest/networking/ipam/ip-autodetection). `make up` without the argument had
+fallen back to the fake lab driver unnoticed.
+— Reverse: a bridged adapter, and the addresses of the network the laptop is on, in all the places
+above (kubesec-deploy docs/lab-host.md "Its address: a host-only network"); `LAB_KUBECONFIG=` empty
+in `.env`.
