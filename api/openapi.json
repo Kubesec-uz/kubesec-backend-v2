@@ -7350,7 +7350,7 @@
         "tags": [
           "classroom"
         ],
-        "summary": "The gradebook as CSV (RFC 4180, UTF-8 with a byte order mark so spreadsheets read the\nUzbek letters).",
+        "summary": "The gradebook as CSV (RFC 4180, UTF-8 with a byte order mark so spreadsheets read the\nUzbek letters). Headers and statuses are in the teacher's profile language (D-216): the file\nis for people; programs read `GET …/gradebook`.",
         "operationId": "export_class_gradebook",
         "parameters": [
           {
@@ -7366,7 +7366,7 @@
         ],
         "responses": {
           "200": {
-            "description": "CSV: name, progress, then one column per assignment",
+            "description": "CSV: name, progress, then one column per assignment; headers and statuses in the teacher's profile language",
             "content": {
               "text/csv": {
                 "schema": {

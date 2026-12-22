@@ -184,6 +184,7 @@ impl ::labs::app::LabsAdmin for NoLabs {
         _id: &str,
         _version: u32,
         _by: Uuid,
+        _locale: platform::i18n::Locale,
     ) -> anyhow::Result<::labs::session::LabSession> {
         anyhow::bail!("labs are not part of this test")
     }
@@ -193,7 +194,11 @@ impl ::labs::app::LabsAdmin for NoLabs {
     ) -> anyhow::Result<Vec<::labs::app::AdminSessionItem>> {
         anyhow::bail!("labs are not part of this test")
     }
-    async fn stop(&self, _session: Uuid) -> anyhow::Result<Option<::labs::session::LabSession>> {
+    async fn stop(
+        &self,
+        _session: Uuid,
+        _locale: platform::i18n::Locale,
+    ) -> anyhow::Result<Option<::labs::session::LabSession>> {
         anyhow::bail!("labs are not part of this test")
     }
     async fn settings(&self) -> anyhow::Result<::labs::app::LabSettings> {

@@ -328,9 +328,9 @@ pub struct QuizResult {
 
 fn invalid_answers(e: InvalidAnswers) -> ApiError {
     let message = match e {
-        InvalidAnswers::Duplicate(q) => texts::quiz_answered_twice(q.to_string()),
-        InvalidAnswers::UnknownQuestion(q) => texts::quiz_unknown_question(q.to_string()),
-        InvalidAnswers::UnknownOption(o) => texts::quiz_unknown_option(o.to_string()),
+        InvalidAnswers::Duplicate(number) => texts::quiz_answered_twice(number),
+        InvalidAnswers::UnknownQuestion => texts::quiz_unknown_question(),
+        InvalidAnswers::UnknownOption(number) => texts::quiz_unknown_option(number),
     };
     ApiError::field("answers", "invalid", message)
 }

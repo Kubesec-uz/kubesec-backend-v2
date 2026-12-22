@@ -2,6 +2,7 @@
 //! [`LabTemplates`]; core-api builds [`LabsConfig`] from the environment. The views here are the
 //! admin API's bodies. Gamification consumes [`LabPassed`].
 
+use platform::i18n::Locale;
 use platform::outbox::DomainEvent;
 use serde::{Deserialize, Serialize};
 use utoipa::ToSchema;
@@ -244,12 +245,19 @@ pub struct StateCount {
 pub trait LabsAdmin: Send + Sync + 'static {
     /// The overview.
     async fn overview(&self) -> anyhow::Result<LabsOverview>;
-    /// Starts a test run of a version for an administrator.
-    async fn test_run(&self, id: &str, version: u32, by: Uuid) -> anyhow::Result<LabSession>;
+    /// Starts a test run of a version for an administrator; the session's texts are in `locale`.
+    async fn test_run(
+        &self,
+        id: &str,
+        version: u32,
+        by: Uuid,
+        locale: Locale,
+    ) -> anyhow::Result<LabSession>;
     /// Sessions, newest first, optionally of one state.
     async fn sessions(&self, state: Option<SessionState>) -> anyhow::Result<Vec<AdminSessionItem>>;
-    /// Stops a live session (reason `admin`); `None` when there is no such live session.
-    async fn stop(&self, session: Uuid) -> anyhow::Result<Option<LabSession>>;
+    /// Stops a live session (reason `admin`), its texts in `locale`; `None` when there is no such
+    /// live session.
+    async fn stop(&self, session: Uuid, locale: Locale) -> anyhow::Result<Option<LabSession>>;
     /// The limits and the kill switch in effect.
     async fn settings(&self) -> anyhow::Result<LabSettings>;
     /// Replaces the settings; `paused` stops the queued sessions.

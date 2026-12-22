@@ -1792,13 +1792,14 @@ async fn gradebook(
 }
 
 /// The gradebook as CSV (RFC 4180, UTF-8 with a byte order mark so spreadsheets read the
-/// Uzbek letters).
+/// Uzbek letters). Headers and statuses are in the teacher's profile language (D-216): the file
+/// is for people; programs read `GET …/gradebook`.
 #[utoipa::path(
     get, path = "/api/v1/classes/{id}/gradebook.csv", tag = "classroom", operation_id = "export_class_gradebook",
     security(("bearer" = [])),
     params(("id" = Uuid, Path, description = "Class id")),
     responses(
-        (status = 200, description = "CSV: name, progress, then one column per assignment", body = String, content_type = "text/csv"),
+        (status = 200, description = "CSV: name, progress, then one column per assignment; headers and statuses in the teacher's profile language", body = String, content_type = "text/csv"),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not a teacher of this class", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
@@ -1812,8 +1813,17 @@ async fn gradebook_csv(
     let ctx = state.open(&user, id).await?;
     ctx.need_teacher()?;
     let book = state.gradebook_of(&ctx.class).await?;
+    let locale = state
+        .accounts
+        .profile(user.id)
+        .await?
+        .map(|p| p.locale)
+        .unwrap_or_default();
     let mut csv = String::from("\u{feff}");
-    let mut header = vec![csv_field("Ism"), csv_field("Progress (%)")];
+    let mut header = vec![
+        csv_field(&texts::csv_name().render(locale)),
+        csv_field(&texts::csv_progress().render(locale)),
+    ];
     header.extend(
         book.columns
             .iter()
@@ -1826,7 +1836,15 @@ async fn gradebook_csv(
             csv_field(row.name.as_deref().unwrap_or("")),
             row.progress_percent.to_string(),
         ];
-        fields.extend(row.cells.iter().map(|c| c.status.as_str().to_owned()));
+        fields.extend(row.cells.iter().map(|c| {
+            let status = match c.status {
+                AssignmentStatus::Done => texts::csv_done(),
+                AssignmentStatus::Late => texts::csv_late(),
+                AssignmentStatus::Pending => texts::csv_pending(),
+                AssignmentStatus::Overdue => texts::csv_overdue(),
+            };
+            csv_field(&status.render(locale))
+        }));
         csv.push_str(&fields.join(","));
         csv.push_str("\r\n");
     }

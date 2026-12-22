@@ -4134,3 +4134,22 @@ Russian and English; Uzbek stays the default. Realms that exist already change o
 code of ours.
 — Reverse: `supportedLocales` `["uz"]` in the file and, on a running realm, the same `kcadm.sh
 update` with `["uz"]`. Users whose `locale` is `ru` or `en` then get Uzbek, the default.
+
+### D-216
+DECISION (2026-12-22, step 19 follow-ups) — The texts left in one language follow their reader.
+- The gradebook CSV (`GET /api/v1/classes/{id}/gradebook.csv`) writes its headers and its cells
+  in the teacher's profile language, as the admin exports do (D-204): `classroom.csv-*` texts.
+  The cells are words (`Bajarildi`, `Выполнено`, `Done` …), not the status ids: the file is for
+  people in a spreadsheet; programs read `GET …/gradebook`, whose ids do not change. Course and
+  lesson titles stay as the course directory gives them.
+- The quiz's refusals (`assessment.quiz-*`) name a question by its number in the quiz, from 1,
+  as the learner sees it, not by its id; an answer to a question of another quiz has no number,
+  so that text names none.
+- The lab admin's test run and stop (`LabsAdmin::test_run`, `LabsAdmin::stop`) take the
+  request's language, as every other admin answer does; they were Uzbek because the port
+  carried no language.
+— Why: the step 19 report left these in one language or with raw ids; the owner asked for them
+in all three.
+— Reverse: the gradebook back to `Ism`, `Progress (%)` and the status ids; `InvalidAnswers` back to
+ids; `Locale::Uz` in the two `LabsAdmin` methods.
+

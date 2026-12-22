@@ -58,15 +58,16 @@ pub struct KeyedQuestion {
     pub options: Vec<(Uuid, bool)>,
 }
 
-/// Why a set of answers is refused.
+/// Why a set of answers is refused. Questions go by their number in the quiz (from 1), as the
+/// learner sees them: ids mean nothing to a reader.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum InvalidAnswers {
-    /// A question is answered twice.
-    Duplicate(Uuid),
-    /// The question does not belong to the quiz.
-    UnknownQuestion(Uuid),
-    /// The option does not belong to the question.
-    UnknownOption(Uuid),
+    /// The question with this number is answered twice.
+    Duplicate(usize),
+    /// An answer names a question that is not in the quiz.
+    UnknownQuestion,
+    /// The answer to the question with this number is not one of its options.
+    UnknownOption(usize),
 }
 
 /// Checks answers (`(question, option)`) against the key. Returns, per question in order, whether
@@ -76,17 +77,21 @@ pub fn check_answers(
     questions: &[KeyedQuestion],
     answers: &[(Uuid, Uuid)],
 ) -> Result<Vec<(Uuid, bool)>, InvalidAnswers> {
-    let key: HashMap<Uuid, &KeyedQuestion> = questions.iter().map(|q| (q.id, q)).collect();
+    let key: HashMap<Uuid, (usize, &KeyedQuestion)> = questions
+        .iter()
+        .enumerate()
+        .map(|(i, q)| (q.id, (i + 1, q)))
+        .collect();
     let mut right: HashMap<Uuid, bool> = HashMap::new();
     for &(question, option) in answers {
-        let Some(keyed) = key.get(&question) else {
-            return Err(InvalidAnswers::UnknownQuestion(question));
+        let Some(&(number, keyed)) = key.get(&question) else {
+            return Err(InvalidAnswers::UnknownQuestion);
         };
         let Some(&(_, is_correct)) = keyed.options.iter().find(|(id, _)| *id == option) else {
-            return Err(InvalidAnswers::UnknownOption(option));
+            return Err(InvalidAnswers::UnknownOption(number));
         };
         if right.insert(question, is_correct).is_some() {
-            return Err(InvalidAnswers::Duplicate(question));
+            return Err(InvalidAnswers::Duplicate(number));
         }
     }
     Ok(questions
@@ -161,17 +166,17 @@ mod tests {
         let first = (q[0].id, q[0].options[1].0);
         assert_eq!(
             check_answers(&q, &[first, first]),
-            Err(InvalidAnswers::Duplicate(q[0].id))
+            Err(InvalidAnswers::Duplicate(1))
         );
         let stranger = Uuid::now_v7();
         assert_eq!(
             check_answers(&q, &[(stranger, first.1)]),
-            Err(InvalidAnswers::UnknownQuestion(stranger))
+            Err(InvalidAnswers::UnknownQuestion)
         );
         let other = q[1].options[1].0;
         assert_eq!(
             check_answers(&q, &[(q[0].id, other)]),
-            Err(InvalidAnswers::UnknownOption(other)),
+            Err(InvalidAnswers::UnknownOption(1)),
             "a right option of another question"
         );
     }

@@ -288,8 +288,26 @@ async fn a_gradebook_csv_is_rfc_4180_with_a_byte_order_mark() {
         text,
         "Ism,Progress (%),".to_owned()
             + "[DARS 1],[KURS 1]\r\n"
-            + "\"'=Talaba, \"\"Q\"\"\",0,pending,pending\r\n"
-            + "[TALABA A],50,done,pending\r\n"
+            + "\"'=Talaba, \"\"Q\"\"\",0,Kutilmoqda,Kutilmoqda\r\n"
+            + "[TALABA A],50,Bajarildi,Kutilmoqda\r\n"
+    );
+    // Headers and statuses follow the teacher's profile language, not the request's.
+    sqlx::query("UPDATE accounts.profiles SET locale = 'ru' WHERE id = $1")
+        .bind(ctx.owner)
+        .execute(&ctx.db.pool)
+        .await
+        .unwrap();
+    let r = ctx
+        .get(Who::Owner, &format!("/api/v1/classes/{id}/gradebook.csv"))
+        .await;
+    let text = String::from_utf8(r.body[3..].to_vec()).unwrap();
+    assert_eq!(
+        text.lines().collect::<Vec<_>>(),
+        [
+            "Имя,Прогресс (%),[DARS 1],[KURS 1]",
+            "\"'=Talaba, \"\"Q\"\"\",0,Ожидается,Ожидается",
+            "[TALABA A],50,Выполнено,Ожидается",
+        ]
     );
     assert_eq!(
         ctx.get(Who::S1, &format!("/api/v1/classes/{id}/gradebook.csv"))

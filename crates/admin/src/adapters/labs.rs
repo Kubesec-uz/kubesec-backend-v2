@@ -19,6 +19,7 @@ use axum::http::StatusCode;
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, InvalidField, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
+use platform::i18n::RequestLocale;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use utoipa::{IntoParams, ToSchema};
@@ -391,6 +392,7 @@ pub(crate) async fn set_lab_template_status(
 pub(crate) async fn lab_test_run(
     State(state): State<AdminState>,
     AdminUser(admin): AdminUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath((id, version)): ApiPath<(String, u32)>,
 ) -> ApiResult<(StatusCode, Json<LabSession>)> {
     let session = audited(
@@ -399,7 +401,7 @@ pub(crate) async fn lab_test_run(
         "lab.template_test_run",
         format!("lab_template:{id}@{version}"),
         json!({ "version": version }),
-        state.ports.labs.test_run(&id, version, admin.id),
+        state.ports.labs.test_run(&id, version, admin.id, locale),
     )
     .await?;
     Ok((StatusCode::CREATED, Json(session)))
@@ -445,6 +447,7 @@ pub(crate) async fn lab_sessions(
 pub(crate) async fn admin_stop_lab_session(
     State(state): State<AdminState>,
     AdminUser(admin): AdminUser,
+    RequestLocale(locale): RequestLocale,
     ApiPath(id): ApiPath<Uuid>,
 ) -> ApiResult<Json<LabSession>> {
     let stopped = audited(
@@ -454,7 +457,7 @@ pub(crate) async fn admin_stop_lab_session(
         format!("lab_session:{id}"),
         json!({}),
         async {
-            state.ports.labs.stop(id).await?.ok_or_else(|| {
+            state.ports.labs.stop(id, locale).await?.ok_or_else(|| {
                 anyhow::Error::new(ApiError::not_found(::labs::texts::session_not_found()))
             })
         },

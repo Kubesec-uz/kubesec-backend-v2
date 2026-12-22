@@ -58,25 +58,25 @@ platform::texts! {
     }
 
     /// Field message (`POST /api/v1/lessons/{id}/quiz/attempts`, `answers`): one question is
-    /// answered twice. `question` is its id.
-    quiz_answered_twice(question) = "assessment.quiz-answered-twice" {
-        uz: "{question} savoliga ikki marta javob berilgan.",
-        ru: "На вопрос {question} дан ответ дважды.",
-        en: "Question {question} is answered twice.",
+    /// answered twice. `number` is its number in the quiz, from 1.
+    quiz_answered_twice(number) = "assessment.quiz-answered-twice" {
+        uz: "{number}-savolga ikki marta javob berilgan.",
+        ru: "На вопрос {number} дан ответ дважды.",
+        en: "Question {number} is answered twice.",
     }
-    /// Field message (`POST /api/v1/lessons/{id}/quiz/attempts`, `answers`): a question of
-    /// another quiz. `question` is its id.
-    quiz_unknown_question(question) = "assessment.quiz-unknown-question" {
-        uz: "{question} savoli bu testda yoʻq.",
-        ru: "Вопроса {question} нет в этом тесте.",
-        en: "Question {question} is not part of this quiz.",
+    /// Field message (`POST /api/v1/lessons/{id}/quiz/attempts`, `answers`): an answer names a
+    /// question of another quiz.
+    quiz_unknown_question() = "assessment.quiz-unknown-question" {
+        uz: "Javoblardan biri bu testda yoʻq savolga berilgan.",
+        ru: "Один из ответов дан на вопрос не из этого теста.",
+        en: "One answer is for a question that is not in this quiz.",
     }
-    /// Field message (`POST /api/v1/lessons/{id}/quiz/attempts`, `answers`): an option of
-    /// another question. `option` is its id.
-    quiz_unknown_option(option) = "assessment.quiz-unknown-option" {
-        uz: "{option} varianti savolga tegishli emas.",
-        ru: "Вариант {option} не относится к вопросу.",
-        en: "Option {option} does not belong to the question.",
+    /// Field message (`POST /api/v1/lessons/{id}/quiz/attempts`, `answers`): the answer to a
+    /// question is an option of another question. `number` is the question's number, from 1.
+    quiz_unknown_option(number) = "assessment.quiz-unknown-option" {
+        uz: "{number}-savolga berilgan javob uning variantlaridan emas.",
+        ru: "Ответ на вопрос {number} не входит в его варианты.",
+        en: "The answer to question {number} is not one of its options.",
     }
 
     /// Field message (admin exam and quiz editing, a question's `options`): too few or too many

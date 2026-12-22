@@ -210,7 +210,13 @@ impl LabsAdmin for LabsState {
         })
     }
 
-    async fn test_run(&self, id: &str, version: u32, by: Uuid) -> anyhow::Result<LabSession> {
+    async fn test_run(
+        &self,
+        id: &str,
+        version: u32,
+        by: Uuid,
+        locale: Locale,
+    ) -> anyhow::Result<LabSession> {
         let version = i32::try_from(version).map_err(|_| {
             refuse(ApiError::not_found(
                 crate::texts::template_version_not_found(),
@@ -232,8 +238,7 @@ impl LabsAdmin for LabsState {
                 lesson_id: None,
                 course_id: None,
             },
-            // Administrators read the Uzbek source texts (the admin port carries no language).
-            Locale::Uz,
+            locale,
         )
         .await
         .map_err(api)
@@ -251,12 +256,12 @@ impl LabsAdmin for LabsState {
         self.items(&rows).await
     }
 
-    async fn stop(&self, session: Uuid) -> anyhow::Result<Option<LabSession>> {
+    async fn stop(&self, session: Uuid, locale: Locale) -> anyhow::Result<Option<LabSession>> {
         match stop_session(self, session, EndReason::Admin)
             .await
             .map_err(api)?
         {
-            Some(row) => Ok(Some(self.view(&row, Locale::Uz).await.map_err(api)?)),
+            Some(row) => Ok(Some(self.view(&row, locale).await.map_err(api)?)),
             None => Ok(None),
         }
     }

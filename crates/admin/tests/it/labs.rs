@@ -45,6 +45,17 @@ impl Ctx {
         let res = self.client.json(method, uri, Some(&token), body).await;
         (res.status, res.json)
     }
+
+    /// `send` with `Accept-Language: <language>`.
+    async fn send_in(&self, language: &str, method: Method, uri: &str) -> (StatusCode, Value) {
+        let token = self.issuer.token(self.admin, &[ADMIN_ROLE]);
+        let res = self
+            .client
+            .in_language(language)
+            .json(method, uri, Some(&token), None)
+            .await;
+        (res.status, res.json)
+    }
 }
 
 async fn setup() -> Ctx {
@@ -98,16 +109,22 @@ async fn setup() -> Ctx {
 #[tokio::test]
 async fn test_runs_sessions_and_stop_are_audited() {
     let ctx = setup().await;
+    // The session answers in the administrator's language: k8s-play has no English text, so
+    // the Uzbek source comes with `localeFallback`.
     let (status, run) = ctx
-        .send(
+        .send_in(
+            "en",
             Method::POST,
             "/api/v1/admin/labs/templates/k8s-play/versions/1/test-runs",
-            None,
         )
         .await;
     assert_eq!(status, StatusCode::CREATED, "{run}");
     assert_eq!(run["purpose"], "test_run");
     assert_eq!(run["state"], "queued");
+    assert_eq!(
+        (&run["locale"], &run["localeFallback"]),
+        (&json!("uz"), &json!(true))
+    );
     let (status, refused) = ctx
         .send(
             Method::POST,
@@ -141,9 +158,10 @@ async fn test_runs_sessions_and_stop_are_audited() {
 
     let id = run["id"].as_str().unwrap();
     let stop = format!("/api/v1/admin/labs/sessions/{id}/stop");
-    let (status, stopped) = ctx.send(Method::POST, &stop, None).await;
+    let (status, stopped) = ctx.send_in("ru", Method::POST, &stop).await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(stopped["endReason"], "admin");
+    assert_eq!(stopped["localeFallback"], true, "asked in Russian");
     let (status, _) = ctx.send(Method::POST, &stop, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND, "no longer live");
 

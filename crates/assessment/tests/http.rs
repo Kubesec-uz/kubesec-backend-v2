@@ -629,6 +629,25 @@ async fn forged_and_malformed_quiz_submissions_are_refused() {
         let res = ctx.submit_quiz(lesson, body.clone()).await;
         assert_eq!(res.status, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
     }
+    // Questions go by their number in the quiz, never by id.
+    for (body, said) in [
+        (
+            answers(&[quiz.right(1), quiz.right(1)]),
+            "2-savolga ikki marta javob berilgan.",
+        ),
+        (
+            answers(&[(q0, quiz.right(1).1)]),
+            "1-savolga berilgan javob uning variantlaridan emas.",
+        ),
+        (
+            answers(&[foreign.right(0)]),
+            "Javoblardan biri bu testda yoʻq savolga berilgan.",
+        ),
+    ] {
+        let res = ctx.submit_quiz(lesson, body).await;
+        assert_eq!(res.json["errors"][0]["field"], "answers");
+        assert_eq!(res.json["errors"][0]["message"], said);
+    }
     let stored: i64 = sqlx::query_scalar("SELECT count(*) FROM assessment.quiz_attempts")
         .fetch_one(&ctx.db.pool)
         .await

@@ -591,9 +591,21 @@ async fn admin_interface_lists_stops_test_runs_and_pauses() {
             .is_empty()
     );
 
-    let stopped = ctx.state.stop(id).await.unwrap().unwrap();
+    let stopped = ctx
+        .state
+        .stop(id, platform::i18n::Locale::Uz)
+        .await
+        .unwrap()
+        .unwrap();
     assert_eq!(stopped.state, SessionState::Stopped);
-    assert!(ctx.state.stop(id).await.unwrap().is_none(), "not live");
+    assert!(
+        ctx.state
+            .stop(id, platform::i18n::Locale::Uz)
+            .await
+            .unwrap()
+            .is_none(),
+        "not live"
+    );
 
     // A test run skips the daily minutes, not the live-session limit.
     let admin = Uuid::now_v7();
@@ -607,13 +619,13 @@ async fn admin_interface_lists_stops_test_runs_and_pauses() {
     .unwrap();
     let run = ctx
         .state
-        .test_run("logs-find-crash", 1, admin)
+        .test_run("logs-find-crash", 1, admin, platform::i18n::Locale::Uz)
         .await
         .unwrap();
     assert_eq!(run.purpose.as_str(), "test_run");
     let again = ctx
         .state
-        .test_run("logs-find-crash", 1, admin)
+        .test_run("logs-find-crash", 1, admin, platform::i18n::Locale::Uz)
         .await
         .unwrap_err();
     let again = again.downcast_ref::<platform::error::ApiError>().unwrap();
@@ -623,7 +635,7 @@ async fn admin_interface_lists_stops_test_runs_and_pauses() {
     );
     let missing = ctx
         .state
-        .test_run("logs-find-crash", 9, admin)
+        .test_run("logs-find-crash", 9, admin, platform::i18n::Locale::Uz)
         .await
         .unwrap_err();
     assert!(matches!(

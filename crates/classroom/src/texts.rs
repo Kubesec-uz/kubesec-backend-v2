@@ -87,4 +87,40 @@ platform::texts! {
         ru: "Объявление не найдено.",
         en: "Announcement not found.",
     }
+    /// Gradebook CSV (`GET /api/v1/classes/{id}/gradebook.csv`), first column: the student's name.
+    csv_name() = "classroom.csv-name" {
+        uz: "Ism",
+        ru: "Имя",
+        en: "Name",
+    }
+    /// Gradebook CSV, second column: how much of the class's work the student has done.
+    csv_progress() = "classroom.csv-progress" {
+        uz: "Progress (%)",
+        ru: "Прогресс (%)",
+        en: "Progress (%)",
+    }
+    /// Gradebook CSV, an assignment's cell: done in time.
+    csv_done() = "classroom.csv-done" {
+        uz: "Bajarildi",
+        ru: "Выполнено",
+        en: "Done",
+    }
+    /// Gradebook CSV, an assignment's cell: done after the due date.
+    csv_late() = "classroom.csv-late" {
+        uz: "Kechikdi",
+        ru: "С опозданием",
+        en: "Late",
+    }
+    /// Gradebook CSV, an assignment's cell: not done, the due date not passed (or none).
+    csv_pending() = "classroom.csv-pending" {
+        uz: "Kutilmoqda",
+        ru: "Ожидается",
+        en: "Pending",
+    }
+    /// Gradebook CSV, an assignment's cell: not done and the due date has passed.
+    csv_overdue() = "classroom.csv-overdue" {
+        uz: "Muddat oʻtdi",
+        ru: "Просрочено",
+        en: "Overdue",
+    }
 }
