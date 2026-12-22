@@ -4255,3 +4255,95 @@ fallen back to the fake lab driver unnoticed.
 — Reverse: a bridged adapter, and the addresses of the network the laptop is on, in all the places
 above (kubesec-deploy docs/lab-host.md "Its address: a host-only network"); `LAB_KUBECONFIG=` empty
 in `.env`.
+
+### D-221
+DECISION (2026-12-22, production) — KubeSec.uz runs on one server (Hetzner Cloud, Ubuntu 24.04,
+Docker 29, Compose v5) from kubesec-deploy's `production/`: HAProxy 3.4 is the only process on ports
+80 and 443 (TLS, one backend per hostname, only the paths browsers need: the local Caddyfile's
+rules); everything else is on the compose network. The web app answers at the domain; admin, api,
+auth (Keycloak), terminal and s3 (MinIO, GET on the certificates' bucket only) answer only at
+`<label>.<domain>`, a label of 20 random characters a-z0-9 generated on the server (`random-label`
+in `.env.example`, `scripts/sync-env.sh`); any other host gets 404. One Let's Encrypt certificate
+for `<domain>` and `*.<domain>`, by DNS-01 through certbot's dns-cloudflare plugin and a Cloudflare
+token limited to the zone's DNS (`certs.sh token`, mode 600 on the server); without the token only
+`<domain>` and www, by HTTP-01. Watchtower (`nickfedor/watchtower` 1.25.1) follows the product's
+`:main` images every 5 minutes and also restarts the stopped `migrate` container; third-party images
+are pinned by digest. Keycloak runs `start --import-realm`; its console and mailpit are published on
+the server's 127.0.0.1 only (8001, 8025), for SSH tunnels. Passwords, the sealer key and the labels
+exist only in the server's `.env` (mode 600).
+— Why: the owner asked for HAProxy on 80/443 and the rest in compose with Watchtower, and for
+service hosts nobody can guess (their own format: 20 characters a-z0-9). Let's Encrypt "submits all
+certificates we issue to CT logs" (letsencrypt.org/docs/ct-logs), so a certificate naming the labels
+would publish them; a wildcard names none, and only DNS-01 issues one
+(letsencrypt.org/docs/challenge-types). The plugin's token needs "Zone:DNS:Edit permissions for only
+the zones you need certificates for" (certbot-dns-cloudflare.readthedocs.io); Cloudflare's "Edit
+Zone DNS" template grants "DNS Write" on a zone, and a token can be limited to client IP addresses
+(developers.cloudflare.com/fundamentals/api/get-started/create-token,
+…/api/reference/template). containrrr/watchtower is archived; the fork negotiates the Docker API
+version, which Docker 29 needs. core-api's `serve` does not migrate (D-196's `migrate` job), so the
+job must run again after each new image. Measured 2026-12-22: every host passes TLS verification,
+`/healthz` and `/metrics` answer 404 outside, the old admin./api./auth. names answer 404, Keycloak
+accepts only the admin label's redirect URI, renewal is `authenticator = dns-cloudflare` and
+`certbot renew --dry-run` succeeded. A label hides a host from people who do not know it, nothing
+more: the web app names the api, auth, terminal and s3 hosts to every visitor; only admin's is
+named nowhere public.
+— Reverse: fixed names (api., admin., …) in compose.yaml and haproxy.cfg, `certs.sh issue` over
+HTTP-01 for each, no token; or Kubernetes for the platform itself (docs/lab-host.md "In production").
+
+### D-222
+DECISION (2026-12-23, production) — Production's lab host is a VMware VM on the owner's network
+(Ubuntu 26.04.1, 16 vCPU, 30 GB, behind NAT, no `/dev/kvm`), set up by kubesec-deploy
+docs/lab-host.md: kubeadm 1.37.4, containerd 2.2.2, gVisor release-20261214.0, Calico v3.33.1,
+KubeVirt v1.10.0, local-path v0.0.39. It reaches the server only by reverse SSH tunnels, each with
+its own key that the server's `authorized_keys` limits (`restrict,port-forwarding,permitlisten=…`)
+to one listening address: the owner's tunnel to its SSH (port 45789), and
+`kubesec-lab-api-tunnel.service` to its API server on the server's docker0 address
+`172.17.0.1:6443`, which ufw opens only to `172.16.0.0/12`. The lab services name it
+`kubesec-lab-api` (`extra_hosts`; a kubeadm `certSANs` name), from `production/compose.lab.yaml`,
+which `COMPOSE_FILE` in the server's `.env` adds. The host firewall's `PLATFORM_NET` is
+`127.0.0.1/32`. The server renews the services' 7-day tokens (D-170) itself, daily
+(`kubesec-lab-tokens.timer`, `scripts/lab-tokens.sh`), with a fourth account,
+`kubesec-lab-token-renewer`, whose Role allows `create` on `serviceaccounts/token` for
+lab-orchestrator, lab-checker, terminal-gateway and itself only (resourceNames); the admin
+kubeconfig stays on the laptop, and `production/scripts/lab-connect.sh` hands the server everything
+else. The k8s track image was copied from the old lab host's registry with
+`skopeo copy --preserve-digests`, so `images.lock` is unchanged. Linux labs stay on the fake driver
+(`KUBESEC_LABS_LINUX_DRIVER=fake`) until the VM has nested virtualization.
+— Why: the host has no public address, and an open 6443 on the internet would be one more thing to
+guard; the owner had already set up the first tunnel. `permitlisten` and `restrict` are sshd(8)'s
+AUTHORIZED_KEYS options, and `GatewayPorts clientspecified` (sshd_config(5)) lets the key choose
+172.17.0.1 instead of every address; measured 2026-12-23: another listen is refused, a shell is
+refused, and the containers get `ok` from `/livez`. The tunnel arrives from
+sshd on the host itself, so the platform's traffic to the API server comes from 127.0.0.1. A
+renewer limited by resourceNames cannot mint a token for any other account (measured with a
+token-only kubeconfig: allowed for the four, forbidden for every other account tried), and
+the server never holds the cluster's admin credentials. `/dev/kvm` is absent on the VM
+(`make lab-cluster-verify`: kvm FAIL; hostfw, kubevirt, mirror, gvisor, netpol, tenants, rbac
+PASS). Ubuntu's own surprises (systemd-networkd re-enabling IPv6, needrestart restarting the tunnel
+during apt, Calico's CRDs not all established) went into docs/lab-host.md, as measured.
+— Reverse: a public API server with the firewall limited to the server's address (needs a public
+address or a port forward on the owner's router), or WireGuard between the two hosts; renewing the
+tokens from the laptop instead (`make lab-tokens`), which then must run at least weekly.
+
+### D-223
+DECISION (2026-12-23, production) — The platform's e-mail leaves through Gmail's submission port
+(`smtp.gmail.com:587`, STARTTLS) as the owner's account kubesecuz@gmail.com, with an app password.
+The owner runs `scripts/smtp.sh` on the server: it reads the address and the password (no echo),
+logs in once without sending, then sets `KUBESEC_SMTP_URL` (`smtp://…:587?tls=required`, which
+the notifications crate requires for STARTTLS) and `KUBESEC_EMAIL_FROM` to that address, sets the
+`kubesec` realm's `smtpServer` (auth, starttls) through `kcadm.sh update --merge` with the JSON on
+stdin, and recreates core-api and the worker. The realm template's `KUBESEC_KC_SMTP_*` stay on
+mailpit.
+— Why: the owner asked for it. Hetzner blocks outgoing 25 and 465 on new accounts (measured: both
+time out; its FAQ: "Port 587 is not blocked", and unblocking 25 and 465 is a request after the first
+paid invoice), and the server's PTR is Hetzner's default name, so a mail server of our own would be
+refused or filtered anyway. Measured from the server: `openssl s_client -starttls smtp` verifies
+smtp.gmail.com's chain (GTS Root R1) and the EHLO offers `AUTH LOGIN PLAIN`. Google's help: an app
+password needs 2-Step Verification, is "a 16-digit passcode", and is revoked when the account's
+password changes; more than about 500 messages a day hits "You have reached a limit for sending
+mail". Gmail sends as the account itself, so From is that address. Keycloak's realm template has no
+SMTP login fields, and a realm import skips an existing realm, so the setting lives in Keycloak's
+database; `--merge` because kcadm does not merge when `--file` is given (`kcadm.sh update --help`).
+— Reverse: a transactional mail service on 587 with the domain's own address (SPF and DKIM on
+kubesec.uz), through the same script with another host; or `KUBESEC_SMTP_URL` empty again and the
+realm's `smtpServer` back to mailpit.

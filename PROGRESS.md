@@ -43,6 +43,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
 | 19c. YouTube OAuth on the local stack: redirect URI on localhost, sessionless callback with a sealed single-use state and PKCE | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `7a75430`, (this file); frontend `61185aa`, `a64c865`; deploy `115c70f` |
 | 19d. Lab host address: the VirtualBox VM on a host-only network (192.168.56.10), `LAB_KUBECONFIG` from `.env` | **done** on 2026-12-22 (deploy branch `wip/lab-env` fast-forwarded into `main`) | backend (this file, D-220); deploy `909e75f`, `cd813a0` |
+| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-223); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891` |
 
 ## Step 10 (done)
 
@@ -1026,6 +1027,25 @@ containers cannot reach the laptop's loopback (`Connection refused`, measured).
   (real driver) started a `git-tag-release` session in 48 s; three sessions started during the
   restart failed with `LAB-PROVISION` (webhook) and the reaper removed them. deploy `make test`:
   sync-env 4, images 7 cases pass.
+
+## Production (2026-12-22 to 2026-12-23)
+
+kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](../kubesec-deploy/docs/production.md)).
+
+- **The server** (Hetzner, Ubuntu 24.04; D-221): HAProxy on 80/443, the rest in compose, Watchtower;
+  the web app at kubesec.uz, every other service at a random 20-character label (only in the
+  server's `.env`); one wildcard certificate by DNS-01 (Cloudflare token typed by the owner on the
+  server), renewal dry run passed. All services healthy.
+- **The lab host** (D-222): the owner's VMware VM behind NAT, reverse SSH tunnels to the server,
+  kubeadm 1.37.4 with gVisor, Calico, KubeVirt. `make lab-cluster-verify`: all PASS but kvm (no
+  nested virtualization, so Linux labs stay fake). `lab-connect.sh` put the real driver on the
+  server; the services started with `driver: real`, the reaper reached the cluster, and
+  `kubesec-lab-tokens.service` renewed all four tokens under systemd with no auth errors after.
+- **E-mail** (D-223): `scripts/smtp.sh` for Gmail's port 587, deployed; waits for the owner's app
+  password. Until then every e-mail goes to mailpit.
+- **Waiting for the owner**: the first administrator's e-mail (then a real lab session from the
+  site); the app password; the CI failure log, since the server's images are older than main (web
+  and admin at e9ad669, without the locale prefix); nested virtualization on the VM.
 
 ## Backlog: before production
 
