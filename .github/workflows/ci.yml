@@ -1,15 +1,16 @@
-# CI for kubesec-backend (GitHub is the source of truth; .gitlab-ci.yml is kept for later
-# self-hosting). Same rules as the frontend repo:
+# Images for kubesec-backend (GitHub is the source of truth; .gitlab-ci.yml is kept for later
+# self-hosting). On every push to main and on v* tags the five binaries' images are built,
+# smoke-tested, checked by Trivy (fail on CRITICAL) and pushed to GHCR, where the production
+# server's Watchtower follows `main` (kubesec-deploy docs/production.md).
 #
-#   checks ── unit ── integration ─┐
-#   supply-chain ──────────────────┴─ image (all five) ── scan (each of the five)
-#                                                                     └─ code-scanning (opt-in)
+# The tests do not run here: the organisation's Actions minutes ran out on 2026-12-23, so they run
+# on a developer's machine before every push (`make check`), and tests.yml keeps them for a run by
+# hand (backend D-225). A push that changes only text, docs or tests builds no image; kubesec-deploy's
+# images.sh then builds that commit locally when it is asked for.
 #
 # Security: every third-party action is pinned to a full commit SHA (version in the comment;
-# Dependabot keeps both up to date). The only credential is GITHUB_TOKEN, read-only by default.
-# Only the image job may write packages, and it pushes only on main and v* tags, never on pull
-# requests (fork pull requests get a read-only token anyway). Only the opt-in code-scanning job may
-# write security events. The Trivy gate (fail on CRITICAL) runs in the scan job without it.
+# Dependabot keeps both up to date). The only credential is GITHUB_TOKEN; this workflow may write
+# packages, and it runs only on pushes to main and v* tags, never on pull requests.
 
 name: CI
 
@@ -17,158 +18,24 @@ on:
   push:
     branches: [main]
     tags: ["v*"]
-  pull_request:
+    # Path filters are not evaluated for tag pushes: a v* tag always builds.
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "crates/*/tests/**"
+      - ".github/workflows/tests.yml"
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
-  # A release tag always finishes; branch and pull request runs are replaced by newer pushes.
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # A release tag always finishes; a newer push to main replaces the running build.
   cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
-env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  # Queries are checked against the committed .sqlx data; no database at compile time.
-  SQLX_OFFLINE: "true"
-  # Debug info is line tables only, set in Cargo.toml's dev and test profiles for CI and local
-  # builds alike: full debug info made a clean integration build 14 GB instead of 6 GB, and the
-  # integration job's linker died with SIGBUS.
-  # RUSTC_WRAPPER is set only in the jobs that install sccache: cargo runs `rustc -vV` through the
-  # wrapper even for `cargo metadata` (cargo deny), and fails where sccache is missing.
-
 jobs:
-  checks:
-    name: fmt, clippy, module boundaries
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Free runner disk
-        uses: ./.github/actions/free-runner-disk
-      # The toolchain comes from rust-toolchain.toml (rustup is preinstalled on the runner).
-      - name: Toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-targets: "false"
-      - name: rustfmt
-        run: cargo fmt --all --check
-      - name: clippy
-        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-      - name: Module boundaries (no cross-schema SQL)
-        run: scripts/check-boundaries.sh
-      - name: Disk after build
-        if: always()
-        run: |
-          df -h
-          du -sh target
-
-  unit:
-    name: Unit tests and OpenAPI freshness
-    needs: checks
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Free runner disk
-        uses: ./.github/actions/free-runner-disk
-      - name: Toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-targets: "false"
-      - name: Unit tests
-        run: cargo test --workspace --all-features --locked --lib --bins
-      # Fails when api/openapi.json does not match the code (`make openapi` regenerates it).
-      - name: OpenAPI document is current
-        run: cargo test -p core-api --locked --test it 'openapi::'
-      - name: Disk after build
-        if: always()
-        run: |
-          df -h
-          du -sh target
-
-  integration:
-    name: Integration tests (testcontainers)
-    needs: unit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    env:
-      SCCACHE_GHA_ENABLED: "true"
-      RUSTC_WRAPPER: sccache
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - name: Free runner disk
-        uses: ./.github/actions/free-runner-disk
-      - name: Toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          cache-targets: "false"
-      # Disk reports around the build: the linker once died with SIGBUS (a full disk is the likely
-      # cause). `if: always()` keeps the numbers when the build fails.
-      - name: Disk before build
-        run: |
-          df -h
-          du -sh ~/.cargo ~/.rustup
-      - name: Build integration tests
-        run: cargo test --workspace --all-features --locked --test '*' --no-run
-      - name: Disk after build
-        if: always()
-        run: |
-          df -h
-          du -sh target
-          du -sh ~/.cache/sccache 2>/dev/null || echo "no local sccache dir"
-      # Containers come from the runner's Docker daemon; tests share one PostgreSQL and one Redis.
-      # The script fails the run if a test database is left, then removes the containers.
-      - name: Integration tests
-        run: scripts/test.sh --workspace --all-features --locked --test '*'
-      - name: Disk after tests
-        if: always()
-        run: |
-          df -h
-          docker system df
-
-  supply-chain:
-    name: cargo deny and cargo audit
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      # No sccache here and no RUSTC_WRAPPER: nothing is compiled; cargo deny only runs
-      # `cargo metadata`, which needs the toolchain from rust-toolchain.toml.
-      - name: Toolchain
-        run: rustup show active-toolchain || rustup toolchain install
-      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
-        with:
-          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
-      - name: cargo deny
-        run: cargo deny --locked check
-      - name: cargo audit
-        run: cargo audit
-
   image:
     name: Images (five binaries)
-    needs: [integration, supply-chain]
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -225,23 +92,61 @@ jobs:
           for bin in $BINS; do
             scripts/smoke-test.sh "$bin" "kubesec-${bin}:ci" kubesec-core-api:ci
           done
-      - name: Save the images for the scan job
+      # The security gate, before anything is pushed: an image with a CRITICAL finding stops here.
+      - name: Save the images for Trivy
         run: for bin in $BINS; do docker save --output "kubesec-${bin}.tar" "kubesec-${bin}:ci"; done
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - name: Fail on CRITICAL (core-api)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          name: images
-          path: kubesec-*.tar
-          retention-days: 1
+          scan-type: image
+          input: kubesec-core-api.tar
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+      - name: Fail on CRITICAL (worker)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: kubesec-worker.tar
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+          skip-setup-trivy: true
+      - name: Fail on CRITICAL (lab-orchestrator)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: kubesec-lab-orchestrator.tar
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+          skip-setup-trivy: true
+      - name: Fail on CRITICAL (lab-checker)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: kubesec-lab-checker.tar
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+          skip-setup-trivy: true
+      - name: Fail on CRITICAL (terminal-gateway)
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          scan-type: image
+          input: kubesec-terminal-gateway.tar
+          format: table
+          severity: CRITICAL
+          exit-code: "1"
+          skip-setup-trivy: true
       - name: Log in to GHCR
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      # The tested images themselves, under each of their tags.
+      # The smoke-tested and scanned images themselves, under each of their tags.
       - name: Push
-        if: github.event_name != 'pull_request'
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
@@ -253,87 +158,3 @@ jobs:
               esac
             done <<< "$TAGS"
           done
-
-  scan:
-    name: Scan (${{ matrix.bin }})
-    needs: image
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        bin: [core-api, worker, lab-orchestrator, lab-checker, terminal-gateway]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: images
-      - name: Trivy report (HIGH, CRITICAL)
-        id: report
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          input: kubesec-${{ matrix.bin }}.tar
-          format: sarif
-          output: trivy-${{ matrix.bin }}.sarif
-          severity: HIGH,CRITICAL
-          limit-severities-for-sarif: true
-          exit-code: "0"
-      # The security gate: right after the report, independent of code scanning.
-      - name: Fail on CRITICAL
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          scan-type: image
-          input: kubesec-${{ matrix.bin }}.tar
-          format: table
-          severity: CRITICAL
-          exit-code: "1"
-          skip-setup-trivy: true
-      # Kept also when the gate fails, so the findings can be read without code scanning.
-      - name: Save the SARIF report
-        if: ${{ !cancelled() && steps.report.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: trivy-${{ matrix.bin }}
-          path: trivy-${{ matrix.bin }}.sarif
-          if-no-files-found: error
-          retention-days: 14
-
-  # GitHub code scanning needs a public repository or GitHub Code Security. Off unless the
-  # repository variable CODE_SCANNING_ENABLED is "true" (see README, CI). A separate job so that
-  # only the upload holds security-events: write. Fork pull requests get a read-only token and
-  # cannot upload.
-  code-scanning:
-    name: Code scanning upload (${{ matrix.bin }})
-    needs: scan
-    if: >-
-      ${{ !cancelled() && needs.scan.result != 'skipped' && vars.CODE_SCANNING_ENABLED == 'true' &&
-      (github.event_name != 'pull_request' ||
-      github.event.pull_request.head.repo.full_name == github.repository) }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      security-events: write
-      # Needed by upload-sarif in private repositories.
-      actions: read
-    strategy:
-      fail-fast: false
-      matrix:
-        bin: [core-api, worker, lab-orchestrator, lab-checker, terminal-gateway]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: trivy-${{ matrix.bin }}
-      - name: Upload to code scanning
-        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
-        with:
-          sarif_file: trivy-${{ matrix.bin }}.sarif
-          category: trivy-${{ matrix.bin }}

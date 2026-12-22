@@ -188,4 +188,4 @@ images: ## Build the five container images, one at a time
 	done
 
 .PHONY: check
-check: lint test deny audit ## Everything CI checks before the image stage
+check: lint test deny audit ## Everything to run before a push (CI runs no tests; D-225)

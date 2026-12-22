@@ -1057,9 +1057,14 @@ kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](..
   `VERIFY_EMAIL`, with sessions ended and the verification e-mail sent (deploy `22b181c`).
 - **YouTube**: the production OAuth client is in the server's `.env` (deploy `7ca50d1`,
   `scripts/youtube.sh`); connecting needs a core-api image with D-219.
+- **Tests leave Actions** (D-225, frontend D-19.53; the owner: the organisation's Actions minutes
+  ran out): `ci.yml` in both repositories only builds, smoke-tests, Trivy-checks (fail on
+  CRITICAL) and pushes the images, on pushes to main and v* tags; the test jobs moved unchanged to
+  `tests.yml`, run by hand. Before a push: `make check` here, `scripts/check.sh [--e2e]` in the
+  frontend.
 - **Waiting for the owner**: opening the verification e-mail, then signing in to admin (one-time
-  code setup); backend CI's result (core-api is still c9be1d0); the frontend push of D-19.52; a
-  real lab session from the site; nested virtualization on the VM.
+  code setup); pushing both repositories once Actions minutes are back, so core-api (still
+  c9be1d0) gets D-219; a real lab session from the site; nested virtualization on the VM.
 
 ## Backlog: before production
 

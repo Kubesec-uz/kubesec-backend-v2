@@ -69,30 +69,21 @@ cargo sweep --dry-run --time 30   # show what would go, delete nothing
 
 ## CI
 
-`.github/workflows/ci.yml` runs on pushes to `main`, on `v*` tags and on pull requests. These jobs
-must pass:
+The tests do not run on GitHub on every push: the organisation's Actions minutes ran out on
+2026-12-23 (D-225). Run them on your machine before every push:
 
-- **checks:** fmt, clippy and module boundaries.
-- **unit:** unit tests and the OpenAPI check.
-- **integration:** integration tests against testcontainers.
-- **supply-chain:** `cargo deny` and `cargo audit`.
-- **image:** builds the five images (core-api, worker, lab-orchestrator, lab-checker,
-  terminal-gateway; release profile, one compile for all five) and smoke-tests each. On `main` and
-  tags it also pushes them to GHCR as `ghcr.io/<owner>/kubesec-<binary>`, tagged with the full
-  commit SHA, `sha-<short>`, and `main` or the tag (D-194, D-196).
-- **scan:** Trivy, once per image. The job fails on any CRITICAL finding.
+```sh
+make check   # fmt, clippy, module boundaries, all tests (testcontainers), cargo deny, cargo audit
+```
 
-Trivy's HIGH and CRITICAL findings are always saved as a SARIF artifact named `trivy-<image>`,
-kept for 14 days, so you can read them without code scanning.
+`.github/workflows/ci.yml` has one job, **image**, on pushes to `main` and on `v*` tags. It builds
+the five images (core-api, worker, lab-orchestrator, lab-checker, terminal-gateway; release
+profile, one compile for all five), smoke-tests each, fails on any CRITICAL Trivy finding, and
+pushes them to GHCR as `ghcr.io/<owner>/kubesec-<binary>`, tagged with the full commit SHA,
+`sha-<short>`, and `main` or the tag (D-194, D-196). A push that changes only Markdown, `docs/`,
+`crates/*/tests/` or `tests.yml` builds no image; a tag always builds. Pull requests start nothing.
 
-**Repository variable**
-
-| Variable | Default | Effect |
-|---|---|---|
-| `CODE_SCANNING_ENABLED` | unset | When set to `true`, the `code-scanning` job uploads the SARIF reports to GitHub code scanning. Code scanning needs a public repository or GitHub Code Security. In a private repository without Code Security, leave the variable unset: the upload would fail. |
-
-To set it, go to Settings → Secrets and variables → Actions → Variables, or run
-`gh variable set CODE_SCANNING_ENABLED --body true`. Only the `code-scanning` job has
-`security-events: write`.
+`.github/workflows/tests.yml` holds the test jobs (checks, unit, integration, supply-chain). It
+runs only by hand: Actions → Tests → Run workflow.
 
 See [docs/runbook.md](docs/runbook.md) for operations (migrations, key rotation).

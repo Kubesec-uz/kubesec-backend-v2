@@ -1,0 +1,162 @@
+# Tests of kubesec-backend on GitHub's runners, only when started by hand (Actions → Tests → Run
+# workflow): the organisation's Actions minutes ran out on 2026-12-23, so the tests run on a
+# developer's machine before every push instead (`make check`: fmt, clippy, module boundaries, unit
+# and integration tests, cargo deny, cargo audit; backend D-225). ci.yml builds and publishes the
+# images.
+#
+#   checks ── unit ── integration
+#   supply-chain
+#
+# Security: every third-party action is pinned to a full commit SHA (version in the comment). The
+# only credential is GITHUB_TOKEN, read-only.
+
+name: Tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Queries are checked against the committed .sqlx data; no database at compile time.
+  SQLX_OFFLINE: "true"
+  # Debug info is line tables only, set in Cargo.toml's dev and test profiles for CI and local
+  # builds alike: full debug info made a clean integration build 14 GB instead of 6 GB, and the
+  # integration job's linker died with SIGBUS.
+  # RUSTC_WRAPPER is set only in the jobs that install sccache: cargo runs `rustc -vV` through the
+  # wrapper even for `cargo metadata` (cargo deny), and fails where sccache is missing.
+
+jobs:
+  checks:
+    name: fmt, clippy, module boundaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
+      # The toolchain comes from rust-toolchain.toml (rustup is preinstalled on the runner).
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-targets: "false"
+      - name: rustfmt
+        run: cargo fmt --all --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: Module boundaries (no cross-schema SQL)
+        run: scripts/check-boundaries.sh
+      - name: Disk after build
+        if: always()
+        run: |
+          df -h
+          du -sh target
+
+  unit:
+    name: Unit tests and OpenAPI freshness
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-targets: "false"
+      - name: Unit tests
+        run: cargo test --workspace --all-features --locked --lib --bins
+      # Fails when api/openapi.json does not match the code (`make openapi` regenerates it).
+      - name: OpenAPI document is current
+        run: cargo test -p core-api --locked --test it 'openapi::'
+      - name: Disk after build
+        if: always()
+        run: |
+          df -h
+          du -sh target
+
+  integration:
+    name: Integration tests (testcontainers)
+    needs: unit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      SCCACHE_GHA_ENABLED: "true"
+      RUSTC_WRAPPER: sccache
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Free runner disk
+        uses: ./.github/actions/free-runner-disk
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-targets: "false"
+      # Disk reports around the build: the linker once died with SIGBUS (a full disk is the likely
+      # cause). `if: always()` keeps the numbers when the build fails.
+      - name: Disk before build
+        run: |
+          df -h
+          du -sh ~/.cargo ~/.rustup
+      - name: Build integration tests
+        run: cargo test --workspace --all-features --locked --test '*' --no-run
+      - name: Disk after build
+        if: always()
+        run: |
+          df -h
+          du -sh target
+          du -sh ~/.cache/sccache 2>/dev/null || echo "no local sccache dir"
+      # Containers come from the runner's Docker daemon; tests share one PostgreSQL and one Redis.
+      # The script fails the run if a test database is left, then removes the containers.
+      - name: Integration tests
+        run: scripts/test.sh --workspace --all-features --locked --test '*'
+      - name: Disk after tests
+        if: always()
+        run: |
+          df -h
+          docker system df
+
+  supply-chain:
+    name: cargo deny and cargo audit
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # No sccache here and no RUSTC_WRAPPER: nothing is compiled; cargo deny only runs
+      # `cargo metadata`, which needs the toolchain from rust-toolchain.toml.
+      - name: Toolchain
+        run: rustup show active-toolchain || rustup toolchain install
+      - uses: taiki-e/install-action@062d82859d20a0f57c83c675991076a8024f2d02 # v2.91.1
+        with:
+          tool: cargo-deny@0.22.3,cargo-audit@0.23.0
+      - name: cargo deny
+        run: cargo deny --locked check
+      - name: cargo audit
+        run: cargo audit

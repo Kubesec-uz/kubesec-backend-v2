@@ -4361,3 +4361,23 @@ named its old host nowhere, so no import was needed. Sessions signed in before t
 their next refresh (Keycloak: "Invalid token issuer").
 — Reverse: `KUBESEC_AUTH_LABEL=random-label` in `.env.example`, a new label in the server's `.env`
 and its A record, then `docker compose up -d`; signed-in users sign in again.
+
+### D-225
+DECISION (2026-12-23) — GitHub Actions no longer runs the tests on a push. `ci.yml` keeps one
+job, `image`: on pushes to main and v* tags it builds the five images, smoke-tests them, fails on
+a CRITICAL Trivy finding (an image's `docker save` archive, scanned in the same job) and pushes
+them to GHCR. The tests (checks, unit, integration, supply-chain) moved unchanged to `tests.yml`,
+which runs only by hand (`workflow_dispatch`). Before every push the developer runs `make check`
+(lint, all tests, cargo deny, cargo audit). Pull requests start nothing; a push that changes only
+`**.md`, `docs/**`, `crates/*/tests/**` or `tests.yml` builds no image (`paths-ignore`).
+- The separate `scan` job, its SARIF artifacts and the `code-scanning` job are gone: one job per
+  push saves the runner start, the checkout and the image download a second job needed. Trivy's
+  CRITICAL gate stays, inside `image`, before the push.
+- trivy-action 0.36.0 (`action.yaml`): `input` scans an image archive; `skip-setup-trivy: true`
+  on the second to fifth scan reuses the Trivy the first one installed.
+— Why: the owner, 2026-12-23: the organisation's Actions minutes ran out; the tests should run on
+the developer's machine. The image build stays in Actions because the production server's
+Watchtower follows the `main` images in GHCR (kubesec-deploy docs/production.md). GitHub's
+documentation: path filters are not evaluated for tag pushes, so a v* tag always builds.
+— Reverse: restore `.github/workflows/ci.yml` from before this commit (checks → unit,
+integration, supply-chain → image → scan, on pull requests too) and delete `tests.yml`.
