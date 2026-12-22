@@ -39,7 +39,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 16. Design v2.4: /play and the dashboard heatmap; catalogue passes in `/me/stats`; the Bash and Git labs `ready` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `4a165b7`, (this file); frontend `3a24574` |
 | 17. The wordmark's ".uz" in green; the 30 k8s labs rerun on image 2026.12.21.3 | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `6da9c20` (this file); frontend `9beaf28` |
 | 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers), `4447598`, `e9ad669` (CI run #19); deploy `79163e7`, `0efd60c` (README) |
-| 19. Three languages, phase 1 (brief `STEP16.md`): uz, ru, en for the platform's own texts | **in progress** on `wip/step-19` | backend `b557cb4`, `c8f63b3`; frontend `2f79519` |
+| 19. Three languages, phase 1 (brief `STEP16.md`): uz, ru, en for the platform's own texts | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `b557cb4`…`5e30efa`, (this file); frontend `2f79519`…`8f93477`; deploy `397e564` |
 
 ## Step 10 (done)
 
@@ -859,7 +859,7 @@ and worker with `cargo run`, web and admin with `pnpm dev`, one `.env`); measure
     base is pinned by digest (frontend D-18.4). Trivy 0.70.0 now reports 0 CRITICAL and 3 HIGH
     (busybox), and the smoke tests pass.
 
-## Step 19: three languages, phase 1 (2026-12-22, in progress)
+## Step 19: three languages, phase 1 (2026-12-22)
 
 Brief (`~/code/Kubesec/STEP16.md`, recorded as step 19): Uzbek (Latin, default), Russian, English
 for everything the platform says by itself — UI, sign-in pages, e-mails, problem texts, dates and
@@ -871,9 +871,67 @@ realm and theme in three languages; tests in all three languages.
 - **Phase 0 (lead)**: `@kubesec/i18n` and the glossary (frontend `2f79519`, D-19.1, D-19.2);
   `platform::i18n` and [the contract](docs/step19-contract.md) (backend `b557cb4`, `c8f63b3`,
   D-198).
-- **Workers** (worktrees under `.work/wt/19-*`): W1 web routing and browser tests, W6 web texts and
-  formats, W5 admin, W2-ru and W2-en catalogues, W3a backend texts and locale, W3b content model,
-  W4 sign-in theme, e-mails and realm.
+- **Workers** (worktrees under `.work/wt/19-*`, removed after the merge): W1 web routing and
+  browser tests (D-19.10–D-19.15), W6 web texts and formats (D-19.40–D-19.45), W5 admin
+  (D-19.20–D-19.25), W2-ru and W2-en catalogues, W3a backend texts and locale (D-200–D-206),
+  W3b content model (D-210–D-214), W4 sign-in theme, e-mails and realm (D-19.30–D-19.32, D-215).
+- **Decisions.** The library is next-intl (already in use). Web keeps the language in the address
+  (`/uz`, `/ru`, `/en`, always prefixed). `/` goes by the profile, then the cookie, then
+  `Accept-Language`, then `uz`. Admin uses the profile, then a cookie, without prefixes (D-19.1).
+- **Keys per language** (each complete in all three): web 1297, admin 707, sign-in pages 579,
+  sign-in e-mails 93; the backend's texts: 324 in 13 modules.
+- **Review files for the proofreader.** Frontend: `docs/i18n-review-ru.md` (2596 texts) and
+  `docs/i18n-review-en.md` (2472). Backend: `docs/i18n-review-ru.md` and
+  `docs/i18n-review-en.md` (324 each, `make i18n-review`).
+- **Integration (lead):**
+  - Russian and English lists stay lists when merged over Uzbek (they had broken the ru/en pages).
+  - Uzbek dates, numbers and relative times come from fixed rules. Playwright's Chromium claims
+    Uzbek but has no Uzbek data; server and browser disagreed and hydration failed (frontend
+    D-19.3).
+  - Server actions revalidate every language.
+  - `kc_locale` on the forgot-password link.
+  - The admin can choose a new user's language.
+  - The fixture API follows the step 19 API: content language, and notifications in the request's
+    language.
+  - Two Russian pages changed at 390 px (frontend D-19.4).
+  - On the real stack: the Russian sign-in tabs are nouns again; the admin's "Tarjimalar"
+    progress bars name the language in the page's language; a new account has one language in
+    the profile and at Keycloak (D-199).
+- **Checks.**
+  - Backend: fmt, clippy `-D warnings`, the boundary check, 583 tests (0 failed, 26 ignored),
+    `cargo deny` and `cargo audit` (no dependency changes in this step).
+  - Frontend: lint, typecheck and unit tests (26 of 26 tasks), Prettier, `i18n:check`.
+  - Fixture browser suite: 888 of 888. In the full run 887 passed; the admin create-user test was
+    fixed and passed on its own; `admin.spec.ts` passed again in full, 37 of 37, after the last
+    admin change.
+  - The real stack on 8100/8101 (project `ks19`, fake lab driver):
+    - the realm already had `uz`, `ru` and `en`; runbook section 9's `kcadm.sh update` ran as
+      written and changed nothing;
+    - stack suite 26 passed, 4 skipped (the real-lab specs);
+    - the new `stack/languages.spec.ts` covers learners in ru and en (18 pages, a 404, `/` by
+      the profile, the confirmation and welcome e-mails in the language) and the admin in ru and
+      en (13 pages), plus the reset page via `kc_locale` and the sign-in page at 390 px;
+    - no `ERROR` in any service's log.
+- **Images**: the eight `localhost/kubesec/*:dev` images rebuilt from these commits (core-api 11
+  min cold, 3 min after D-199); the stack was stopped and its volumes and env copy removed.
+- **Open, for the owner**:
+  - Proofread the review files. Translator choices to check: «Договорная» for "Kelishuv
+    asosida", covers «Янтарный»/«Ржавый», Kabinet → "Dashboard", EFIRDA → "ON AIR".
+  - Texts that stay as they were:
+    - classroom gradebook CSV headers are English;
+    - some quiz texts show raw ids;
+    - a payment provider's `{reason}` stays in English;
+    - the lab admin's test-run and stop texts are Uzbek;
+    - playgrounds sort by their Uzbek title;
+    - design boards (`/ui`, `/dev`) are Uzbek only (D-19.45).
+  - Limits:
+    - message argument types are not checked;
+    - Keycloak has one subject for the invitation and the "execute actions" e-mails;
+    - a language chosen later on the sign-in page does not change an existing profile (only a
+      new one, D-199);
+    - a11y and overflow run three times longer in CI.
+  - Disk: `kubesec-backend/target/` is 37 GB (`cargo clean` frees it); my Podman storage
+    6.5 GB, its build cache 7.2 GB; the worktrees (73 GB) are gone.
 
 ## Backlog: before production
 
