@@ -43,7 +43,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
 | 19c. YouTube OAuth on the local stack: redirect URI on localhost, sessionless callback with a sealed single-use state and PKCE | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `7a75430`, (this file); frontend `61185aa`, `a64c865`; deploy `115c70f` |
 | 19d. Lab host address: the VirtualBox VM on a host-only network (192.168.56.10), `LAB_KUBECONFIG` from `.env` | **done** on 2026-12-22 (deploy branch `wip/lab-env` fast-forwarded into `main`) | backend (this file, D-220); deploy `909e75f`, `cd813a0` |
-| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-223); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891` |
+| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-224); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891`, `2392a63`, `06df443` |
 
 ## Step 10 (done)
 
@@ -1041,8 +1041,11 @@ kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](..
   nested virtualization, so Linux labs stay fake). `lab-connect.sh` put the real driver on the
   server; the services started with `driver: real`, the reaper reached the cluster, and
   `kubesec-lab-tokens.service` renewed all four tokens under systemd with no auth errors after.
-- **E-mail** (D-223): `scripts/smtp.sh` for Gmail's port 587, deployed; waits for the owner's app
-  password. Until then every e-mail goes to mailpit.
+- **E-mail** (D-223): live through Gmail's port 587 as kubesecuz@gmail.com since 2026-12-22
+  (the owner ran `scripts/smtp.sh`; its read-back used `--fields smtpServer`, which prints `{}`,
+  fixed to `smtpServer(*)` in deploy `2392a63`; a test message went out).
+- **Keycloak at auth.kubesec.uz** (D-224, deploy `06df443`), the owner's choice; issuer, sign-in
+  from web and admin, and the old label's 404 measured.
 - **CI** (the owner's logs, 2026-12-23): no image newer than web/admin e9ad669 and core-api c9be1d0
   was published because the test jobs failed. Backend: a race in the chat test
   `messages_and_viewer_counts_cross_instances` (3 in 153 local runs; fixed in `9f821d2`, 0 in 150);
@@ -1051,7 +1054,7 @@ kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](..
   not fixed: `signed_out_sockets_only_read_and_lost_access_closes` passes but sometimes takes 60 s.
 - **Waiting for the owner**: the push of backend and frontend main (then CI publishes new images
   and Watchtower takes them); the first administrator's e-mail (then a real lab session from the
-  site); the app password; nested virtualization on the VM.
+  site); nested virtualization on the VM.
 
 ## Backlog: before production
 

@@ -4347,3 +4347,17 @@ database; `--merge` because kcadm does not merge when `--file` is given (`kcadm.
 — Reverse: a transactional mail service on 587 with the domain's own address (SPF and DKIM on
 kubesec.uz), through the same script with another host; or `KUBESEC_SMTP_URL` empty again and the
 realm's `smtpServer` back to mailpit.
+
+### D-224
+DECISION (2026-12-23, production) — Keycloak answers at `auth.<domain>` (auth.kubesec.uz), not
+at a random label: `KUBESEC_AUTH_LABEL=auth` in kubesec-deploy `production/.env.example` and on the
+server. The other services keep their random labels (D-221).
+— Why: the owner pointed auth.kubesec.uz at the server and asked for it. Every visitor who signs in
+is sent to Keycloak's host and sees it in the address bar, so a random label hid nothing there.
+The wildcard certificate already covers the name, and compose and HAProxy build every host from
+its label. Measured 2026-12-23: the realm's issuer is `https://auth.kubesec.uz/realms/kubesec`, the
+old label answers 404, the web and admin sign-in reach the login page there, and Keycloak's database
+named its old host nowhere, so no import was needed. Sessions signed in before the change ended at
+their next refresh (Keycloak: "Invalid token issuer").
+— Reverse: `KUBESEC_AUTH_LABEL=random-label` in `.env.example`, a new label in the server's `.env`
+and its A record, then `docker compose up -d`; signed-in users sign in again.
