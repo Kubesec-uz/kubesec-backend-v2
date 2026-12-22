@@ -1043,9 +1043,15 @@ kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](..
   `kubesec-lab-tokens.service` renewed all four tokens under systemd with no auth errors after.
 - **E-mail** (D-223): `scripts/smtp.sh` for Gmail's port 587, deployed; waits for the owner's app
   password. Until then every e-mail goes to mailpit.
-- **Waiting for the owner**: the first administrator's e-mail (then a real lab session from the
-  site); the app password; the CI failure log, since the server's images are older than main (web
-  and admin at e9ad669, without the locale prefix); nested virtualization on the VM.
+- **CI** (the owner's logs, 2026-12-23): no image newer than web/admin e9ad669 and core-api c9be1d0
+  was published because the test jobs failed. Backend: a race in the chat test
+  `messages_and_viewer_counts_cross_instances` (3 in 153 local runs; fixed in `9f821d2`, 0 in 150);
+  every integration test passes locally (350 passed, 21 ignored). Frontend: the generated-types test
+  ran past vitest's 5 s on the runner (fixed in frontend `a308611`; 26 of 26 turbo tasks pass). Seen,
+  not fixed: `signed_out_sockets_only_read_and_lost_access_closes` passes but sometimes takes 60 s.
+- **Waiting for the owner**: the push of backend and frontend main (then CI publishes new images
+  and Watchtower takes them); the first administrator's e-mail (then a real lab session from the
+  site); the app password; nested virtualization on the VM.
 
 ## Backlog: before production
 
