@@ -41,6 +41,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers), `4447598`, `e9ad669` (CI run #19); deploy `79163e7`, `0efd60c` (README) |
 | 19. Three languages, phase 1 (brief `STEP16.md`): uz, ru, en for the platform's own texts | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `b557cb4`…`5e30efa`, (this file); frontend `2f79519`…`8f93477`; deploy `397e564` |
 | 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
+| 19c. YouTube OAuth on the local stack: redirect URI on localhost, sessionless callback with a sealed single-use state and PKCE | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `7a75430`, (this file); frontend `61185aa`, `a64c865`; deploy `115c70f` |
 
 ## Step 10 (done)
 
@@ -959,6 +960,40 @@ change an existing profile": it still does not, but the web app now asks.
   sign-in page language tests against Keycloak; no `ERROR` in any service's log.
 - **Cleanup**: the stack is down with its volumes and env copy removed; the test containers and
   the Podman service are stopped.
+
+## YouTube redirect URI (19c, 2026-12-22)
+
+The owner's request: Google rejects `http://kubesec.localhost:8000` as a redirect URI
+(`.localhost` is not a public suffix; plain http only for `localhost`). Same rules, no push. The
+owner chose "admins only, back to the admin app". Branches `wip/youtube-redirect` in all three
+repos, fast-forwarded into `main`.
+
+**Register at Google (local stack):** `http://localhost:8000/api/v1/youtube/oauth/callback`
+(`make youtube-redirect-uri` in kubesec-deploy prints it; core-api logs it at start).
+
+| Item | Result | Commits |
+| --- | --- | --- |
+| 1. Configurable redirect URI | `KUBESEC_YOUTUBE_REDIRECT_URI` (backend and deploy `.env.example`; default `http://localhost:8000/api/v1/youtube/oauth/callback`), checked at start: https, or http only on localhost/127.0.0.1/[::1]; no user info, query or fragment; the callback's path | backend `7a75430`; deploy `115c70f` |
+| 2. Caddy | `localhost:<port>` (and 127.0.0.1) serves only `/api/v1/youtube/oauth/callback` to core-api; every other path is a 302 to `kubesec.localhost:<port>` with the same path and query; `make check` covers both | deploy `115c70f` |
+| 3. Sessionless callback | `GET /api/v1/youtube/oauth/callback` replaces the admin page and the bearer `POST` (D-79). State `{admin, verifier, nonce, expires}` sealed with the platform sealer (AES-256-GCM, its own context); nonce in Redis, taken with `GETDEL`; 10 minutes; PKCE S256; the administrator must still be active and is audited as before. 303 to `<KUBESEC_ADMIN_URL>/live?youtube=connected|denied|expired|refused&reason=…|unavailable|failed`; the admin's live page explains each in uz/ru/en, once (D-219, frontend D-19.51) | backend `7a75430`; frontend `61185aa` |
+| 4. URI and tests | the address above; backend tests for a changed, foreign, over-long, resealed (late, unknown nonce, other admin) and replayed state, denial, refusals, a blocked admin, the redirect address rules and the PKCE pair; a stack test through the proxy (Google stubbed in the browser) | backend `7a75430`; frontend `a64c865` |
+
+- **Checks**: backend fmt, clippy, boundaries, 589 tests passed (26 ignored), OpenAPI and review
+  files current; frontend lint, typecheck and unit tests (26 of 26 tasks), prettier, i18n:check
+  (admin 715 keys ×3); fixture browser suite 889 passed, 1 flaky (a web classroom test, passed on
+  retry; it does not touch the admin app); real stack (project ks19, core-api and admin rebuilt):
+  with YouTube switched on by a scratch override (fake client id, no Google call) 28 passed,
+  4 skipped, 2 failed: the two fake-provider live tests, which need `KUBESEC_LIVE_FAKE=true`.
+  Back on the fake provider those two pass and the YouTube state test skips itself. No `ERROR` in
+  any service's log.
+- **Open, needs real credentials** (providers-notes "Live calls to verify"): a real consent with
+  PKCE. Google's web-server page does not mention PKCE; the installed-app page documents it on the
+  same endpoints. If Google refuses it, the admin sees "refused, code" and core-api logs
+  `invalid_grant`.
+- **Production**: the redirect URI is `https://<domain>/api/v1/youtube/oauth/callback`, and that
+  path must reach core-api; `https://api.<domain>/…` works with no proxy change.
+- **Cleanup**: the stack is down with its volumes; the env copy, the scratch override and the test
+  containers are removed; the Podman service is stopped.
 
 ## Backlog: before production
 
