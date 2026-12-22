@@ -51,16 +51,6 @@ impl Ctx {
     }
 }
 
-/// Waits until a `viewers` message says `count`.
-async fn viewers(ws: &mut Ws, count: i64) {
-    loop {
-        let message = ws.next_of("viewers").await;
-        if message["count"] == count {
-            return;
-        }
-    }
-}
-
 #[tokio::test]
 async fn messages_and_viewer_counts_cross_instances() {
     let ctx = setup().await;
@@ -91,7 +81,7 @@ async fn messages_and_viewer_counts_cross_instances() {
     assert_eq!(heard["message"]["author"]["role"], "viewer");
     assert_eq!(learner.next_of("message").await["message"]["id"], ack["id"]);
 
-    viewers(&mut teacher, 2).await;
+    teacher.viewers(2).await;
     // Connecting while on air counts as attending.
     let attended: Vec<Uuid> =
         sqlx::query_scalar("SELECT user_id FROM live.attendance ORDER BY user_id")
@@ -102,11 +92,11 @@ async fn messages_and_viewer_counts_cross_instances() {
     expected.sort();
     assert_eq!(attended, expected);
     let guest = ctx.socket(&two, &uri, None).await;
-    viewers(&mut teacher, 3).await;
-    viewers(&mut learner, 3).await;
+    teacher.viewers(3).await;
+    learner.viewers(3).await;
     drop(guest);
     drop(learner);
-    viewers(&mut teacher, 1).await;
+    teacher.viewers(1).await;
     let lesson = ctx.anonymous(Method::GET, &uri).await.json;
     assert_eq!(lesson["viewers"], 1);
     let peak: i32 = sqlx::query_scalar("SELECT peak_viewers FROM live.lectures")

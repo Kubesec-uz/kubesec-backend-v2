@@ -321,6 +321,9 @@ pub type Socket = WebSocketStream<MaybeTlsStream<TcpStream>>;
 /// A browser's chat socket.
 pub struct Ws {
     socket: Socket,
+    /// The count of the last `viewers` message, also when [`Ws::next_of`] skipped it: the hub
+    /// sends a count only when it changes, so a skipped one does not come again.
+    viewers: Option<i64>,
 }
 
 /// Opens a socket at `path` (from [`Ctx::ticket`]) with the web app's origin.
@@ -340,7 +343,10 @@ pub async fn connect_from(
         .headers_mut()
         .insert("origin", HeaderValue::from_str(origin).unwrap());
     let (socket, _) = tokio_tungstenite::connect_async(request).await?;
-    Ok(Ws { socket })
+    Ok(Ws {
+        socket,
+        viewers: None,
+    })
 }
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -360,7 +366,13 @@ impl Ws {
                 .await
                 .expect("a frame in time");
             match frame {
-                Some(Ok(Message::Text(text))) => return serde_json::from_str(&text).unwrap(),
+                Some(Ok(Message::Text(text))) => {
+                    let message: Value = serde_json::from_str(&text).unwrap();
+                    if message["type"] == "viewers" {
+                        self.viewers = message["count"].as_i64();
+                    }
+                    return message;
+                }
                 Some(Ok(Message::Close(frame))) => {
                     return json!({"closed": frame.map(|f| u16::from(f.code))});
                 }
@@ -379,6 +391,13 @@ impl Ws {
                 return message;
             }
             assert!(message.get("closed").is_none(), "closed: {message}");
+        }
+    }
+
+    /// Waits until the last `viewers` message, seen or skipped, says `count`.
+    pub async fn viewers(&mut self, count: i64) {
+        while self.viewers != Some(count) {
+            self.next_of("viewers").await;
         }
     }
 
