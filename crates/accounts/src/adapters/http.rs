@@ -291,7 +291,8 @@ async fn get_settings(
     Ok(Json(settings(&row)?))
 }
 
-/// Updates the caller's settings.
+/// Updates the caller's settings. A language goes on to the identity provider when it changes the
+/// profile's, or when the token's `locale` says another (D-218).
 #[utoipa::path(
     patch, path = "/api/v1/me/settings", tag = "accounts",
     security(("bearer" = [])),
@@ -315,8 +316,11 @@ async fn patch_settings(
         .update_settings(user.id, body.locale, body.profile_public)
         .await?;
     let settings = settings(&row)?;
+    // Keycloak learns the language when the profile's changes, and when its own (the token's
+    // `locale`) is another: a language picked on the sign-in page that the web app's offer then
+    // declined, by saving the profile's language again (D-218).
     if let Some(locale) = body.locale
-        && before.locale != locale.as_str()
+        && (before.locale != locale.as_str() || user.locale.is_some_and(|said| said != locale))
     {
         state.verification.sync_locale(user.id, locale).await;
     }

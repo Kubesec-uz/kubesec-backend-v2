@@ -4168,3 +4168,21 @@ not the provider's words.
 owner asked for our keys. Billing is off (D-118), so this was the last of the follow-ups.
 — Reverse: `RefundError::Refused(String)` and the free text in `failure`; drop the enum and the
 four texts.
+
+### D-218
+DECISION (2026-12-22, step 19 follow-ups) — A language picked on the sign-in page for an existing
+account is offered, not applied; declining it brings Keycloak back to the profile's language.
+- Picking a language on Keycloak's sign-in page sets the account's `locale` attribute, and the
+  token's `locale` claim then says it (D-199, D-215). For a new profile that claim decides its
+  language; an existing profile keeps its own, and the web app asks once whether to switch
+  (frontend D-19.50).
+- `PATCH /api/v1/me/settings` with a `locale` sends it to Keycloak when the profile's language
+  changes (as before) and also when the token's `locale` is another. "Yes" saves the picked
+  language (a change); "keep" saves the profile's language again, which now resets the
+  attribute, so the next sign-in's token agrees and the web app does not ask again. Keycloak's
+  e-mails follow the attribute, so they follow the answer too.
+— Why: the owner asked that a sign-in page choice never change the profile silently, and for a
+one-time question; without the reset, a declined choice stays in Keycloak and the question
+comes back at every sign-in.
+— Reverse: the condition back to `before.locale != locale`; the web app then asks again at each
+sign-in until the user says yes.

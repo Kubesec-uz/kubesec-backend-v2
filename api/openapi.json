@@ -12795,7 +12795,7 @@
         "tags": [
           "accounts"
         ],
-        "summary": "Updates the caller's settings.",
+        "summary": "Updates the caller's settings. A language goes on to the identity provider when it changes the\nprofile's, or when the token's `locale` says another (D-218).",
         "operationId": "patch_settings",
         "requestBody": {
           "content": {

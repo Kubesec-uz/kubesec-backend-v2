@@ -293,6 +293,44 @@ async fn a_new_language_also_goes_to_the_identity_provider() {
 }
 
 #[tokio::test]
+async fn keeping_the_profiles_language_overrides_one_picked_on_the_sign_in_page() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let plain = ctx.issuer.token(user, &["student"]);
+    ctx.client.get("/api/v1/me", Some(&plain)).await;
+    // English picked on the sign-in page of an Uzbek account: the web app asks, and "keep" saves
+    // Uzbek again. Keycloak gets Uzbek back, so the next sign-in says Uzbek (D-218).
+    let mut claims = ctx.issuer.claims(user, &["student"]);
+    claims["locale"] = json!("en");
+    let picked = ctx.issuer.sign(&claims);
+    let kept = ctx
+        .client
+        .json(
+            Method::PATCH,
+            "/api/v1/me/settings",
+            Some(&picked),
+            Some(json!({"locale": "uz"})),
+        )
+        .await;
+    assert_eq!(kept.status, StatusCode::OK);
+    assert_eq!(kept.json["locale"], "uz");
+    assert_eq!(*ctx.identity.locales.lock().unwrap(), [(user, Locale::Uz)]);
+    // A token that agrees, or none said: nothing to send.
+    claims["locale"] = json!("uz");
+    for token in [ctx.issuer.sign(&claims), plain] {
+        ctx.client
+            .json(
+                Method::PATCH,
+                "/api/v1/me/settings",
+                Some(&token),
+                Some(json!({"locale": "uz"})),
+            )
+            .await;
+    }
+    assert_eq!(ctx.identity.locales.lock().unwrap().len(), 1);
+}
+
+#[tokio::test]
 async fn email_follows_the_token() {
     let ctx = setup().await;
     let user = Uuid::now_v7();
