@@ -216,11 +216,35 @@ platform::texts! {
         en: "Refunds from here work in sandbox mode only. Refund this payment in the provider's dashboard.",
     }
     /// Problem detail (409, `POST /api/v1/admin/payments/{id}/refund`): the provider refused;
-    /// `reason` is its message.
+    /// `reason` is one of the `refusal_*` texts (D-217).
     refund_refused(reason) = "admin.refund-refused" {
         uz: "Provayder qaytarishni rad etdi: {reason}",
         ru: "Провайдер отклонил возврат: {reason}",
         en: "The provider refused the refund: {reason}",
+    }
+    /// `refund_refused`'s reason: the merchant's balance at the provider is too low.
+    refusal_insufficient_funds() = "admin.refusal-insufficient-funds" {
+        uz: "provayderdagi hisobda mablagʻ yetarli emas.",
+        ru: "на счёте у провайдера недостаточно средств.",
+        en: "the balance at the provider is too low.",
+    }
+    /// `refund_refused`'s reason: the payment is too old to refund.
+    refusal_too_late() = "admin.refusal-too-late" {
+        uz: "toʻlovni qaytarish muddati oʻtgan.",
+        ru: "срок возврата этого платежа истёк.",
+        en: "the payment is too old to refund.",
+    }
+    /// `refund_refused`'s reason: the provider does not refund this payment.
+    refusal_not_refundable() = "admin.refusal-not-refundable" {
+        uz: "bu toʻlovni qaytarib boʻlmaydi.",
+        ru: "этот платёж нельзя вернуть.",
+        en: "this payment cannot be refunded.",
+    }
+    /// `refund_refused`'s reason: any other answer (the provider's words are in the log).
+    refusal_other() = "admin.refusal-other" {
+        uz: "sabab nomaʼlum (provayder javobi server jurnalida).",
+        ru: "причина неизвестна (ответ провайдера — в журнале сервера).",
+        en: "unknown reason (the provider's answer is in the server log).",
     }
     /// Problem detail (503, `POST /api/v1/admin/payments/{id}/refund`): the outcome is unknown.
     refund_unknown() = "admin.refund-unknown" {

@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use super::db::{PgBilling, Txn, cancel, lock_order, lock_txn};
 use crate::app::{OrderDetail, OrderSummary, RefundRequest, RefundSummary, TransactionSummary};
-use crate::domain::{OrderStatus, Provider, TxnState};
+use crate::domain::{OrderStatus, Provider, RefundRefusal, TxnState};
 
 /// The performed transaction of an order, under lock (call after locking the order).
 async fn performed_txn(conn: &mut PgConnection, order: Uuid) -> anyhow::Result<Option<Txn>> {
@@ -77,7 +77,8 @@ impl PgBilling {
                 requested_by: r.requested_by,
                 created_at: r.created_at,
                 finished_at: r.finished_at,
-                failure: r.failure,
+                // Rows from before D-217 hold the provider's words.
+                failure: r.failure.map(|f| f.parse().unwrap_or(RefundRefusal::Other)),
             })
         })
         .collect::<anyhow::Result<_>>()?;

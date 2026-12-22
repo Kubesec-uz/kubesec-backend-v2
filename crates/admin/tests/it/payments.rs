@@ -2,6 +2,7 @@
 
 use axum::http::{Method, StatusCode};
 use billing::app::RefundError;
+use billing::domain::RefundRefusal;
 use serde_json::{Value, json};
 use sqlx::PgPool;
 use uuid::Uuid;
@@ -97,16 +98,20 @@ async fn a_refused_refund_changes_nothing_and_can_be_tried_again() {
     let pool = &ctx.db.pool;
     let (order, uri) = order(&ctx).await;
     let refund = format!("{uri}/refund");
-    let refused = RefundError::Refused("balans yetarli emas".to_owned());
+    let refused = RefundError::Refused(RefundRefusal::InsufficientFunds);
     *ctx.refunds.next.lock().unwrap() = Some(refused);
     let res = ctx.post(&refund, reason()).await;
     assert_eq!(res.status, StatusCode::CONFLICT);
+    assert_eq!(
+        res.json["detail"],
+        "Provayder qaytarishni rad etdi: provayderdagi hisobda mablagʻ yetarli emas."
+    );
     assert_eq!(
         books(pool, order).await,
         books_are("paid", &["failed"], 1, 0)
     );
     let shown = ctx.get(&uri).await;
-    assert_eq!(shown.json["refunds"][0]["failure"], "balans yetarli emas");
+    assert_eq!(shown.json["refunds"][0]["failure"], "insufficient-funds");
 
     let res = ctx.post(&refund, reason()).await;
     assert_eq!(res.status, StatusCode::OK);

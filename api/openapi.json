@@ -21696,11 +21696,15 @@
             "description": "Start (RFC 3339)."
           },
           "failure": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Why the provider refused it."
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RefundRefusal",
+                "description": "Why the provider refused it."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "finishedAt": {
             "type": [
@@ -22485,6 +22489,16 @@
           "course",
           "lab",
           "path"
+        ]
+      },
+      "RefundRefusal": {
+        "type": "string",
+        "description": "Why a provider refused a refund, in our words (D-217). A gateway maps the provider's answer\nonto one of these and logs the provider's own text; readers get ours, in their language.",
+        "enum": [
+          "insufficient-funds",
+          "too-late",
+          "not-refundable",
+          "other"
         ]
       },
       "RefundStatus": {

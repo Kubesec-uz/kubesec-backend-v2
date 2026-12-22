@@ -4153,3 +4153,18 @@ in all three.
 — Reverse: the gradebook back to `Ism`, `Progress (%)` and the status ids; `InvalidAnswers` back to
 ids; `Locale::Uz` in the two `LabsAdmin` methods.
 
+### D-217
+DECISION (2026-12-22, step 19 follow-ups) — A provider's refusal of a refund is one of our keys,
+not the provider's words.
+- `billing::domain::RefundRefusal`: `insufficient-funds`, `too-late`, `not-refundable`,
+  `other`. `RefundError::Refused` carries one; a gateway maps the provider's answer onto it and
+  logs the provider's own text. `billing.refunds.failure` stores the key, the admin API returns it
+  (`PaymentRefund.failure`), the 409 renders it in the reader's language
+  (`admin.refusal-*` inside `admin.refund-refused`). Older rows with free text read as `other`.
+- No gateway maps a real provider yet: the only gateway is the sandbox's, which never refuses
+  (D-53: neither provider documents a merchant refund call that could be checked). The keys are
+  ours; a real gateway's mapping is written when its provider's documentation is.
+— Why: the provider's words came in its language (or English) whatever the administrator's; the
+owner asked for our keys. Billing is off (D-118), so this was the last of the follow-ups.
+— Reverse: `RefundError::Refused(String)` and the free text in `failure`; drop the enum and the
+four texts.

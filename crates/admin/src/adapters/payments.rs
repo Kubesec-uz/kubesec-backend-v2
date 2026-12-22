@@ -3,7 +3,7 @@
 use axum::Json;
 use axum::extract::State;
 use billing::app::{OrderSummary, RefundError};
-use billing::domain::{OrderStatus, Period, Provider, RefundStatus, TxnState};
+use billing::domain::{OrderStatus, Period, Provider, RefundRefusal, RefundStatus, TxnState};
 use platform::auth::AdminUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath, ApiQuery};
@@ -185,7 +185,7 @@ pub struct PaymentRefund {
     /// End (RFC 3339).
     pub finished_at: Option<String>,
     /// Why the provider refused it.
-    pub failure: Option<String>,
+    pub failure: Option<RefundRefusal>,
 }
 
 /// One payment.
@@ -277,6 +277,16 @@ pub(super) async fn payment_detail(
     detail(&state, id).await.map(Json)
 }
 
+/// Our words for a provider's refusal (D-217).
+fn refusal_text(why: RefundRefusal) -> platform::text::Msg {
+    match why {
+        RefundRefusal::InsufficientFunds => crate::texts::refusal_insufficient_funds(),
+        RefundRefusal::TooLate => crate::texts::refusal_too_late(),
+        RefundRefusal::NotRefundable => crate::texts::refusal_not_refundable(),
+        RefundRefusal::Other => crate::texts::refusal_other(),
+    }
+}
+
 /// Refunds a paid order in full and takes back its paid time. Only in sandbox mode; real payments
 /// are refunded in the provider's cabinet, and the provider's webhook then reports it here.
 /// Repeating an interrupted refund finishes it without paying twice.
@@ -337,9 +347,11 @@ pub(super) async fn refund_payment(
             detail(&state, id).await.map(Json)
         }
         Err(RefundError::Refused(why)) => {
-            billing.fail_refund(request.id, &why).await?;
+            billing.fail_refund(request.id, why).await?;
             intent.settle(Outcome::Failed).await?;
-            Err(ApiError::Conflict(crate::texts::refund_refused(why)))
+            Err(ApiError::Conflict(crate::texts::refund_refused(
+                refusal_text(why),
+            )))
         }
         // The money may be back already: both records stay open, and repeating the request sends
         // the same refund id.

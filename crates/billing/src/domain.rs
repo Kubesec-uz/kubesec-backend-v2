@@ -67,6 +67,21 @@ platform::string_enum! {
     }
 }
 
+platform::string_enum! {
+    /// Why a provider refused a refund, in our words (D-217). A gateway maps the provider's answer
+    /// onto one of these and logs the provider's own text; readers get ours, in their language.
+    pub enum RefundRefusal {
+        /// The merchant's balance at the provider does not cover the refund.
+        InsufficientFunds = "insufficient-funds",
+        /// The provider no longer refunds this payment: it is too old.
+        TooLate = "too-late",
+        /// The provider does not refund this payment.
+        NotRefundable = "not-refundable",
+        /// Any other answer.
+        Other = "other",
+    }
+}
+
 impl TxnState {
     /// Payme `state` number (Merchant API "State" type).
     pub fn payme_code(self) -> i32 {

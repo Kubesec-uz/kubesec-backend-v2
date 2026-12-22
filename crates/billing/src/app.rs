@@ -8,7 +8,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{Period, Provider};
+use crate::domain::{Period, Provider, RefundRefusal};
 
 /// An order was paid (a provider transaction was performed).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
@@ -149,7 +149,7 @@ pub trait BillingAdmin: Send + Sync + 'static {
         reason: &str,
     ) -> anyhow::Result<Option<RefundRequest>>;
     /// The provider refused the refund.
-    async fn fail_refund(&self, refund: Uuid, failure: &str) -> anyhow::Result<()>;
+    async fn fail_refund(&self, refund: Uuid, failure: RefundRefusal) -> anyhow::Result<()>;
     /// The provider confirmed the refund: the order is refunded, the buyer's paid time is
     /// computed again and `payment.refunded` is emitted. Runs on the caller's transaction.
     async fn finish_refund(
@@ -195,7 +195,7 @@ pub struct RefundSummary {
     /// End.
     pub finished_at: Option<OffsetDateTime>,
     /// Why the provider refused it.
-    pub failure: Option<String>,
+    pub failure: Option<RefundRefusal>,
 }
 
 /// An order with everything that happened to it.
@@ -231,9 +231,9 @@ pub struct RefundRequest {
 /// Why a refund call did not succeed.
 #[derive(Debug, thiserror::Error)]
 pub enum RefundError {
-    /// The provider refused; no money moved.
+    /// The provider refused; no money moved. The gateway logs the provider's own words.
     #[error("the provider refused the refund: {0}")]
-    Refused(String),
+    Refused(RefundRefusal),
     /// No or an unclear answer: the refund may have happened.
     #[error("the outcome of the refund is unknown")]
     Unknown(#[source] anyhow::Error),

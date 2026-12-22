@@ -7,7 +7,7 @@ use uuid::Uuid;
 use super::db::PgBilling;
 use super::refund::apply_refund;
 use crate::app::{BillingAdmin, BillingStats, OrderDetail, OrderSummary, RefundRequest};
-use crate::domain::OrderStatus;
+use crate::domain::{OrderStatus, RefundRefusal};
 
 struct SummaryRow {
     id: Uuid,
@@ -154,8 +154,8 @@ impl BillingAdmin for PgBilling {
         self.register_refund(order, admin, reason).await
     }
 
-    async fn fail_refund(&self, refund: Uuid, failure: &str) -> anyhow::Result<()> {
-        self.mark_refund_failed(refund, failure).await
+    async fn fail_refund(&self, refund: Uuid, failure: RefundRefusal) -> anyhow::Result<()> {
+        self.mark_refund_failed(refund, failure.as_str()).await
     }
 
     async fn finish_refund(
