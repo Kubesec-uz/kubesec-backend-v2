@@ -40,6 +40,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 17. The wordmark's ".uz" in green; the 30 k8s labs rerun on image 2026.12.21.3 | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `6da9c20` (this file); frontend `9beaf28` |
 | 18. Faster local builds: cache mounts, the `fast` profile, `make up` builds only what changed, images from CI, `make dev` | **done**, merged into `main` (fast-forward) on 2026-12-21 | backend `9d0b834`, (this file); frontend `eb45a76`, `00ce28c`, `10b5067` (answers), `4447598`, `e9ad669` (CI run #19); deploy `79163e7`, `0efd60c` (README) |
 | 19. Three languages, phase 1 (brief `STEP16.md`): uz, ru, en for the platform's own texts | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `b557cb4`…`5e30efa`, (this file); frontend `2f79519`…`8f93477`; deploy `397e564` |
+| 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
 
 ## Step 10 (done)
 
@@ -932,6 +933,32 @@ realm and theme in three languages; tests in all three languages.
     - a11y and overflow run three times longer in CI.
   - Disk: `kubesec-backend/target/` is 37 GB (`cargo clean` frees it); my Podman storage
     6.5 GB, its build cache 7.2 GB; the worktrees (73 GB) are gone.
+
+## Step 19 follow-ups (19b, 2026-12-22)
+
+The owner's answers to the step 19 report (same rules, no push). Branches `wip/step-19b` in
+backend and frontend, fast-forwarded into `main`.
+
+| Item | Result | Commits |
+| --- | --- | --- |
+| 1. EFIRDA in English | the live badge says "LIVE" (web and admin); ru keeps «В ЭФИРЕ»; «Договорная» and "Dashboard" stay | frontend `99cdeb6` |
+| 2a. Gradebook CSV, quiz ids, lab admin | the CSV's headers and cells in the teacher's profile language (`classroom.csv-*`, cells as words); quiz refusals name a question by its number, not its id; the lab admin's test run and stop answer in the request's language (D-216) | backend `820ff82` |
+| 2b. Playgrounds A–Z | sorted with `Intl.Collator` for the page's language; the search lowercases by it too | frontend `d52f112` |
+| 2c. Refund refusals | `RefundRefusal` keys instead of the provider's words (`insufficient-funds`, `too-late`, `not-refundable`, `other`), stored, returned and shown in the reader's language; only the sandbox gateway exists, which never refuses (D-217) | backend `f641ece`; frontend `07f20c0` |
+| 3. Design boards | `/ui` and `/dev/states` stay Uzbek only: README and D-19.45 say so; no code | frontend `027f612` |
+| 4. Sign-in page language for an existing account | a one-time card in the picked language ("Use English from now on?"); yes saves it to the profile and moves the page, no keeps the profile's and gives it back to Keycloak, so the next sign-in does not ask (frontend D-19.50, backend D-218) | backend `318db7a`; frontend `1cce141` |
+
+This answers step 19's "Texts that stay as they were" (all but the design boards, which stay
+Uzbek by the owner's choice) and its limit "a language chosen later on the sign-in page does not
+change an existing profile": it still does not, but the web app now asks.
+
+- **Checks**: backend fmt, clippy `-D warnings`, boundaries, 584 tests passed (26 ignored),
+  OpenAPI and review files current; frontend lint, typecheck and unit tests (26 of 26 tasks),
+  prettier, i18n:check (web 1305, admin 711 keys ×3); fixture browser suite 890 of 890; real stack
+  (project ks19, the seven changed images rebuilt) 28 passed, 4 skipped, among them the two new
+  sign-in page language tests against Keycloak; no `ERROR` in any service's log.
+- **Cleanup**: the stack is down with its volumes and env copy removed; the test containers and
+  the Podman service are stopped.
 
 ## Backlog: before production
 
