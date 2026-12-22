@@ -43,7 +43,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
 | 19c. YouTube OAuth on the local stack: redirect URI on localhost, sessionless callback with a sealed single-use state and PKCE | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `7a75430`, (this file); frontend `61185aa`, `a64c865`; deploy `115c70f` |
 | 19d. Lab host address: the VirtualBox VM on a host-only network (192.168.56.10), `LAB_KUBECONFIG` from `.env` | **done** on 2026-12-22 (deploy branch `wip/lab-env` fast-forwarded into `main`) | backend (this file, D-220); deploy `909e75f`, `cd813a0` |
-| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-224); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891`, `2392a63`, `06df443` |
+| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-224); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891`, `2392a63`, `06df443`, `7ca50d1`, `22b181c` |
 
 ## Step 10 (done)
 
@@ -1052,9 +1052,14 @@ kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](..
   every integration test passes locally (350 passed, 21 ignored). Frontend: the generated-types test
   ran past vitest's 5 s on the runner (fixed in frontend `a308611`; 26 of 26 turbo tasks pass). Seen,
   not fixed: `signed_out_sockets_only_read_and_lost_access_closes` passes but sometimes takes 60 s.
-- **Waiting for the owner**: the push of backend and frontend main (then CI publishes new images
-  and Watchtower takes them); the first administrator's e-mail (then a real lab session from the
-  site); nested virtualization on the VM.
+- **First administrator** (2026-12-23): the owner's address had signed up on the site already
+  (unconfirmed), so the bootstrap would leave it; `kubesec-admin` was given in Keycloak behind
+  `VERIFY_EMAIL`, with sessions ended and the verification e-mail sent (deploy `22b181c`).
+- **YouTube**: the production OAuth client is in the server's `.env` (deploy `7ca50d1`,
+  `scripts/youtube.sh`); connecting needs a core-api image with D-219.
+- **Waiting for the owner**: opening the verification e-mail, then signing in to admin (one-time
+  code setup); backend CI's result (core-api is still c9be1d0); the frontend push of D-19.52; a
+  real lab session from the site; nested virtualization on the VM.
 
 ## Backlog: before production
 
