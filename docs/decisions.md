@@ -4381,3 +4381,26 @@ Watchtower follows the `main` images in GHCR (kubesec-deploy docs/production.md)
 documentation: path filters are not evaluated for tag pushes, so a v* tag always builds.
 — Reverse: restore `.github/workflows/ci.yml` from before this commit (checks → unit,
 integration, supply-chain → image → scan, on pull requests too) and delete `tests.yml`.
+
+### D-226
+DECISION (2026-12-23) — The production lab host "kuber" runs 10 k8s lab sessions at once
+(`KUBESEC_LABS_K8S_CAPACITY=10` in the server's `.env`; kubesec-deploy `production/compose.lab.yaml`
+now passes the variable to the lab services). Before, production did not set it and ran with the
+code's default of 4 (D-126), which is a guess and no measurement.
+- The host, read on 2026-12-23: kubeadm, one node, 16 CPU, 30.3 GiB and 110 pods allocatable; 29
+  pods are the cluster's own; node working set 4.8 GiB with one session.
+- One session is 4 platform pods (virtual cluster, CoreDNS, toolbox, shell) and the lab's own, up
+  to 4 in the 51 labs of `labs/`; its quota there was 5 CPU / 3.5 GiB of limits (platform 4 / 2.5,
+  D-180, and the lab's 1 / 1; four labs ask 2 / 2). An idle session uses about 0.44 GiB (D-179).
+- The pod limit binds first: 29 + 10 × 8 = 109 of 110. With every session busy that is about 13 of
+  16 CPU and 20 of 30 GiB. These figures are computed from the host's numbers; the load test
+  (`make test-labs-capacity`) has not run on this host.
+- Linux labs are not affected: the host has no /dev/kvm, they stay fake (D-222).
+— Why: the owner asked for the limit to use what the host has (2026-12-23).
+— Found on the way, not fixed by this decision: the host's containerd has no `hosts.toml` for the
+lab images' registry (`10.96.100.101:5000`), so a session's `toolbox` pod cannot pull its image
+("server gave HTTP response to HTTPS client") and every k8s lab fails while it starts. The file
+needs root on the lab host; kubesec-deploy docs/lab-host.md now has the step for kubeadm hosts.
+— Reverse: remove `KUBESEC_LABS_K8S_CAPACITY` from the server's `.env` (or set 4) and
+`docker compose up -d lab-orchestrator lab-checker terminal-gateway`. More than 10 needs a higher
+`maxPods` on the node first, then the load test.
