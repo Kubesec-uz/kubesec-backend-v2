@@ -111,6 +111,12 @@ fn documents() -> Vec<(String, Value, Value)> {
             difficulty: labs::template::Difficulty::Easy,
             points: 20,
         }),
+        document(&ctf::app::CtfSolved {
+            event_id: id(),
+            challenge_id: id(),
+            user_id: id(),
+            points: 100,
+        }),
         document(&assessment::app::ExamSubmitted {
             user_id: id(),
             exam_id: id(),

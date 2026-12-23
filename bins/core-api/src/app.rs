@@ -58,6 +58,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         classroom::router().split_for_parts().1,
         live::router().split_for_parts().1,
         labs::api_doc(),
+        ctf::router().split_for_parts().1,
         admin::router().split_for_parts().1,
     ]
 }
@@ -170,6 +171,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             Arc::new(accounts_db),
             Arc::new(classroom_db),
         )?))
+        .merge(ctf::router().with_state(ctf_state(deps)?))
         .merge(admin::router().with_state(admin_state(deps)?)))
 }
 
@@ -211,6 +213,38 @@ fn labs_state(deps: &Deps) -> anyhow::Result<labs::LabsState> {
             )),
         },
         deps.auth.admin_role(),
+    ))
+}
+
+/// CTF (step 20): challenges, events and their boards. Flags need `KUBESEC_CTF_FLAG_KEY` (without
+/// it the routes that touch a flag answer 503 `ctf-off`), regex flags `KUBESEC_SEALER_KEY`,
+/// attachments the object storage, and instance challenges go through the labs module, with its
+/// plan check, quotas and limits. The admin routes use the same state as `CtfAdmin`.
+fn ctf_state(deps: &Deps) -> anyhow::Result<ctf::CtfState> {
+    let accounts = accounts::PgAccounts::new(deps.pool.clone());
+    let objects = match &deps.config.s3 {
+        Some(s3) => Some(Arc::new(platform::objects::S3ObjectStore::new(s3)?)
+            as Arc<dyn platform::objects::ObjectStore>),
+        None => None,
+    };
+    Ok(ctf::CtfState::new(
+        deps.pool.clone(),
+        ctf::CtfRedis::open(
+            &deps.config.redis_url,
+            deps.redis.clone(),
+            deps.config.redis_prefix.clone(),
+        )?,
+        ctf::FlagKey::from_env()?,
+        ctf::CtfPorts {
+            profiles: Arc::new(accounts.clone()),
+            classroom: Arc::new(classroom::PgClassroom::new(deps.pool.clone())),
+            email: Arc::new(crate::ports::AccountsConfirmedEmail(
+                accounts::EmailVerification::new(accounts, identity(deps)?),
+            )),
+            labs: Some(Arc::new(labs_state(deps)?)),
+            objects,
+            sealer: platform::sealer::from_env()?,
+        },
     ))
 }
 
@@ -319,7 +353,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
             .with_youtube(deps.live.youtube_account().cloned())
             .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
-            .with_pages(Arc::new(pages(deps)?)),
+            .with_pages(Arc::new(pages(deps)?))
+            .with_ctf(Arc::new(ctf_state(deps)?)),
     )
 }
 
@@ -365,7 +400,7 @@ pub fn router(deps: &Deps) -> anyhow::Result<Router> {
         .layer(platform::auth::layer(authenticator(deps)));
     let settings = HttpSettings {
         cors_allowed_origins: deps.config.cors_allowed_origins.clone(),
-        body_limits: vec![admin::MEDIA_BODY_LIMIT],
+        body_limits: vec![admin::MEDIA_BODY_LIMIT, admin::CTF_ATTACHMENT_BODY_LIMIT],
         ..HttpSettings::default()
     };
     Ok(with_common_layers(app, &settings))
@@ -394,6 +429,7 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("classroom", &classroom::MIGRATOR),
         ("live", &live::MIGRATOR),
         ("labs", &labs::MIGRATOR),
+        ("ctf", &ctf::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
         ("admin", &admin::MIGRATOR),
     ]

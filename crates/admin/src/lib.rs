@@ -10,6 +10,7 @@ pub mod texts;
 
 mod adapters;
 
+pub use adapters::ctf::CTF_ATTACHMENT_BODY_LIMIT;
 pub use adapters::db::{AuditRow, PgAdmin};
 pub use adapters::exports::Exporter;
 pub use adapters::http::{AdminPorts, AdminState, router};

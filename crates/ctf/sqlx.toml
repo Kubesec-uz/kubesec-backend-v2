@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["ctf"]
+table-name = "ctf._sqlx_migrations"

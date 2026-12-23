@@ -35,7 +35,7 @@ use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
-    articles, courses, exams, exports, labs, live, live_youtube, moderation, pages, payments,
+    articles, courses, ctf, exams, exports, labs, live, live_youtube, moderation, pages, payments,
     progress, translations, users,
 };
 use crate::settings::AdminSettings;
@@ -102,6 +102,8 @@ pub struct AdminState {
     /// Editable pages and their images (step 20); `None` until wired (those routes then answer
     /// 503).
     pub(crate) pages: Option<Arc<dyn PageEditor>>,
+    /// CTF administration (step 20); `None` until wired (those routes then answer 503).
+    pub(crate) ctf: Option<Arc<dyn ::ctf::app::CtfAdmin>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -120,6 +122,7 @@ impl AdminState {
             youtube: None,
             lab_templates: None,
             pages: None,
+            ctf: None,
         }
     }
 
@@ -141,6 +144,13 @@ impl AdminState {
     #[must_use]
     pub fn with_lab_templates(mut self, templates: Arc<dyn ::labs::app::LabTemplates>) -> Self {
         self.lab_templates = Some(templates);
+        self
+    }
+
+    /// Adds the CTF administration (`ctf::CtfState`).
+    #[must_use]
+    pub fn with_ctf(mut self, ctf: Arc<dyn ::ctf::app::CtfAdmin>) -> Self {
+        self.ctf = Some(ctf);
         self
     }
 
@@ -264,6 +274,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(moderation::hide_comment))
         .routes(routes!(moderation::comment_rights))
         .merge(pages::router())
+        .merge(ctf::router())
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";

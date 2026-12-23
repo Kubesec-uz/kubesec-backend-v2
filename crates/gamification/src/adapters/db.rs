@@ -8,6 +8,7 @@ use uuid::Uuid;
 
 use assessment::app::{ExamPassed, PointsLookup};
 use catalog::domain::LessonKind;
+use ctf::app::CtfSolved;
 use labs::app::LabPassed;
 use learning::app::LessonCompleted;
 
@@ -203,6 +204,17 @@ impl PointsConsumer {
                 }
             }
             e.user_id
+        } else if event.kind == CtfSolved::TYPE {
+            // A CTF solve (step 20): the points the solve earned on the event's board go to the
+            // learner who submitted the flag, and the first one earns `first-flag`.
+            let e: CtfSolved = event.decode()?;
+            if claim(&mut tx, SCHEMA, self.name(), event.id).await? {
+                if let Ok(amount @ 1..) = i32::try_from(e.points) {
+                    credit(&mut tx, e.user_id, amount, "ctf.solved", event.id).await?;
+                }
+                award(&mut tx, e.user_id, "first-flag", event.id).await?;
+            }
+            e.user_id
         } else if event.kind == ExamPassed::TYPE {
             let e: ExamPassed = event.decode()?;
             if claim(&mut tx, SCHEMA, self.name(), event.id).await? {
@@ -226,7 +238,12 @@ impl EventHandler for PointsConsumer {
     }
 
     fn event_types(&self) -> &'static [&'static str] {
-        &[LessonCompleted::TYPE, LabPassed::TYPE, ExamPassed::TYPE]
+        &[
+            LessonCompleted::TYPE,
+            LabPassed::TYPE,
+            CtfSolved::TYPE,
+            ExamPassed::TYPE,
+        ]
     }
 
     fn handle<'a>(&'a self, event: &'a EventEnvelope) -> BoxFuture<'a, anyhow::Result<()>> {

@@ -42,6 +42,7 @@ async fn database() -> TestDb {
         &classroom::MIGRATOR,
         &live::MIGRATOR,
         &labs::MIGRATOR,
+        &ctf::MIGRATOR,
         &notifications::MIGRATOR,
         &admin::MIGRATOR,
     ])

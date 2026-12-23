@@ -16,6 +16,7 @@ fn all_texts() -> Vec<&'static Text> {
         certificates::texts::ALL,
         classroom::texts::ALL,
         community::texts::ALL,
+        ctf::texts::ALL,
         labs::texts::ALL,
         learning::texts::ALL,
         live::texts::ALL,

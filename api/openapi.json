@@ -1093,6 +1093,2780 @@
         ]
       }
     },
+    "/api/v1/admin/ctf/challenge-schema": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The challenge file format as JSON Schema (`api/ctf-challenge.schema.json`), for the editor.",
+        "operationId": "ctf_challenge_schema",
+        "responses": {
+          "200": {
+            "description": "JSON Schema (draft-07)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every challenge, newest change first. No flag, hash or pattern is ever returned.",
+        "operationId": "list_ctf_challenges",
+        "responses": {
+          "200": {
+            "description": "Challenges",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminChallengeSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates a challenge (draft). The flag is stored as a keyed hash (a pattern: sealed).",
+        "operationId": "create_ctf_challenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Imports a challenge from YAML: replaces the one with its `id` (else its slug), else creates it.",
+        "operationId": "import_ctf_challenge",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid file (POST …/import/validate lists every error)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/import/validate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Validates a challenge file without saving: every error with its line and column.",
+        "operationId": "validate_ctf_import",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeSource"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Validation result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TemplateValidation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One challenge with its translations, hints and attachments.",
+        "operationId": "ctf_challenge_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes a challenge. A new flag replaces the stored hash; the old one is gone.",
+        "operationId": "update_ctf_challenge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/attachments": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a file to a challenge: the raw body, at most 20 MiB, its name in `?name=`.",
+        "operationId": "add_ctf_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "description": "File name as learners see it (1–120 characters, no path).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "description": "The file",
+          "content": {
+            "application/octet-stream": {
+              "schema": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int32",
+                  "minimum": 0
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminAttachment"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 20 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/attachments/{attId}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Removes a file of a challenge.",
+        "operationId": "remove_ctf_attachment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attId",
+            "in": "path",
+            "description": "Attachment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge or attachment",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The challenge as YAML. The flag leaves only as its keyed hash (a pattern: sealed), so the file\nimports back only on a server with the same keys.",
+        "operationId": "export_ctf_challenge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/hints": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replaces the whole hint list of a challenge (a hint with an `id` keeps it).",
+        "operationId": "set_ctf_challenge_hints",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/preview": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "What a learner would get for this challenge, in a language.",
+        "operationId": "preview_ctf_challenge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "query",
+            "description": "`uz`, `ru` or `en`; the request's language when absent.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/status": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes the status of a challenge (`draft`, `ready`, `archived`).",
+        "operationId": "set_ctf_challenge_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeStatusChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/challenges/{id}/translations/{locale}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Saves the Russian or English text of a challenge (Uzbek is the challenge itself).",
+        "operationId": "set_ctf_challenge_translation",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "`ru` or `en`",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChallengeTranslation"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminChallenge"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such challenge",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every event, newest first, with its derived state.",
+        "operationId": "list_ctf_events",
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminEvent"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates an event (draft).",
+        "operationId": "create_ctf_event",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One event with its challenges.",
+        "operationId": "ctf_event_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes an event. What a running event no longer lets change answers 409.",
+        "operationId": "update_ctf_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/challenges": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sets the challenges of an event, in order.",
+        "operationId": "set_ctf_event_challenges",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EventChallengeList"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/challenges/{cid}/hide": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Hides a challenge of a running event (or shows it again). Hidden: no tries, no points.",
+        "operationId": "hide_ctf_challenge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HideChallenge"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event or challenge in it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/challenges/{cid}/hints": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a hint to a challenge for this event only.",
+        "operationId": "add_ctf_event_hint",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cid",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HintDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminHint"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event or challenge in it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/disqualify": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Disqualifies a participant or a team: off the board of the learners, no further tries.",
+        "operationId": "ctf_disqualify",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Disqualify"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Disqualified"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event, participant or team",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/extend": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Moves the end of an event later.",
+        "operationId": "extend_ctf_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtendEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Extended",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/invite-code": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Makes a new invite code for an event. It is shown once; only its hash is kept.",
+        "operationId": "new_ctf_invite_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/monitor": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The monitor of an event: counts, wrong rates, recent tries and incidents.",
+        "operationId": "ctf_event_monitor",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Monitor",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Monitor"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publishes an event: learners see it from now on (its challenges only from its start).",
+        "operationId": "publish_ctf_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/reinstate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Takes a disqualification back.",
+        "operationId": "ctf_reinstate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reinstate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Reinstated"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event, participant or team",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/scoreboard": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The full scoreboard of an event: never frozen, with the disqualified.",
+        "operationId": "ctf_event_scoreboard",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoreboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminScoreboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/submissions": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The submission log of an event, newest first. A try is its hash and length in storage; the\nanswer carries neither the flag nor the hash.",
+        "operationId": "ctf_event_submissions",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`nextCursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–200 (50 when absent).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of tries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_SubmissionView"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/unpublish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Makes a published event a draft again; only before it starts.",
+        "operationId": "unpublish_ctf_event",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/ctf/events/{id}/writeups": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Opens or closes write-ups for a finished event.",
+        "operationId": "set_ctf_writeups",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Event id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Writeups"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused in this state (the problem's `code` says why)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "CTF is not set up on this server (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/exams": {
       "get": {
         "tags": [
@@ -8861,6 +11635,1077 @@
         ]
       }
     },
+    "/api/v1/ctf/events": {
+      "get": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "The published events, newest first.",
+        "operationId": "ctf_events",
+        "responses": {
+          "200": {
+            "description": "Events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EventCard"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}": {
+      "get": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "One event. Its challenges are listed only for a participant once it has started.",
+        "operationId": "ctf_event",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/challenges/{id}": {
+      "get": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "A challenge of an event, for a participant once the event has started.",
+        "operationId": "ctf_challenge",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Challenge",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChallengeDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event, or no such visible challenge (also before the start)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/challenges/{id}/attachments/{attId}": {
+      "get": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "A file of a challenge, for a participant once the event has started.",
+        "operationId": "ctf_attachment",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "attId",
+            "in": "path",
+            "description": "Attachment id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, as a download",
+            "content": {
+              "application/octet-stream": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "integer",
+                    "format": "int32",
+                    "minimum": 0
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event, visible challenge or file",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Object storage is not configured (`storage-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/challenges/{id}/hints/{hintId}/unlock": {
+      "post": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "Unlocks a hint for the caller (their team): its cost comes off the event score. Unlocking it\nagain returns the text and costs nothing.",
+        "operationId": "unlock_ctf_hint",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "hintId",
+            "in": "path",
+            "description": "Hint id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hint",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HintBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event, visible challenge or hint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ctf-not-running`, `ctf-disqualified`, `ctf-team-required` or `ctf-hint-not-yet`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/challenges/{id}/instance": {
+      "post": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "Starts the caller's lab session of an instance challenge. It is a lab session like any other\n(purpose `ctf`): the same queue, isolation and limits; follow it with the lab session routes.",
+        "operationId": "start_ctf_instance",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Session queued",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InstanceStarted"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the lab template",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`), or the e-mail is not confirmed (`email-unverified`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event or visible challenge, or its lab template is not published (`lab-template-unpublished`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ctf-not-running`, `ctf-disqualified`, or the caller already has a live lab session (`lab-active-exists`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The challenge has no lab environment",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "The caller's lab minutes for today are used up (`lab-daily-limit`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "`ctf-off`, `ctf-instances-off`, new lab sessions are paused (`lab-paused`) or the queue is full (`lab-queue-full`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/challenges/{id}/submit": {
+      "post": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "Checks a flag. A wrong one is answered `{\"correct\": false}` whatever it was; a right one\nscores once per participant (per team in a team event).",
+        "operationId": "submit_ctf_flag",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Challenge id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitFlag"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Checked",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubmitResult"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such event or challenge in it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Before the start or after the end (`ctf-not-running`), `ctf-challenge-hidden`, `ctf-disqualified`, `ctf-team-required` or `ctf-already-solved`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The flag is empty or longer than 512 characters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 10 tries a minute, or 5 a minute for one challenge (`rate-limited`, with `Retry-After`); the try was not checked",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The flag key is not configured (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/join": {
+      "post": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "Joins an event: `everyone` needs a confirmed e-mail address, `class` membership of the\nevent's class, `invite` the code. Joining again changes nothing.",
+        "operationId": "join_ctf_event",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinEvent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Joined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The e-mail is not confirmed (`email-unverified`), the caller is not in the class (`ctf-not-in-class`), or the invite code is wrong (`ctf-invite-wrong`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The event has ended (`ctf-finished`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An invite event without a code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes (`rate-limited`, with `Retry-After`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "An invite event while the flag key is not configured (`ctf-off`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/scoreboard": {
+      "get": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "The scoreboard. From the freeze, and after the end until the final board is revealed,\nlearners get it as it was at the freeze.",
+        "operationId": "ctf_scoreboard",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Scoreboard",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Scoreboard"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A `class` or `invite` event, and the caller is not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/stream": {
+      "get": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "The event's nudges (Server-Sent Events): `event: scoreboard` or `event: event` with\n`data: {\"kind\": …}`, never the data itself; the client reads the scoreboard or the event\nagain. The first message is `event` (read everything). A comment line every 15 s keeps the\nconnection open. Browsers reach it through the web app's server, which holds the token.",
+        "operationId": "ctf_event_stream",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Event stream: `event: <kind>`, `data: <StreamEvent>`",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/StreamEvent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A `class` or `invite` event, and the caller is not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/teams": {
+      "post": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "Creates a team in a team event; the caller is its first member. The answer has the team's\njoin code.",
+        "operationId": "create_ctf_team",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTeam"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published event",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ctf-solo-event`, `ctf-finished`, `ctf-in-team` or `ctf-team-name-taken`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/ctf/events/{slug}/teams/join": {
+      "post": {
+        "tags": [
+          "ctf"
+        ],
+        "summary": "Joins a team by its code, while it has room and has not solved anything.",
+        "operationId": "join_ctf_team",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Event slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/JoinTeam"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Joined",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EventDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a participant (`ctf-not-joined`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published event, or no team with this code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`ctf-solo-event`, `ctf-finished`, `ctf-in-team`, `ctf-team-full` or `ctf-team-locked`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many wrong codes (`rate-limited`, with `Retry-After`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/docs": {
       "get": {
         "tags": [
@@ -14188,6 +18033,275 @@
           }
         }
       },
+      "AdminAttachment": {
+        "type": "object",
+        "description": "A file of a challenge, for an administrator.",
+        "required": [
+          "id",
+          "name",
+          "contentType",
+          "sizeBytes",
+          "sha256"
+        ],
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "description": "Content type."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "name": {
+            "type": "string",
+            "description": "File name."
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the content, hex."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size in bytes."
+          }
+        }
+      },
+      "AdminChallenge": {
+        "type": "object",
+        "description": "A challenge, for its editor. It never has the flag: only its kind and whether one is set.",
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "category",
+          "difficulty",
+          "status",
+          "author",
+          "tags",
+          "title",
+          "description",
+          "scoring",
+          "points",
+          "minPoints",
+          "decay",
+          "flagKind",
+          "flagSet",
+          "flagCaseSensitive",
+          "flagTrim",
+          "translations",
+          "hints",
+          "attachments",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminAttachment"
+            },
+            "description": "Files."
+          },
+          "author": {
+            "type": "string",
+            "description": "Author."
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Category."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When created (RFC 3339)."
+          },
+          "decay": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Decay."
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Description (Uzbek)."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/ChallengeDifficulty",
+            "description": "ChallengeDifficulty."
+          },
+          "flagCaseSensitive": {
+            "type": "boolean",
+            "description": "Compared with case."
+          },
+          "flagKind": {
+            "$ref": "#/components/schemas/FlagKind",
+            "description": "How the flag is checked."
+          },
+          "flagSet": {
+            "type": "boolean",
+            "description": "Whether a flag is set (a `dynamic` flag always is)."
+          },
+          "flagTrim": {
+            "type": "boolean",
+            "description": "Spaces around the typed flag are ignored."
+          },
+          "hints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminHint"
+            },
+            "description": "Hints, in order."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChallengeKind",
+            "description": "Kind."
+          },
+          "minPoints": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lowest value."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points."
+          },
+          "scoring": {
+            "$ref": "#/components/schemas/Scoring",
+            "description": "Scoring."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ChallengeStatus",
+            "description": "Status."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags."
+          },
+          "templateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lab template of an `instance` challenge."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          },
+          "translations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TranslationView"
+            },
+            "description": "Translations."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When changed (RFC 3339)."
+          }
+        }
+      },
+      "AdminChallengeSummary": {
+        "type": "object",
+        "description": "A challenge in the admin list.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "kind",
+          "category",
+          "difficulty",
+          "status",
+          "scoring",
+          "points",
+          "flagKind",
+          "flagSet",
+          "translations",
+          "events",
+          "updatedAt"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Category."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/ChallengeDifficulty",
+            "description": "ChallengeDifficulty."
+          },
+          "events": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Events that have it.",
+            "minimum": 0
+          },
+          "flagKind": {
+            "$ref": "#/components/schemas/FlagKind",
+            "description": "How the flag is checked."
+          },
+          "flagSet": {
+            "type": "boolean",
+            "description": "Whether a flag is set."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChallengeKind",
+            "description": "Kind."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points."
+          },
+          "scoring": {
+            "$ref": "#/components/schemas/Scoring",
+            "description": "Scoring."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ChallengeStatus",
+            "description": "Status."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          },
+          "translations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Locale"
+            },
+            "description": "Languages it is translated into."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When changed (RFC 3339)."
+          }
+        }
+      },
       "AdminCourse": {
         "type": "object",
         "description": "A course in the admin list.",
@@ -14374,6 +18488,193 @@
           }
         }
       },
+      "AdminEvent": {
+        "type": "object",
+        "description": "An event, for an administrator.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "startsAt",
+          "endsAt",
+          "access",
+          "inviteCodeSet",
+          "mode",
+          "state",
+          "writeupsOpen",
+          "scoreboardRevealed",
+          "challenges",
+          "participants",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/EventAccess",
+            "description": "Who may join."
+          },
+          "challenges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminEventChallenge"
+            },
+            "description": "Challenges, in order."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When created (RFC 3339)."
+          },
+          "description": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Rules and description."
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "End (RFC 3339, UTC)."
+          },
+          "freezeAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Freeze (RFC 3339, UTC)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "inviteCodeSet": {
+            "type": "boolean",
+            "description": "Whether an invite code is set (the code itself is shown once, when it is made)."
+          },
+          "maxTeamSize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most members of a team."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode",
+            "description": "Solo or teams."
+          },
+          "participants": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Participants.",
+            "minimum": 0
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When published (RFC 3339)."
+          },
+          "scoreboardRevealed": {
+            "type": "boolean",
+            "description": "Learners see the final scoreboard after the end."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Start (RFC 3339, UTC)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EventState",
+            "description": "State now."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          },
+          "titleEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (English)."
+          },
+          "titleRu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (Russian)."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When changed (RFC 3339)."
+          },
+          "writeupsOpen": {
+            "type": "boolean",
+            "description": "Write-ups may be shared."
+          }
+        }
+      },
+      "AdminEventChallenge": {
+        "type": "object",
+        "description": "A challenge of an event, for an administrator.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "category",
+          "difficulty",
+          "status",
+          "hidden"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Category."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/ChallengeDifficulty",
+            "description": "ChallengeDifficulty."
+          },
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden from the learners of this event."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Challenge id."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "status": {
+            "$ref": "#/components/schemas/ChallengeStatus",
+            "description": "Status of the challenge."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          }
+        }
+      },
       "AdminExamDetail": {
         "type": "object",
         "description": "An exam with questions and answers (exam builder).",
@@ -14463,6 +18764,53 @@
           "title": {
             "type": "string",
             "description": "Title."
+          }
+        }
+      },
+      "AdminHint": {
+        "type": "object",
+        "description": "A hint, for an administrator.",
+        "required": [
+          "id",
+          "cost",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Text (Uzbek)."
+          },
+          "bodyEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text (English)."
+          },
+          "bodyRu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text (Russian)."
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Cost."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "unlockAfterMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Delay in minutes."
           }
         }
       },
@@ -15133,6 +19481,105 @@
           }
         },
         "additionalProperties": false
+      },
+      "AdminScoreRow": {
+        "type": "object",
+        "description": "A row of the administrators' scoreboard (never frozen).",
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "points",
+          "solves",
+          "firstBloods",
+          "hintCost",
+          "disqualified"
+        ],
+        "properties": {
+          "disqualified": {
+            "type": "boolean",
+            "description": "Disqualified."
+          },
+          "disqualifiedReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why."
+          },
+          "firstBloods": {
+            "type": "integer",
+            "format": "int32",
+            "description": "First solves of a challenge.",
+            "minimum": 0
+          },
+          "hintCost": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Points spent on hints."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The participant's or the team's id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScorerKind",
+            "description": "Participant or team."
+          },
+          "lastSolveAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest solve (RFC 3339)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Points: the solved challenges' values less the hints' costs."
+          },
+          "rank": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Place, from 1; `null` for a disqualified scorer.",
+            "minimum": 0
+          },
+          "solves": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Solved challenges.",
+            "minimum": 0
+          }
+        }
+      },
+      "AdminScoreboard": {
+        "type": "object",
+        "description": "The administrators' scoreboard.",
+        "required": [
+          "state",
+          "rows"
+        ],
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminScoreRow"
+            },
+            "description": "Rows: by points, then by the earlier last solve; disqualified scorers last."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EventState",
+            "description": "State now."
+          }
+        }
       },
       "AdminSessionItem": {
         "type": "object",
@@ -16047,6 +20494,31 @@
           }
         }
       },
+      "AttachmentView": {
+        "type": "object",
+        "description": "A file of a challenge.",
+        "required": [
+          "id",
+          "name",
+          "sizeBytes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "name": {
+            "type": "string",
+            "description": "File name."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Size in bytes."
+          }
+        }
+      },
       "Attempt": {
         "type": "object",
         "description": "An exam attempt.",
@@ -16522,6 +20994,512 @@
             "description": "The track."
           }
         }
+      },
+      "Category": {
+        "type": "string",
+        "description": "Subject of a challenge.",
+        "enum": [
+          "web",
+          "crypto",
+          "forensics",
+          "pwn",
+          "reverse",
+          "osint",
+          "k8s",
+          "linux",
+          "misc"
+        ]
+      },
+      "ChallengeCard": {
+        "type": "object",
+        "description": "A challenge on the board of an event.",
+        "required": [
+          "id",
+          "title",
+          "category",
+          "difficulty",
+          "kind",
+          "value",
+          "solves",
+          "solvedByMe",
+          "tags"
+        ],
+        "properties": {
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Category."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/ChallengeDifficulty",
+            "description": "ChallengeDifficulty."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChallengeKind",
+            "description": "Kind."
+          },
+          "solvedByMe": {
+            "type": "boolean",
+            "description": "The caller (or their team) solved it."
+          },
+          "solves": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Scorers that solved it.",
+            "minimum": 0
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "value": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What it is worth on the scoreboard now."
+          }
+        }
+      },
+      "ChallengeDetail": {
+        "type": "object",
+        "description": "A challenge, for a participant.",
+        "required": [
+          "id",
+          "title",
+          "category",
+          "difficulty",
+          "kind",
+          "tags",
+          "author",
+          "value",
+          "solves",
+          "solvedByMe",
+          "description",
+          "locale",
+          "localeFallback",
+          "attachments",
+          "hints"
+        ],
+        "properties": {
+          "attachments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AttachmentView"
+            },
+            "description": "Files."
+          },
+          "author": {
+            "type": "string",
+            "description": "Author."
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Category."
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Description."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/ChallengeDifficulty",
+            "description": "ChallengeDifficulty."
+          },
+          "hints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HintView"
+            },
+            "description": "Hints."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "instance": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InstanceView",
+                "description": "`instance` challenges: the caller's lab session."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChallengeKind",
+            "description": "Kind."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `title` and `description`: the request's when the challenge is translated\ninto it, else `uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
+          },
+          "solvedByMe": {
+            "type": "boolean",
+            "description": "The caller (or their team) solved it."
+          },
+          "solves": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Scorers that solved it.",
+            "minimum": 0
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "value": {
+            "type": "integer",
+            "format": "int32",
+            "description": "What it is worth on the scoreboard now."
+          }
+        }
+      },
+      "ChallengeDifficulty": {
+        "type": "string",
+        "description": "How hard a challenge is.",
+        "enum": [
+          "easy",
+          "medium",
+          "hard",
+          "insane"
+        ]
+      },
+      "ChallengeDraft": {
+        "type": "object",
+        "description": "A new challenge (a draft).",
+        "required": [
+          "slug",
+          "kind",
+          "category",
+          "difficulty",
+          "title",
+          "scoring",
+          "points"
+        ],
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author, as shown to learners."
+          },
+          "category": {
+            "$ref": "#/components/schemas/Category",
+            "description": "Category."
+          },
+          "decay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Dynamic scoring: the number of solves at which the value reaches `minPoints` (default 10)."
+          },
+          "description": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Description (Uzbek)."
+          },
+          "difficulty": {
+            "$ref": "#/components/schemas/ChallengeDifficulty",
+            "description": "ChallengeDifficulty."
+          },
+          "flag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlagInput",
+                "description": "The flag. Without it the challenge has no flag yet and cannot be published (a `dynamic`\nflag needs no value)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChallengeKind",
+            "description": "Kind."
+          },
+          "minPoints": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Dynamic scoring: the lowest value (default: `points`)."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points (the starting value with dynamic scoring)."
+          },
+          "scoring": {
+            "$ref": "#/components/schemas/Scoring",
+            "description": "Scoring."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug: lower-case words joined by hyphens, unique."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags (at most 10)."
+          },
+          "templateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`instance`: the lab template."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChallengeExport": {
+        "type": "object",
+        "description": "A challenge as YAML (the export).",
+        "required": [
+          "fileName",
+          "source"
+        ],
+        "properties": {
+          "fileName": {
+            "type": "string",
+            "description": "File name to save it under."
+          },
+          "source": {
+            "type": "string",
+            "description": "The YAML. It has the flag's hash (or the sealed pattern), never the flag, and imports\nback only on a server with the same keys."
+          }
+        }
+      },
+      "ChallengeKind": {
+        "type": "string",
+        "description": "How a challenge is played.",
+        "enum": [
+          "static",
+          "instance"
+        ]
+      },
+      "ChallengePatch": {
+        "type": "object",
+        "description": "Changes to a challenge: only the fields given.",
+        "properties": {
+          "author": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Author."
+          },
+          "category": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Category",
+                "description": "Category."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "decay": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Decay."
+          },
+          "description": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Description (Uzbek)."
+          },
+          "difficulty": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChallengeDifficulty",
+                "description": "ChallengeDifficulty."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "flag": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/FlagInput",
+                "description": "A new flag: replaces the kind, the value and the options together."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChallengeKind",
+                "description": "Kind."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "minPoints": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Lowest value."
+          },
+          "points": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Points."
+          },
+          "scoring": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Scoring",
+                "description": "Scoring."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "tags": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Tags."
+          },
+          "templateId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lab template; `null` removes it (a `static` challenge)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (Uzbek)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChallengeSource": {
+        "type": "object",
+        "description": "A challenge as YAML (D-232), to validate or import.",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "One YAML document (at most 200 000 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChallengeStatus": {
+        "type": "string",
+        "description": "Where a challenge is in its life.",
+        "enum": [
+          "draft",
+          "published",
+          "archived"
+        ]
+      },
+      "ChallengeStatusChange": {
+        "type": "object",
+        "description": "A new status of a challenge.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ChallengeStatus",
+            "description": "The status."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChallengeTranslation": {
+        "type": "object",
+        "description": "A challenge's texts in Russian or English.",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "description": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Description."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        },
+        "additionalProperties": false
       },
       "ChatAuthor": {
         "type": "object",
@@ -18285,6 +23263,20 @@
           "rust"
         ]
       },
+      "CreateTeam": {
+        "type": "object",
+        "description": "Creates a team.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Name (1 to 40 characters), unique in the event."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateUser": {
         "type": "object",
         "description": "Body of `POST /admin/users`.",
@@ -18441,6 +23433,36 @@
           "medium",
           "hard"
         ]
+      },
+      "Disqualify": {
+        "type": "object",
+        "description": "Whom to disqualify: a participant, or in a team event a team.",
+        "required": [
+          "reason"
+        ],
+        "properties": {
+          "reason": {
+            "type": "string",
+            "description": "Why (1 to 500 characters)."
+          },
+          "teamId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A team."
+          },
+          "userId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A participant."
+          }
+        },
+        "additionalProperties": false
       },
       "DocBlock": {
         "oneOf": [
@@ -18721,6 +23743,276 @@
           "linux"
         ]
       },
+      "EventAccess": {
+        "type": "string",
+        "description": "Who may join an event.",
+        "enum": [
+          "everyone",
+          "class",
+          "invite"
+        ]
+      },
+      "EventCard": {
+        "type": "object",
+        "description": "An event in the learners' list.",
+        "required": [
+          "slug",
+          "title",
+          "state",
+          "startsAt",
+          "endsAt",
+          "mode",
+          "access",
+          "joined",
+          "participants"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/EventAccess",
+            "description": "Who may join."
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "End (RFC 3339, UTC)."
+          },
+          "freezeAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Freeze (RFC 3339, UTC)."
+          },
+          "joined": {
+            "type": "boolean",
+            "description": "The caller has joined."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode",
+            "description": "Solo or teams."
+          },
+          "participants": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Participants.",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Start (RFC 3339, UTC)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EventState",
+            "description": "State now (`scheduled` to `finished`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title, in the request's language when the event has it, else Uzbek."
+          }
+        }
+      },
+      "EventChallengeList": {
+        "type": "object",
+        "description": "The challenges of an event, in order.",
+        "required": [
+          "challengeIds"
+        ],
+        "properties": {
+          "challengeIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Challenge ids (at most 100). Once the event has started a challenge can be added or moved\nbut not removed (hide it instead)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EventDetail": {
+        "type": "object",
+        "description": "An event, for a learner. Before the start: its title, times and rules only.",
+        "required": [
+          "slug",
+          "title",
+          "state",
+          "startsAt",
+          "endsAt",
+          "mode",
+          "access",
+          "participants",
+          "writeupsOpen",
+          "me"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/EventAccess",
+            "description": "Who may join."
+          },
+          "challenges": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ChallengeCard"
+            },
+            "description": "The challenges: only for a participant once the event has started."
+          },
+          "description": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Rules and description."
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "End (RFC 3339, UTC)."
+          },
+          "freezeAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Freeze (RFC 3339, UTC)."
+          },
+          "maxTeamSize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most members of a team."
+          },
+          "me": {
+            "$ref": "#/components/schemas/EventMe",
+            "description": "The caller."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode",
+            "description": "Solo or teams."
+          },
+          "participants": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Participants.",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Start (RFC 3339, UTC)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EventState",
+            "description": "State now."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "writeupsOpen": {
+            "type": "boolean",
+            "description": "Write-ups may be shared."
+          }
+        }
+      },
+      "EventDraft": {
+        "type": "object",
+        "description": "A new event (a draft).",
+        "required": [
+          "slug",
+          "title",
+          "startsAt",
+          "endsAt",
+          "access",
+          "mode"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/EventAccess",
+            "description": "Who may join."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`class`: the class."
+          },
+          "description": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Rules and description."
+          },
+          "endsAt": {
+            "type": "string",
+            "description": "End (RFC 3339)."
+          },
+          "freezeAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From when the learners' scoreboard stands still (RFC 3339), between the start and the end."
+          },
+          "maxTeamSize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "`teams`: most members of a team (2 to 20)."
+          },
+          "mode": {
+            "$ref": "#/components/schemas/EventMode",
+            "description": "Solo or teams."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug: lower-case words joined by hyphens, unique; `competitions` is reserved."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Start (RFC 3339; stored in UTC)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          },
+          "titleEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (English)."
+          },
+          "titleRu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (Russian)."
+          }
+        },
+        "additionalProperties": false
+      },
       "EventKind": {
         "type": "string",
         "description": "Kind of a community event.",
@@ -18728,6 +24020,158 @@
           "meetup",
           "ctf",
           "workshop"
+        ]
+      },
+      "EventMe": {
+        "type": "object",
+        "description": "The caller in an event.",
+        "required": [
+          "joined",
+          "disqualified"
+        ],
+        "properties": {
+          "disqualified": {
+            "type": "boolean",
+            "description": "Disqualified (they or their team): no more flags are taken."
+          },
+          "joined": {
+            "type": "boolean",
+            "description": "Joined."
+          },
+          "team": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TeamView",
+                "description": "Their team, in a team event."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "EventMode": {
+        "type": "string",
+        "description": "Who scores in an event.",
+        "enum": [
+          "solo",
+          "teams"
+        ]
+      },
+      "EventPatch": {
+        "type": "object",
+        "description": "Changes to an event: only the fields given.",
+        "properties": {
+          "access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventAccess",
+                "description": "Who may join; only before the event has started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class."
+          },
+          "description": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Rules and description; `null` removes them."
+          },
+          "endsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "End."
+          },
+          "freezeAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Freeze; `null` removes it."
+          },
+          "maxTeamSize": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Most members of a team; only before the event has started."
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EventMode",
+                "description": "Solo or teams; only before the event has started."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "scoreboardRevealed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Learners see the final scoreboard after the end (else the one at the freeze)."
+          },
+          "startsAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Start; only before the event has started."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (Uzbek)."
+          },
+          "titleEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (English); `null` removes it."
+          },
+          "titleRu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title (Russian); `null` removes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "EventState": {
+        "type": "string",
+        "description": "Where an event is now. Derived from its times, never stored.",
+        "enum": [
+          "draft",
+          "scheduled",
+          "running",
+          "frozen",
+          "finished"
         ]
       },
       "ExamDraft": {
@@ -19034,6 +24478,20 @@
           "failed"
         ]
       },
+      "ExtendEvent": {
+        "type": "object",
+        "description": "A later end of an event.",
+        "required": [
+          "endsAt"
+        ],
+        "properties": {
+          "endsAt": {
+            "type": "string",
+            "description": "The new end (RFC 3339), after the current one."
+          }
+        },
+        "additionalProperties": false
+      },
       "FeedItem": {
         "type": "object",
         "description": "One item of the class feed, newest first. Live lessons are not in it: the page adds them from\n`GET /api/v1/live?classId=`.",
@@ -19133,6 +24591,50 @@
             "description": "Human-readable message, in the request's language (`Accept-Language`, else Uzbek)."
           }
         }
+      },
+      "FlagInput": {
+        "type": "object",
+        "description": "A flag, as an administrator sets it. The value is hashed (or, for a pattern, sealed) at once\nand never returned.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "caseSensitive": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Compare with case (default `true`)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/FlagKind",
+            "description": "How the flag is checked. `dynamic` needs an `instance` challenge."
+          },
+          "trim": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Ignore spaces around the typed flag (default `true`)."
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`static`: the flag; `regex`: the pattern (it must match the whole flag; at most 500\ncharacters). Not used for `dynamic`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "FlagKind": {
+        "type": "string",
+        "description": "How a flag is checked.",
+        "enum": [
+          "static",
+          "regex",
+          "dynamic"
+        ]
       },
       "Gradebook": {
         "type": "object",
@@ -19282,6 +24784,151 @@
           }
         }
       },
+      "HideChallenge": {
+        "type": "object",
+        "description": "Hides or shows a challenge of an event.",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HintBody": {
+        "type": "object",
+        "description": "An unlocked hint.",
+        "required": [
+          "id",
+          "cost",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "The text."
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points it cost."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          }
+        }
+      },
+      "HintDraft": {
+        "type": "object",
+        "description": "A hint, as an administrator writes it.",
+        "required": [
+          "cost",
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Text (Uzbek)."
+          },
+          "bodyEn": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text (English)."
+          },
+          "bodyRu": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text (Russian)."
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points it costs the scorer (0 or more)."
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "An existing hint to keep (its unlocks stay); absent for a new one."
+          },
+          "unlockAfterMinutes": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Minutes after the event's start (an event's extra hint: after it was added) before it can\nbe unlocked; absent: at once."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HintList": {
+        "type": "object",
+        "description": "The whole list of a challenge's hints, in order.",
+        "required": [
+          "hints"
+        ],
+        "properties": {
+          "hints": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HintDraft"
+            },
+            "description": "Hints (at most 10)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HintView": {
+        "type": "object",
+        "description": "A hint of a challenge, for a learner.",
+        "required": [
+          "id",
+          "cost",
+          "locked"
+        ],
+        "properties": {
+          "availableAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From when it can be unlocked (RFC 3339), while that is in the future."
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The text, once unlocked."
+          },
+          "cost": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Points it costs."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Not unlocked by the caller (or their team)."
+          }
+        }
+      },
       "ImageBytes": {
         "type": "string",
         "format": "binary",
@@ -19295,6 +24942,79 @@
           "image/jpeg",
           "image/webp"
         ]
+      },
+      "IncidentKind": {
+        "type": "string",
+        "description": "What the engine noticed.",
+        "enum": [
+          "shared_flag",
+          "wrong_burst"
+        ]
+      },
+      "IncidentView": {
+        "type": "object",
+        "description": "Something the engine noticed.",
+        "required": [
+          "id",
+          "kind",
+          "at",
+          "userId",
+          "user"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "challenge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title (Uzbek)."
+          },
+          "challengeId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The challenge."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/IncidentKind",
+            "description": "What."
+          },
+          "otherUser": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their name."
+          },
+          "otherUserId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`shared_flag`: whose flag it was."
+          },
+          "user": {
+            "type": "string",
+            "description": "Their name."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who did it."
+          }
+        }
       },
       "Inline": {
         "oneOf": [
@@ -19336,6 +25056,58 @@
         ],
         "description": "Text inside a docs paragraph or callout: plain text, inline code or a link."
       },
+      "InstanceStarted": {
+        "type": "object",
+        "description": "The lab session started for an instance challenge.",
+        "required": [
+          "sessionId"
+        ],
+        "properties": {
+          "sessionId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The session (`/api/v1/labs/sessions/{id}` and its other routes)."
+          }
+        }
+      },
+      "InstanceView": {
+        "type": "object",
+        "description": "The caller's lab session of an instance challenge.",
+        "properties": {
+          "sessionId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The latest session they started for it, if any (read it with the lab session routes)."
+          },
+          "state": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SessionState",
+                "description": "Its state."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InviteCode": {
+        "type": "object",
+        "description": "A new invite code. It is shown this once; only its keyed hash is stored.",
+        "required": [
+          "inviteCode"
+        ],
+        "properties": {
+          "inviteCode": {
+            "type": "string",
+            "description": "The code."
+          }
+        }
+      },
       "JoinCode": {
         "type": "object",
         "description": "The join code of a class and the invite link that carries it.",
@@ -19369,6 +25141,20 @@
           "class_only"
         ]
       },
+      "JoinEvent": {
+        "type": "object",
+        "description": "Joins an event.",
+        "properties": {
+          "inviteCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`invite` events: the code."
+          }
+        },
+        "additionalProperties": false
+      },
       "JoinKind": {
         "type": "string",
         "description": "How the browser uses the address.",
@@ -19387,6 +25173,20 @@
           "code": {
             "type": "string",
             "description": "The code, any case; spaces and dashes are ignored."
+          }
+        },
+        "additionalProperties": false
+      },
+      "JoinTeam": {
+        "type": "object",
+        "description": "Joins a team.",
+        "required": [
+          "code"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The team's code."
           }
         },
         "additionalProperties": false
@@ -21267,6 +27067,101 @@
         },
         "additionalProperties": false
       },
+      "Monitor": {
+        "type": "object",
+        "description": "The monitor of an event.",
+        "required": [
+          "state",
+          "participants",
+          "instancesStarted",
+          "challenges",
+          "recentSubmissions",
+          "incidents"
+        ],
+        "properties": {
+          "challenges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonitorChallenge"
+            },
+            "description": "Challenges, in order."
+          },
+          "incidents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentView"
+            },
+            "description": "Incidents, newest first (at most 100)."
+          },
+          "instancesStarted": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Lab sessions started for instance challenges.",
+            "minimum": 0
+          },
+          "participants": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Participants.",
+            "minimum": 0
+          },
+          "recentSubmissions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubmissionView"
+            },
+            "description": "The latest tries, newest first (at most 50)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/EventState",
+            "description": "State now."
+          }
+        }
+      },
+      "MonitorChallenge": {
+        "type": "object",
+        "description": "A challenge in the monitor.",
+        "required": [
+          "id",
+          "title",
+          "solves",
+          "wrong",
+          "wrongRate",
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "Hidden from the learners."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Challenge id."
+          },
+          "solves": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Scorers that solved it.",
+            "minimum": 0
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          },
+          "wrong": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Wrong flags.",
+            "minimum": 0
+          },
+          "wrongRate": {
+            "type": "number",
+            "format": "double",
+            "description": "Wrong flags among all tries, 0 to 1 (0 without tries)."
+          }
+        }
+      },
       "MonthCount": {
         "type": "object",
         "description": "Sign-ups in one month.",
@@ -23031,6 +28926,87 @@
           }
         }
       },
+      "Page_SubmissionView": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A try in the monitor and in the submission log: who, what, when and whether it was right. The\ntyped value is not stored anywhere (D-236).",
+              "required": [
+                "id",
+                "at",
+                "userId",
+                "user",
+                "challengeId",
+                "challenge",
+                "correct",
+                "length"
+              ],
+              "properties": {
+                "at": {
+                  "type": "string",
+                  "description": "When (RFC 3339)."
+                },
+                "challenge": {
+                  "type": "string",
+                  "description": "Its title (Uzbek)."
+                },
+                "challengeId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "The challenge."
+                },
+                "correct": {
+                  "type": "boolean",
+                  "description": "Whether the flag was right."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "length": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Length of the typed value, in characters.",
+                  "minimum": 0
+                },
+                "teamId": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid",
+                  "description": "Their team, in a team event."
+                },
+                "user": {
+                  "type": "string",
+                  "description": "Their name."
+                },
+                "userId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Who."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
       "Page_ThreadCard": {
         "type": "object",
         "description": "One page of results.",
@@ -24045,6 +30021,29 @@
           "failed"
         ]
       },
+      "Reinstate": {
+        "type": "object",
+        "description": "Whom to reinstate.",
+        "properties": {
+          "teamId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A team."
+          },
+          "userId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "A participant."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReviewItem": {
         "type": "object",
         "description": "One question in the result.",
@@ -24107,6 +30106,99 @@
           }
         }
       },
+      "RichInline": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Plain text."
+          },
+          {
+            "$ref": "#/components/schemas/Span",
+            "description": "Text with marks or a link."
+          }
+        ],
+        "description": "Text inside a paragraph or list item."
+      },
+      "RichNode": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "A paragraph.",
+            "required": [
+              "content",
+              "kind"
+            ],
+            "properties": {
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/RichInline"
+                },
+                "description": "Its text."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "p"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A bulleted list.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RichInline"
+                  }
+                },
+                "description": "Its items."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ul"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A numbered list.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RichInline"
+                  }
+                },
+                "description": "Its items."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ol"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One paragraph or list of a description. No HTML is stored or accepted: text is always text."
+      },
       "Role": {
         "type": "string",
         "description": "Realm roles an admin can give. `student` is not here: every account has it.",
@@ -24132,6 +30224,109 @@
           }
         },
         "additionalProperties": false
+      },
+      "ScoreRow": {
+        "type": "object",
+        "description": "A row of the learners' scoreboard.",
+        "required": [
+          "rank",
+          "kind",
+          "points",
+          "solves",
+          "firstBloods",
+          "isMe"
+        ],
+        "properties": {
+          "firstBloods": {
+            "type": "integer",
+            "format": "int32",
+            "description": "First solves of a challenge.",
+            "minimum": 0
+          },
+          "isMe": {
+            "type": "boolean",
+            "description": "The caller's row (or their team's)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ScorerKind",
+            "description": "Participant or team."
+          },
+          "lastSolveAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The latest solve (RFC 3339)."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Name; `null` for a participant whose profile is private (the caller always sees their\nown)."
+          },
+          "points": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Points."
+          },
+          "rank": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Place, from 1.",
+            "minimum": 0
+          },
+          "solves": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Solved challenges.",
+            "minimum": 0
+          }
+        }
+      },
+      "Scoreboard": {
+        "type": "object",
+        "description": "The learners' scoreboard.",
+        "required": [
+          "frozen",
+          "rows"
+        ],
+        "properties": {
+          "frozen": {
+            "type": "boolean",
+            "description": "The rows are as they were at `frozenAt`."
+          },
+          "frozenAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the board froze (RFC 3339)."
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ScoreRow"
+            },
+            "description": "Rows: by points, then by the earlier last solve."
+          }
+        }
+      },
+      "ScorerKind": {
+        "type": "string",
+        "description": "Whose row a scoreboard row is.",
+        "enum": [
+          "user",
+          "team"
+        ]
+      },
+      "Scoring": {
+        "type": "string",
+        "description": "How a challenge's value is decided.",
+        "enum": [
+          "static",
+          "dynamic"
+        ]
       },
       "SessionCheck": {
         "type": "object",
@@ -24184,7 +30379,8 @@
           "lesson",
           "playground",
           "test_run",
-          "catalogue"
+          "catalogue",
+          "ctf"
         ]
       },
       "SessionState": {
@@ -24263,6 +30459,48 @@
           }
         }
       },
+      "Span": {
+        "type": "object",
+        "description": "Marked text.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "bold": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Bold."
+          },
+          "code": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "RichInline code."
+          },
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link target: http, https, mailto, an anchor or a path on the site."
+          },
+          "italic": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Italic."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text (1 to 2000 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
       "StartSession": {
         "type": "object",
         "description": "Starts a session.",
@@ -24327,6 +30565,27 @@
           "failed"
         ]
       },
+      "StreamEvent": {
+        "type": "object",
+        "description": "One message of `GET /ctf/events/{slug}/stream`: what to read again, never the data itself.",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/StreamEventKind",
+            "description": "What changed."
+          }
+        }
+      },
+      "StreamEventKind": {
+        "type": "string",
+        "description": "What a nudge of the event stream says changed.",
+        "enum": [
+          "scoreboard",
+          "event"
+        ]
+      },
       "StreamKey": {
         "type": "object",
         "description": "A stream key. Never cache, log or store it in the browser.",
@@ -24379,6 +30638,109 @@
           "serverUrl": {
             "type": "string",
             "description": "Server address for the streaming software, e.g. `rtmps://…`."
+          }
+        }
+      },
+      "SubmissionView": {
+        "type": "object",
+        "description": "A try in the monitor and in the submission log: who, what, when and whether it was right. The\ntyped value is not stored anywhere (D-236).",
+        "required": [
+          "id",
+          "at",
+          "userId",
+          "user",
+          "challengeId",
+          "challenge",
+          "correct",
+          "length"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "challenge": {
+            "type": "string",
+            "description": "Its title (Uzbek)."
+          },
+          "challengeId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The challenge."
+          },
+          "correct": {
+            "type": "boolean",
+            "description": "Whether the flag was right."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "length": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Length of the typed value, in characters.",
+            "minimum": 0
+          },
+          "teamId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Their team, in a team event."
+          },
+          "user": {
+            "type": "string",
+            "description": "Their name."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Who."
+          }
+        }
+      },
+      "SubmitFlag": {
+        "type": "object",
+        "description": "A flag to check.",
+        "required": [
+          "flag"
+        ],
+        "properties": {
+          "flag": {
+            "type": "string",
+            "description": "The flag (at most 512 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubmitResult": {
+        "type": "object",
+        "description": "The result of a try. A wrong flag is `{\"correct\": false}` and nothing else, whatever it was.",
+        "required": [
+          "correct"
+        ],
+        "properties": {
+          "correct": {
+            "type": "boolean",
+            "description": "Whether the flag was right."
+          },
+          "firstBlood": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Right: whether it was the first solve of the challenge in the event."
+          },
+          "pointsAwarded": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Right: the points the scorer got."
           }
         }
       },
@@ -24453,6 +30815,67 @@
           "course",
           "lesson"
         ]
+      },
+      "TeamMember": {
+        "type": "object",
+        "description": "A member of the caller's team.",
+        "required": [
+          "userId",
+          "name",
+          "captain"
+        ],
+        "properties": {
+          "captain": {
+            "type": "boolean",
+            "description": "The team's captain (who created it)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          }
+        }
+      },
+      "TeamView": {
+        "type": "object",
+        "description": "The caller's team.",
+        "required": [
+          "id",
+          "name",
+          "joinCode",
+          "members",
+          "locked"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "joinCode": {
+            "type": "string",
+            "description": "The code others join it with."
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "No more members: the team is full or has solved a challenge."
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeamMember"
+            },
+            "description": "Members."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          }
+        }
       },
       "TemplateError": {
         "type": "object",
@@ -25035,6 +31458,37 @@
           }
         }
       },
+      "TranslationView": {
+        "type": "object",
+        "description": "A stored translation.",
+        "required": [
+          "locale",
+          "title",
+          "description",
+          "updatedAt"
+        ],
+        "properties": {
+          "description": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RichNode"
+            },
+            "description": "Description."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "`ru` or `en`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When saved (RFC 3339)."
+          }
+        }
+      },
       "TxnState": {
         "type": "string",
         "description": "Provider transaction state (spec §7): `created → performed | cancelled`,\n`performed → refunded`.",
@@ -25340,6 +31794,20 @@
             "description": "`false` when the certificate was revoked."
           }
         }
+      },
+      "Writeups": {
+        "type": "object",
+        "description": "Opens or closes write-ups.",
+        "required": [
+          "open"
+        ],
+        "properties": {
+          "open": {
+            "type": "boolean",
+            "description": "Open."
+          }
+        },
+        "additionalProperties": false
       },
       "YoutubeAuthorization": {
         "type": "object",

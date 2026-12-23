@@ -36,6 +36,7 @@ notifications = { path = "crates/notifications" }
 admin = { path = "crates/admin" }
 classroom = { path = "crates/classroom" }
 labs = { path = "crates/labs" }
+ctf = { path = "crates/ctf" }
 lab-drivers = { path = "crates/lab-drivers" }
 
 # Runtime and HTTP

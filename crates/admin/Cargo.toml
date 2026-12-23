@@ -19,6 +19,7 @@ catalog.workspace = true
 certificates.workspace = true
 classroom.workspace = true
 community.workspace = true
+ctf.workspace = true
 labs.workspace = true
 learning.workspace = true
 live.workspace = true
@@ -38,9 +39,11 @@ validator.workspace = true
 async-trait.workspace = true
 aws-lc-rs.workspace = true
 base64.workspace = true
+futures.workspace = true
 redis.workspace = true
 secrecy.workspace = true
 serde_urlencoded.workspace = true
+tower.workspace = true
 platform = { workspace = true, features = ["test-support"] }
 catalog = { workspace = true, features = ["test-support"] }
 billing = { workspace = true, features = ["test-support"] }

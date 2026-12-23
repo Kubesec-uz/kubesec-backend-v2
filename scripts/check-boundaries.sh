@@ -5,7 +5,7 @@
 # `migrations/`): integration tests may seed other modules' tables as fixtures (D-46).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-modules=(accounts catalog learning assessment gamification certificates billing community notifications admin classroom live labs)
+modules=(accounts catalog learning assessment gamification certificates billing community notifications admin classroom live labs ctf)
 status=0
 for module in "${modules[@]}"; do
   dir="crates/$module"

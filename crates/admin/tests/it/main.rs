@@ -7,6 +7,7 @@ mod atomicity;
 mod bootstrap;
 mod common;
 mod courses;
+mod ctf;
 mod exams;
 mod exports;
 mod lab_templates;

@@ -4492,3 +4492,112 @@ or restoring a draft changes nothing readers see and drops nothing.
 — Why: the web app renders the page on every request and has no data cache, and the admin app
 cannot tell the web app to revalidate; the one place both meet is core-api.
 — Reverse: make `Pages::cached` return `None`; nothing else depends on the cache.
+
+### D-230
+DECISION (2026-12-23, step 20, W4a) — CTF flags are kept as keyed hashes under
+`KUBESEC_CTF_FLAG_KEY` (32 bytes, hex or base64); without the key every route that touches a flag
+answers 503 `ctf-off` and no key is built in.
+- One function for everything typed: `hex(hmac-sha256(key, label | 0 | id | 0 | text))` from
+  `aws-lc-rs`, with the labels `static` (a challenge's flag and every submission, over the
+  challenge id), `dynamic` (a learner's flag, over challenge and user) and `invite` (an event's
+  invite code, over the event id). The text is normalised first: trimmed when `flag_trim`
+  (default on), lowercased when not `flag_case_sensitive` (default case-sensitive).
+- A static flag is right when the stored hash equals the hash of what was typed; the comparison
+  is constant time (`subtle`) over the fixed-length hex. A dynamic flag is
+  `KUBESEC{<32 hex of the first 16 MAC bytes>}`; it is computed again for the check and never
+  stored by the ctf module; its hash goes to `ctf.dynamic_flags` before the lab session is asked
+  for. In a team event a team mate's flag counts as right; any other participant's is answered as
+  wrong and recorded as a `shared_flag` incident.
+- A regex flag cannot be hashed: it is sealed with `SecretSealer` (context
+  `ctf-flag-regex:<challenge id>`), at most 500 characters, compiled as `\A(?:pattern)\z` with a
+  1 MiB size limit, refused with 422 without `KUBESEC_SEALER_KEY`. This is the one flag kept in a
+  recoverable form.
+- A dynamic flag needs an `instance` challenge (422 otherwise). A challenge without a flag is not
+  published (`ctf-flag-missing`).
+- No JSON answer and no audit row has a flag, hash or pattern (the tests search every body). The
+  one place a keyed hash or sealed pattern leaves the server is the YAML export (D-232).
+— Reverse: changing the key makes every stored hash and invite code useless: set the flags again.
+
+### D-231
+DECISION (2026-12-23, step 20, W4a) — An instance challenge's environment is an ordinary lab
+session with the purpose `ctf` (labs migration 0007), asked for through a new labs port
+`labs::app::LabInstances` (`template`, `start`, `session`). The ctf module never talks to a
+driver.
+- `start` is the learner's own start with another purpose: confirmed e-mail, the template's plan,
+  the kill switch, the queue, one live session per user, the daily minutes and the template's time
+  limit all apply; nothing is skipped and nothing new can be bypassed. The session is then used
+  through the existing lab routes.
+- The caller may give seed values, but only for seeds the template declares (422 otherwise). The
+  ctf module gives one: `flag`. A template for a dynamic flag must declare the seed `flag` and use
+  `{flag}` in its `setup` (the existing seed syntax); the challenge is refused otherwise, and is
+  published only when the template is.
+- The given values are written to `labs.session_seeds` in the transaction that queues the session;
+  the orchestrator draws the template's other seeds and keeps the stored ones
+  (`EXCLUDED.seed || stored`). So the plain flag of a live instance is in `labs.session_seeds`,
+  like every other lab seed, for as long as the session's row lives. The contract's "never stored
+  in plain" holds for the ctf schema only: the orchestrator is another process and has to get the
+  value from somewhere.
+- `ctf.instances` (session, event, challenge, user) is not in the contract's table list; the
+  monitor's `instancesStarted` and the challenge's `instance` field read it.
+— Only the lab cluster shows: the flag really in the pod, two players' instances not reaching each
+other, and the setup step on the real drivers.
+
+### D-232
+DECISION (2026-12-23, step 20, W4a) — A challenge as YAML: one document, snake_case keys, checked
+against `api/ctf-challenge.schema.json` (draft-07) with the line and column of every error, like a
+lab template.
+- Import takes `flag: {kind, value}` (hashed at once) or `flag: {kind, hash}` / `{kind, sealed}`.
+  Export writes `hash` for a static flag, `sealed` for a pattern, nothing for a dynamic one, and
+  always the challenge's `id`: hash and sealed text are bound to that id, so a file with either
+  needs its `id`. Such a file imports back only on a server with the same keys.
+- Import replaces the challenge with the file's `id`, else the one with its slug, else creates a
+  draft. Hints keep their ids when the file has them. Attachments are listed in an export (name,
+  sha256) and ignored on import.
+- The export is the one answer with a keyed hash in it; it is an administrator's route.
+
+### D-233
+DECISION (2026-12-23, step 20, W4a) — KUBE for a CTF solve: the outbox event `ctf.solved`
+(`eventId`, `challengeId`, `userId`, `points`) carries the value at the moment of the solve;
+gamification credits it once to the user who typed the flag (reason `ctf.solved`) and awards
+`first-flag`. In a team event only that member is credited. A later disqualification, a hidden
+challenge or a falling dynamic value take nothing back: the ledger is not the scoreboard.
+
+### D-234
+DECISION (2026-12-23, step 20, W4a) — The scoreboard is computed on every read from solves and
+hint unlocks. A dynamic challenge is worth `points − (points − min) × n² / decay²` (not below
+`min`), where `n` is the number of solves before; on the board every solver has what the latest
+solver got. Hidden challenges give no points while hidden. Disqualified scorers are not on the
+learners' board and not in the solve counts; the administrator's board has them unranked, with the
+reason. Ties go to the earlier last solve.
+- Freeze: from `freeze_at`, and after the end until an administrator reveals the final board,
+  learners get the board as it was at the freeze. The contract names that state but no switch, so
+  `PATCH /admin/ctf/events/{id}` takes `scoreboardRevealed` (column `scoreboard_revealed`). A
+  challenge's `value` and `solves` stay live during the freeze.
+- Learners' rows have `isMe`, and `name` is null for a private profile. The board and the stream
+  of an `everyone` event are for any signed-in user; of a `class` or `invite` event for its
+  participants.
+
+### D-235
+DECISION (2026-12-23, step 20, W4a) — Hints are taken explicitly, also free ones; the cost is
+charged once per scorer (the team in a team event). `unlockAfterMinutes` counts from the event's
+start, for a hint added during the event from its creation.
+
+### D-236
+DECISION (2026-12-23, step 20, W4a) — The submission log keeps who, which challenge, when,
+whether it was right, the keyed hash of what was typed and its length; never the text. The admin
+routes return the length, never the hash. A try over a rate limit (10 a minute per
+user, 5 a minute per user and challenge, sliding windows in Redis) is answered 429 with
+`Retry-After`, is not evaluated and is not logged. Wrong invite and team codes are limited to 10
+in 10 minutes per user. 15 wrong flags in 5 minutes by one user in one event make one
+`wrong_burst` incident.
+
+### D-237
+DECISION (2026-12-23, step 20, W4a) — Attachments: `POST …/attachments` takes the raw body, at
+most 20 MiB (`admin::CTF_ATTACHMENT_BODY_LIMIT` in core-api's `body_limits`; over it 413), stored
+through `platform::objects` under `ctf/<challenge>/<attachment>` and always served as
+`application/octet-stream` with `Content-Disposition: attachment` and `nosniff`, to participants
+of a started event. At most 20 files per challenge; names have no path separators.
+- The server's request timeout stays 15 seconds for this route too, so 20 MiB needs about
+  11 Mbit/s from the administrator's browser to core-api. A slower line gets 504; raising the
+  timeout for one route is a change in `platform::http` that was not made here.
+— Not tested here: the route against a real S3 server (the tests use `MemoryObjectStore`).

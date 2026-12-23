@@ -16,6 +16,7 @@ accounts.workspace = true
 catalog.workspace = true
 learning.workspace = true
 live.workspace = true
+ctf.workspace = true
 labs.workspace = true
 classroom.workspace = true
 assessment.workspace = true

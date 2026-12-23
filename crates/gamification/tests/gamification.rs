@@ -338,3 +338,43 @@ async fn rebuild_restores_boards_from_the_ledger() {
     assert_eq!(after["items"][0]["userId"], b.to_string());
     assert_eq!(after["items"][0]["kube"], 80);
 }
+
+fn ctf_solved(user: Uuid, points: u32) -> EventEnvelope {
+    envelope(
+        "ctf.solved",
+        json!({"eventId": Uuid::now_v7(), "challengeId": Uuid::now_v7(), "userId": user,
+               "points": points}),
+        OffsetDateTime::now_utc(),
+    )
+}
+
+#[tokio::test]
+async fn a_ctf_solve_earns_its_points_once_and_the_first_flag() {
+    let ctx = setup().await;
+    let user = Uuid::now_v7();
+    let solved = ctf_solved(user, 300);
+    ctx.consumer.handle(&solved).await.unwrap();
+    ctx.consumer.handle(&solved).await.unwrap(); // replay
+    ctx.consumer.handle(&ctf_solved(user, 120)).await.unwrap();
+    // A solve worth nothing credits nothing.
+    ctx.consumer.handle(&ctf_solved(user, 0)).await.unwrap();
+
+    let token = ctx.issuer.token(user, &[]);
+    let stats = ctx.client.get("/api/v1/me/stats", Some(&token)).await;
+    assert_eq!(stats.json["kube"], 420);
+    assert_eq!(stats.json["labs"], 0, "a CTF solve is not a catalogue lab");
+    assert_eq!(earned(&ctx, user).await, ["first-flag"]);
+    let rows: Vec<(String, i32)> = sqlx::query_as(
+        "SELECT reason, amount FROM gamification.points_ledger ORDER BY created_at, id",
+    )
+    .fetch_all(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        rows,
+        [
+            ("ctf.solved".to_owned(), 300),
+            ("ctf.solved".to_owned(), 120)
+        ]
+    );
+}

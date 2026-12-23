@@ -1,5 +1,6 @@
 pub(crate) mod articles;
 pub(crate) mod courses;
+pub(crate) mod ctf;
 pub(crate) mod db;
 pub(crate) mod exams;
 pub(crate) mod exports;

@@ -1,0 +1,192 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "KubeSec CTF challenge",
+  "description": "One CTF challenge as a YAML document (step 20, D-232). The flag is given as `value` (hashed or sealed when the file is imported) or as the `hash` / `sealed` form an export writes; a file with `hash` or `sealed` needs its `id` and imports only on a server with the same keys. Attachments are listed by name and SHA-256 only; the files are uploaded separately.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["slug", "kind", "category", "difficulty", "title", "scoring", "points"],
+  "properties": {
+    "id": {
+      "description": "The challenge's id. An export writes it; an import with it replaces that challenge, or creates it with this id.",
+      "type": "string",
+      "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+    },
+    "slug": {
+      "description": "Lower-case words of letters and digits joined by hyphens; unique.",
+      "type": "string",
+      "pattern": "^[a-z0-9]+(-[a-z0-9]+)*$",
+      "maxLength": 80
+    },
+    "kind": {
+      "description": "`static`: text and files. `instance`: with a lab environment of the learner's own (`template`).",
+      "enum": ["static", "instance"]
+    },
+    "category": {
+      "enum": ["web", "crypto", "forensics", "pwn", "reverse", "osint", "k8s", "linux", "misc"]
+    },
+    "difficulty": { "enum": ["easy", "medium", "hard", "insane"] },
+    "author": { "type": "string", "maxLength": 80 },
+    "tags": {
+      "type": "array",
+      "maxItems": 10,
+      "items": { "type": "string", "minLength": 1, "maxLength": 30 }
+    },
+    "title": { "description": "Title (Uzbek).", "type": "string", "minLength": 1, "maxLength": 200 },
+    "description": { "description": "Description (Uzbek).", "$ref": "#/definitions/richText" },
+    "translations": {
+      "description": "The texts in Russian and English.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "ru": { "$ref": "#/definitions/translation" },
+        "en": { "$ref": "#/definitions/translation" }
+      }
+    },
+    "scoring": {
+      "description": "`static`: always `points`. `dynamic`: falls from `points` to `min_points` as scorers solve it, reaching it at `decay` solves.",
+      "enum": ["static", "dynamic"]
+    },
+    "points": { "type": "integer", "minimum": 1, "maximum": 100000 },
+    "min_points": { "type": "integer", "minimum": 1, "maximum": 100000 },
+    "decay": { "type": "integer", "minimum": 1, "maximum": 10000 },
+    "flag": {
+      "description": "The flag. Without it an imported challenge keeps the flag it has (a new one has none and cannot be published).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "description": "`static`: one fixed flag. `regex`: a pattern the whole flag must match. `dynamic`: a flag of each learner's own, given to their instance as the seed `flag` (instance challenges only).",
+          "enum": ["static", "regex", "dynamic"]
+        },
+        "value": {
+          "description": "The flag (`static`) or the pattern (`regex`), in plain. It is hashed or sealed at once and never stored or exported.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "hash": {
+          "description": "`static`: the keyed hash an export writes (64 hex digits).",
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "sealed": {
+          "description": "`regex`: the sealed pattern an export writes (base64).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 8192
+        },
+        "case_sensitive": { "description": "Compare with case (default true).", "type": "boolean" },
+        "trim": { "description": "Ignore spaces around the typed flag (default true).", "type": "boolean" }
+      }
+    },
+    "template": {
+      "description": "`instance`: the id of the lab template. With a `dynamic` flag the template must declare the seed `flag` and use `{flag}` in its setup.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 80
+    },
+    "hints": {
+      "type": "array",
+      "maxItems": 10,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cost", "body"],
+        "properties": {
+          "id": {
+            "description": "The hint's id (an export writes it, so that unlocked hints stay unlocked).",
+            "type": "string",
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "cost": { "description": "Points it costs.", "type": "integer", "minimum": 0, "maximum": 100000 },
+          "unlock_after_minutes": {
+            "description": "Minutes after the event's start before it can be unlocked.",
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "body": { "description": "Text (Uzbek).", "type": "string", "minLength": 1, "maxLength": 2000 },
+          "body_ru": { "type": "string", "maxLength": 2000 },
+          "body_en": { "type": "string", "maxLength": 2000 }
+        }
+      }
+    },
+    "attachments": {
+      "description": "The challenge's files, by name and SHA-256. Written by an export and ignored by an import: files are uploaded separately.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "sha256"],
+        "properties": {
+          "name": { "type": "string" },
+          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+        }
+      }
+    }
+  },
+  "definitions": {
+    "translation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title"],
+      "properties": {
+        "title": { "type": "string", "minLength": 1, "maxLength": 200 },
+        "description": { "$ref": "#/definitions/richText" }
+      }
+    },
+    "richText": {
+      "description": "Paragraphs and lists. No HTML: text is always text.",
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "oneOf": [
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "content"],
+            "properties": {
+              "kind": { "const": "p" },
+              "content": { "$ref": "#/definitions/inlines" }
+            }
+          },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["kind", "items"],
+            "properties": {
+              "kind": { "enum": ["ul", "ol"] },
+              "items": { "type": "array", "maxItems": 100, "items": { "$ref": "#/definitions/inlines" } }
+            }
+          }
+        ]
+      }
+    },
+    "inlines": {
+      "type": "array",
+      "maxItems": 100,
+      "items": {
+        "oneOf": [
+          { "type": "string", "minLength": 1, "maxLength": 2000 },
+          {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["text"],
+            "properties": {
+              "text": { "type": "string", "minLength": 1, "maxLength": 2000 },
+              "bold": { "type": "boolean" },
+              "italic": { "type": "boolean" },
+              "code": { "type": "boolean" },
+              "href": {
+                "description": "http, https, mailto, an anchor or a path on the site.",
+                "type": "string",
+                "maxLength": 2000
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

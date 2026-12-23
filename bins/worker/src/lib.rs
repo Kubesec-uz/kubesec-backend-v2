@@ -49,6 +49,7 @@ pub fn producer_schemas() -> Vec<Schema> {
         classroom::SCHEMA,
         live::SCHEMA,
         labs::SCHEMA,
+        ctf::SCHEMA,
     ]
 }
 
