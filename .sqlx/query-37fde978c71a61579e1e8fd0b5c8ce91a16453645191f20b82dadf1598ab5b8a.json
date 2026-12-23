@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.page_revisions SET state = 'superseded'\n             WHERE slug = $1 AND locale = $2 AND state = 'published'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "37fde978c71a61579e1e8fd0b5c8ce91a16453645191f20b82dadf1598ab5b8a"
+}

@@ -47,6 +47,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
     vec![
         accounts::router().split_for_parts().1,
         catalog::router().split_for_parts().1,
+        catalog::pages_router().split_for_parts().1,
         learning::router().split_for_parts().1,
         assessment::router().split_for_parts().1,
         gamification::router().split_for_parts().1,
@@ -110,6 +111,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             verification,
         )))
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
+        .merge(catalog::pages_router().with_state(pages(deps)?))
         .merge(learning::router().with_state(learning_state))
         .merge(assessment::router().with_state(assessment_state))
         .merge(gamification::router().with_state(gamification_state))
@@ -169,6 +171,22 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             Arc::new(classroom_db),
         )?))
         .merge(admin::router().with_state(admin_state(deps)?)))
+}
+
+/// The editable pages (step 20): their cache in Redis and, with object storage configured, their
+/// images in the bucket (without it uploads answer 503 and the rest works).
+fn pages(deps: &Deps) -> anyhow::Result<catalog::Pages> {
+    let store = match &deps.config.s3 {
+        Some(s3) => Some(Arc::new(platform::objects::S3ObjectStore::new(s3)?)
+            as Arc<dyn platform::objects::ObjectStore>),
+        None => None,
+    };
+    Ok(catalog::Pages::new(
+        deps.pool.clone(),
+        deps.redis.clone(),
+        deps.config.redis_prefix.clone(),
+        store,
+    ))
 }
 
 /// Labs: sessions, limits and their event streams over the catalog, enrolments, plans and the
@@ -300,7 +318,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
     Ok(
         admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
             .with_youtube(deps.live.youtube_account().cloned())
-            .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone()))),
+            .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
+            .with_pages(Arc::new(pages(deps)?)),
     )
 }
 
@@ -346,6 +365,7 @@ pub fn router(deps: &Deps) -> anyhow::Result<Router> {
         .layer(platform::auth::layer(authenticator(deps)));
     let settings = HttpSettings {
         cors_allowed_origins: deps.config.cors_allowed_origins.clone(),
+        body_limits: vec![admin::MEDIA_BODY_LIMIT],
         ..HttpSettings::default()
     };
     Ok(with_common_layers(app, &settings))

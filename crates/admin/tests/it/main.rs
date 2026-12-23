@@ -14,6 +14,7 @@ mod labs;
 mod live_lessons;
 mod live_youtube;
 mod moderation;
+mod pages;
 mod payments;
 mod translations;
 mod users;

@@ -50,6 +50,18 @@ crate::texts! {
         ru: "Сейчас это невозможно",
         en: "Not possible right now",
     }
+    /// Problem title (413): the request body is larger than the route takes.
+    title_payload_too_large() = "platform.title.payload-too-large" {
+        uz: "Soʻrov hajmi juda katta",
+        ru: "Запрос слишком большой",
+        en: "Request too large",
+    }
+    /// Problem title (415): the body is not of a type the route takes.
+    title_unsupported_media_type() = "platform.title.unsupported-media-type" {
+        uz: "Fayl turi qabul qilinmaydi",
+        ru: "Тип файла не принимается",
+        en: "File type not accepted",
+    }
     /// Problem title (422): fields are invalid (`errors` lists them).
     title_validation() = "platform.title.validation" {
         uz: "Maʼlumotlar notoʻgʻri",
@@ -153,6 +165,12 @@ crate::texts! {
         uz: "Manzildagi parametrlar notoʻgʻri: {reason}",
         ru: "Неверные параметры в адресе: {reason}",
         en: "Invalid path parameters: {reason}",
+    }
+    /// Problem detail (413): a request body over the route's limit; `max` is the limit in bytes.
+    body_too_large(max) = "platform.body-too-large" {
+        uz: "Soʻrov tanasi koʻpi bilan {max} bayt boʻlishi mumkin.",
+        ru: "Тело запроса не может быть больше {max} байт.",
+        en: "The request body can be at most {max} bytes.",
     }
     /// Field message (`Idempotency-Key`): a purchase or lab start without the header.
     idempotency_key_required() = "platform.idempotency-key-required" {

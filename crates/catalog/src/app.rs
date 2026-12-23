@@ -1,5 +1,7 @@
 //! What other modules may use: read models and the [`CatalogQueries`] trait.
 
+pub mod pages;
+
 use platform::error::ApiResult;
 use platform::i18n::Locale;
 use platform::vocab::Plan;

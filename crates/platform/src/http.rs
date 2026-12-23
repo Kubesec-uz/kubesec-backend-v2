@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::extract::rejection::{JsonRejection, PathRejection, QueryRejection};
-use axum::extract::{FromRequest, FromRequestParts, Request};
+use axum::extract::{FromRequest, FromRequestParts, Request, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -17,7 +17,6 @@ use serde::de::DeserializeOwned;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::cors::{AllowOrigin, CorsLayer};
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::request_id::{MakeRequestUuid, PropagateRequestIdLayer, SetRequestIdLayer};
 use tower_http::sensitive_headers::SetSensitiveRequestHeadersLayer;
 use tower_http::timeout::TimeoutLayer;
@@ -316,6 +315,77 @@ fn panic_response(_err: Box<dyn Any + Send + 'static>) -> Response {
     ApiError::Internal(anyhow::anyhow!("panic")).into_response()
 }
 
+/// A route that takes larger bodies than the rest (an upload): its own limit in place of
+/// [`HttpSettings::body_limit`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BodyLimit {
+    /// Method of the route.
+    pub method: Method,
+    /// Path of the route as the router has it; a `{name}` segment stands for any one segment.
+    pub path: &'static str,
+    /// Most bytes in the body.
+    pub max_bytes: usize,
+}
+
+impl BodyLimit {
+    /// The limit of `POST <path>`.
+    pub const fn post(path: &'static str, max_bytes: usize) -> Self {
+        Self {
+            method: Method::POST,
+            path,
+            max_bytes,
+        }
+    }
+
+    fn covers(&self, method: &Method, path: &str) -> bool {
+        let segment = |(wanted, given): (&str, &str)| {
+            wanted == given
+                || (wanted.starts_with('{') && wanted.ends_with('}') && !given.is_empty())
+        };
+        *method == self.method
+            && self.path.split('/').count() == path.split('/').count()
+            && self.path.split('/').zip(path.split('/')).all(segment)
+    }
+}
+
+/// The body limits of a server: one for every route, and the routes with their own.
+#[derive(Debug)]
+struct BodyLimits {
+    default: usize,
+    routes: Vec<BodyLimit>,
+}
+
+impl BodyLimits {
+    fn of(&self, method: &Method, path: &str) -> usize {
+        self.routes
+            .iter()
+            .find(|route| route.covers(method, path))
+            .map_or(self.default, |route| route.max_bytes)
+    }
+}
+
+/// Middleware: refuses a body over the route's limit with a 413 problem. A body that declares its
+/// length is refused before it is read; one that does not is cut off at the limit, and the
+/// extractor that reads it fails.
+async fn limit_body(
+    State(limits): State<Arc<BodyLimits>>,
+    request: Request,
+    next: axum::middleware::Next,
+) -> Response {
+    let limit = limits.of(request.method(), request.uri().path());
+    let declared = request
+        .headers()
+        .get(header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok());
+    if declared.is_some_and(|length| length > limit as u64) {
+        return ApiError::PayloadTooLarge(texts::body_too_large(limit)).into_response();
+    }
+    let request =
+        request.map(|body| axum::body::Body::new(http_body_util::Limited::new(body, limit)));
+    next.run(request).await
+}
+
 /// Settings of the common middleware.
 #[derive(Debug, Clone)]
 pub struct HttpSettings {
@@ -323,6 +393,8 @@ pub struct HttpSettings {
     pub timeout: Duration,
     /// Maximum request body size.
     pub body_limit: usize,
+    /// Routes with a limit of their own (uploads).
+    pub body_limits: Vec<BodyLimit>,
     /// CORS origins (empty: CORS disabled).
     pub cors_allowed_origins: Vec<String>,
 }
@@ -332,14 +404,16 @@ impl Default for HttpSettings {
         Self {
             timeout: Duration::from_secs(15),
             body_limit: 1024 * 1024,
+            body_limits: Vec::new(),
             cors_allowed_origins: Vec::new(),
         }
     }
 }
 
-/// Wraps a router with: sensitive-header redaction, request ids, tracing, timeout, body limit,
-/// panic catching, problems in the request's language ([`localize_problems`]), CORS, and a
-/// problem+json 404 fallback.
+/// Wraps a router with: sensitive-header redaction, request ids, tracing, timeout, panic catching,
+/// the body limit (one for every route, and [`HttpSettings::body_limits`] for the uploads),
+/// problems in the request's language ([`localize_problems`]), CORS, and a problem+json 404
+/// fallback.
 pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum::Router {
     let trace = TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
         let request_id = request
@@ -354,11 +428,15 @@ pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum
             request_id = %request_id,
         )
     });
+    let limits = Arc::new(BodyLimits {
+        default: settings.body_limit,
+        routes: settings.body_limits.clone(),
+    });
     let mut router = router
         .fallback(not_found)
         .layer(CatchPanicLayer::custom(panic_response))
+        .layer(axum::middleware::from_fn_with_state(limits, limit_body))
         .layer(axum::middleware::from_fn(localize_problems))
-        .layer(RequestBodyLimitLayer::new(settings.body_limit))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::GATEWAY_TIMEOUT,
             settings.timeout,
@@ -427,6 +505,67 @@ mod tests {
         assert!(probe_with(true).await.is_ok());
         let error = probe_with(false).await.unwrap_err().to_string();
         assert!(error.contains("503"), "{error}");
+    }
+
+    #[test]
+    fn a_route_with_its_own_limit_is_found_by_method_and_path() {
+        let limits = BodyLimits {
+            default: 10,
+            routes: vec![
+                BodyLimit::post("/api/v1/admin/media", 100),
+                BodyLimit::post("/api/v1/things/{id}/files", 200),
+            ],
+        };
+        let of = |method: Method, path: &str| limits.of(&method, path);
+        assert_eq!(of(Method::POST, "/api/v1/admin/media"), 100);
+        assert_eq!(of(Method::PUT, "/api/v1/admin/media"), 10);
+        assert_eq!(of(Method::POST, "/api/v1/admin/media/x"), 10);
+        assert_eq!(of(Method::POST, "/api/v1/admin"), 10);
+        assert_eq!(of(Method::POST, "/api/v1/things/7/files"), 200);
+        assert_eq!(of(Method::POST, "/api/v1/things//files"), 10);
+        assert_eq!(of(Method::POST, "/api/v1/things/7/8/files"), 10);
+    }
+
+    async fn post_bytes(router: &axum::Router, uri: &str, length: usize) -> StatusCode {
+        use tower::ServiceExt as _;
+        let request = Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header(header::CONTENT_LENGTH, length)
+            .body(axum::body::Body::from(vec![0u8; length]));
+        let Ok(request) = request else {
+            return StatusCode::INTERNAL_SERVER_ERROR;
+        };
+        match router.clone().oneshot(request).await {
+            Ok(response) => response.status(),
+            Err(never) => match never {},
+        }
+    }
+
+    #[tokio::test]
+    async fn bodies_over_the_limit_of_their_route_are_refused() {
+        async fn length(body: axum::body::Bytes) -> String {
+            body.len().to_string()
+        }
+        let router = axum::Router::new()
+            .route("/small", axum::routing::post(length))
+            .route("/upload", axum::routing::post(length));
+        let settings = HttpSettings {
+            body_limit: 16,
+            body_limits: vec![BodyLimit::post("/upload", 64)],
+            ..HttpSettings::default()
+        };
+        let router = with_common_layers(router, &settings);
+        assert_eq!(post_bytes(&router, "/small", 16).await, StatusCode::OK);
+        assert_eq!(
+            post_bytes(&router, "/small", 17).await,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
+        assert_eq!(post_bytes(&router, "/upload", 64).await, StatusCode::OK);
+        assert_eq!(
+            post_bytes(&router, "/upload", 65).await,
+            StatusCode::PAYLOAD_TOO_LARGE
+        );
     }
 
     #[tokio::test]

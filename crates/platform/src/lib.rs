@@ -11,6 +11,7 @@ pub mod error;
 pub mod http;
 pub mod i18n;
 pub mod input;
+pub mod objects;
 pub mod outbox;
 pub mod pagination;
 pub mod patch;

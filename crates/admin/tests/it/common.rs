@@ -228,6 +228,21 @@ fn app_with_live(
     youtube: Option<YoutubeAccount>,
     labs: Option<Arc<dyn ::labs::app::LabsAdmin>>,
 ) -> (TestIssuer, TestClient) {
+    let state = admin_state(pool, identity, refunds, providers, labs).with_youtube(youtube);
+    let issuer = TestIssuer::default();
+    let (router, _) = admin::router().with_state(state).split_for_parts();
+    let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
+    (issuer, client)
+}
+
+/// The state of the admin routes over every module on `pool`.
+pub fn admin_state(
+    pool: &PgPool,
+    identity: Option<Arc<dyn IdentityAdmin>>,
+    refunds: Option<Arc<dyn RefundGateway>>,
+    providers: LiveProviders,
+    labs: Option<Arc<dyn ::labs::app::LabsAdmin>>,
+) -> AdminState {
     let accounts = accounts::PgAccounts::new(pool.clone());
     let catalog = catalog::PgCatalog::new(pool.clone());
     let learning = learning::PgLearning::new(pool.clone());
@@ -252,13 +267,8 @@ fn app_with_live(
         labs: labs.unwrap_or_else(|| Arc::new(NoLabs)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
-    let state = AdminState::new(PgAdmin::new(pool.clone()), ports, settings)
-        .with_youtube(youtube)
-        .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())));
-    let issuer = TestIssuer::default();
-    let (router, _) = admin::router().with_state(state).split_for_parts();
-    let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
-    (issuer, client)
+    AdminState::new(PgAdmin::new(pool.clone()), ports, settings)
+        .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
 }
 
 pub async fn setup() -> Ctx {

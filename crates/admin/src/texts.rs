@@ -143,6 +143,12 @@ platform::texts! {
         ru: "Этот аккаунт не ожидает первого входа.",
         en: "This account is not waiting for its first sign-in.",
     }
+    /// Problem detail (503, admin page and media routes): editable pages are not set up here.
+    pages_off() = "admin.pages-off" {
+        uz: "Bu serverda sahifalar tahriri sozlanmagan.",
+        ru: "На этом сервере редактирование страниц не настроено.",
+        en: "Page editing is not set up on this server.",
+    }
     /// Problem detail (503, admin lab template routes): lab templates are not set up here.
     lab_templates_off() = "admin.lab-templates-off" {
         uz: "Bu serverda lab shablonlari sozlanmagan.",

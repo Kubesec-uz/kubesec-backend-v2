@@ -4404,3 +4404,91 @@ needs root on the lab host; kubesec-deploy docs/lab-host.md now has the step for
 — Reverse: remove `KUBESEC_LABS_K8S_CAPACITY` from the server's `.env` (or set 4) and
 `docker compose up -d lab-orchestrator lab-checker terminal-gateway`. More than 10 needs a higher
 `maxPods` on the node first, then the load test.
+
+### D-227
+DECISION (2026-12-23, step 20, W2) — Editable pages (only `about` so far) keep every language
+as revisions in one table, `catalog.page_revisions`, and not in the step-19 translation tables
+(D-210 to D-214). A page is a slug in `catalog.pages`; a revision is one saved state of the page
+in one language (`uz`, `ru`, `en`), with a state `draft`, `published` or `superseded` and, once
+published, a number 1, 2, … per (slug, locale). Unique indexes allow one draft and one published
+row per (slug, locale). Publishing gives the draft the next number and makes the old published row
+superseded; restoring copies an old revision into the draft, and publishing stays its own step.
+- A trigger refuses every change of a published or superseded row except published → superseded,
+  and every delete of one, whoever asks. Only drafts are edited or discarded.
+- The blocks are JSON tagged by `type` (`hero`, `heading`, `richText`, `image`, `teamMember`,
+  `cards`, `stats`, `cta`; `catalog::pages::PageBlock`). `clean_page` reads what the administrator
+  sent as loose JSON, so that it can refuse an unknown field or block type by name: the answer is a
+  422 whose `errors[].field` is the JSON pointer of the value (`/blocks/2/href`), as the contract
+  asks (the other routes use `blocks[2].href`). Links pass `is_safe_href`. No field holds HTML and
+  nothing unescapes text: `<script>` in a title is stored and answered as those eight characters.
+- Texts are trimmed and lose control characters; a line break or tab becomes a space. The pieces
+  of a paragraph keep the spaces at their ends, or `"a "` + bold `"b"` would read "ab".
+- What is kept from step 19: Uzbek is the fallback, the fallback is for the whole page, and the
+  public answer says `locale` and `localeFallback`. A page with no published Uzbek revision and
+  none in the asked language is a 404; Russian is never a fallback for English.
+- The seed is in the migration (`0003_pages.sql`): `about` with one published revision per
+  language, generated from kubesec-frontend `apps/web/messages/{uz,ru,en}.json`, key `about`:
+  eyebrow, title and lead as `hero`; the three values as `cards`; the team title as `heading`; four
+  `teamMember` blocks with the placeholder name and role the page shows today. The page's meta
+  description is the lead, as the web route has it. The contact section is not seeded.
+- Beyond the contract, each for the editor's sake: `created_by` and `published_by` are NULL for
+  the seed (nobody wrote it); the `draft` of `GET /admin/pages/{slug}/{locale}` is a full
+  `PageRevision`; the admin answers carry `mediaUrl` and `photoUrl` like the public one, and a
+  draft that sends them back is accepted with the two fields dropped (the address is always
+  computed from the id).
+- A slug that is not a page (`catalog.pages` has only `about`) is a 404 on every route: the admin
+  API creates no pages. Terms, Privacy and Contact need a row and a web route.
+— Why: the step-19 tables keep Uzbek in the entity's row with no draft and no history, and step 20
+needs a draft, a history and a restore for every language, Uzbek included. One table with one rule
+for three languages is less code than Uzbek in one shape and ru/en in another.
+— Reverse: drop `catalog.page_revisions`, `catalog.pages` and the admin routes; the web route
+renders from its message catalogue again (it still does when the API has no page).
+
+### D-228
+DECISION (2026-12-23, step 20, W2) — Uploaded images go through a new `platform::objects`
+(`ObjectStore`: put, get, delete by key) into the bucket the certificates already use
+(`KUBESEC_S3_*`, no new setting), under the prefix `media/`; `MemoryObjectStore` is the same
+trait in memory, for tests. The row is `catalog.media`; the bytes are served by core-api
+(`GET /api/v1/media/{id}`), not by a signed link to the bucket.
+- Accepted: PNG, JPEG and WebP. The type is what the file's first bytes say; a `Content-Type` that
+  is missing or names another type is a 415, as is everything else (SVG, GIF, HTML). At most
+  2 MiB (413) and 4000 pixels a side (422). Width and height are read from the file's header
+  (`IHDR`; the first JPEG frame header; `VP8 `, `VP8L` or `VP8X`). The picture is never decoded, so
+  no image library is linked and a broken picture behind a valid header is stored as it is.
+- Served with the stored type, `Cache-Control: public, max-age=31536000, immutable` (an id never
+  changes its bytes; there is no route that replaces or deletes an image), `X-Content-Type-Options:
+  nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
+- The body limit: `platform::http::HttpSettings::body_limits` lists the routes that take more than
+  the server's 1 MiB (`admin::MEDIA_BODY_LIMIT`: `POST /api/v1/admin/media`, 2 MiB). One
+  middleware of ours replaces tower-http's `RequestBodyLimitLayer`, which cannot make an exception
+  for a route; a body over its route's limit is now a 413 problem document in the reader's
+  language. `ApiError` got `PayloadTooLarge` (413) and `UnsupportedMediaType` (415).
+- Order of an upload: check, put the object, then the row and the audit entry in one transaction;
+  if that fails the object is deleted again. A crash between the two leaves an object no row
+  names; nothing reads it.
+- Without `KUBESEC_S3_BUCKET` the upload and `GET /media/{id}` answer 503 `storage-off`; pages
+  without images work.
+— Why: there was no upload path, only the certificate PDFs with their own two-method store. The
+web app reads pages from core-api's origin, so serving the image from there needs no public bucket
+host and no signed links that expire inside a cached page. W4a reuses the trait (`ctf/`).
+— Not tested here: `S3ObjectStore` against a real S3 server. `make test-s3` does it against the
+compose MinIO (ignored in the ordinary run, like the Keycloak tests).
+— Reverse: remove the two routes and `catalog.media`; `platform::objects` stays for whoever uses
+it. For another limit change `IMAGE_MAX_BYTES` (the route's body limit follows it).
+
+### D-229
+DECISION (2026-12-23, step 20, W2) — The public answer of `GET /api/v1/pages/{slug}` is cached in
+Redis per language, key `<prefix>:pages:<slug>:<locale>`, for 60 seconds. Publishing deletes the
+page's three keys right after its transaction commits (all three: a language without its own
+revision is showing the Uzbek page), so the next request reads the new revision. Saving, discarding
+or restoring a draft changes nothing readers see and drops nothing.
+- The cached value is the JSON body itself. Only slugs that fit `catalog.pages.slug` reach a key;
+  a 404 is not cached.
+- Redis not answering is no cache: the page is read from PostgreSQL and a warning is logged. A
+  failed delete after publishing is logged as an error; readers then get the old page for up to
+  60 seconds.
+- The same 60 seconds bound one race: a request that read the old revision just before the commit
+  can write it to Redis just after the delete.
+— Why: the web app renders the page on every request and has no data cache, and the admin app
+cannot tell the web app to revalidate; the one place both meet is core-api.
+— Reverse: make `Pages::cached` return `None`; nothing else depends on the cache.

@@ -14,6 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use billing::app::{BillingAdmin, RefundGateway};
 use billing::domain::OrderStatus;
+use catalog::app::pages::PageEditor;
 use catalog::app::{ArticleEditor, CatalogAdmin, CatalogQueries, CourseEditor};
 use certificates::app::CertificatesAdmin;
 use classroom::app::ClassroomQueries;
@@ -34,8 +35,8 @@ use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
-    articles, courses, exams, exports, labs, live, live_youtube, moderation, payments, progress,
-    translations, users,
+    articles, courses, exams, exports, labs, live, live_youtube, moderation, pages, payments,
+    progress, translations, users,
 };
 use crate::settings::AdminSettings;
 use crate::texts;
@@ -98,6 +99,9 @@ pub struct AdminState {
     pub(crate) youtube: Option<::live::providers::youtube::YoutubeAccount>,
     /// Lab templates (step 13, W2); `None` until wired (those routes then answer 503).
     pub(crate) lab_templates: Option<Arc<dyn ::labs::app::LabTemplates>>,
+    /// Editable pages and their images (step 20); `None` until wired (those routes then answer
+    /// 503).
+    pub(crate) pages: Option<Arc<dyn PageEditor>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -115,7 +119,22 @@ impl AdminState {
             settings: Arc::new(settings),
             youtube: None,
             lab_templates: None,
+            pages: None,
         }
+    }
+
+    /// Adds the editable pages (`catalog::Pages`).
+    #[must_use]
+    pub fn with_pages(mut self, pages: Arc<dyn PageEditor>) -> Self {
+        self.pages = Some(pages);
+        self
+    }
+
+    /// The editable pages, or 503 when they are not wired.
+    pub(super) fn pages(&self) -> ApiResult<&Arc<dyn PageEditor>> {
+        self.pages
+            .as_ref()
+            .ok_or_else(|| ApiError::Unavailable(crate::texts::pages_off()))
     }
 
     /// Adds the lab templates (`labs::PgLabTemplates`).
@@ -244,6 +263,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(moderation::hide_thread))
         .routes(routes!(moderation::hide_comment))
         .routes(routes!(moderation::comment_rights))
+        .merge(pages::router())
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";

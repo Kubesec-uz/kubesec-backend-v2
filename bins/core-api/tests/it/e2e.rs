@@ -379,6 +379,61 @@ async fn admin_routes_need_the_admin_role_in_the_real_app() {
     assert_eq!(settings.json["integrations"][0]["key"], "payme");
 }
 
+/// The About page (step 20) in the real application: seeded by the migrations and public; and the
+/// body limits: 1 MiB everywhere, 2 MiB on the image upload alone.
+#[tokio::test]
+async fn pages_are_public_and_only_the_upload_takes_large_bodies() {
+    let app = app().await;
+    for language in ["uz", "ru", "en"] {
+        let client = app.client.in_language(language);
+        let page = client.get("/api/v1/pages/about", None).await;
+        assert_eq!(page.status, StatusCode::OK, "{language}");
+        assert_eq!(page.json["locale"], language);
+        assert_eq!(page.json["blocks"][0]["type"], "hero");
+    }
+    let student = app.issuer.token(Uuid::now_v7(), &["student"]);
+    let refused = app.client.get("/api/v1/admin/pages", Some(&student)).await;
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+
+    let admin = app.issuer.token(Uuid::now_v7(), &["kubesec-admin"]);
+    let post = |uri: &'static str, length: usize| {
+        let mut bytes =
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x0a\x00\x00\x00\x0a".to_vec();
+        bytes.resize(length, 0);
+        let request = axum::http::Request::builder()
+            .method(Method::POST)
+            .uri(uri)
+            .header("authorization", format!("Bearer {admin}"))
+            .header("content-type", "image/png")
+            .header("content-length", length)
+            .body(axum::body::Body::from(bytes))
+            .unwrap();
+        app.client.send(request)
+    };
+    const MIB: usize = 1024 * 1024;
+    // The upload route takes up to 2 MiB. This server has no object storage, which is what the
+    // route then says: the body was let through.
+    let taken = post("/api/v1/admin/media", 2 * MIB).await;
+    assert_eq!(taken.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(taken.json["code"], "storage-off");
+    let too_large = post("/api/v1/admin/media", 2 * MIB + 1).await;
+    assert_eq!(too_large.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(too_large.json["code"], "payload-too-large");
+    // Every other route keeps the 1 MiB limit.
+    let elsewhere = post("/api/v1/admin/pages/about/uz/publish", MIB + 1).await;
+    assert_eq!(elsewhere.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let russian = app.client.in_language("ru");
+    let request = axum::http::Request::builder()
+        .method(Method::POST)
+        .uri("/api/v1/admin/articles")
+        .header("content-length", MIB + 1)
+        .body(axum::body::Body::from(vec![0u8; MIB + 1]))
+        .unwrap();
+    let localized = russian.send(request).await;
+    assert_eq!(localized.status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(localized.json["title"], "Запрос слишком большой");
+}
+
 /// Every path and method in the OpenAPI document is served (no fallback 404, no 405) when billing
 /// is enabled; `billing_off_hides_checkout_and_webhooks` covers the other case.
 #[tokio::test]

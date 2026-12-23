@@ -13,6 +13,7 @@ mod adapters;
 pub use adapters::db::{AuditRow, PgAdmin};
 pub use adapters::exports::Exporter;
 pub use adapters::http::{AdminPorts, AdminState, router};
+pub use adapters::pages::MEDIA_BODY_LIMIT;
 pub use bootstrap::{Bootstrap, BootstrapAdmin, BootstrapOutcome};
 pub use settings::{AdminSettings, Toggle};
 

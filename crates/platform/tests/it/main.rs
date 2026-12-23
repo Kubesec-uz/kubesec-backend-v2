@@ -4,4 +4,5 @@
 
 mod auth;
 mod keycloak_live;
+mod objects_live;
 mod outbox;

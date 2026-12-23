@@ -223,4 +223,117 @@ platform::texts! {
         ru: "Статью без текста нельзя опубликовать.",
         en: "An article without text cannot be published.",
     }
+    /// Problem detail (404, `GET /api/v1/pages/{slug}`, admin page editing): no such page, or
+    /// nothing of it is published.
+    page_not_found() = "catalog.page-not-found" {
+        uz: "Sahifa topilmadi.",
+        ru: "Страница не найдена.",
+        en: "Page not found.",
+    }
+    /// Problem detail (404, admin page editing): no such revision of the page in this language.
+    page_revision_not_found() = "catalog.page-revision-not-found" {
+        uz: "Sahifaning bunday tahriri topilmadi.",
+        ru: "Такая версия страницы не найдена.",
+        en: "No such revision of the page.",
+    }
+    /// Problem detail (409 `no-draft`, admin page editing): publishing or discarding when the
+    /// page has no draft in this language.
+    page_no_draft() = "catalog.page-no-draft" {
+        uz: "Bu tilda sahifaning qoralamasi yoʻq.",
+        ru: "У страницы нет черновика на этом языке.",
+        en: "The page has no draft in this language.",
+    }
+    /// Problem detail (422, admin page editing): publishing a draft with no blocks.
+    page_empty() = "catalog.page-empty" {
+        uz: "Boʻsh sahifani nashr qilib boʻlmaydi. Kamida bitta blok qoʻshing.",
+        ru: "Пустую страницу нельзя опубликовать. Добавьте хотя бы один блок.",
+        en: "An empty page cannot be published. Add at least one block.",
+    }
+    /// Field message (admin page editing, a block or a part of it): a field the block does not
+    /// have (`style`, `html`).
+    page_unknown_field() = "catalog.page-unknown-field" {
+        uz: "Bunday maydon yoʻq.",
+        ru: "Такого поля нет.",
+        en: "There is no such field.",
+    }
+    /// Field message (admin page editing, `type` of a block or `kind` of a text node): not one
+    /// of the known kinds (`iframe`).
+    page_unknown_kind() = "catalog.page-unknown-kind" {
+        uz: "Bunday blok turi yoʻq.",
+        ru: "Такого типа блока нет.",
+        en: "There is no such kind of block.",
+    }
+    /// Field message (admin page editing): a value of the wrong JSON type (a number where a
+    /// text belongs).
+    page_wrong_type() = "catalog.page-wrong-type" {
+        uz: "Qiymat turi notoʻgʻri.",
+        ru: "Неверный тип значения.",
+        en: "Wrong type of value.",
+    }
+    /// Field message (admin page editing): a field that must be given (`alt` of an image).
+    page_field_required() = "catalog.page-field-required" {
+        uz: "Bu maydon majburiy.",
+        ru: "Это поле обязательно.",
+        en: "This field is required.",
+    }
+    /// Field message (admin page editing, `mediaId` or `photoMediaId`): no uploaded image has
+    /// this id.
+    page_media_not_found() = "catalog.page-media-not-found" {
+        uz: "Bunday rasm yuklanmagan.",
+        ru: "Такое изображение не загружено.",
+        en: "No such uploaded image.",
+    }
+    /// Field message (admin page editing, a list): fewer items than the block needs.
+    page_at_least_one() = "catalog.page-at-least-one" {
+        uz: "Kamida bitta element boʻlishi kerak.",
+        ru: "Нужен хотя бы один элемент.",
+        en: "At least one item is needed.",
+    }
+    /// Field message (admin page editing, `level` of a heading).
+    page_heading_level() = "catalog.page-heading-level" {
+        uz: "2 yoki 3 boʻlishi kerak.",
+        ru: "Допустимо 2 или 3.",
+        en: "Must be 2 or 3.",
+    }
+
+    /// Problem detail (404, `GET /api/v1/media/{id}`): no such image.
+    media_not_found() = "catalog.media-not-found" {
+        uz: "Rasm topilmadi.",
+        ru: "Изображение не найдено.",
+        en: "Image not found.",
+    }
+    /// Problem detail (503 `storage-off`, `POST /api/v1/admin/media`, `GET /api/v1/media/{id}`):
+    /// the server has no object storage.
+    storage_off() = "catalog.storage-off" {
+        uz: "Fayl ombori sozlanmagan, shuning uchun rasmlar ishlamaydi.",
+        ru: "Хранилище файлов не настроено, поэтому изображения недоступны.",
+        en: "File storage is not set up, so images are not available.",
+    }
+    /// Problem detail (503, `POST /api/v1/admin/media`, `GET /api/v1/media/{id}`): the object
+    /// storage does not answer.
+    storage_unavailable() = "catalog.storage-unavailable" {
+        uz: "Fayl ombori javob bermayapti. Birozdan keyin qayta urinib koʻring.",
+        ru: "Хранилище файлов не отвечает. Повторите попытку чуть позже.",
+        en: "File storage does not answer. Try again in a moment.",
+    }
+    /// Problem detail (415, `POST /api/v1/admin/media`): the file is not a PNG, JPEG or WebP
+    /// image, or `Content-Type` names another type than the file is.
+    image_type() = "catalog.image-type" {
+        uz: "Faqat PNG, JPEG yoki WebP rasm yuklash mumkin, Content-Type esa fayl turiga mos boʻlishi kerak.",
+        ru: "Можно загрузить только изображение PNG, JPEG или WebP, и Content-Type должен совпадать с типом файла.",
+        en: "Only a PNG, JPEG or WebP image can be uploaded, and Content-Type must match the file.",
+    }
+    /// Problem detail (413, `POST /api/v1/admin/media`): the image is larger than `max` bytes.
+    image_too_large(max) = "catalog.image-too-large" {
+        uz: "Rasm hajmi koʻpi bilan {max} bayt boʻlishi mumkin.",
+        ru: "Изображение не может быть больше {max} байт.",
+        en: "The image can be at most {max} bytes.",
+    }
+    /// Problem detail (422, `POST /api/v1/admin/media`): the image is wider or taller than `max`
+    /// pixels, or its size cannot be read.
+    image_dimensions(max) = "catalog.image-dimensions" {
+        uz: "Rasmning eni va boʻyi 1 dan {max} pikselgacha boʻlishi kerak.",
+        ru: "Ширина и высота изображения должны быть от 1 до {max} пикселей.",
+        en: "The image must be 1 to {max} pixels wide and tall.",
+    }
 }

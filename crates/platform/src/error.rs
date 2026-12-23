@@ -117,6 +117,12 @@ pub enum ApiError {
     /// 409: conflicts with the current state.
     #[error("conflict: {0}")]
     Conflict(Msg),
+    /// 413: the request body is larger than the route takes.
+    #[error("payload too large: {0}")]
+    PayloadTooLarge(Msg),
+    /// 415: the body is not of a type the route takes.
+    #[error("unsupported media type: {0}")]
+    UnsupportedMediaType(Msg),
     /// 422: well-formed but invalid input.
     #[error("validation failed")]
     Validation(Vec<InvalidField>),
@@ -197,6 +203,8 @@ impl ApiError {
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Gone(_) => StatusCode::GONE,
             Self::Conflict(_) => StatusCode::CONFLICT,
+            Self::PayloadTooLarge(_) => StatusCode::PAYLOAD_TOO_LARGE,
+            Self::UnsupportedMediaType(_) => StatusCode::UNSUPPORTED_MEDIA_TYPE,
             Self::Validation(_) | Self::Unprocessable(_) => StatusCode::UNPROCESSABLE_ENTITY,
             Self::PaymentRequired(_) => StatusCode::PAYMENT_REQUIRED,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
@@ -218,6 +226,8 @@ impl ApiError {
             Self::NotFound(_) => "not-found",
             Self::Gone(_) => "gone",
             Self::Conflict(_) => "conflict",
+            Self::PayloadTooLarge(_) => "payload-too-large",
+            Self::UnsupportedMediaType(_) => "unsupported-media-type",
             Self::Validation(_) => "validation",
             Self::Unprocessable(_) => "unprocessable",
             Self::PaymentRequired(_) => "plan-required",
@@ -239,6 +249,8 @@ impl ApiError {
             Self::NotFound(_) => texts::title_not_found(),
             Self::Gone(_) => texts::title_gone(),
             Self::Conflict(_) => texts::title_conflict(),
+            Self::PayloadTooLarge(_) => texts::title_payload_too_large(),
+            Self::UnsupportedMediaType(_) => texts::title_unsupported_media_type(),
             Self::Validation(_) => texts::title_validation(),
             Self::Unprocessable(_) => texts::title_unprocessable(),
             Self::PaymentRequired(_) => texts::title_plan_required(),
@@ -256,6 +268,8 @@ impl ApiError {
             | Self::NotFound(d)
             | Self::Gone(d)
             | Self::Conflict(d)
+            | Self::PayloadTooLarge(d)
+            | Self::UnsupportedMediaType(d)
             | Self::Unprocessable(d)
             | Self::PaymentRequired(d)
             | Self::NotImplemented(d)

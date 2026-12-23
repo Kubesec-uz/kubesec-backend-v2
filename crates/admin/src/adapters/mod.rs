@@ -8,6 +8,7 @@ pub(crate) mod labs;
 pub(crate) mod live;
 pub(crate) mod live_youtube;
 pub(crate) mod moderation;
+pub(crate) mod pages;
 pub(crate) mod payments;
 pub(crate) mod progress;
 pub(crate) mod translations;

@@ -3920,6 +3920,104 @@
         ]
       }
     },
+    "/api/v1/admin/media": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Uploads an image for a page. The body is the file itself.",
+        "description": "PNG, JPEG or WebP, at most 2 MiB and 4000 pixels a side. The type is read from the file;\n`Content-Type` has to name the same one.",
+        "operationId": "upload_media",
+        "requestBody": {
+          "description": "The file: `image/png`, `image/jpeg` or `image/webp`",
+          "content": {
+            "image/*": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageBytes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Media"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 2 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a PNG, JPEG or WebP file, or `Content-Type` names another type than the file is",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than 4000 pixels a side, or no readable size",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No object storage (`storage-off`), or it does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/modules/{id}": {
       "delete": {
         "tags": [
@@ -4198,6 +4296,582 @@
           },
           "403": {
             "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pages": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every page with its state in each language.",
+        "operationId": "admin_list_pages",
+        "responses": {
+          "200": {
+            "description": "Pages; a language nothing is written in is `missing`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pages/{slug}/{locale}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A page in one language: its draft, what is published, and the history.",
+        "operationId": "page_detail",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pages/{slug}/{locale}/draft": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Saves the draft of a page in one language, replacing the draft there was. Readers see\nnothing of it until it is published.",
+        "operationId": "save_page_draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PageContent"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content: an unknown field or block type, an unsafe link, a missing `alt`, an image that was not uploaded, a text of the wrong length. `errors[].field` is the JSON pointer of the value",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Throws the draft away. What is published stays.",
+        "operationId": "discard_page_draft",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no draft (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pages/{slug}/{locale}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publishes the draft: it gets the next revision number and readers get it at once; the\nrevision that was published stays in the history.",
+        "operationId": "publish_page",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The published revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no draft (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The draft has no blocks",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pages/{slug}/{locale}/revisions/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One revision of a page with its content.",
+        "operationId": "page_revision",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such revision of this page in this language",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/pages/{slug}/{locale}/revisions/{id}/restore": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Copies an earlier revision into the draft, replacing the draft there was. Nothing is\npublished: that is a step of its own.",
+        "operationId": "restore_page_revision",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Id of a published or superseded revision",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page, or no such published revision of it in this language",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12842,6 +13516,103 @@
         ]
       }
     },
+    "/api/v1/media/{id}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "An uploaded image.",
+        "description": "The bytes as they were uploaded, with the type the server found in the file. An id never\nchanges its content, so the answer may be cached for good.",
+        "operationId": "get_media",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Image id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image (`image/png`, `image/jpeg` or `image/webp`)",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such image",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No object storage (`storage-off`), or it does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/pages/{slug}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A page such as `about`, as readers get it.",
+        "description": "The texts come in the request's language (`Accept-Language`) when the page is published in\nit, else in Uzbek with `localeFallback: true`. The answer is cached for up to a minute;\npublishing drops the cache.",
+        "operationId": "get_page",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Page slug, such as `about`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page, or nothing of it is published",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/paths": {
       "get": {
         "tags": [
@@ -18511,6 +19282,20 @@
           }
         }
       },
+      "ImageBytes": {
+        "type": "string",
+        "format": "binary",
+        "description": "The bytes of an image file, as the body of a request or an answer."
+      },
+      "ImageKind": {
+        "type": "string",
+        "description": "The image types a page may show. No SVG (it can carry scripts) and no GIF.",
+        "enum": [
+          "image/png",
+          "image/jpeg",
+          "image/webp"
+        ]
+      },
       "Inline": {
         "oneOf": [
           {
@@ -20328,6 +21113,48 @@
           }
         }
       },
+      "Media": {
+        "type": "object",
+        "description": "An uploaded image.",
+        "required": [
+          "id",
+          "url",
+          "contentType",
+          "sizeBytes",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "contentType": {
+            "$ref": "#/components/schemas/ImageKind",
+            "description": "Media type, decided from the file itself."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Height in pixels."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id: what `mediaId` and `photoMediaId` of a block take."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Size in bytes."
+          },
+          "url": {
+            "type": "string",
+            "description": "Where it is served: a path on the API's origin (`/api/v1/media/{id}`)."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Width in pixels."
+          }
+        }
+      },
       "MemberRole": {
         "type": "string",
         "description": "A member's role in a class. The owner is a teacher member too.",
@@ -20811,6 +21638,11 @@
           }
         }
       },
+      "NoFields": {
+        "type": "object",
+        "description": "The body of a request that takes no fields.",
+        "additionalProperties": false
+      },
       "NotificationItem": {
         "type": "object",
         "description": "A notification.",
@@ -20959,6 +21791,702 @@
             "type": "integer",
             "format": "int64",
             "description": "Accounts (profiles)."
+          }
+        }
+      },
+      "PageBlock": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The top of the page.",
+            "required": [
+              "title",
+              "type"
+            ],
+            "properties": {
+              "eyebrow": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Small line above the title (at most 80 characters)."
+              },
+              "lead": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Lead paragraph (at most 600 characters)."
+              },
+              "title": {
+                "type": "string",
+                "description": "Title (1 to 200 characters)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "hero"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A section heading.",
+            "required": [
+              "level",
+              "text",
+              "type"
+            ],
+            "properties": {
+              "level": {
+                "type": "integer",
+                "format": "int32",
+                "description": "2 or 3.",
+                "maximum": 3,
+                "minimum": 2
+              },
+              "text": {
+                "type": "string",
+                "description": "Text (1 to 200 characters)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "heading"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Paragraphs and lists.",
+            "required": [
+              "nodes",
+              "type"
+            ],
+            "properties": {
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageNode"
+                },
+                "description": "The nodes in order (1 to 100)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "richText"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "An uploaded image.",
+            "required": [
+              "mediaId",
+              "alt",
+              "type"
+            ],
+            "properties": {
+              "alt": {
+                "type": "string",
+                "description": "Alternative text in the page's language (1 to 300 characters)."
+              },
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Caption (at most 300 characters)."
+              },
+              "mediaId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Id of the upload (`POST /api/v1/admin/media`)."
+              },
+              "mediaUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where the image is served. Answers carry it; it is ignored when sent."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "image"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A person of the team.",
+            "required": [
+              "name",
+              "role",
+              "type"
+            ],
+            "properties": {
+              "bio": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "About the person (at most 1000 characters)."
+              },
+              "links": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageLink"
+                },
+                "description": "Links (at most 5)."
+              },
+              "name": {
+                "type": "string",
+                "description": "Name (1 to 120 characters)."
+              },
+              "photoAlt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Alternative text of the photo (1 to 300 characters); required with a photo."
+              },
+              "photoMediaId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Id of the uploaded photo."
+              },
+              "photoUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Where the photo is served. Answers carry it; it is ignored when sent."
+              },
+              "role": {
+                "type": "string",
+                "description": "Role (1 to 160 characters)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "teamMember"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A row of cards.",
+            "required": [
+              "items",
+              "type"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageCard"
+                },
+                "description": "The cards (1 to 12)."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Title above the cards (at most 200 characters)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "cards"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A row of numbers.",
+            "required": [
+              "items",
+              "type"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageStat"
+                },
+                "description": "The numbers (1 to 6)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stats"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A call to action.",
+            "required": [
+              "title",
+              "buttonLabel",
+              "href",
+              "type"
+            ],
+            "properties": {
+              "buttonLabel": {
+                "type": "string",
+                "description": "Text of the button (1 to 60 characters)."
+              },
+              "href": {
+                "type": "string",
+                "description": "Target of the button, as [`PageSpan::href`]."
+              },
+              "text": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Text (at most 600 characters)."
+              },
+              "title": {
+                "type": "string",
+                "description": "Title (1 to 200 characters)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "cta"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A block of a page."
+      },
+      "PageCard": {
+        "type": "object",
+        "description": "One card of a `cards` block.",
+        "required": [
+          "title",
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text (1 to 600 characters)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1 to 120 characters)."
+          }
+        }
+      },
+      "PageContent": {
+        "type": "object",
+        "description": "What an administrator writes of a page in one language.",
+        "required": [
+          "title",
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "Blocks in order (at most 200). A field or block type that is not listed is refused (422\nwith its JSON pointer); `mediaUrl` and `photoUrl` are ignored."
+          },
+          "description": {
+            "type": "string",
+            "description": "Meta description (at most 300 characters)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1 to 200 characters); also the page's `<title>`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "PageDetail": {
+        "type": "object",
+        "description": "A page in one language, for the editor.",
+        "required": [
+          "slug",
+          "locale",
+          "revisions"
+        ],
+        "properties": {
+          "draft": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageRevision",
+                "description": "The draft, if there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language."
+          },
+          "published": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PageRevision",
+                "description": "What readers get, if anything is published."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevisionInfo"
+            },
+            "description": "Published and superseded revisions, newest first."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          }
+        }
+      },
+      "PageInline": {
+        "oneOf": [
+          {
+            "type": "string",
+            "description": "Plain text (1 to 2000 characters)."
+          },
+          {
+            "$ref": "#/components/schemas/PageSpan",
+            "description": "Text with formatting or a link."
+          }
+        ],
+        "description": "Text inside a paragraph or list item: plain, or with formatting."
+      },
+      "PageLink": {
+        "type": "object",
+        "description": "A link of a team member.",
+        "required": [
+          "label",
+          "href"
+        ],
+        "properties": {
+          "href": {
+            "type": "string",
+            "description": "Target, as [`PageSpan::href`]."
+          },
+          "label": {
+            "type": "string",
+            "description": "Link text (1 to 60 characters)."
+          }
+        }
+      },
+      "PageLocaleState": {
+        "type": "string",
+        "description": "How far a page is in one language.",
+        "enum": [
+          "missing",
+          "draft",
+          "published"
+        ]
+      },
+      "PageLocaleSummary": {
+        "type": "object",
+        "description": "A page in one language, in the admin list.",
+        "required": [
+          "state",
+          "hasDraft"
+        ],
+        "properties": {
+          "hasDraft": {
+            "type": "boolean",
+            "description": "True when there is a draft (also next to a published revision)."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of the published revision."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageLocaleState",
+            "description": "`published` when readers get this language, `draft` when only a draft exists."
+          }
+        }
+      },
+      "PageLocales": {
+        "type": "object",
+        "description": "A page in every language.",
+        "required": [
+          "uz",
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "$ref": "#/components/schemas/PageLocaleSummary",
+            "description": "English."
+          },
+          "ru": {
+            "$ref": "#/components/schemas/PageLocaleSummary",
+            "description": "Russian."
+          },
+          "uz": {
+            "$ref": "#/components/schemas/PageLocaleSummary",
+            "description": "Uzbek."
+          }
+        }
+      },
+      "PageNode": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Paragraph.",
+            "required": [
+              "content",
+              "kind"
+            ],
+            "properties": {
+              "content": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageInline"
+                },
+                "description": "Its text (1 to 200 pieces)."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "p"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Bulleted list.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageInline"
+                  }
+                },
+                "description": "Items (1 to 100), each a line of text."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ul"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Numbered list.",
+            "required": [
+              "items",
+              "kind"
+            ],
+            "properties": {
+              "items": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageInline"
+                  }
+                },
+                "description": "Items (1 to 100), each a line of text."
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "ol"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A paragraph or a list of a rich text block."
+      },
+      "PageRevision": {
+        "type": "object",
+        "description": "One saved state of a page in one language.",
+        "required": [
+          "id",
+          "state",
+          "title",
+          "description",
+          "blocks",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "Blocks in order."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was first saved (RFC 3339)."
+          },
+          "description": {
+            "type": "string",
+            "description": "Meta description."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, 2, … in the order of publishing; `null` while a draft."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The administrator who published it; `null` for a draft and for the first text of a page."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageRevisionState",
+            "description": "State."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When it was last saved or published (RFC 3339)."
+          }
+        }
+      },
+      "PageRevisionState": {
+        "type": "string",
+        "description": "State of a page revision.",
+        "enum": [
+          "draft",
+          "published",
+          "superseded"
+        ]
+      },
+      "PageSpan": {
+        "type": "object",
+        "description": "A piece of text with formatting.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "bold": {
+            "type": "boolean",
+            "description": "Bold."
+          },
+          "code": {
+            "type": "boolean",
+            "description": "Inline code."
+          },
+          "href": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Link target: `https://`, `http://`, `mailto:`, a path on the site or `#anchor`."
+          },
+          "italic": {
+            "type": "boolean",
+            "description": "Italic."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text (1 to 2000 characters), shown as text."
+          }
+        }
+      },
+      "PageStat": {
+        "type": "object",
+        "description": "One number of a `stats` block.",
+        "required": [
+          "value",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "What it counts (1 to 80 characters)."
+          },
+          "value": {
+            "type": "string",
+            "description": "The number as shown, such as `50+` (1 to 20 characters)."
+          }
+        }
+      },
+      "PageSummary": {
+        "type": "object",
+        "description": "A page in the admin list.",
+        "required": [
+          "slug",
+          "locales"
+        ],
+        "properties": {
+          "locales": {
+            "$ref": "#/components/schemas/PageLocales",
+            "description": "Its state in each language."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug, such as `about`."
           }
         }
       },
@@ -22120,6 +23648,52 @@
           "terminal"
         ]
       },
+      "PublicPage": {
+        "type": "object",
+        "description": "A page as readers get it.",
+        "required": [
+          "slug",
+          "locale",
+          "localeFallback",
+          "title",
+          "description",
+          "blocks",
+          "publishedAt"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "Blocks in order; images carry their address (`mediaUrl`, `photoUrl`)."
+          },
+          "description": {
+            "type": "string",
+            "description": "Meta description."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the texts: the request's (`Accept-Language`) when the page is published in\nit, else `uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for. The whole page falls back,\nnever one field."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "When this text was published (RFC 3339)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
       "QuestionDraft": {
         "type": "object",
         "description": "A question with its answer key, as an author writes it.",
@@ -22492,6 +24066,44 @@
           "text": {
             "type": "string",
             "description": "Question text."
+          }
+        }
+      },
+      "RevisionInfo": {
+        "type": "object",
+        "description": "A published or superseded revision in the history list.",
+        "required": [
+          "id",
+          "number",
+          "state",
+          "publishedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The administrator who published it; `null` for the first text of a page."
+          },
+          "state": {
+            "$ref": "#/components/schemas/PageRevisionState",
+            "description": "`published` or `superseded`."
           }
         }
       },

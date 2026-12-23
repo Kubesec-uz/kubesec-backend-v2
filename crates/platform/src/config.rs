@@ -156,7 +156,7 @@ impl AuthConfig {
     }
 }
 
-/// S3-compatible object storage (certificate PDFs).
+/// S3-compatible object storage (certificate PDFs, images of editable pages).
 #[derive(Debug, Clone)]
 pub struct S3Config {
     /// Endpoint the services use (`KUBESEC_S3_ENDPOINT`).
@@ -216,7 +216,7 @@ pub struct Config {
     pub redis_prefix: String,
     /// Public web origin used in links (certificate verify URL, checkout return URL).
     pub public_web_url: String,
-    /// Object storage; `None` disables certificate PDFs.
+    /// Object storage; `None` disables certificate PDFs and image uploads.
     pub s3: Option<S3Config>,
     /// Origins allowed by CORS (empty: no CORS headers).
     pub cors_allowed_origins: Vec<String>,
