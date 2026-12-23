@@ -696,7 +696,9 @@ impl Orchestrator {
         Ok(true)
     }
 
-    /// The session's seeds: drawn once and stored, read again when provisioning resumes.
+    /// The session's seeds: drawn once and stored, read again when provisioning resumes. Values
+    /// stored with the session when it was queued (a CTF instance's flag, D-231) are kept; the
+    /// template's other seeds are drawn beside them.
     async fn seeds(
         &self,
         session: Uuid,
@@ -705,7 +707,7 @@ impl Orchestrator {
         let drawn = labs::seed::draw(&template.seed)?;
         let stored: serde_json::Value = sqlx::query_scalar(
             "INSERT INTO labs.session_seeds (session_id, seed) VALUES ($1, $2) \
-             ON CONFLICT (session_id) DO UPDATE SET seed = labs.session_seeds.seed \
+             ON CONFLICT (session_id) DO UPDATE SET seed = EXCLUDED.seed || labs.session_seeds.seed \
              RETURNING seed",
         )
         .bind(session)

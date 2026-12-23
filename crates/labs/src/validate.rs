@@ -176,6 +176,12 @@ pub fn yaml(source: &str) -> Result<Value, Vec<TemplateError>> {
     parse(source).map(|(json, _)| json)
 }
 
+/// One YAML document as JSON with the position of every node, read by the same rules as a
+/// template: for other YAML formats validated against a schema (the ctf module's challenges).
+pub fn yaml_with_positions(source: &str) -> Result<(Value, Positions), Vec<TemplateError>> {
+    parse(source)
+}
+
 /// The YAML as JSON, with the position of every node.
 fn parse(source: &str) -> Result<(Value, Positions), Vec<TemplateError>> {
     let documents = MarkedYaml::load_from_str(source).map_err(|error| {

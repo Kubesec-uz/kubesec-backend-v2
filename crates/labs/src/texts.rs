@@ -74,6 +74,13 @@ platform::texts! {
         ru: "У этого урока лабораторная из другого шаблона.",
         en: "This lesson's lab uses another template.",
     }
+    /// Problem detail (422, starting the instance of a CTF challenge): the challenge gives the
+    /// session a value for a seed its lab template does not declare. `name` is the seed.
+    instance_seed_unknown(name) = "labs.instance-seed-unknown" {
+        uz: "Lab shablonida «{name}» nomli seed yoʻq.",
+        ru: "В шаблоне лабораторной нет seed с именем «{name}».",
+        en: "The lab template has no seed named \"{name}\".",
+    }
     /// Problem detail (422, `lab-lesson-required`, `POST /api/v1/labs/sessions`): a lesson's lab
     /// started without `lessonId`.
     lesson_required() = "labs.lesson-required" {

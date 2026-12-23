@@ -415,3 +415,59 @@ async fn a_warm_environment_is_kept_ready_and_taken_by_the_next_session() {
     ctx.round().await;
     assert!(ctx.fake.environments().is_empty());
 }
+
+/// A CTF instance (D-231): the value stored with the session when it was queued is the one the
+/// setup gets; the template's other seeds are drawn beside it.
+#[tokio::test]
+async fn a_seed_stored_with_the_session_is_kept() {
+    let ctx = setup(4, 0).await;
+    sqlx::query(
+        "UPDATE labs.templates SET spec = jsonb_set(spec, '{seed,flag}', '\"{rand:8}\"') \
+         WHERE id = 'logs-find-crash'",
+    )
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    let given = std::collections::BTreeMap::from([(
+        "flag".to_owned(),
+        "KUBESEC{0123456789abcdef0123456789abcdef}".to_owned(),
+    )]);
+    let session = ctx
+        .store
+        .start_seeded(
+            &NewSession {
+                user: Uuid::now_v7(),
+                template_id: "logs-find-crash".to_owned(),
+                template_version: 1,
+                kind: EnvironmentKind::Linux,
+                purpose: SessionPurpose::Ctf,
+                lesson_id: None,
+                course_id: None,
+            },
+            false,
+            Some(&given),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(session.purpose, "ctf");
+
+    ctx.round().await;
+    assert_eq!(ctx.row(session.id).await.state, "ready");
+    let seed: Value =
+        sqlx::query_scalar("SELECT seed FROM labs.session_seeds WHERE session_id = $1")
+            .bind(session.id)
+            .fetch_one(&ctx.db.pool)
+            .await
+            .unwrap();
+    assert_eq!(seed["flag"], "KUBESEC{0123456789abcdef0123456789abcdef}");
+    assert!(seed["error_id"].as_str().unwrap().starts_with("ERR-"));
+    assert!(
+        !ctx.fake
+            .commands()
+            .concat()
+            .iter()
+            .any(|a| a.contains("KUBESEC{")),
+        "the flag goes on stdin, not in arguments"
+    );
+}

@@ -2,7 +2,7 @@
 //! learner and admin routes) and lab-orchestrator share these queries, so a session ends, and its
 //! minutes are counted, the same way whoever ends it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 use platform::outbox::Actor;
 use sqlx::{PgConnection, PgPool};
@@ -387,6 +387,18 @@ impl PgLabs {
         raw.map(TemplateRow::try_from).transpose()
     }
 
+    /// The newest version of a template, whatever its status.
+    pub async fn newest(&self, id: &str) -> anyhow::Result<Option<TemplateRow>> {
+        let raw: Option<RawTemplate> = sqlx::query_as(
+            "SELECT id, version, status, spec FROM labs.templates \
+             WHERE id = $1 ORDER BY version DESC LIMIT 1",
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?;
+        raw.map(TemplateRow::try_from).transpose()
+    }
+
     /// Whether any version of the template exists (draft, published or archived).
     pub async fn template_exists(&self, id: &str) -> anyhow::Result<bool> {
         Ok(
@@ -625,6 +637,17 @@ impl PgLabs {
         new: &NewSession,
         skip_daily: bool,
     ) -> anyhow::Result<Result<SessionRow, StartRefusal>> {
+        self.start_seeded(new, skip_daily, None).await
+    }
+
+    /// [`Self::start`] with seed values the caller decides (`labs.session_seeds`, written with
+    /// the session): the orchestrator keeps them and draws the template's other seeds (D-231).
+    pub async fn start_seeded(
+        &self,
+        new: &NewSession,
+        skip_daily: bool,
+        seeds: Option<&BTreeMap<String, String>>,
+    ) -> anyhow::Result<Result<SessionRow, StartRefusal>> {
         let mut tx = self.pool.begin().await?;
         sqlx::query("SELECT pg_advisory_xact_lock($1, hashtext($2::text))")
             .bind(LOCK_CLASS)
@@ -679,6 +702,13 @@ impl PgLabs {
         .bind(new.kind.as_str())
         .fetch_one(&mut *tx)
         .await?;
+        if let Some(seeds) = seeds.filter(|seeds| !seeds.is_empty()) {
+            sqlx::query("INSERT INTO labs.session_seeds (session_id, seed) VALUES ($1, $2)")
+                .bind(row.id)
+                .bind(serde_json::to_value(seeds)?)
+                .execute(&mut *tx)
+                .await?;
+        }
         tx.commit().await?;
         Ok(Ok(row))
     }

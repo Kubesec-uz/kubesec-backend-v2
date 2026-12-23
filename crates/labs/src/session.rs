@@ -94,6 +94,9 @@ platform::string_enum! {
         /// A catalogue lab started from `/play` without a lesson: the first pass of each lab
         /// earns its KUBE points (D-192).
         Catalogue = "catalogue",
+        /// The instance of a CTF challenge, started by the ctf module (D-231): no lesson, no
+        /// KUBE points here; the limits are a learner session's.
+        Ctf = "ctf",
     }
 }
 

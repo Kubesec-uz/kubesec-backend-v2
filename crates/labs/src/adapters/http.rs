@@ -244,7 +244,7 @@ impl LabsState {
         Ok((course, template))
     }
 
-    async fn check_plan(&self, user: Uuid, required: Plan) -> ApiResult<()> {
+    pub(crate) async fn check_plan(&self, user: Uuid, required: Plan) -> ApiResult<()> {
         if self.ports.entitlements.plan(user).await?.includes(required) {
             Ok(())
         } else {
@@ -277,10 +277,21 @@ pub(crate) async fn start_session(
     new: NewSession,
     locale: Locale,
 ) -> ApiResult<LabSession> {
+    start_seeded_session(state, new, None, locale).await
+}
+
+/// [`start_session`] with seed values the caller decides (the ctf module's flag, D-231). The
+/// limits are the same.
+pub(crate) async fn start_seeded_session(
+    state: &LabsState,
+    new: NewSession,
+    seeds: Option<&std::collections::BTreeMap<String, String>>,
+    locale: Locale,
+) -> ApiResult<LabSession> {
     let skip_daily = new.purpose == SessionPurpose::TestRun;
     let row = state
         .db
-        .start(&new, skip_daily)
+        .start_seeded(&new, skip_daily, seeds)
         .await?
         .map_err(start_refused)?;
     tracing::info!(session = %row.id, template = %row.template_id, purpose = %row.purpose,

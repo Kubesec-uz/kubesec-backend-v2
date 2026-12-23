@@ -264,6 +264,53 @@ pub trait LabsAdmin: Send + Sync + 'static {
     async fn update_settings(&self, settings: LabSettings) -> anyhow::Result<LabSettings>;
 }
 
+/// What a module may know about a template before it starts sessions of it
+/// ([`LabInstances::template`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceTemplate {
+    /// Template id.
+    pub id: String,
+    /// Title of the newest version.
+    pub title: String,
+    /// Kind.
+    pub kind: EnvironmentKind,
+    /// Whether a version is published (sessions start from it).
+    pub published: bool,
+    /// Names of the seeds the version declares (`seed:`).
+    pub seeds: Vec<String>,
+    /// Names of the seeds and built-ins its `setup` puts somewhere (`{name}`).
+    pub setup_uses: Vec<String>,
+}
+
+/// Sessions for another module's learners (the ctf module's instance challenges, D-231). A
+/// session started here has purpose `ctf` and goes through the same queue, orchestrator, driver,
+/// network policy and limits (one live session per user, daily minutes, the template's time
+/// limit, the plan, the confirmed e-mail address) as a session a learner starts: nothing is
+/// skipped. Implemented by [`crate::LabsState`].
+#[async_trait::async_trait]
+pub trait LabInstances: Send + Sync + 'static {
+    /// The published version of a template, else its newest one; `None` when there is none.
+    async fn template(&self, id: &str) -> anyhow::Result<Option<InstanceTemplate>>;
+    /// Queues a session of the template's published version for `user`. `seeds` are values the
+    /// caller decides for seeds the template declares (a seed it does not declare is refused,
+    /// 422); the template's other seeds are drawn as always. The refusals are those of
+    /// `POST /api/v1/labs/sessions`.
+    async fn start(
+        &self,
+        user: &platform::auth::AuthUser,
+        template_id: &str,
+        seeds: std::collections::BTreeMap<String, String>,
+        locale: Locale,
+    ) -> platform::error::ApiResult<LabSession>;
+    /// A session of `user`, as the lab routes show it; `None` when it is not theirs.
+    async fn session(
+        &self,
+        user: Uuid,
+        session: Uuid,
+        locale: Locale,
+    ) -> platform::error::ApiResult<Option<LabSession>>;
+}
+
 /// Lab template administration, as the admin crate calls it (its routes write the audit rows).
 /// Implemented by W2 (D-128).
 #[async_trait::async_trait]

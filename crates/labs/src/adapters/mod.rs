@@ -7,6 +7,7 @@ pub mod http;
 pub(crate) mod admin;
 pub(crate) mod catalogue;
 pub mod db;
+pub(crate) mod instances;
 pub(crate) mod stream;
 pub mod templates;
 pub mod terminal_ticket;
