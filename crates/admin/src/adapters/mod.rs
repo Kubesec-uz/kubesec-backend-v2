@@ -1,4 +1,5 @@
 pub(crate) mod articles;
+pub(crate) mod content;
 pub(crate) mod courses;
 pub(crate) mod ctf;
 pub(crate) mod db;
@@ -12,5 +13,6 @@ pub(crate) mod moderation;
 pub(crate) mod pages;
 pub(crate) mod payments;
 pub(crate) mod progress;
+pub(crate) mod teach;
 pub(crate) mod translations;
 pub(crate) mod users;

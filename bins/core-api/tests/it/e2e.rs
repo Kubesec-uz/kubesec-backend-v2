@@ -884,3 +884,227 @@ async fn bootstrap_admin_against_keycloak() {
         std::panic::resume_unwind(panic);
     }
 }
+
+fn write(dir: &std::path::Path, file: &str, text: &str) {
+    let path = dir.join(file);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+/// `core-api content import <dir>` (D-248): everything becomes a draft, a dry run writes
+/// nothing, a second run changes nothing, and a working copy someone saved since is left alone.
+#[tokio::test]
+async fn content_import_saves_drafts_once_and_never_overwrites_an_edited_copy() {
+    use catalog::ImportOutcome::{Created, EditedSince, Failed, Unchanged, Updated};
+    use catalog::app::content::{Actor, ContentEditor, Owner};
+    use core_api::app::{content, import_content, import_summary};
+    use platform::i18n::Locale;
+
+    let app = app().await;
+    let pool = &app.db.pool;
+    let dir = std::env::temp_dir().join(format!("kubesec-import-{}", Uuid::now_v7().simple()));
+    let lesson = |locale: &str, title: &str, body: &str| {
+        format!(
+            "---\nkind: lesson\ncourse: KSB-101\nmodule: 2\nlocale: {locale}\ntitle: \"{title}\"\n\
+             duration: 12m\nlevel: 2\ngoals: [\"[MAQSAD]\"]\n---\n## Kirish {{#kirish}}\n\n{body}\n"
+        )
+    };
+    write(
+        &dir,
+        "courses/KSB-101.yaml",
+        "code: KSB-101\ntitle: {uz: \"[KURS]\", ru: \"[КУРС]\"}\nmodules:\n  - title: {uz: \"[MODUL 1]\"}\n  - title: {uz: \"[MODUL 2]\", en: \"[MODULE 2]\"}\n",
+    );
+    write(
+        &dir,
+        "lessons/KSB-101/01-kirish.uz.md",
+        &lesson("uz", "[DARS]", "[MATN]"),
+    );
+    write(
+        &dir,
+        "lessons/KSB-101/01-kirish.ru.md",
+        &lesson("ru", "[УРОК]", "[ТЕКСТ]"),
+    );
+    write(
+        &dir,
+        "lessons/KSB-101/02-buzuq.uz.md",
+        "---\ntitle: \"[BUZUQ]\"\n---\n\n::marquee{text=x}\n",
+    );
+    write(
+        &dir,
+        "lessons/KSB-101/03-yetim.en.md",
+        &lesson("en", "[ORPHAN]", "[TEXT]"),
+    );
+    write(
+        &dir,
+        "docs/xavfsizlik/_section.yaml",
+        "title: {uz: \"[BOLIM]\", ru: \"[РАЗДЕЛ]\"}\nslug: {ru: bezopasnost}\n",
+    );
+    write(
+        &dir,
+        "docs/xavfsizlik/network-policy.uz.md",
+        "---\nkind: doc\ntitle: \"[SAHIFA]\"\nsummary: \"[XULOSA]\"\n---\n\n[MATN]\n\n```yaml title=\"p.yaml\"\na: 1\n```\n",
+    );
+    write(
+        &dir,
+        "docs/xavfsizlik/network-policy.ru.md",
+        "---\nslug: setevye-politiki\ntitle: \"[СТРАНИЦА]\"\n---\n\n[ТЕКСТ]\n",
+    );
+
+    let count = |sql: &'static str| async move {
+        sqlx::query_scalar::<_, i64>(sql)
+            .fetch_one(pool)
+            .await
+            .unwrap()
+    };
+    let revisions = "SELECT count(*) FROM catalog.content_revisions";
+    let audited = "SELECT count(*) FROM admin.audit_log WHERE action = 'content.import'";
+
+    // A dry run reports what would happen and writes nothing.
+    let dry = import_content(&app.deps, &dir, true).await.unwrap();
+    assert_eq!((dry.count(Created), dry.count(Failed)), (6, 2), "{dry:?}");
+    assert!(import_summary(&dry, true).contains("dry run: created 6"));
+    assert_eq!(count(revisions).await, 0);
+    assert_eq!(count("SELECT count(*) FROM catalog.courses").await, 0);
+    assert_eq!(count(audited).await, 0);
+
+    let first = import_content(&app.deps, &dir, false).await.unwrap();
+    assert_eq!(
+        (first.count(Created), first.count(Failed)),
+        (6, 2),
+        "{}",
+        import_summary(&first, false)
+    );
+    let line = |report: &catalog::ImportReport, file: &str| {
+        report
+            .lines
+            .iter()
+            .find(|line| line.file.ends_with(file))
+            .unwrap_or_else(|| panic!("{file} in {report:?}"))
+            .clone()
+    };
+    // The unknown directive is named with its line; a translation without its lesson waits.
+    let broken = line(&first, "02-buzuq.uz.md");
+    assert_eq!(broken.outcome, Failed);
+    assert!(
+        broken.detail.contains("Line 5") && broken.detail.contains("marquee"),
+        "{}",
+        broken.detail
+    );
+    assert_eq!(line(&first, "03-yetim.en.md").outcome, Failed);
+    // Everything is a draft: nothing published, the course too.
+    assert_eq!(count(revisions).await, 4);
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.content_revisions WHERE state <> 'draft'").await,
+        0
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.courses WHERE code = 'KSB-101' AND status = 'draft'")
+            .await,
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM catalog.modules").await, 2);
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.course_translations WHERE status = 'draft'").await,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.lessons WHERE slug = 'kirish' AND level = 2 AND duration_seconds = 720").await,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.lessons l JOIN catalog.modules m ON m.id = l.module_id WHERE m.position = 1").await,
+        1
+    );
+    assert_eq!(count("SELECT count(*) FROM catalog.doc_paths").await, 0);
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.doc_section_names WHERE slug IN ('xavfsizlik', 'bezopasnost')").await,
+        2
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.content_revisions WHERE owner_kind = 'doc' AND slug IN ('network-policy', 'setevye-politiki')").await,
+        2
+    );
+    // One audit entry per draft, by the command.
+    assert_eq!(count(audited).await, 4);
+    assert_eq!(
+        count("SELECT count(*) FROM admin.audit_log WHERE action = 'content.import' AND details ->> 'as' = 'command' AND target LIKE 'lesson:%:uz'").await,
+        1
+    );
+
+    // Run twice: nothing changes.
+    let second = import_content(&app.deps, &dir, false).await.unwrap();
+    assert_eq!(
+        (
+            second.count(Created),
+            second.count(Updated),
+            second.count(Unchanged)
+        ),
+        (0, 0, 5),
+        "{}",
+        import_summary(&second, false)
+    );
+    assert_eq!(count(revisions).await, 4);
+    assert_eq!(count(audited).await, 4);
+
+    // Someone edits the Uzbek lesson; both lesson files change on disk.
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM catalog.lessons WHERE slug = 'kirish'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let editor = content(&app.deps).unwrap();
+    let by = Actor {
+        id: Uuid::now_v7(),
+        admin: true,
+    };
+    let edited = serde_json::from_value(json!({ "title": "[QOʻLDA]", "blocks": [] })).unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    editor
+        .save_draft(&mut tx, Owner::lesson(id), Locale::Uz, &edited, by)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    write(
+        &dir,
+        "lessons/KSB-101/01-kirish.uz.md",
+        &lesson("uz", "[DARS 2]", "[MATN 2]"),
+    );
+    write(
+        &dir,
+        "lessons/KSB-101/01-kirish.ru.md",
+        &lesson("ru", "[УРОК 2]", "[ТЕКСТ 2]"),
+    );
+    let third = import_content(&app.deps, &dir, false).await.unwrap();
+    let kept = line(&third, "01-kirish.uz.md");
+    assert_eq!(kept.outcome, EditedSince, "{}", kept.detail);
+    assert_eq!(line(&third, "01-kirish.ru.md").outcome, Updated);
+    let titles: Vec<(String, String)> = sqlx::query_as(
+        "SELECT locale, title FROM catalog.content_revisions WHERE owner_id = $1 ORDER BY locale",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        titles,
+        [
+            ("ru".to_owned(), "[УРОК 2]".to_owned()),
+            ("uz".to_owned(), "[QOʻLDA]".to_owned())
+        ]
+    );
+
+    // Published since: the same file still writes nothing.
+    let page: Uuid = sqlx::query_scalar("SELECT id FROM catalog.doc_nodes WHERE kind = 'page'")
+        .fetch_one(pool)
+        .await
+        .unwrap();
+    let mut tx = pool.begin().await.unwrap();
+    editor
+        .publish(&mut tx, Owner::doc(page), Locale::Uz, by.id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let fourth = import_content(&app.deps, &dir, false).await.unwrap();
+    assert_eq!(line(&fourth, "network-policy.uz.md").outcome, Unchanged);
+    assert_eq!(count(revisions).await, 4);
+    std::fs::remove_dir_all(&dir).unwrap();
+}

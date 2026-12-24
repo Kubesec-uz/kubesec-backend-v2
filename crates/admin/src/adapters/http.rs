@@ -14,6 +14,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use billing::app::{BillingAdmin, RefundGateway};
 use billing::domain::OrderStatus;
+use catalog::app::content::{ContentEditor, CourseTeachers};
 use catalog::app::pages::PageEditor;
 use catalog::app::{ArticleEditor, CatalogAdmin, CatalogQueries, CourseEditor};
 use certificates::app::CertificatesAdmin;
@@ -35,8 +36,8 @@ use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
-    articles, courses, ctf, exams, exports, labs, live, live_youtube, moderation, pages, payments,
-    progress, translations, users,
+    articles, content, courses, ctf, exams, exports, labs, live, live_youtube, moderation, pages,
+    payments, progress, teach, translations, users,
 };
 use crate::settings::AdminSettings;
 use crate::texts;
@@ -104,6 +105,9 @@ pub struct AdminState {
     pub(crate) pages: Option<Arc<dyn PageEditor>>,
     /// CTF administration (step 20); `None` until wired (those routes then answer 503).
     pub(crate) ctf: Option<Arc<dyn ::ctf::app::CtfAdmin>>,
+    /// Lessons and docs (step 21); `None` until wired (those routes then answer 503).
+    pub(crate) content: Option<Arc<dyn ContentEditor>>,
+    pub(crate) teachers: Option<Arc<dyn CourseTeachers>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -123,7 +127,35 @@ impl AdminState {
             lab_templates: None,
             pages: None,
             ctf: None,
+            content: None,
+            teachers: None,
         }
+    }
+
+    /// Adds the lessons and docs (`catalog::Content`).
+    #[must_use]
+    pub fn with_content(
+        mut self,
+        content: Arc<dyn ContentEditor>,
+        teachers: Arc<dyn CourseTeachers>,
+    ) -> Self {
+        self.content = Some(content);
+        self.teachers = Some(teachers);
+        self
+    }
+
+    /// The lessons and docs, or 503 when they are not wired.
+    pub(super) fn content(&self) -> ApiResult<&Arc<dyn ContentEditor>> {
+        self.content
+            .as_ref()
+            .ok_or_else(|| ApiError::Unavailable(crate::texts::content_off()))
+    }
+
+    /// Who teaches which course, or 503 when it is not wired.
+    pub(super) fn teachers(&self) -> ApiResult<&Arc<dyn CourseTeachers>> {
+        self.teachers
+            .as_ref()
+            .ok_or_else(|| ApiError::Unavailable(crate::texts::content_off()))
     }
 
     /// Adds the editable pages (`catalog::Pages`).
@@ -274,6 +306,8 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(moderation::hide_comment))
         .routes(routes!(moderation::comment_rights))
         .merge(pages::router())
+        .merge(content::router())
+        .merge(teach::router())
         .merge(ctf::router())
 }
 

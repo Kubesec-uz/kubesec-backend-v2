@@ -289,6 +289,18 @@ pub(super) async fn upload_media(
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<(StatusCode, Json<Media>)> {
+    store_upload(&state, admin.id, "administrator", &headers, body).await
+}
+
+/// Stores an uploaded image for `actor` (an administrator, or a teacher: step 21) and records it
+/// with its audit entry.
+pub(super) async fn store_upload(
+    state: &AdminState,
+    actor: Uuid,
+    role: &str,
+    headers: &HeaderMap,
+    body: Result<Bytes, BytesRejection>,
+) -> ApiResult<(StatusCode, Json<Media>)> {
     let pages = state.pages()?;
     let too_large = || ApiError::PayloadTooLarge(catalog::texts::image_too_large(IMAGE_MAX_BYTES));
     // The only way reading a body fails here is its size.
@@ -298,12 +310,13 @@ pub(super) async fn upload_media(
         .and_then(|value| value.to_str().ok());
     let image = pages.store_image(declared, body).await?;
     let recorded = async {
-        let mut change = state.db.change(admin.id).await?;
-        let media = pages.record_image(change.conn(), &image, admin.id).await?;
+        let mut change = state.db.change(actor).await?;
+        let media = pages.record_image(change.conn(), &image, actor).await?;
         let details = json!({
             "contentType": media.content_type,
             "sizeBytes": media.size_bytes,
             "sha256": image.sha256,
+            "as": role,
         });
         change
             .commit("media.upload", format!("media:{}", media.id), details)

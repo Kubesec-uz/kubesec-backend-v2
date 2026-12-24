@@ -125,6 +125,8 @@ async fn the_counters_say_how_much_is_translated_and_reviewed() {
         "reviewed",
     )
     .await;
+    // Lesson texts are counted from the revisions: the rows written above are carried over.
+    catalog::testing::migrate_legacy_content(pool).await;
     // `one` is published at version 1 with a newer draft; `two` has a draft only.
     template(pool, "one", 1, "published").await;
     template(pool, "one", 2, "draft").await;

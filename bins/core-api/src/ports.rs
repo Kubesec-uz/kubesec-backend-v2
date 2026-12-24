@@ -110,3 +110,59 @@ impl classroom::app::Completions for ClassroomCompletions {
         self.0.lesson_completions(users, lessons).await
     }
 }
+
+/// What a block of a lesson or docs page may point at in other modules (step 21): published lab
+/// templates and the recordings of live lessons.
+#[derive(Clone)]
+pub struct ContentLinks {
+    /// Lab templates.
+    pub labs: Arc<dyn labs::app::LabTemplates>,
+    /// Live lessons.
+    pub live: Arc<dyn live::app::LiveAdmin>,
+}
+
+impl std::fmt::Debug for ContentLinks {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ContentLinks").finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl catalog::app::content::ContentRefs for ContentLinks {
+    /// Titles of the published templates among `ids` (Uzbek: templates list their source title).
+    async fn lab_titles(
+        &self,
+        ids: &[String],
+        _locale: platform::i18n::Locale,
+    ) -> anyhow::Result<std::collections::HashMap<String, String>> {
+        if ids.is_empty() {
+            return Ok(std::collections::HashMap::new());
+        }
+        Ok(self
+            .labs
+            .list()
+            .await?
+            .into_iter()
+            .filter(|template| template.published_version.is_some() && ids.contains(&template.id))
+            .map(|template| (template.id, template.title))
+            .collect())
+    }
+
+    async fn recordings(
+        &self,
+        ids: &[Uuid],
+    ) -> anyhow::Result<std::collections::HashMap<Uuid, String>> {
+        let mut found = std::collections::HashMap::new();
+        for id in ids {
+            let lecture = self
+                .live
+                .lecture(*id)
+                .await
+                .map_err(|error| anyhow::anyhow!("live lesson {id}: {error}"))?;
+            if let Some(url) = lecture.and_then(|lecture| lecture.recording_url) {
+                found.insert(*id, url);
+            }
+        }
+        Ok(found)
+    }
+}

@@ -48,6 +48,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         accounts::router().split_for_parts().1,
         catalog::router().split_for_parts().1,
         catalog::pages_router().split_for_parts().1,
+        catalog::docs_router().split_for_parts().1,
         learning::router().split_for_parts().1,
         assessment::router().split_for_parts().1,
         gamification::router().split_for_parts().1,
@@ -80,7 +81,8 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         entitlements.clone(),
         Arc::new(certificates_db.clone()),
         Arc::new(crate::ports::AccountsConfirmedEmail(verification.clone())),
-    );
+    )
+    .with_reader(Arc::new(content(deps)?));
     let gamification_db = gamification::PgGamification::new(deps.pool.clone());
     let classroom_db = classroom::PgClassroom::new(deps.pool.clone());
     let assessment_state = assessment::AssessmentState::new(
@@ -113,6 +115,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         )))
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
         .merge(catalog::pages_router().with_state(pages(deps)?))
+        .merge(catalog::docs_router().with_state(content(deps)?))
         .merge(learning::router().with_state(learning_state))
         .merge(assessment::router().with_state(assessment_state))
         .merge(gamification::router().with_state(gamification_state))
@@ -173,6 +176,26 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         )?))
         .merge(ctf::router().with_state(ctf_state(deps)?))
         .merge(admin::router().with_state(admin_state(deps)?)))
+}
+
+/// Lessons and docs (step 21): their revisions, the docs routes and search, and what a block
+/// may point at: lab templates, recordings of live lessons, and the hosts of
+/// `KUBESEC_CONTENT_VIDEO_HOSTS` for a video by address. Visual lessons are added here with
+/// `.with_visuals(…)` (`catalog::app::content::VisualLookup`); until then no `visual` block can
+/// be published.
+pub fn content(deps: &Deps) -> anyhow::Result<catalog::Content> {
+    let hosts = platform::config::var("KUBESEC_CONTENT_VIDEO_HOSTS")?;
+    let links = crate::ports::ContentLinks {
+        labs: Arc::new(labs::PgLabTemplates::new(deps.pool.clone())),
+        live: Arc::new(live::PgLive::new(deps.pool.clone(), deps.live.clone())),
+    };
+    Ok(catalog::Content::new(
+        deps.pool.clone(),
+        deps.redis.clone(),
+        deps.config.redis_prefix.clone(),
+    )
+    .with_refs(Arc::new(links))
+    .with_video_hosts(catalog::Content::video_hosts_from(hosts.as_deref())))
 }
 
 /// The editable pages (step 20): their cache in Redis and, with object storage configured, their
@@ -354,6 +377,7 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
             .with_youtube(deps.live.youtube_account().cloned())
             .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
             .with_pages(Arc::new(pages(deps)?))
+            .with_content(Arc::new(content(deps)?), Arc::new(content(deps)?))
             .with_ctf(Arc::new(ctf_state(deps)?)),
     )
 }
@@ -400,7 +424,11 @@ pub fn router(deps: &Deps) -> anyhow::Result<Router> {
         .layer(platform::auth::layer(authenticator(deps)));
     let settings = HttpSettings {
         cors_allowed_origins: deps.config.cors_allowed_origins.clone(),
-        body_limits: vec![admin::MEDIA_BODY_LIMIT, admin::CTF_ATTACHMENT_BODY_LIMIT],
+        body_limits: vec![
+            admin::MEDIA_BODY_LIMIT,
+            admin::TEACH_MEDIA_BODY_LIMIT,
+            admin::CTF_ATTACHMENT_BODY_LIMIT,
+        ],
         ..HttpSettings::default()
     };
     Ok(with_common_layers(app, &settings))
@@ -433,4 +461,63 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("notifications", &notifications::MIGRATOR),
         ("admin", &admin::MIGRATOR),
     ]
+}
+
+/// The actor of the audit entries the `content import` command writes: no user, the server
+/// itself.
+pub const IMPORT_ACTOR: uuid::Uuid = uuid::Uuid::nil();
+
+/// `core-api content import <dir> [--dry-run]` (D-248): saves every file of the directory as a
+/// draft working copy, in one transaction with an audit entry (`content.import`) per draft. A
+/// dry run does the same and rolls back.
+pub async fn import_content(
+    deps: &Deps,
+    dir: &std::path::Path,
+    dry_run: bool,
+) -> anyhow::Result<catalog::ImportReport> {
+    anyhow::ensure!(dir.is_dir(), "{} is not a directory", dir.display());
+    let content = content(deps)?;
+    let mut tx = deps.pool.begin().await?;
+    let report = content.import_dir(&mut tx, dir).await?;
+    for line in &report.lines {
+        if let Some(target) = &line.target {
+            let details = serde_json::json!({
+                "revision": line.revision,
+                "file": line.file,
+                "as": "command",
+            });
+            admin::audit_entry(&mut tx, IMPORT_ACTOR, "content.import", target, details).await?;
+        }
+    }
+    if dry_run {
+        tx.rollback().await?;
+    } else {
+        tx.commit().await?;
+    }
+    Ok(report)
+}
+
+/// The report of an import, one line per file and a total.
+pub fn import_summary(report: &catalog::ImportReport, dry_run: bool) -> String {
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    for line in &report.lines {
+        let _ = write!(out, "{:<13} {}", line.outcome.as_str(), line.file);
+        if !line.detail.is_empty() {
+            let _ = write!(out, "  ({})", line.detail);
+        }
+        out.push('\n');
+    }
+    let count = |outcome| report.count(outcome);
+    let _ = writeln!(
+        out,
+        "{}created {}, updated {}, unchanged {}, edited-since {}, failed {}",
+        if dry_run { "dry run: " } else { "" },
+        count(catalog::ImportOutcome::Created),
+        count(catalog::ImportOutcome::Updated),
+        count(catalog::ImportOutcome::Unchanged),
+        count(catalog::ImportOutcome::EditedSince),
+        count(catalog::ImportOutcome::Failed),
+    );
+    out
 }

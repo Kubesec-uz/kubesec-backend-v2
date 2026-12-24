@@ -228,7 +228,7 @@ async fn detail(state: &AdminState, id: Uuid) -> ApiResult<AdminCourseDetail> {
     let outline = state
         .ports
         .courses
-        .course_by_id(id)
+        .course_for_editing(id)
         .await?
         .ok_or_else(not_found)?;
     let students = state

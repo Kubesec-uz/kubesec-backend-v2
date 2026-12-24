@@ -6,6 +6,7 @@ mod articles;
 mod atomicity;
 mod bootstrap;
 mod common;
+mod content;
 mod courses;
 mod ctf;
 mod exams;

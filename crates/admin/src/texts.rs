@@ -149,6 +149,13 @@ platform::texts! {
         ru: "На этом сервере редактирование страниц не настроено.",
         en: "Page editing is not set up on this server.",
     }
+    /// Problem detail (503, content routes of administrators and teachers): lessons and docs
+    /// editing is not set up here.
+    content_off() = "admin.content-off" {
+        uz: "Bu serverda darslar va hujjatlar tahriri sozlanmagan.",
+        ru: "На этом сервере редактирование уроков и документации не настроено.",
+        en: "Editing of lessons and docs is not set up on this server.",
+    }
     /// Problem detail (503, admin lab template routes): lab templates are not set up here.
     lab_templates_off() = "admin.lab-templates-off" {
         uz: "Bu serverda lab shablonlari sozlanmagan.",
