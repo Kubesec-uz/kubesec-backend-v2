@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.content_revisions SET state = 'superseded', search = NULL\n             WHERE owner_kind = $1 AND owner_id = $2 AND locale = $3 AND state = 'published'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9734987a55c305cb2fed563d412d11ce0155697fda5d304894889447092f3afd"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.content_revisions SET imported_at = updated_at, import_hash = $2\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "457ea010bf5d4bcc77daa77df50363f4d91cb779ec841ec423f9f24b5eb4a3c8"
+}

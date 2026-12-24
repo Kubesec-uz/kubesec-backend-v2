@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.id, l.kind, l.duration_seconds, r.plain\n             FROM catalog.lessons l\n             JOIN catalog.content_revisions r ON r.owner_kind = 'lesson' AND r.owner_id = l.id\n               AND r.locale = 'uz' AND r.state = 'published'\n             WHERE l.course_id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "duration_seconds",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "duration_seconds"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plain",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "plain"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "71620ac0dd277e506146a56e66058b1c6d3e93cfa09e337a24c518ea95fff7e2"
+}

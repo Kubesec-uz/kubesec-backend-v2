@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT EXISTS (\n                SELECT 1 FROM catalog.lessons l\n                JOIN catalog.courses c ON c.id = l.course_id\n                WHERE l.id = $1 AND c.status = 'published') AS \"found!\"",
+  "query": "SELECT EXISTS (SELECT 1 FROM catalog.content_revisions\n                          WHERE owner_kind = 'doc' AND owner_id = $1\n                            AND state IN ('published', 'superseded')) AS \"found!\"",
   "describe": {
     "columns": [
       {
@@ -19,5 +19,5 @@
       null
     ]
   },
-  "hash": "9d8de5ecab8ce585eae8a7704041dbc74aa55701dcf531d9e27281c4bee327fa"
+  "hash": "300d7951027a1dc51954bec73cc65b4e7dccab37baa7947fab2034f1a299570a"
 }

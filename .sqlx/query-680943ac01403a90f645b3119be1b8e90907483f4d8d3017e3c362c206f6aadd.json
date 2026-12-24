@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM catalog.course_teachers WHERE course_id = $1 AND user_id <> ALL($2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "680943ac01403a90f645b3119be1b8e90907483f4d8d3017e3c362c206f6aadd"
+}

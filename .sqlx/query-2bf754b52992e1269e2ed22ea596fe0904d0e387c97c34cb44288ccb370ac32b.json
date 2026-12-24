@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT node_id FROM catalog.doc_paths WHERE path = $1\n             ORDER BY (locale = $2) DESC, (locale = 'uz') DESC, current DESC LIMIT 1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "node_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.doc_paths",
+            "name": "node_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2bf754b52992e1269e2ed22ea596fe0904d0e387c97c34cb44288ccb370ac32b"
+}

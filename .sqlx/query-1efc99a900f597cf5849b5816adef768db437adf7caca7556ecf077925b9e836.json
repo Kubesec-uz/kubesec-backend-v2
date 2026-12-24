@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, course_id, module_id, slug, title, short_title, kind, duration_seconds,\n                   question_count, lab_template, body\n            FROM catalog.lessons WHERE id = $1\n            ",
+  "query": "SELECT l.id, l.course_id, c.slug AS course_slug, l.module_id, l.slug, l.kind, l.level,\n                    l.prerequisite_lessons, l.sources, l.related_labs, l.last_checked,\n                    l.tool_versions, l.duration_seconds\n             FROM catalog.lessons l JOIN catalog.courses c ON c.id = l.course_id\n             WHERE l.id = $1",
   "describe": {
     "columns": [
       {
@@ -27,6 +27,17 @@
       },
       {
         "ordinal": 2,
+        "name": "course_slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.courses",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
         "name": "module_id",
         "type_info": "Uuid",
         "origin": {
@@ -37,7 +48,7 @@
         }
       },
       {
-        "ordinal": 3,
+        "ordinal": 4,
         "name": "slug",
         "type_info": "Text",
         "origin": {
@@ -48,29 +59,7 @@
         }
       },
       {
-        "ordinal": 4,
-        "name": "title",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.lessons",
-            "name": "title"
-          }
-        }
-      },
-      {
         "ordinal": 5,
-        "name": "short_title",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.lessons",
-            "name": "short_title"
-          }
-        }
-      },
-      {
-        "ordinal": 6,
         "name": "kind",
         "type_info": "Text",
         "origin": {
@@ -81,46 +70,79 @@
         }
       },
       {
+        "ordinal": 6,
+        "name": "level",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "level"
+          }
+        }
+      },
+      {
         "ordinal": 7,
+        "name": "prerequisite_lessons",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "prerequisite_lessons"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "sources",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "sources"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "related_labs",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "related_labs"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "last_checked",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "last_checked"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "tool_versions",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "tool_versions"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
         "name": "duration_seconds",
         "type_info": "Int4",
         "origin": {
           "Table": {
             "table": "catalog.lessons",
             "name": "duration_seconds"
-          }
-        }
-      },
-      {
-        "ordinal": 8,
-        "name": "question_count",
-        "type_info": "Int4",
-        "origin": {
-          "Table": {
-            "table": "catalog.lessons",
-            "name": "question_count"
-          }
-        }
-      },
-      {
-        "ordinal": 9,
-        "name": "lab_template",
-        "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "catalog.lessons",
-            "name": "lab_template"
-          }
-        }
-      },
-      {
-        "ordinal": 10,
-        "name": "body",
-        "type_info": "Jsonb",
-        "origin": {
-          "Table": {
-            "table": "catalog.lessons",
-            "name": "body"
           }
         }
       }
@@ -136,13 +158,15 @@
       false,
       false,
       false,
-      true,
       false,
       true,
+      false,
+      false,
+      false,
       true,
-      true,
+      false,
       true
     ]
   },
-  "hash": "af2e737ecf0cf65a2de0be83054f083de36bddd85e7a3b4037886d50820e4267"
+  "hash": "1efc99a900f597cf5849b5816adef768db437adf7caca7556ecf077925b9e836"
 }

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (\n                SELECT 1 FROM catalog.doc_nodes n\n                JOIN catalog.content_revisions r ON r.owner_kind = 'doc' AND r.owner_id = n.id\n                  AND r.locale = 'uz' AND r.state = 'published'\n                WHERE n.comment_key = $1 AND n.kind = 'page') AS \"found!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "found!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "e65719c86086295c5deb9761fc6410e4e7b061ad8abb1c21d189e11cd8807d7e"
+}

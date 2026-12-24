@@ -591,6 +591,1617 @@
         ]
       }
     },
+    "/api/v1/admin/content/docs": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The whole docs tree: sections with their names, pages with their state in each language.",
+        "operationId": "admin_docs_tree",
+        "responses": {
+          "200": {
+            "description": "The tree",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminDocNode"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/docs/nodes": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Adds a section or page at the end of a section (or of the top level). The tree has at most\nfour levels.",
+        "operationId": "admin_create_doc_node",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewDocNode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedDocNode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such parent",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is a page, or the tree would have more than four levels",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/docs/nodes/{id}": {
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a section with nothing in it, or a page that was never published.",
+        "operationId": "admin_delete_doc_node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such node",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The section is not empty (`not-empty`), or the page has been published (`published`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Moves a section or page: into another section, to another place, or both. The addresses of\nthe published pages follow; the old ones keep answering as redirects.",
+        "operationId": "admin_move_doc_node",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DocNodePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Moved"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such node or parent",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The new section has a node with the same slug (`slug-taken`), or a page's new address is or was another page's (`path-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The parent is a page, the node itself or under it, or the tree would have more than four levels",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/docs/nodes/{id}/names/{locale}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Names a section in one language (title and slug). The Uzbek name comes first; a language\nwithout a name uses it. The addresses of the published pages under it follow.",
+        "operationId": "admin_name_doc_section",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Section id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SectionName"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Named"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such node",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another node of the same section has the slug (`slug-taken`), or a page's new address is or was another page's (`path-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The node is a page, the title or slug is invalid, or the section has no Uzbek name yet",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/lessons/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A lesson for the content editor: where it is, its shared metadata, its state per language.",
+        "operationId": "admin_content_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonContentSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/lessons/{id}/meta": {
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes the metadata of a lesson that is the same in every language.",
+        "operationId": "admin_content_lesson_meta",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LessonMetaPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonContentSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field: a source that is not `https://`, a lesson of another course, a lab that does not exist, a wrong date",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/review": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The working copies that wait for review, the oldest first.",
+        "operationId": "admin_content_review",
+        "responses": {
+          "200": {
+            "description": "The queue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ContentReviewItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A lesson or docs page in one language: the working copy, what is published, the history.",
+        "operationId": "admin_content_detail",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The id is a docs section's",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/draft": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Saves the working copy, replacing the one there was. Readers see nothing of it until it is\npublished. A copy that waits for review stays submitted.",
+        "operationId": "admin_content_save_draft",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The working copy was saved by someone since `baseUpdatedAt` (`stale-draft`); another page of the section has the slug (`slug-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content: an unknown field or block type, an unsafe link, a code language that is not listed, a table row of another length, tabs in tabs, a video with both or neither source. `errors[].field` is the JSON pointer of the value",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Throws the working copy away. What is published stays.",
+        "operationId": "admin_content_discard_draft",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The working copy (else the published revision) as Markdown with front matter.",
+        "operationId": "admin_content_export",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page, or nothing written in this language",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reads Markdown with front matter and saves it as the working copy. It is never published by\nthis route.",
+        "operationId": "admin_content_import",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "As for saving a draft",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The file cannot be read (`errors[].field` is `/source`, the message names the line), or its content is invalid as for saving a draft",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publishes the working copy (a draft or a submitted one): it becomes the revision readers get\nand the one before it is kept in the history.",
+        "operationId": "admin_content_publish",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The published revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`); a docs page's address is or was another page's (`path-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text is empty, a block points at something that does not exist, or a docs section above the page has no Uzbek name",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/return": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Returns a submitted copy to its author with a note; it is a draft again.",
+        "operationId": "admin_content_return",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReturnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it is not submitted (`not-submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The note is empty or too long",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/revisions/{rev}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One revision of a lesson or docs page, with its blocks.",
+        "operationId": "admin_content_revision",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such revision of this text",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/revisions/{rev}/restore": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Copies a published or superseded revision into the working copy. Nothing changes for readers\nuntil it is published.",
+        "operationId": "admin_content_restore",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published or superseded revision of this text",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/content/{kind}/{id}/{locale}/submit": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sends the draft for review.",
+        "operationId": "admin_content_submit",
+        "parameters": [
+          {
+            "name": "kind",
+            "in": "path",
+            "description": "`lessons` or `docs`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id or docs page id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submitted copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson or page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it is submitted already (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text is empty, or a block points at an image, quiz, lab, visual lesson or recording that does not exist (`errors[].field` is its JSON pointer)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/courses": {
       "get": {
         "tags": [
@@ -1077,6 +2688,160 @@
           },
           "422": {
             "description": "The order misses, repeats or adds a module or lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/courses/{id}/teachers": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The teachers who may write the lessons of a course.",
+        "operationId": "admin_course_teachers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The teachers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseTeachersBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Replaces the teachers of a course. A user writes lessons only with the `teacher` realm role;\nthis list says for which courses.",
+        "operationId": "admin_set_course_teachers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CourseTeachersBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The teachers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseTeachersBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than 50 users",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12711,18 +14476,173 @@
         "tags": [
           "catalog"
         ],
-        "summary": "The docs sidebar: published pages by group.",
+        "summary": "The docs tree: sections and published pages, in the request's language.",
+        "description": "A page shows when its Uzbek text is published; its title, slug and address are those of the\nasked language when it is published there, else the Uzbek ones. Top-level sections also carry\n`items`, their own pages as step 19 listed them.",
         "operationId": "list_docs",
         "responses": {
           "200": {
-            "description": "Docs groups",
+            "description": "The tree",
             "content": {
               "application/json": {
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/DocGroup"
+                    "$ref": "#/components/schemas/DocTreeNode"
                   }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/history": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "When a docs page was published, the newest first: the revisions of the language the page is\nanswered in. No names.",
+        "operationId": "get_doc_history",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Slugs from the root joined by `/`, such as `xavfsizlik/network-policy`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revisions",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocHistoryEntry"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published page has or had this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/page": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A published docs page by its address.",
+        "description": "An old address of the page, or its address in another language, answers the page with\n`redirectTo`: its current address in the asked language.",
+        "operationId": "get_doc_page",
+        "parameters": [
+          {
+            "name": "path",
+            "in": "query",
+            "description": "Slugs from the root joined by `/`, such as `xavfsizlik/network-policy`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocPageView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No published page has or had this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/docs/search": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "Searches the published docs pages in the request's language.",
+        "description": "Full-text search over title, summary and text: Russian and English words match in any form,\nUzbek words as written; the last word also matches as a prefix. A page that is not published\nin the asked language is searched in Uzbek. At most 30 searches a minute from one address.",
+        "operationId": "search_docs",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words to find (2 to 100 characters); the last one also matches as a prefix.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Most results (1 to 30; 10 when absent).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The pages found, the best first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DocSearchHit"
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`q` is not 2 to 100 characters, or `limit` is not 1 to 30",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many searches from this address",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
                 }
               }
             }
@@ -12735,13 +14655,14 @@
         "tags": [
           "catalog"
         ],
-        "summary": "A published docs page with its neighbours.",
+        "summary": "A published docs page by the address of step 19 (a section's slug and a page's slug), with\nits neighbours.",
+        "description": "Answers the fields of step 19, and in `page` the page as `GET /api/v1/docs/page` gives it.",
         "operationId": "get_doc",
         "parameters": [
           {
             "name": "group",
             "in": "path",
-            "description": "Group slug",
+            "description": "Section slug",
             "required": true,
             "schema": {
               "type": "string"
@@ -17527,6 +19448,1140 @@
         }
       }
     },
+    "/api/v1/teach/content": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "The courses the caller teaches, with every lesson's state in each language, and the caller's\nworking copies with their review state.",
+        "operationId": "teacher_content",
+        "responses": {
+          "200": {
+            "description": "Courses and drafts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherContent"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/courses/{course_id}/lessons": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Adds a text lesson at the end of a module, with an Uzbek draft that has the title. Learners\ndo not see the lesson until an administrator publishes its Uzbek text.",
+        "operationId": "teacher_create_lesson",
+        "parameters": [
+          {
+            "name": "course_id",
+            "in": "path",
+            "description": "Course id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTeacherLesson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course or module, or the caller does not teach the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The slug is taken in the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid title or slug, or a kind other than `text`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "A lesson of a course the caller teaches: where it is, its shared metadata, its state per\nlanguage.",
+        "operationId": "teacher_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonContentSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/meta": {
+      "patch": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Changes the shared metadata of a lesson, while nothing of the lesson is published.",
+        "operationId": "teacher_update_meta",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LessonMetaPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LessonContentSummary"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The lesson's Uzbek text is published: an administrator changes this (`lesson-published`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "A lesson in one language: the working copy, what is published, the history.",
+        "operationId": "teacher_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The text",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ContentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}/draft": {
+      "put": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Saves the working copy of a lesson. A copy that waits for review cannot be changed until an\nadministrator returns it.",
+        "operationId": "teacher_save_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContentDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The working copy was saved by someone since `baseUpdatedAt` (`stale-draft`), or it waits for review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid content; `errors[].field` is the JSON pointer of the value",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Throws the working copy away, unless it waits for review.",
+        "operationId": "teacher_discard_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it waits for review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}/export": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "The working copy (else the published revision) as Markdown with front matter.",
+        "operationId": "teacher_export",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "text/markdown": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, nothing written in this language, or the caller does not teach the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}/import": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Reads Markdown with front matter and saves it as the working copy.",
+        "operationId": "teacher_import",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "As for saving a draft",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The file cannot be read, or its content is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}/revisions/{rev}": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "One revision of a lesson, with its blocks.",
+        "operationId": "teacher_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such revision, or the caller does not teach the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}/revisions/{rev}/restore": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Copies a revision the caller wrote into the working copy.",
+        "operationId": "teacher_restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          },
+          {
+            "name": "rev",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher, or the revision is someone else's work",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such revision, or the caller does not teach the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The working copy waits for review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/content/lessons/{id}/{locale}/submit": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Sends the draft for review. An administrator publishes it or returns it with a note.",
+        "operationId": "teacher_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "locale",
+            "in": "path",
+            "description": "Language",
+            "required": true,
+            "schema": {
+              "$ref": "#/components/schemas/Locale"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submitted copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Revision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson, or the caller does not teach its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it is submitted already (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text is empty, or a block points at something that does not exist",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/media": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Uploads an image for a lesson. The body is the file itself, with the limits of the\nadministrator's upload: PNG, JPEG or WebP, at most 2 MiB and 4000 pixels a side.",
+        "operationId": "teacher_upload_media",
+        "requestBody": {
+          "description": "The file: `image/png`, `image/jpeg` or `image/webp`",
+          "content": {
+            "image/*": {
+              "schema": {
+                "$ref": "#/components/schemas/ImageBytes"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Stored",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Media"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Larger than 2 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Not a PNG, JPEG or WebP file, or `Content-Type` names another type than the file is",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "More than 4000 pixels a side, or no readable size",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No object storage (`storage-off`), or it does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/threads": {
       "get": {
         "tags": [
@@ -18485,6 +21540,73 @@
           "updatedAt": {
             "type": "string",
             "description": "Last change (RFC 3339)."
+          }
+        }
+      },
+      "AdminDocNode": {
+        "type": "object",
+        "description": "A node of the docs tree, for the editor.",
+        "required": [
+          "id",
+          "kind",
+          "position",
+          "commentKey",
+          "children"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminDocNode"
+            },
+            "description": "What is in a section, in order."
+          },
+          "commentKey": {
+            "type": "string",
+            "description": "What the page's comments hang on."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocNodeKind",
+            "description": "Section or page."
+          },
+          "locales": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ContentLocales",
+                "description": "Pages: the state in each language."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "names": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionNames",
+                "description": "Sections: the names."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pages: the current Uzbek address, once published."
+          },
+          "position": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Place among its siblings, from 0."
           }
         }
       },
@@ -20790,6 +23912,15 @@
           }
         }
       },
+      "CalloutVariant": {
+        "type": "string",
+        "description": "What a callout says.",
+        "enum": [
+          "note",
+          "warning",
+          "security"
+        ]
+      },
       "CatalogueLab": {
         "type": "object",
         "description": "One lab of the catalogue.",
@@ -22771,6 +25902,241 @@
           }
         }
       },
+      "ContentDetail": {
+        "type": "object",
+        "description": "A lesson or docs page in one language, for the editor.",
+        "required": [
+          "revisions"
+        ],
+        "properties": {
+          "published": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Revision",
+                "description": "What readers get, if anything is published."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContentRevisionInfo"
+            },
+            "description": "Published and superseded revisions, newest first."
+          },
+          "working": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Revision",
+                "description": "The working copy (a draft, or a draft sent for review), if there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "ContentDraft": {
+        "type": "object",
+        "description": "What an author writes of a lesson or docs page in one language.",
+        "required": [
+          "title",
+          "blocks"
+        ],
+        "properties": {
+          "baseUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`updatedAt` of the working copy this text was written from. When the working copy has\nbeen saved by someone since, the answer is 409 `stale-draft`. Absent: no check."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "Blocks in order (at most 300 and 400 KiB). A field or block type that is not listed is\nrefused (422 with its JSON pointer); fields that only answers carry are ignored."
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Lessons: what the learner will be able to do (at most 12, each at most 300 characters)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Docs pages: the page's name in the navigation, when shorter than the title (at most 80\ncharacters)."
+          },
+          "prerequisitesText": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Lessons: what the learner should know before, in words (at most 12)."
+          },
+          "shortTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Lessons: short name for \"next: …\" links (at most 50 characters)."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Docs pages: the page's slug in this language. The Uzbek text needs one (made from the\ntitle when absent); another language without one uses the Uzbek slug. Refused for\nlessons."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary (at most 600 characters)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1 to 200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContentLocales": {
+        "type": "object",
+        "description": "A lesson or docs page in every language.",
+        "required": [
+          "uz",
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "$ref": "#/components/schemas/LocaleSummary",
+            "description": "English."
+          },
+          "ru": {
+            "$ref": "#/components/schemas/LocaleSummary",
+            "description": "Russian."
+          },
+          "uz": {
+            "$ref": "#/components/schemas/LocaleSummary",
+            "description": "Uzbek."
+          }
+        }
+      },
+      "ContentReviewItem": {
+        "type": "object",
+        "description": "A working copy that waits for review.",
+        "required": [
+          "kind",
+          "id",
+          "locale",
+          "revision",
+          "title",
+          "first",
+          "submittedAt"
+        ],
+        "properties": {
+          "courseId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The lesson's course."
+          },
+          "courseTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The course's title (Uzbek)."
+          },
+          "first": {
+            "type": "boolean",
+            "description": "True when nothing of it is published in this language yet."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id of the lesson or docs page."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/OwnerKind",
+            "description": "`lesson` or `doc`."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language."
+          },
+          "revision": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The revision."
+          },
+          "submittedAt": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "submittedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who sent it."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the working copy."
+          }
+        }
+      },
+      "ContentRevisionInfo": {
+        "type": "object",
+        "description": "A published or superseded revision in the history list.",
+        "required": [
+          "id",
+          "number",
+          "state",
+          "publishedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The administrator who published it; `null` for content that existed before step 21."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RevisionState",
+            "description": "`published` or `superseded`."
+          }
+        }
+      },
       "ContentStatus": {
         "type": "string",
         "description": "Editorial status of courses, paths and docs pages.",
@@ -23251,6 +26617,24 @@
           "learning-path"
         ]
       },
+      "CourseTeachersBody": {
+        "type": "object",
+        "description": "The teachers of a course.",
+        "required": [
+          "userIds"
+        ],
+        "properties": {
+          "userIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "User ids (at most 50)."
+          }
+        },
+        "additionalProperties": false
+      },
       "Cover": {
         "type": "string",
         "description": "Cover gradient design token.",
@@ -23318,6 +26702,34 @@
           }
         },
         "additionalProperties": false
+      },
+      "CreatedDocNode": {
+        "type": "object",
+        "description": "The id of a new docs node.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id: of the section to name, or of the page whose draft to write."
+          }
+        }
+      },
+      "CreatedLesson": {
+        "type": "object",
+        "description": "The id of a new lesson.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          }
+        }
       },
       "CreatedUser": {
         "type": "object",
@@ -23464,6 +26876,29 @@
         },
         "additionalProperties": false
       },
+      "DocAlternates": {
+        "type": "object",
+        "description": "The address of a page in each language.",
+        "required": [
+          "uz",
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "type": "string",
+            "description": "English."
+          },
+          "ru": {
+            "type": "string",
+            "description": "Russian."
+          },
+          "uz": {
+            "type": "string",
+            "description": "Uzbek."
+          }
+        }
+      },
       "DocBlock": {
         "oneOf": [
           {
@@ -23560,29 +26995,22 @@
         ],
         "description": "A block of a docs page."
       },
-      "DocGroup": {
+      "DocHistoryEntry": {
         "type": "object",
-        "description": "A docs sidebar group.",
+        "description": "A published revision of a docs page.",
         "required": [
-          "slug",
-          "title",
-          "items"
+          "number",
+          "publishedAt"
         ],
         "properties": {
-          "items": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/DocItem"
-            },
-            "description": "Pages in order."
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number."
           },
-          "slug": {
+          "publishedAt": {
             "type": "string",
-            "description": "Group slug."
-          },
-          "title": {
-            "type": "string",
-            "description": "Title."
+            "description": "When it was published (RFC 3339)."
           }
         }
       },
@@ -23627,15 +27055,70 @@
           }
         }
       },
+      "DocNeighbour": {
+        "type": "object",
+        "description": "A neighbouring docs page.",
+        "required": [
+          "path",
+          "title",
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "Its name in the navigation: the short name when it has one, else the title."
+          },
+          "path": {
+            "type": "string",
+            "description": "Its address in the asked language."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          }
+        }
+      },
+      "DocNodeKind": {
+        "type": "string",
+        "description": "Kind of a node of the docs tree.",
+        "enum": [
+          "section",
+          "page"
+        ]
+      },
+      "DocNodePatch": {
+        "type": "object",
+        "description": "Where to move a node; absent fields stay as they are.",
+        "properties": {
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The section it goes into; `null`: the top level."
+          },
+          "position": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Its place among its siblings, from 0; larger than the last: the end."
+          }
+        },
+        "additionalProperties": false
+      },
       "DocPage": {
         "type": "object",
-        "description": "A docs page.",
+        "description": "A docs page as step 19 answered it, with the page of step 21 in `page`.",
         "required": [
           "group",
           "slug",
           "title",
           "lead",
-          "blocks"
+          "blocks",
+          "page"
         ],
         "properties": {
           "blocks": {
@@ -23643,7 +27126,7 @@
             "items": {
               "$ref": "#/components/schemas/DocBlock"
             },
-            "description": "Content."
+            "description": "Content as the blocks of step 19 (`h2`, `p`, `code`, `callout`); what they cannot say is\nleft out. `page.blocks` has everything."
           },
           "group": {
             "type": "string",
@@ -23651,7 +27134,7 @@
           },
           "lead": {
             "type": "string",
-            "description": "Lead paragraph."
+            "description": "Lead paragraph (the summary)."
           },
           "next": {
             "oneOf": [
@@ -23664,11 +27147,15 @@
               }
             ]
           },
+          "page": {
+            "$ref": "#/components/schemas/DocPageView",
+            "description": "The page as `GET /api/v1/docs/page` answers it."
+          },
           "prev": {
             "oneOf": [
               {
                 "$ref": "#/components/schemas/DocLink",
-                "description": "Previous page in reading order."
+                "description": "Previous page in reading order, when it is a page of a top-level section."
               },
               {
                 "type": "null"
@@ -23682,6 +27169,192 @@
           "title": {
             "type": "string",
             "description": "Title."
+          }
+        }
+      },
+      "DocPageView": {
+        "type": "object",
+        "description": "A published docs page.",
+        "required": [
+          "id",
+          "path",
+          "canonicalPath",
+          "locale",
+          "localeFallback",
+          "title",
+          "summary",
+          "blocks",
+          "updatedAt",
+          "commentKey",
+          "alternates"
+        ],
+        "properties": {
+          "alternates": {
+            "$ref": "#/components/schemas/DocAlternates",
+            "description": "Its address in each language."
+          },
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "Blocks in order."
+          },
+          "canonicalPath": {
+            "type": "string",
+            "description": "The page's current address in the asked language."
+          },
+          "commentKey": {
+            "type": "string",
+            "description": "What the page's comments hang on: target `doc:{commentKey}`."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id of the page."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the texts."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when it is not the language asked for."
+          },
+          "next": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocNeighbour",
+                "description": "The page after it."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "The address that was asked for."
+          },
+          "previous": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/DocNeighbour",
+                "description": "The page before it in reading order."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "redirectTo": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set when `path` is an old address, or another language's: where the page is now."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When this revision was published (RFC 3339)."
+          }
+        }
+      },
+      "DocSearchHit": {
+        "type": "object",
+        "description": "A page the search found.",
+        "required": [
+          "path",
+          "title",
+          "section",
+          "excerpt",
+          "locale"
+        ],
+        "properties": {
+          "excerpt": {
+            "type": "string",
+            "description": "A piece of the page's text around the words (plain text)."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the title and excerpt."
+          },
+          "path": {
+            "type": "string",
+            "description": "Address in the asked language."
+          },
+          "section": {
+            "type": "string",
+            "description": "Title of the section the page is in; empty for a top-level page."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "DocTreeNode": {
+        "type": "object",
+        "description": "A section or published page of the docs, for readers.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "label",
+          "slug",
+          "children",
+          "items"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocTreeNode"
+            },
+            "description": "Sections: what is in them, in order. Sections without a published page are left out."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DocItem"
+            },
+            "description": "Sections: their own pages, as the flat list of step 19 (`slug`, `label`)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/DocNodeKind",
+            "description": "Section or page."
+          },
+          "label": {
+            "type": "string",
+            "description": "Name in the navigation: a page's short name when it has one, else the title."
+          },
+          "path": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pages: the address (`GET /api/v1/docs/page?path=`)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug in the asked language, else Uzbek."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title in the asked language, else Uzbek."
           }
         }
       },
@@ -24943,6 +28616,20 @@
           "image/webp"
         ]
       },
+      "ImportRequest": {
+        "type": "object",
+        "description": "Body of the import routes.",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The file: YAML front matter between `---` lines, then Markdown (at most 600 KiB)."
+          }
+        },
+        "additionalProperties": false
+      },
       "IncidentKind": {
         "type": "string",
         "description": "What the engine noticed.",
@@ -25965,7 +29652,8 @@
           "progress",
           "modules",
           "locale",
-          "localeFallback"
+          "localeFallback",
+          "remainingSeconds"
         ],
         "properties": {
           "code": {
@@ -25992,6 +29680,11 @@
             "format": "int32",
             "description": "Completion 0–100.",
             "minimum": 0
+          },
+          "remainingSeconds": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds the lessons that are not done take: a lesson's duration; a text lesson without\none counts 200 words a minute from its Uzbek text."
           },
           "slug": {
             "type": "string",
@@ -26305,6 +29998,60 @@
           "cancelled"
         ]
       },
+      "LessonContentSummary": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LessonMeta",
+            "description": "Shared metadata."
+          },
+          {
+            "type": "object",
+            "required": [
+              "id",
+              "courseId",
+              "courseSlug",
+              "moduleId",
+              "slug",
+              "kind",
+              "locales"
+            ],
+            "properties": {
+              "courseId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Its course."
+              },
+              "courseSlug": {
+                "type": "string",
+                "description": "The course's slug."
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Lesson id."
+              },
+              "kind": {
+                "$ref": "#/components/schemas/LessonKind",
+                "description": "Kind."
+              },
+              "locales": {
+                "$ref": "#/components/schemas/ContentLocales",
+                "description": "Its state in each language."
+              },
+              "moduleId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Its module."
+              },
+              "slug": {
+                "type": "string",
+                "description": "Slug."
+              }
+            }
+          }
+        ],
+        "description": "A lesson for the content editor: where it is, its shared metadata, its state per language."
+      },
       "LessonKind": {
         "type": "string",
         "description": "Lesson kind.",
@@ -26314,6 +30061,143 @@
           "lab",
           "quiz"
         ]
+      },
+      "LessonMeta": {
+        "type": "object",
+        "description": "The metadata of a lesson that is the same in every language.",
+        "required": [
+          "prerequisiteLessons",
+          "sources",
+          "relatedLabs",
+          "toolVersions"
+        ],
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Length in seconds. A text lesson without one counts 200 words a minute."
+          },
+          "lastChecked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The day the lesson's statements were last checked (`YYYY-MM-DD`)."
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Level 1 to 3; `null`: the course's level.",
+            "minimum": 0
+          },
+          "prerequisiteLessons": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Lessons of the same course to take first."
+          },
+          "relatedLabs": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the lab templates that practise the lesson (at most 20)."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "description": "Sources (at most 30)."
+          },
+          "toolVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolVersion"
+            },
+            "description": "The tools and versions it was checked with (at most 20)."
+          }
+        }
+      },
+      "LessonMetaPatch": {
+        "type": "object",
+        "description": "Fields of a lesson's shared metadata to change; absent fields stay as they are.",
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Length in seconds (0 to 86400); `null` removes it."
+          },
+          "lastChecked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; `null` removes it."
+          },
+          "level": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Level 1 to 3; `null`: the course's.",
+            "minimum": 0
+          },
+          "prerequisiteLessons": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Lessons of the same course to take first (at most 20)."
+          },
+          "relatedLabs": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Lab template ids (at most 20)."
+          },
+          "sources": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "description": "Sources (at most 30), `https://` only."
+          },
+          "toolVersions": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ToolVersion"
+            },
+            "description": "Tools and versions (at most 20)."
+          }
+        },
+        "additionalProperties": false
       },
       "LessonOutline": {
         "type": "object",
@@ -26377,6 +30261,35 @@
           }
         }
       },
+      "LessonPrerequisite": {
+        "type": "object",
+        "description": "A lesson to take first.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "description": "The caller has completed it."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
       "LessonProgress": {
         "type": "object",
         "description": "Progress of one lesson.",
@@ -26388,6 +30301,13 @@
           "verified"
         ],
         "properties": {
+          "anchor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The heading the reader is at; present when the request named one."
+          },
           "completedAt": {
             "type": [
               "string",
@@ -26427,19 +30347,72 @@
           "lesson",
           "module",
           "positionSeconds",
-          "blocks"
+          "blocks",
+          "content",
+          "locale",
+          "localeFallback",
+          "summary",
+          "goals",
+          "prerequisitesText",
+          "level",
+          "sources",
+          "relatedLabs",
+          "toolVersions",
+          "prerequisites"
         ],
         "properties": {
+          "anchor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The heading the reader was at last time (`PUT /api/v1/lessons/{id}/progress`), when the\ntext still has it."
+          },
           "blocks": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DocBlock"
             },
-            "description": "Content of a text lesson, in the language of `lesson.locale`; empty for other kinds."
+            "description": "Content of a text lesson as the blocks of step 19 (`h2`, `p`, `code`, `callout`), in the\nlanguage of `lesson.locale`; empty for other kinds. What those blocks cannot say is left\nout: `content` has everything."
+          },
+          "content": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "The lesson's blocks (step 21): the text of a text lesson, and for the other kinds the\noptional text under the player or task. Headings carry their `id`."
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the learner will be able to do."
+          },
+          "lastChecked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The day the lesson was last checked (`YYYY-MM-DD`)."
           },
           "lesson": {
             "$ref": "#/components/schemas/LearnItem",
             "description": "The lesson."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1 to 3: the lesson's, else its course's.",
+            "minimum": 0
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of `content`, `summary` and `goals`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for."
           },
           "module": {
             "$ref": "#/components/schemas/ModuleRef",
@@ -26468,6 +30441,20 @@
             "format": "int32",
             "description": "Where the player stopped last time."
           },
+          "prerequisites": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LessonPrerequisite"
+            },
+            "description": "The lessons to take first."
+          },
+          "prerequisitesText": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the learner should know before, in words."
+          },
           "previous": {
             "oneOf": [
               {
@@ -26478,6 +30465,31 @@
                 "type": "null"
               }
             ]
+          },
+          "relatedLabs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RelatedLab"
+            },
+            "description": "The labs that practise the lesson."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Source"
+            },
+            "description": "The sources the lesson was checked against."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary."
+          },
+          "toolVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ToolVersion"
+            },
+            "description": "The tools and versions it was checked with."
           }
         }
       },
@@ -26821,6 +30833,61 @@
           "ru",
           "en"
         ]
+      },
+      "LocaleState": {
+        "type": "string",
+        "description": "How far a lesson or docs page is in one language.",
+        "enum": [
+          "missing",
+          "draft",
+          "submitted",
+          "published"
+        ]
+      },
+      "LocaleSummary": {
+        "type": "object",
+        "description": "A lesson or docs page in one language, in lists.",
+        "required": [
+          "state",
+          "hasWorkingCopy",
+          "submitted"
+        ],
+        "properties": {
+          "hasWorkingCopy": {
+            "type": "boolean",
+            "description": "True when there is a working copy (also next to a published revision)."
+          },
+          "publishedNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of the published revision."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LocaleState",
+            "description": "`published` when readers get this language; else the working copy's state, or `missing`."
+          },
+          "submitted": {
+            "type": "boolean",
+            "description": "The working copy waits for review."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title in this language: the working copy's, else the published one."
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last change of the working copy, else of the published revision (RFC 3339)."
+          }
+        }
       },
       "MarkRead": {
         "type": "object",
@@ -27397,6 +31464,28 @@
         },
         "additionalProperties": false
       },
+      "NewDocNode": {
+        "type": "object",
+        "description": "A node to add at the end of a section (or of the top level).",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/DocNodeKind",
+            "description": "Section or page."
+          },
+          "parentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The section it goes into; absent: the top level."
+          }
+        },
+        "additionalProperties": false
+      },
       "NewLesson": {
         "type": "object",
         "description": "Body of `POST /admin/modules/{id}/lessons`.",
@@ -27426,6 +31515,38 @@
           "title": {
             "type": "string",
             "description": "Title (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewTeacherLesson": {
+        "type": "object",
+        "description": "A lesson a teacher adds at the end of a module.",
+        "required": [
+          "moduleId",
+          "kind",
+          "title"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`text`. (`visual` is refused until visual lessons exist.)"
+          },
+          "moduleId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The module, of the course in the path."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Slug, unique within the course; made from the title when absent."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the Uzbek draft (1 to 200 characters)."
           }
         },
         "additionalProperties": false
@@ -27689,6 +31810,14 @@
           }
         }
       },
+      "OwnerKind": {
+        "type": "string",
+        "description": "What a revision belongs to.",
+        "enum": [
+          "lesson",
+          "doc"
+        ]
+      },
       "PageBlock": {
         "oneOf": [
           {
@@ -27734,6 +31863,13 @@
               "type"
             ],
             "properties": {
+              "id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Anchor of the heading in a lesson or docs page (`^[a-z0-9][a-z0-9-]{0,79}$`, unique\nin the text). Made from the text when absent, and kept once set, so that links to the\nheading survive a change of its text. Editable pages have none."
+              },
               "level": {
                 "type": "integer",
                 "format": "int32",
@@ -27927,6 +32063,314 @@
                 "enum": [
                   "stats"
                 ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A code listing (lessons and docs).",
+            "required": [
+              "language",
+              "text",
+              "type"
+            ],
+            "properties": {
+              "filename": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "File name shown above the listing (at most 120 characters)."
+              },
+              "language": {
+                "type": "string",
+                "description": "One of `bash, sh, yaml, json, hcl, dockerfile, go, python, rust, sql, ini, toml, diff,\ntext`."
+              },
+              "text": {
+                "type": "string",
+                "description": "The code (1 to 20000 characters). Line breaks and indentation are kept as sent."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "code"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "What a terminal shows: commands and their output (lessons and docs).",
+            "required": [
+              "lines",
+              "type"
+            ],
+            "properties": {
+              "lines": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/TerminalLine"
+                },
+                "description": "The lines in order (1 to 200)."
+              },
+              "prompt": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The prompt before a command (at most 20 characters; `$` when absent)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "terminal"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A highlighted note (lessons and docs).",
+            "required": [
+              "variant",
+              "nodes",
+              "type"
+            ],
+            "properties": {
+              "nodes": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageNode"
+                },
+                "description": "Paragraphs and lists, as in `richText` (1 to 100)."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Title (at most 120 characters)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "callout"
+                ]
+              },
+              "variant": {
+                "$ref": "#/components/schemas/CalloutVariant",
+                "description": "`note`, `warning` or `security`."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A table (lessons and docs).",
+            "required": [
+              "header",
+              "rows",
+              "type"
+            ],
+            "properties": {
+              "caption": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Caption (at most 300 characters)."
+              },
+              "header": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PageInline"
+                  }
+                },
+                "description": "The header cells (1 to 12)."
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "type": "array",
+                  "items": {
+                    "type": "array",
+                    "items": {
+                      "$ref": "#/components/schemas/PageInline"
+                    }
+                  }
+                },
+                "description": "The rows (1 to 200), each with as many cells as the header."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "table"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Blocks side by side under tabs, such as one command per operating system (lessons and\ndocs).",
+            "required": [
+              "tabs",
+              "type"
+            ],
+            "properties": {
+              "tabs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/PageTab"
+                },
+                "description": "The tabs (2 to 8)."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "tabs"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A quiz of the same course (lessons and docs).",
+            "required": [
+              "lessonId",
+              "type"
+            ],
+            "properties": {
+              "lessonId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Id of the quiz lesson."
+              },
+              "slug": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The quiz lesson's slug. Answers to readers carry it; it is ignored when sent."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The quiz's title. Answers to readers carry it; it is ignored when sent."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "quiz"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A link to a lab (lessons and docs).",
+            "required": [
+              "templateId",
+              "type"
+            ],
+            "properties": {
+              "label": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Text of the link (at most 120 characters); the lab's title when absent."
+              },
+              "templateId": {
+                "type": "string",
+                "description": "Id of the lab template."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The lab's title. Answers to readers carry it; it is ignored when sent."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "labLink"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A visual lesson shown inside the text (lessons and docs).",
+            "required": [
+              "visualId",
+              "type"
+            ],
+            "properties": {
+              "slug": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its slug. Answers to readers carry it; it is ignored when sent."
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Its title. Answers to readers carry it; it is ignored when sent."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "visual"
+                ]
+              },
+              "visualId": {
+                "type": "string",
+                "format": "uuid",
+                "description": "Id of the visual lesson."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "A video: the recording of a live lesson, or a video at an allowed host (lessons and\ndocs). Exactly one of `lectureId` and `url`.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "embedUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The address the player loads. Answers to readers carry it; it is ignored when sent."
+              },
+              "lectureId": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid",
+                "description": "Id of a live lesson that has a recording."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "video"
+                ]
+              },
+              "url": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "`https://` address at one of the server's allowed video hosts."
               }
             }
           },
@@ -28382,6 +32826,27 @@
           "slug": {
             "type": "string",
             "description": "Slug, such as `about`."
+          }
+        }
+      },
+      "PageTab": {
+        "type": "object",
+        "description": "One tab of a `tabs` block.",
+        "required": [
+          "label",
+          "blocks"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "The blocks under the tab: any reading block except `tabs`."
+          },
+          "label": {
+            "type": "string",
+            "description": "What the tab is called (1 to 60 characters)."
           }
         }
       },
@@ -29557,6 +34022,13 @@
           "status"
         ],
         "properties": {
+          "anchor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text lessons: the `id` of the heading the reader is at, to come back to (lowercase Latin\nwords joined by hyphens, at most 80 characters)."
+          },
           "positionSeconds": {
             "type": [
               "integer",
@@ -30044,6 +34516,38 @@
         },
         "additionalProperties": false
       },
+      "RelatedLab": {
+        "type": "object",
+        "description": "A lab a lesson names as practice.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Lab template id."
+          },
+          "title": {
+            "type": "string",
+            "description": "The lab's title."
+          }
+        }
+      },
+      "ReturnRequest": {
+        "type": "object",
+        "description": "Body of `POST …/return`.",
+        "required": [
+          "note"
+        ],
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "What the author should change (1 to 2000 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
       "ReviewItem": {
         "type": "object",
         "description": "One question in the result.",
@@ -30065,6 +34569,158 @@
           "text": {
             "type": "string",
             "description": "Question text."
+          }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "description": "One saved state of a lesson or docs page in one language.",
+        "required": [
+          "id",
+          "state",
+          "title",
+          "summary",
+          "goals",
+          "prerequisitesText",
+          "blocks",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageBlock"
+            },
+            "description": "Blocks in order; images carry their address (`mediaUrl`)."
+          },
+          "createdAt": {
+            "type": "string",
+            "description": "When it was first saved (RFC 3339)."
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who first saved it; `null` for content that existed before step 21."
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Goals (lessons)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Navigation name (docs pages)."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, 2, … in the order of publishing; `null` for a working copy."
+          },
+          "prerequisitesText": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Prerequisites in words (lessons)."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The administrator who published it."
+          },
+          "returnedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was returned (RFC 3339)."
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the administrator who returned it wrote."
+          },
+          "shortTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short name (lessons)."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Docs pages: the slug in this language; `null`: the Uzbek one."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RevisionState",
+            "description": "State."
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was sent for review (RFC 3339)."
+          },
+          "submittedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who sent it for review."
+          },
+          "summary": {
+            "type": "string",
+            "description": "Summary."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When it was last saved, submitted, returned or published (RFC 3339): what\n`baseUpdatedAt` takes."
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who saved it last."
           }
         }
       },
@@ -30105,6 +34761,16 @@
             "description": "`published` or `superseded`."
           }
         }
+      },
+      "RevisionState": {
+        "type": "string",
+        "description": "State of a revision of a lesson or docs page.",
+        "enum": [
+          "draft",
+          "submitted",
+          "published",
+          "superseded"
+        ]
       },
       "RichInline": {
         "oneOf": [
@@ -30328,6 +34994,64 @@
           "dynamic"
         ]
       },
+      "SectionName": {
+        "type": "object",
+        "description": "The name of a section in one language.",
+        "required": [
+          "title",
+          "slug"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Slug: lowercase Latin words joined by hyphens (at most 120 characters)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (1 to 200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SectionNames": {
+        "type": "object",
+        "description": "The names of a section; a language without one uses the Uzbek name.",
+        "properties": {
+          "en": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionName",
+                "description": "English."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ru": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionName",
+                "description": "Russian."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "uz": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SectionName",
+                "description": "Uzbek."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
       "SessionCheck": {
         "type": "object",
         "description": "A check as the learner sees it: never its expected values.",
@@ -30458,6 +35182,25 @@
             "description": "Whether other users may see the profile."
           }
         }
+      },
+      "Source": {
+        "type": "object",
+        "description": "A source a lesson's statements were checked against.",
+        "required": [
+          "title",
+          "url"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "What the source is called (1 to 200 characters)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Its `https://` address."
+          }
+        },
+        "additionalProperties": false
       },
       "Span": {
         "type": "object",
@@ -30816,6 +35559,170 @@
           "lesson"
         ]
       },
+      "TeacherContent": {
+        "type": "object",
+        "description": "What a teacher works on.",
+        "required": [
+          "courses",
+          "drafts"
+        ],
+        "properties": {
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherCourse"
+            },
+            "description": "The courses the teacher is assigned to."
+          },
+          "drafts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherDraft"
+            },
+            "description": "The teacher's working copies, the last changed first."
+          }
+        }
+      },
+      "TeacherCourse": {
+        "type": "object",
+        "description": "A course a teacher writes lessons for.",
+        "required": [
+          "id",
+          "slug",
+          "code",
+          "title",
+          "modules"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Code."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "modules": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherModule"
+            },
+            "description": "Its modules in order."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          }
+        }
+      },
+      "TeacherDraft": {
+        "type": "object",
+        "description": "A working copy the teacher wrote or changed last.",
+        "required": [
+          "lessonId",
+          "courseId",
+          "locale",
+          "title",
+          "state",
+          "updatedAt"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Its course."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language."
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the administrator who returned it wrote."
+          },
+          "state": {
+            "$ref": "#/components/schemas/RevisionState",
+            "description": "`draft` or `submitted`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          }
+        }
+      },
+      "TeacherLesson": {
+        "type": "object",
+        "description": "A lesson in the teacher's list.",
+        "required": [
+          "id",
+          "slug",
+          "kind",
+          "locales"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/LessonKind",
+            "description": "Kind."
+          },
+          "locales": {
+            "$ref": "#/components/schemas/ContentLocales",
+            "description": "Its state in each language."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          }
+        }
+      },
+      "TeacherModule": {
+        "type": "object",
+        "description": "A module of a course a teacher writes lessons for.",
+        "required": [
+          "id",
+          "title",
+          "lessons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Module id."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherLesson"
+            },
+            "description": "Its lessons in order, the unpublished ones included."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title (Uzbek)."
+          }
+        }
+      },
       "TeamMember": {
         "type": "object",
         "description": "A member of the caller's team.",
@@ -31116,6 +36023,32 @@
         ],
         "description": "A control message from the browser."
       },
+      "TerminalLine": {
+        "type": "object",
+        "description": "A line of a terminal block.",
+        "required": [
+          "kind",
+          "text"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/TerminalLineKind",
+            "description": "Command or output."
+          },
+          "text": {
+            "type": "string",
+            "description": "The text (at most 2000 characters), spaces and line breaks kept."
+          }
+        }
+      },
+      "TerminalLineKind": {
+        "type": "string",
+        "description": "What a line of a terminal block is.",
+        "enum": [
+          "command",
+          "output"
+        ]
+      },
       "TerminalServerMessage": {
         "oneOf": [
           {
@@ -31319,6 +36252,25 @@
             "description": "Key, e.g. `payme`."
           }
         }
+      },
+      "ToolVersion": {
+        "type": "object",
+        "description": "A tool and the version a lesson was checked with.",
+        "required": [
+          "tool",
+          "version"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "The tool, such as `kubectl` (1 to 60 characters)."
+          },
+          "version": {
+            "type": "string",
+            "description": "The version, such as `1.36.8` (1 to 40 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "Track": {
         "type": "string",

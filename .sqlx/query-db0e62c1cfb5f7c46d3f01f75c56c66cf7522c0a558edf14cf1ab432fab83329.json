@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.lessons SET\n               level = CASE WHEN $2 THEN $3 ELSE level END,\n               prerequisite_lessons = coalesce($4, prerequisite_lessons),\n               sources = coalesce($5, sources),\n               related_labs = coalesce($6, related_labs),\n               last_checked = CASE WHEN $7 THEN $8 ELSE last_checked END,\n               tool_versions = coalesce($9, tool_versions),\n               duration_seconds = CASE WHEN $10 THEN $11 ELSE duration_seconds END,\n               updated_at = now()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Int2",
+        "UuidArray",
+        "Jsonb",
+        "TextArray",
+        "Bool",
+        "Date",
+        "Jsonb",
+        "Bool",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "db0e62c1cfb5f7c46d3f01f75c56c66cf7522c0a558edf14cf1ab432fab83329"
+}

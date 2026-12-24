@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.doc_section_names (node_id, locale, title, slug)\n         VALUES ($1, $2, $3, $4)\n         ON CONFLICT (node_id, locale) DO UPDATE SET title = EXCLUDED.title, slug = EXCLUDED.slug",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "752d31d28678a24c330b60b699616da2ded2e84a08d66dee5d353605787adfd5"
+}

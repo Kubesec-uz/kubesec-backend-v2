@@ -1,0 +1,129 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT r.id, r.owner_kind, r.owner_id, r.locale, r.title, r.submitted_by,\n                   r.submitted_at AS \"submitted_at!\", l.course_id AS \"course_id?\",\n                   c.title AS \"course_title?\",\n                   NOT EXISTS (\n                     SELECT 1 FROM catalog.content_revisions p\n                     WHERE p.owner_kind = r.owner_kind AND p.owner_id = r.owner_id\n                       AND p.locale = r.locale AND p.state = 'published') AS \"first!\"\n            FROM catalog.content_revisions r\n            LEFT JOIN catalog.lessons l ON r.owner_kind = 'lesson' AND l.id = r.owner_id\n            LEFT JOIN catalog.courses c ON c.id = l.course_id\n            WHERE r.state = 'submitted'\n            ORDER BY r.submitted_at, r.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "owner_kind",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "owner_kind"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "owner_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "owner_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "locale"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "submitted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "submitted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "submitted_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "submitted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "course_id?",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "course_id"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "course_title?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.courses",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "first!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "cfc3cd3f5c09dec168afa102d8412ff749baa45c3a55c84dd0bce214c33f4ef1"
+}

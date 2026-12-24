@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT l.id, l.module_id, l.slug, l.kind, coalesce(t.title, l.title) AS \"title!\",\n                   CASE WHEN t.lesson_id IS NULL THEN l.short_title ELSE t.short_title END\n                     AS short_title,\n                   l.duration_seconds, l.question_count,\n                   t.lesson_id IS NOT NULL AS \"translated!\"\n            FROM catalog.lessons l\n            LEFT JOIN catalog.lesson_translations t\n              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'\n            WHERE l.course_id = $1\n            ORDER BY l.position, l.id\n            ",
+  "query": "\n            SELECT l.id, l.module_id, l.slug, l.kind,\n                   coalesce(t.title, u.title, w.title, l.title) AS \"title!\",\n                   coalesce(t.meta, u.meta, w.meta) ->> 'shortTitle' AS short_title,\n                   l.duration_seconds, l.question_count,\n                   t.id IS NOT NULL AS \"translated!\"\n            FROM catalog.lessons l\n            LEFT JOIN catalog.content_revisions u ON u.owner_kind = 'lesson'\n              AND u.owner_id = l.id AND u.locale = 'uz' AND u.state = 'published'\n            LEFT JOIN catalog.content_revisions t ON t.owner_kind = 'lesson'\n              AND t.owner_id = l.id AND t.locale = $2 AND t.state = 'published'\n              AND $2 <> 'uz' AND u.id IS NOT NULL\n            LEFT JOIN catalog.content_revisions w ON w.owner_kind = 'lesson'\n              AND w.owner_id = l.id AND w.locale = 'uz' AND w.state IN ('draft', 'submitted')\n              AND $3\n            WHERE l.course_id = $1 AND (u.id IS NOT NULL OR $3)\n            ORDER BY l.position, l.id\n            ",
   "describe": {
     "columns": [
       {
@@ -91,7 +91,8 @@
     "parameters": {
       "Left": [
         "Uuid",
-        "Text"
+        "Text",
+        "Bool"
       ]
     },
     "nullable": [
@@ -106,5 +107,5 @@
       null
     ]
   },
-  "hash": "788569a933b5d79ce8cd58cb9365d86c98b8e7da9d543557e96949a7396320e5"
+  "hash": "8f5bd29c09c57b3d82a695eb97f6d6c1cf032287c3b4f57df6e63aa06ae97600"
 }

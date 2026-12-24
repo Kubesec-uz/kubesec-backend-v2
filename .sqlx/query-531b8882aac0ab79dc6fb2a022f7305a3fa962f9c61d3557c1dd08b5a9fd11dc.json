@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT l.kind, CASE WHEN t.lesson_id IS NULL THEN l.body ELSE t.body END AS body,\n                   t.lesson_id IS NOT NULL AS \"translated!\"\n            FROM catalog.lessons l\n            LEFT JOIN catalog.lesson_translations t\n              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'\n            WHERE l.id = $1\n            ",
+  "query": "\n            SELECT l.kind, coalesce(t.blocks, u.blocks) AS \"blocks!\",\n                   t.id IS NOT NULL AS \"translated!\"\n            FROM catalog.lessons l\n            JOIN catalog.content_revisions u ON u.owner_kind = 'lesson'\n              AND u.owner_id = l.id AND u.locale = 'uz' AND u.state = 'published'\n            LEFT JOIN catalog.content_revisions t ON t.owner_kind = 'lesson'\n              AND t.owner_id = l.id AND t.locale = $2 AND t.state = 'published' AND $2 <> 'uz'\n            WHERE l.id = $1\n            ",
   "describe": {
     "columns": [
       {
@@ -16,7 +16,7 @@
       },
       {
         "ordinal": 1,
-        "name": "body",
+        "name": "blocks!",
         "type_info": "Jsonb",
         "origin": "Expression"
       },
@@ -39,5 +39,5 @@
       null
     ]
   },
-  "hash": "03cf9f9f96598d1458a23eacd83063a998b3864feed9de873fec07096c33aa04"
+  "hash": "531b8882aac0ab79dc6fb2a022f7305a3fa962f9c61d3557c1dd08b5a9fd11dc"
 }

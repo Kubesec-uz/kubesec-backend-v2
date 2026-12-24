@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.doc_nodes n SET parent_id = $1, position = o.n - 1\n         FROM unnest($2::uuid[]) WITH ORDINALITY AS o (id, n) WHERE n.id = o.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "99e1a9050823978b7644c9cc255a30459b0018dc1e68c468c150bd11ca7f05e5"
+}

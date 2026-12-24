@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.doc_paths (locale, path, node_id, current)\n                 VALUES ($1, $2, $3, true)\n                 ON CONFLICT (locale, path) DO UPDATE SET current = true",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ba21f1ca0ec1c03ef6e306f1e800709542a40c8417cf165809d2c2b765ec513f"
+}

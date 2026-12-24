@@ -4601,3 +4601,133 @@ of a started event. At most 20 files per challenge; names have no path separator
   11 Mbit/s from the administrator's browser to core-api. A slower line gets 504; raising the
   timeout for one route is a change in `platform::http` that was not made here.
 — Not tested here: the route against a real S3 server (the tests use `MemoryObjectStore`).
+
+### D-240
+DECISION (2026-12-24, step 21, W1a) — One table, `catalog.content_revisions`, keeps the title,
+summary and blocks of lessons and docs pages, keyed by owner (`owner_kind` `lesson` or `doc`,
+`owner_id`) and language. Besides the contract's columns it has `plain` (the words of the blocks,
+for the search and the reading time), `search` (the `tsvector`, set while published),
+`imported_at` and `import_hash` (D-248), `returned_by` and `returned_at`.
+- The old places are not read any more and stay for one step: `lessons.title`,
+  `lessons.short_title`, `lessons.body` of text lessons, `lesson_translations.title`,
+  `short_title` and its `body` of text lessons, `doc_groups`, `docs_pages`. A lab lesson's
+  `LabBody` (`lessons.body`, and its translation in `lesson_translations.body`) stays where it is
+  and is read as before. `shortTitle` and the docs navigation `label` are in the revision's `meta`.
+- `catalog.migrate_legacy_content()` copies the old places into the new tables and adds only what
+  is missing. Migration `0004_content.sql` ends with it; `seed/dev.sql` and the test helper
+  `catalog::testing::insert_course` call it, because they still write the old way.
+- The course editor of step 9 (`POST/PATCH /admin/.../lessons`) keeps its shape and publishes at
+  once, as it always did: what it saves becomes the next published Uzbek revision. Its `DocBlock`s
+  replace the revision's blocks only when they differ from what it was given, so opening and
+  saving a lesson there does not flatten a table or tabs.
+- Every `CatalogQueries` read shows only lessons whose Uzbek revision is published.
+  `course_for_editing` shows all of them, for the administrator's course page.
+— Not tested here: the migration on a copy of the production database.
+
+### D-241
+DECISION (2026-12-24, step 21, W1a) — One block module, `catalog::blocks` (`catalog::pages`
+re-exports the step 20 names). `PageBlock` holds both sets; `clean_page` accepts the step 20
+types only, `clean_content` the reading set: `heading` (with `id`), `richText`, `image`, `code`,
+`terminal`, `callout` (`note`, `warning`, `security`), `table`, `tabs`, `quiz`, `labLink`,
+`visual`, `video`. Limits: 300 blocks and 400 KiB a text, 2 to 8 tabs, no tabs in tabs.
+- A heading without an `id` gets one from its text; ids are unique in a text.
+- Code languages are a fixed list (`bash`, `sh`, `yaml`, `json`, `hcl`, `dockerfile`, `go`,
+  `python`, `rust`, `sql`, `ini`, `toml`, `diff`, `text`).
+- What a block points at (image, quiz of the same course, lab template, visual lesson, recording)
+  is not checked when a draft is saved, and is checked when it is submitted or published.
+- A `visual` block stores `visualId` only. `catalog::app::content::VisualLookup` answers whether
+  it exists; its default knows none. The visual-lesson code gives its own to
+  `catalog::Content::with_visuals` in `core_api::app::content`.
+
+### D-242
+DECISION (2026-12-24, step 21, W1a) — Review states are `draft`, `submitted`, `published`,
+`superseded`. One working copy (draft or submitted) and one published row per owner and language;
+a trigger makes published and superseded rows final. A teacher cannot save, discard or submit a
+submitted copy (409 `submitted`); an administrator can save it (it stays submitted), return it
+with a note, or publish it. Publishing does not need a submit. `baseUpdatedAt` is compared with
+the working copy's `updatedAt` (409 `stale-draft`).
+- The teacher routes are in the admin crate (`/api/v1/teach/...`, tag `teach`) under their own
+  guard, so that every write commits with its audit entry (`details.as` is `teacher`). The guard
+  wants the `teacher` realm role (else 403, administrators without the role too) and
+  `catalog.course_teachers` (else 404).
+- A teacher adds `text` lessons only. `visual` is refused (422) until visual lessons are merged.
+- A teacher restores only revisions they wrote, and changes shared metadata only while the
+  lesson's Uzbek text is not published (409 `lesson-published`).
+- More audit actions than the contract lists: `content.meta_update`, `content.lesson_create`,
+  `course.teachers_set`, `docs.node_create`, `docs.node_move`, `docs.node_delete`,
+  `docs.section_name`.
+
+### D-243
+DECISION (2026-12-24, step 21, W1a) — The docs tree has at most 4 levels and only sections have
+children. A section needs its Uzbek name first. A page's address in a language is the slugs from
+the root: a section's slug in that language, else Uzbek; the page's published slug there, else
+Uzbek. `doc_paths` is refreshed when a page is published, a node is moved or a section is named;
+the old address stays with `current = false`. An address that is or was another page's is refused
+(409 `path-taken`), a slug a sibling answers to in that language too (409 `slug-taken`).
+- `comment_key` is `group/slug` for a migrated page, else the page's id; it never changes. The
+  community module takes `doc:{uuid}` next to `doc:{group}/{slug}`.
+- `GET /docs/page?path=` looks the address up in the asked language, then in the others. It
+  answers the page and sets `redirectTo` when the address is not the current one of the asked
+  language. The server does not send an HTTP redirect.
+
+### D-244
+DECISION (2026-12-24, step 21, W1a) — The routes the web app of step 19 reads keep their fields
+and gain the new ones.
+- The learner lesson view keeps `blocks` as `DocBlock`s, made from the new blocks (a table
+  becomes paragraphs; images, tabs' frames and embeds are left out). The new blocks are in
+  `content`.
+- `GET /docs/{group}/{slug}` keeps `group`, `slug`, `title`, `lead`, `blocks`, `prev`, `next`,
+  and has the page of `GET /docs/page` in `page`.
+- `GET /docs` answers the tree; each node also has `slug`, `label`, and for a section `items`
+  (its own pages as `{slug, label}`).
+- `PUT /lessons/{id}/progress` answers `anchor` only when the request had one.
+
+### D-245
+DECISION (2026-12-24, step 21, W1a) — A lesson's reading position is the `id` of a heading, kept
+in `learning.lesson_anchors` (migration `0004_anchor.sql`; `0003` is left for the visual lesson
+kind). The view returns it only while the published text still has that heading.
+`remainingSeconds` sums, over the lessons that are not done, the lesson's `duration_seconds`, or
+for a text lesson without one its Uzbek words at 200 a minute, rounded up to whole minutes.
+
+### D-246
+DECISION (2026-12-24, step 21, W1a) — Docs search is PostgreSQL full text: `russian` for ru,
+`english` for en, `simple` for uz (PostgreSQL has no Uzbek configuration). Title has weight A,
+summary B, text D. The query is built in the server: the words (letters and digits) joined by
+AND, the last one as a prefix. A page without a published text in the asked language is searched
+in Uzbek. The excerpt is plain text from `ts_headline`.
+- The limit is 30 searches a minute per address, a fixed window in Redis. The address is the last
+  entry of `X-Forwarded-For` (the one the proxy in front wrote); requests without the header
+  share one bucket.
+— Not tested here: the limit behind the production proxy.
+
+### D-247
+DECISION (2026-12-24, step 21, W1a) — Markdown is our own dialect with our own parser and writer
+(`catalog::markdown`; no Markdown crate was added, the front matter is read with `saphyr`). It
+has exactly what the blocks can say: `## Heading {#id}`, paragraphs and lists with `**bold**`,
+`_italic_`, `` `code` `` and links, fenced code with `title="…"`, a `terminal` fence (`$ ` lines
+are commands), `> [!NOTE|WARNING|SECURITY] Title`, pipe tables, `![alt](media:<uuid> "caption")`,
+`::lab`, `::visual`, `::quiz`, `::video`, `:::tabs` with `@tab`, and `::break` between two
+paragraphs blocks. HTML stays text. An unknown directive is an error with its line.
+
+### D-248
+DECISION (2026-12-24, step 21, W1a) — `core-api content import <dir> [--dry-run]` reads
+`courses/<code>.yaml`, `lessons/<code>/<nn>-<slug>.<locale>.md`, `docs/<section>/…/_section.yaml`
+and `docs/<section>/…/<slug>.<locale>.md` (the file name is the page's Uzbek slug).
+- It writes drafts only. A missing course (status `draft`), module, lesson (kind `text`), docs
+  section or page is created; names that exist are not changed. A module without a title is
+  named `Modul N`, a section without one by its slug.
+- Each draft keeps the SHA-256 of its file and the time of the import. A file with the same hash
+  writes nothing. A working copy saved after the import, or waiting for review, is left alone and
+  reported as `edited-since`.
+- One transaction for the run, a savepoint per file; a failed file is reported and the others go
+  on; the command exits non-zero when a file failed. A dry run rolls back.
+- One audit entry `content.import` per written draft, actor the nil UUID, `details.as`
+  `command`. The Uzbek file of a lesson also sets its shared metadata.
+
+### D-249
+DECISION (2026-12-24, step 21, W1a) — A `video` block names either `lectureId` (a live lesson
+with a recording; its `recording_url` is the `embedUrl`) or `url`. A `url` is accepted only when
+it is `https://` and its host is in `KUBESEC_CONTENT_VIDEO_HOSTS` (comma-separated; empty by
+default, so only recordings work). For an allowed host `embedUrl` is the `url` itself.
+- A `labLink` and `relatedLabs` show the titles of published lab templates, in Uzbek (the lab
+  list has no per-language title yet).

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT import_hash FROM catalog.content_revisions WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "import_hash",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "import_hash"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "1f6f5f0d754107ba264aef31ee937ab33ac33289a96c320fbbc04e9d4625afc2"
+}

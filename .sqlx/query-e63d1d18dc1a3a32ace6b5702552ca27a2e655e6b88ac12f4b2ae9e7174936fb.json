@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS \"title!\", c.level,\n                   c.price_plan, c.status,\n                   coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS \"lessons!\",\n                   t.course_id IS NOT NULL AS \"translated!\"\n            FROM catalog.courses c\n            LEFT JOIN catalog.course_translations t\n              ON t.course_id = c.id AND t.locale = $2 AND t.status = 'reviewed'\n            WHERE c.id = ANY($1)\n            ",
+  "query": "\n            SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS \"title!\", c.level,\n                   c.price_plan, c.status,\n                   coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,\n                   (SELECT count(*) FROM catalog.lessons l\n                    WHERE l.course_id = c.id AND EXISTS (\n                       SELECT 1 FROM catalog.content_revisions r\n                       WHERE r.owner_kind = 'lesson' AND r.owner_id = l.id AND r.locale = 'uz'\n                         AND r.state = 'published')) AS \"lessons!\",\n                   t.course_id IS NOT NULL AS \"translated!\"\n            FROM catalog.courses c\n            LEFT JOIN catalog.course_translations t\n              ON t.course_id = c.id AND t.locale = $3 AND t.status = 'reviewed'\n            WHERE c.status = 'published'\n            ORDER BY coalesce(c.featured_rank, $1), c.id\n            LIMIT $2\n            ",
   "describe": {
     "columns": [
       {
@@ -96,7 +96,8 @@
     ],
     "parameters": {
       "Left": [
-        "UuidArray",
+        "Int4",
+        "Int8",
         "Text"
       ]
     },
@@ -113,5 +114,5 @@
       null
     ]
   },
-  "hash": "c95796a81b1490103eb4ad70051114e716e8b86c6e6ba886da3130ae555422ff"
+  "hash": "e63d1d18dc1a3a32ace6b5702552ca27a2e655e6b88ac12f4b2ae9e7174936fb"
 }

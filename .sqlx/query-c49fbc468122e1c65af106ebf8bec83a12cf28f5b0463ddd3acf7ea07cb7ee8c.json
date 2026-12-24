@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.module_translations (module_id, locale, status, title)\n                         VALUES ($1, $2, 'draft', $3) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c49fbc468122e1c65af106ebf8bec83a12cf28f5b0463ddd3acf7ea07cb7ee8c"
+}

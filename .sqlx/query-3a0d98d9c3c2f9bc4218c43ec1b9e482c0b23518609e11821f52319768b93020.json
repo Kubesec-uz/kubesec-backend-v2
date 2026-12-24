@@ -1,0 +1,48 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT l.id, l.slug, coalesce(t.title, u.title) AS \"title!\"\n            FROM unnest($1::uuid[]) WITH ORDINALITY AS p (id, n)\n            JOIN catalog.lessons l ON l.id = p.id\n            JOIN catalog.content_revisions u ON u.owner_kind = 'lesson' AND u.owner_id = l.id\n              AND u.locale = 'uz' AND u.state = 'published'\n            LEFT JOIN catalog.content_revisions t ON t.owner_kind = 'lesson' AND t.owner_id = l.id\n              AND t.locale = $2 AND t.state = 'published'\n            ORDER BY p.n\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null
+    ]
+  },
+  "hash": "3a0d98d9c3c2f9bc4218c43ec1b9e482c0b23518609e11821f52319768b93020"
+}

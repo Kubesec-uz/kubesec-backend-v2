@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT anchor FROM learning.lesson_anchors WHERE user_id = $1 AND lesson_id = $2",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "anchor",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "learning.lesson_anchors",
+            "name": "anchor"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "a2934e21eeb088edd5864d72ee2e0996526a234d1ba62f8c74ba9d74ff9a96a9"
+}

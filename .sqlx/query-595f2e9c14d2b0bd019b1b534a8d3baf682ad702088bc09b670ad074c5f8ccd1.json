@@ -1,0 +1,144 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT l.course_id, coalesce(l.level, c.level) AS \"level!\", l.prerequisite_lessons,\n                   l.sources, l.related_labs, l.last_checked, l.tool_versions,\n                   r.locale, r.summary, r.blocks, r.meta\n            FROM catalog.lessons l\n            JOIN catalog.courses c ON c.id = l.course_id\n            JOIN catalog.content_revisions r ON r.owner_kind = 'lesson' AND r.owner_id = l.id\n              AND r.state = 'published' AND r.locale IN ($2, 'uz')\n            WHERE l.id = $1 AND EXISTS (\n                SELECT 1 FROM catalog.content_revisions u\n                WHERE u.owner_kind = 'lesson' AND u.owner_id = l.id AND u.locale = 'uz'\n                  AND u.state = 'published')\n            ORDER BY (r.locale = $2) DESC\n            LIMIT 1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "course_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "course_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "level!",
+        "type_info": "Int2",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "prerequisite_lessons",
+        "type_info": "UuidArray",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "prerequisite_lessons"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "sources",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "sources"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "related_labs",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "related_labs"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "last_checked",
+        "type_info": "Date",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "last_checked"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "tool_versions",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "tool_versions"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "locale",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "locale"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "summary",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "summary"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "blocks",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "blocks"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "meta",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.content_revisions",
+            "name": "meta"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      null,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "595f2e9c14d2b0bd019b1b534a8d3baf682ad702088bc09b670ad074c5f8ccd1"
+}
