@@ -278,4 +278,6 @@ pub trait PageEditor: Send + Sync + 'static {
     ) -> ApiResult<Media>;
     /// Removes a stored image that was not recorded after all.
     async fn drop_image(&self, image: &StoredImage);
+    /// Whether an uploaded image has this id (the photo of a teacher's profile, step 21).
+    async fn image_exists(&self, id: Uuid) -> anyhow::Result<bool>;
 }

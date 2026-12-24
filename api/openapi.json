@@ -9871,6 +9871,84 @@
         ]
       }
     },
+    "/api/v1/admin/teachers/{user_id}/hide": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Takes a teacher's public page down, or lets it show again (administrators). Audited as\n`teacher.profile_hide`.",
+        "operationId": "hide_teacher_profile",
+        "parameters": [
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The teacher's user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherPageHidden"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Done",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherPageHidden"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The user has not saved a teacher page",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/threads/{id}/hide": {
       "post": {
         "tags": [
@@ -12907,7 +12985,7 @@
         "tags": [
           "classroom"
         ],
-        "summary": "Deletes an announcement (teachers).",
+        "summary": "Deletes an announcement (its author, or an administrator). The text is kept in the class's\nannouncement audit.",
         "operationId": "delete_class_announcement",
         "parameters": [
           {
@@ -12946,7 +13024,7 @@
             }
           },
           "403": {
-            "description": "Not a teacher of this class",
+            "description": "Not the author",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -12957,6 +13035,112 @@
           },
           "404": {
             "description": "No such class or announcement",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "Changes the text of an announcement (its author only). The old text is kept in the class's\nannouncement audit. Students are not notified again.",
+        "operationId": "edit_class_announcement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "announcement_id",
+            "in": "path",
+            "description": "Announcement id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnnouncementDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Announcement"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not the author",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class or announcement",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The class is archived",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Empty or too long",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13105,7 +13289,7 @@
         "tags": [
           "classroom"
         ],
-        "summary": "Assigns a course or lesson (teachers). Students are notified.",
+        "summary": "Assigns a course, a lesson, a quiz lesson or a lab (teachers). Students are notified. A lab\ncounts as done when a session of the student passes after the assignment was given.",
         "operationId": "create_class_assignment",
         "parameters": [
           {
@@ -13181,7 +13365,7 @@
             }
           },
           "422": {
-            "description": "Unknown course or lesson, or a deadline in the past",
+            "description": "Unknown course, lesson or lab, a lesson that is not a quiz, or a deadline in the past",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -13979,6 +14163,84 @@
         ]
       }
     },
+    "/api/v1/classes/{id}/progress": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "How far the class is with each lesson and lab it has to do (teachers of the class, and\nadministrators). A teacher of another class gets 404.",
+        "operationId": "class_progress",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "courseId",
+            "in": "query",
+            "description": "Only this course (and no labs).",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Counts per lesson and lab",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ClassProgress"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/classes/{id}/restore": {
       "post": {
         "tags": [
@@ -14031,6 +14293,84 @@
           },
           "404": {
             "description": "No such class, or not a member",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/classes/{id}/students/{user_id}/progress": {
+      "get": {
+        "tags": [
+          "classroom"
+        ],
+        "summary": "One student's work in the class (teachers of the class, and administrators): the lessons and\nlabs the class has to do, with what the server checked. A teacher of another class gets 404.",
+        "operationId": "class_student_progress",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Class id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "The student's user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The student's work",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudentProgress"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher of this class",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such class, not a member of it, or no such student in it",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21776,6 +22116,76 @@
         ]
       }
     },
+    "/api/v1/teach/home": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "The teacher's home page: classes, live lessons, overdue assignments, students who stopped\nworking, and drafts. Only the caller's own classes, lessons and drafts are in it.",
+        "operationId": "teacher_home",
+        "parameters": [
+          {
+            "name": "days",
+            "in": "query",
+            "description": "Days without work after which a student with an open assignment is listed in `stuck`\n(1–60, default 7).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 60,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The home page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeachHome"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`days` out of range",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/teach/media": {
       "post": {
         "tags": [
@@ -21857,6 +22267,126 @@
           },
           "503": {
             "description": "No object storage (`storage-off`), or it does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/profile": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "The caller's public page as they saved it.",
+        "operationId": "own_teacher_profile",
+        "responses": {
+          "200": {
+            "description": "The profile; `slug` is `null` until it is saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnTeacherProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Saves the caller's public page. It is shown only when `public` is `true`, and never while an\nadministrator has taken it down.",
+        "operationId": "save_teacher_profile",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeacherProfileForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnTeacherProfile"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another teacher has the address (`slug-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid address, a text that is too long, or an unknown image",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22687,6 +23217,48 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/teachers/{slug}": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "A teacher's public page, for everyone. The text is in the language of `Accept-Language` when\nthe teacher wrote one, else in Uzbek.",
+        "operationId": "public_teacher",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "The page's address",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The page",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeacherPage"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such page: never saved, not public, taken down by an administrator, or its account is no longer a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/threads": {
@@ -25286,6 +25858,13 @@
             "type": "string",
             "description": "When it was posted (RFC 3339)."
           },
+          "editedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When its author last changed the text (RFC 3339); `null` if never."
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -25295,7 +25874,7 @@
       },
       "AnnouncementDraft": {
         "type": "object",
-        "description": "A new announcement.",
+        "description": "A new announcement, or the new text of one.",
         "required": [
           "body"
         ],
@@ -25702,12 +26281,11 @@
           },
           "kind": {
             "$ref": "#/components/schemas/TargetKind",
-            "description": "Course or lesson."
+            "description": "Course, lesson, quiz or lab."
           },
           "targetId": {
             "type": "string",
-            "format": "uuid",
-            "description": "The course id or lesson id (must exist and be published)."
+            "description": "The id of a published course, of a lesson of one (`quiz`: a quiz lesson), or of a\npublished lab template."
           }
         },
         "additionalProperties": false
@@ -25749,58 +26327,59 @@
         "description": "What an assignment points at.",
         "required": [
           "kind",
-          "id",
-          "courseId"
+          "id"
         ],
         "properties": {
           "courseId": {
-            "type": "string",
+            "type": [
+              "string",
+              "null"
+            ],
             "format": "uuid",
-            "description": "The course (for a lesson: its course)."
+            "description": "The course (for a lesson or quiz: its course); `null` for a lab."
           },
           "courseSlug": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The course's slug, for links (`/learn/<courseSlug>`); `null` if the course was deleted."
+            "description": "The course's slug, for links (`/learn/<courseSlug>`); `null` for a lab, or if the course\nwas deleted."
           },
           "courseTitle": {
             "type": [
               "string",
               "null"
             ],
-            "description": "For a lesson: the course title."
+            "description": "For a lesson or quiz: the course title."
           },
           "id": {
             "type": "string",
-            "format": "uuid",
-            "description": "The course id or the lesson id."
+            "description": "The course id or the lesson id (UUIDs); for a lab its template id, e.g.\n`netpol-default-deny` (the lab's page is `/labs/<id>`)."
           },
           "kind": {
             "$ref": "#/components/schemas/TargetKind",
-            "description": "Course or lesson."
+            "description": "Course, lesson, quiz (a quiz lesson) or lab (a lab of the catalogue)."
           },
           "lessonKind": {
             "type": [
               "string",
               "null"
             ],
-            "description": "For a lesson: `video`, `text`, `lab` or `quiz`."
+            "description": "For a lesson or quiz: `video`, `text`, `lab` or `quiz`."
           },
           "lessonSlug": {
             "type": [
               "string",
               "null"
             ],
-            "description": "For a lesson: its slug (`/learn/<courseSlug>/<lessonSlug>`); `null` for a course, or if the\nlesson was deleted."
+            "description": "For a lesson or quiz: its slug (`/learn/<courseSlug>/<lessonSlug>`); `null` for a course\nor lab, or if the lesson was deleted."
           },
           "title": {
             "type": [
               "string",
               "null"
             ],
-            "description": "Title of the course or lesson; `null` if it was deleted."
+            "description": "Title of the course, lesson or lab; `null` if it was deleted (a lab: no longer\npublished)."
           }
         }
       },
@@ -27985,6 +28564,36 @@
           }
         }
       },
+      "ClassProgress": {
+        "type": "object",
+        "description": "The class's progress per lesson.",
+        "required": [
+          "students",
+          "courses",
+          "labs"
+        ],
+        "properties": {
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CourseCounts"
+            },
+            "description": "The assigned lessons, by course."
+          },
+          "labs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LabCount"
+            },
+            "description": "The assigned labs (left out when `courseId` is given)."
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of students."
+          }
+        }
+      },
       "CodeLanguage": {
         "type": "string",
         "description": "Language of a step's code, for highlighting.",
@@ -28431,6 +29040,38 @@
             "type": "integer",
             "format": "int64",
             "description": "Length of all videos together."
+          }
+        }
+      },
+      "CourseCounts": {
+        "type": "object",
+        "description": "How far the class is with the assigned lessons of one course.",
+        "required": [
+          "courseId",
+          "title",
+          "slug",
+          "lessons"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LessonCount"
+            },
+            "description": "The lessons the class has to do, in course order."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
           }
         }
       },
@@ -31336,6 +31977,38 @@
           }
         }
       },
+      "LabCount": {
+        "type": "object",
+        "description": "How far the class is with one assigned lab.",
+        "required": [
+          "templateId",
+          "done",
+          "started"
+        ],
+        "properties": {
+          "done": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Students with a session that passed after the assignment was given."
+          },
+          "started": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Students with a session of the lab and none that counts as done."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Lab template id."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title; `null` if the lab is no longer published."
+          }
+        }
+      },
       "LabEnvironment": {
         "type": "string",
         "description": "What the learner works in, as the catalogue names it (D-191).",
@@ -32313,6 +32986,55 @@
           }
         ],
         "description": "A lesson for the content editor: where it is, its shared metadata, its state per language."
+      },
+      "LessonCount": {
+        "type": "object",
+        "description": "How far the class is with one lesson.",
+        "required": [
+          "lessonId",
+          "title",
+          "slug",
+          "kind",
+          "done",
+          "started"
+        ],
+        "properties": {
+          "averageScorePercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Quiz lessons: the average of the students' best scores, in percent; `null` when nobody\nsubmitted, and for other kinds."
+          },
+          "done": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Students whose completion is verified."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`video`, `text`, `lab` or `quiz`."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug within its course."
+          },
+          "started": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Students who opened the lesson and have not completed it."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
       },
       "LessonKind": {
         "type": "string",
@@ -33978,18 +34700,18 @@
           },
           "kind": {
             "$ref": "#/components/schemas/TargetKind",
-            "description": "Course or lesson."
+            "description": "Course, lesson, quiz or lab."
           },
           "lessonKind": {
             "type": [
               "string",
               "null"
             ],
-            "description": "The lesson's kind (`video`, `text`, `lab`, `quiz`); `null` for a course."
+            "description": "The lesson's kind (`video`, `text`, `lab`, `quiz`); `null` for a course or a lab."
           },
           "title": {
             "type": "string",
-            "description": "Title of the course or lesson."
+            "description": "Title of the course, lesson or lab."
           }
         }
       },
@@ -34222,6 +34944,58 @@
             "type": "integer",
             "format": "int64",
             "description": "Accounts (profiles)."
+          }
+        }
+      },
+      "OwnTeacherProfile": {
+        "type": "object",
+        "description": "The teacher's own view of their public page.",
+        "required": [
+          "public",
+          "hiddenByAdmin",
+          "bio"
+        ],
+        "properties": {
+          "bio": {
+            "$ref": "#/components/schemas/TeacherBioTexts",
+            "description": "The texts."
+          },
+          "hiddenByAdmin": {
+            "type": "boolean",
+            "description": "Whether an administrator took the page down (then nobody sees it, whatever `public` says)."
+          },
+          "photoMediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The photo's image id."
+          },
+          "photoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the photo is served: a path on the API's origin."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "Whether the teacher wants the page shown."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The page's address; `null` until the teacher saved the form."
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Last change (RFC 3339); `null` until the teacher saved the form."
           }
         }
       },
@@ -38312,6 +39086,188 @@
           }
         }
       },
+      "StudentCourse": {
+        "type": "object",
+        "description": "One student's place in the assigned lessons of one course.",
+        "required": [
+          "courseId",
+          "title",
+          "slug",
+          "lessons"
+        ],
+        "properties": {
+          "courseId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Course id."
+          },
+          "lessons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentLesson"
+            },
+            "description": "The lessons of the course that the class has to do, in course order: all of them when the\ncourse is assigned, else the assigned lessons and quizzes."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "StudentLab": {
+        "type": "object",
+        "description": "One student's place in an assigned lab.",
+        "required": [
+          "templateId",
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean",
+            "description": "Whether a session passed after the assignment was given."
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the student last started or passed a session of the lab (RFC 3339)."
+          },
+          "passedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When that session passed (RFC 3339)."
+          },
+          "templateId": {
+            "type": "string",
+            "description": "Lab template id."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title; `null` if the lab is no longer published."
+          }
+        }
+      },
+      "StudentLesson": {
+        "type": "object",
+        "description": "One student's place in one lesson.",
+        "required": [
+          "lessonId",
+          "title",
+          "slug",
+          "kind",
+          "done"
+        ],
+        "properties": {
+          "completedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was verified (RFC 3339)."
+          },
+          "done": {
+            "type": "boolean",
+            "description": "Whether the completion is verified."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`video`, `text`, `lab` or `quiz`."
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last write to the lesson's progress (RFC 3339); `null` if the student never opened it."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id."
+          },
+          "scorePercent": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Quiz lessons: the best score in percent; `null` without a submission, and for other kinds."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug within its course."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "StudentProgress": {
+        "type": "object",
+        "description": "One student's work in a class.",
+        "required": [
+          "student",
+          "joinedAt",
+          "progressPercent",
+          "courses",
+          "labs",
+          "assignments"
+        ],
+        "properties": {
+          "assignments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GradebookCell"
+            },
+            "description": "One cell per assignment, oldest first (as a row of the gradebook)."
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentCourse"
+            },
+            "description": "The assigned lessons, by course."
+          },
+          "joinedAt": {
+            "type": "string",
+            "description": "When they joined the class (RFC 3339)."
+          },
+          "labs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StudentLab"
+            },
+            "description": "The assigned labs."
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their last work anywhere on the platform (RFC 3339): a write to a lesson's progress, or a\nlab session started or passed; `null` if there is none."
+          },
+          "progressPercent": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Share of the class's assignments `done` or `late` (0–100)."
+          },
+          "student": {
+            "$ref": "#/components/schemas/ClassPerson",
+            "description": "The student."
+          }
+        }
+      },
       "StudioIngest": {
         "type": "object",
         "description": "Where the stream goes, without the key.",
@@ -38514,8 +39470,410 @@
         "description": "What an assignment points at.",
         "enum": [
           "course",
-          "lesson"
+          "lesson",
+          "quiz",
+          "lab"
         ]
+      },
+      "TeachAssignment": {
+        "type": "object",
+        "description": "An assignment named on the teacher's home page.",
+        "required": [
+          "id",
+          "kind"
+        ],
+        "properties": {
+          "dueAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Deadline (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Assignment id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TargetKind",
+            "description": "Course, lesson, quiz or lab."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Title of the course, lesson or lab; `null` if it was deleted."
+          }
+        }
+      },
+      "TeachClass": {
+        "type": "object",
+        "description": "A class on the teacher's home page.",
+        "required": [
+          "id",
+          "name",
+          "students",
+          "averageProgress"
+        ],
+        "properties": {
+          "averageProgress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Average share of completed assignments over the students (0–100)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Class id."
+          },
+          "name": {
+            "type": "string",
+            "description": "Name."
+          },
+          "nextLive": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TeachLiveLesson",
+                "description": "The class's next live lesson (on air or planned, any teacher's) in the next 14 days."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number of students."
+          }
+        }
+      },
+      "TeachDraft": {
+        "type": "object",
+        "description": "A working copy the teacher wrote or changed last.",
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "locale",
+          "state",
+          "updatedAt"
+        ],
+        "properties": {
+          "courseTitle": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A lesson: the title of its course (Uzbek). `null` for a visual lesson, which belongs to\nno course."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The id of the lesson, or of the visual lesson."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/TeachDraftKind",
+            "description": "Lesson or visual lesson."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the draft. A visual lesson is one document for all languages: `uz`."
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the administrator who returned it wrote."
+          },
+          "state": {
+            "$ref": "#/components/schemas/TeachDraftState",
+            "description": "Where it is in the review."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title of the draft; a visual lesson without an Uzbek title yet shows its slug."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "Last change (RFC 3339)."
+          }
+        }
+      },
+      "TeachDraftKind": {
+        "type": "string",
+        "description": "What a draft on the teacher's home page is.",
+        "enum": [
+          "lesson",
+          "visual"
+        ]
+      },
+      "TeachDraftState": {
+        "type": "string",
+        "description": "Where a draft is in the review.",
+        "enum": [
+          "draft",
+          "submitted",
+          "returned"
+        ]
+      },
+      "TeachHome": {
+        "type": "object",
+        "description": "The teacher's home page.",
+        "required": [
+          "classes",
+          "live",
+          "toGrade",
+          "stuck",
+          "drafts"
+        ],
+        "properties": {
+          "classes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachClass"
+            },
+            "description": "The classes (not archived) the caller is a teacher of, newest first."
+          },
+          "drafts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachDraft"
+            },
+            "description": "The caller's working copies of lessons and of the visual lessons they created, the last\nchanged first."
+          },
+          "live": {
+            "$ref": "#/components/schemas/TeachLive",
+            "description": "The caller's live lessons."
+          },
+          "stuck": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachStuck"
+            },
+            "description": "Students with an open assignment and no work for `days` days, the longest idle first."
+          },
+          "toGrade": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachOverdue"
+            },
+            "description": "Assignments past their deadline with students who have not completed them, the oldest\ndeadline first."
+          }
+        }
+      },
+      "TeachLive": {
+        "type": "object",
+        "description": "The teacher's own live lessons.",
+        "required": [
+          "today",
+          "upcoming"
+        ],
+        "properties": {
+          "today": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachLiveLesson"
+            },
+            "description": "On air now, or planned to start before the end of today (Tashkent time), earliest first."
+          },
+          "upcoming": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachLiveLesson"
+            },
+            "description": "Planned for the 14 days after today, earliest first."
+          }
+        }
+      },
+      "TeachLiveLesson": {
+        "type": "object",
+        "description": "A live lesson on the teacher's home page.",
+        "required": [
+          "id",
+          "title",
+          "startsAt",
+          "durationMin",
+          "state",
+          "access"
+        ],
+        "properties": {
+          "access": {
+            "$ref": "#/components/schemas/LiveAccess",
+            "description": "Who may watch."
+          },
+          "classId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The class it is for."
+          },
+          "className": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "That class's name."
+          },
+          "durationMin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Planned length in minutes."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id (`/live/<id>`)."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Planned start (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LectureState",
+            "description": "`scheduled` or `live`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "TeachOverdue": {
+        "type": "object",
+        "description": "Work the teacher has to act on: an assignment past its deadline that some students have not\ncompleted. The platform checks quizzes and labs itself, so nothing waits for a grade (D-257).",
+        "required": [
+          "classId",
+          "className",
+          "assignment",
+          "allowLate",
+          "students",
+          "missing"
+        ],
+        "properties": {
+          "allowLate": {
+            "type": "boolean",
+            "description": "Whether completing it late still counts."
+          },
+          "assignment": {
+            "$ref": "#/components/schemas/TeachAssignment",
+            "description": "The assignment; its `dueAt` is set and in the past."
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Class id."
+          },
+          "className": {
+            "type": "string",
+            "description": "Class name."
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeachStudent"
+            },
+            "description": "The students who have not completed it, by name."
+          },
+          "students": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Students of the class."
+          }
+        }
+      },
+      "TeachStuck": {
+        "type": "object",
+        "description": "A student with an open assignment who has done nothing for some days.",
+        "required": [
+          "classId",
+          "className",
+          "student",
+          "daysIdle"
+        ],
+        "properties": {
+          "assignment": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TeachAssignment",
+                "description": "Their open assignment with the nearest deadline."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "classId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Class id."
+          },
+          "className": {
+            "type": "string",
+            "description": "Class name."
+          },
+          "daysIdle": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Whole days since that work, or since they joined the class when there is none."
+          },
+          "lastActivityAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Their last work anywhere on the platform (RFC 3339): a write to a lesson's progress, or a\nlab session started or passed; `null` if there is none."
+          },
+          "student": {
+            "$ref": "#/components/schemas/TeachStudent",
+            "description": "The student."
+          }
+        }
+      },
+      "TeachStudent": {
+        "type": "object",
+        "description": "A person named on the teacher's home page.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "User id."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name; `null` if the profile is gone."
+          }
+        }
+      },
+      "TeacherBioTexts": {
+        "type": "object",
+        "description": "A teacher's text about themselves in each language; an empty text means none.",
+        "properties": {
+          "en": {
+            "type": "string",
+            "description": "English."
+          },
+          "ru": {
+            "type": "string",
+            "description": "Russian."
+          },
+          "uz": {
+            "type": "string",
+            "description": "Uzbek: also shown to readers of a language that has no text."
+          }
+        },
+        "additionalProperties": false
       },
       "TeacherContent": {
         "type": "object",
@@ -38680,6 +40038,162 @@
             "description": "Title (Uzbek)."
           }
         }
+      },
+      "TeacherPage": {
+        "type": "object",
+        "description": "A teacher's public page. It has no e-mail address and no account id.",
+        "required": [
+          "slug",
+          "name",
+          "locale",
+          "localeFallback",
+          "courses",
+          "live"
+        ],
+        "properties": {
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The teacher's text (plain text with line breaks): in the reader's language when there is\none, else in Uzbek; `null` when there is neither."
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherPageCourse"
+            },
+            "description": "The published courses the teacher is assigned to."
+          },
+          "live": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TeacherPageLive"
+            },
+            "description": "The teacher's live lessons that anyone may watch (`access` `public`), on air or planned\nfor the next 60 days, earliest first."
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "The language `bio` is in (the reader's when there is no text)."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "`true` when `bio` is the Uzbek text because the reader's language has none."
+          },
+          "name": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "photoUrl": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the photo is served: a path on the API's origin."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The page's address."
+          }
+        }
+      },
+      "TeacherPageCourse": {
+        "type": "object",
+        "description": "A course on a teacher's page.",
+        "required": [
+          "slug",
+          "title"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Slug (`/courses/<slug>`)."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title, in the reader's language when the course has it."
+          }
+        }
+      },
+      "TeacherPageHidden": {
+        "type": "object",
+        "description": "Hiding or showing a teacher's page.",
+        "required": [
+          "hidden"
+        ],
+        "properties": {
+          "hidden": {
+            "type": "boolean",
+            "description": "`true` takes the page down; `false` lets the teacher's own choice decide again."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TeacherPageLive": {
+        "type": "object",
+        "description": "A live lesson on a teacher's page.",
+        "required": [
+          "id",
+          "title",
+          "startsAt",
+          "durationMin",
+          "state"
+        ],
+        "properties": {
+          "durationMin": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Planned length in minutes."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Lesson id (`/live/<id>`)."
+          },
+          "startsAt": {
+            "type": "string",
+            "description": "Planned start (RFC 3339)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/LectureState",
+            "description": "`scheduled` or `live`."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          }
+        }
+      },
+      "TeacherProfileForm": {
+        "type": "object",
+        "description": "What a teacher saves about their public page.",
+        "required": [
+          "slug"
+        ],
+        "properties": {
+          "bio": {
+            "$ref": "#/components/schemas/TeacherBioTexts",
+            "description": "Plain text, at most 1000 characters a language; line breaks are kept, markup is not\ninterpreted."
+          },
+          "photoMediaId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The photo: the id of an image uploaded with `POST /api/v1/teach/media`; `null` for none."
+          },
+          "public": {
+            "type": "boolean",
+            "description": "Show the page to everyone (default `false`)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "The page's address, `/teachers/<slug>`: 3 to 41 lowercase Latin letters, digits and\nhyphens, not starting with a hyphen.",
+            "pattern": "^[a-z0-9][a-z0-9-]{2,40}$"
+          }
+        },
+        "additionalProperties": false
       },
       "TeamMember": {
         "type": "object",

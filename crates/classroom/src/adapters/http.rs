@@ -1,8 +1,9 @@
 //! Classroom routes (OpenAPI-annotated).
 //!
 //! Who may do what: a member reads the class; a teacher of the class manages it (code,
-//! assignments, announcements, members); only the owner changes roles; the admin realm role may
-//! do everything in every class. Creating a class needs the realm role `teacher` (or admin).
+//! assignments, announcements, members); only the owner changes roles; an announcement is changed
+//! by its author only and deleted by its author or an administrator; otherwise the admin realm
+//! role may do everything in every class. Creating a class needs the realm role `teacher` (or admin).
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,7 +31,7 @@ use super::db::{
     NewAssignment, NewClass, PgClassroom,
 };
 use super::progress::{Targets, completion_times};
-use crate::app::{Completions, CourseDirectory};
+use crate::app::{Completions, CourseDirectory, StudentWork};
 use crate::domain::{
     AssignmentStatus, FeedKind, MemberRole, TargetKind, assignment_status, csv_field,
     is_code_shaped, normalize_code, percent,
@@ -60,10 +61,11 @@ const TEACHER_ROLE: &str = "teacher";
 /// State of the classroom routes.
 #[derive(Clone)]
 pub struct ClassroomState {
-    db: PgClassroom,
-    accounts: Arc<dyn AccountsQueries>,
-    courses: Arc<dyn CourseDirectory>,
-    completions: Arc<dyn Completions>,
+    pub(super) db: PgClassroom,
+    pub(super) accounts: Arc<dyn AccountsQueries>,
+    pub(super) courses: Arc<dyn CourseDirectory>,
+    pub(super) completions: Arc<dyn Completions>,
+    pub(super) work: Arc<dyn StudentWork>,
     redis: redis::aio::ConnectionManager,
     settings: ClassroomSettings,
 }
@@ -75,13 +77,14 @@ impl std::fmt::Debug for ClassroomState {
 }
 
 impl ClassroomState {
-    /// State over storage, the members' names (accounts), course facts and verified completions
-    /// (ports), Redis (wrong-code limit) and settings.
+    /// State over storage, the members' names (accounts), course and lab facts, verified
+    /// completions and the students' work (ports), Redis (wrong-code limit) and settings.
     pub fn new(
         db: PgClassroom,
         accounts: Arc<dyn AccountsQueries>,
         courses: Arc<dyn CourseDirectory>,
         completions: Arc<dyn Completions>,
+        work: Arc<dyn StudentWork>,
         redis: redis::aio::ConnectionManager,
         settings: ClassroomSettings,
     ) -> Self {
@@ -90,6 +93,7 @@ impl ClassroomState {
             accounts,
             courses,
             completions,
+            work,
             redis,
             settings,
         }
@@ -97,10 +101,10 @@ impl ClassroomState {
 }
 
 /// The routes' view of one class: the row and the caller's place in it.
-struct Ctx {
-    class: ClassRow,
-    role: Option<MemberRole>,
-    admin: bool,
+pub(super) struct Ctx {
+    pub(super) class: ClassRow,
+    pub(super) role: Option<MemberRole>,
+    pub(super) admin: bool,
 }
 
 impl Ctx {
@@ -112,7 +116,7 @@ impl Ctx {
         self.admin || self.class.owner_id == user.id
     }
 
-    fn need_teacher(&self) -> ApiResult<()> {
+    pub(super) fn need_teacher(&self) -> ApiResult<()> {
         if self.teacher() {
             Ok(())
         } else {
@@ -141,7 +145,7 @@ fn no_class() -> ApiError {
     ApiError::not_found(texts::class_not_found())
 }
 
-fn opt_time(at: Option<OffsetDateTime>) -> Option<String> {
+pub(super) fn opt_time(at: Option<OffsetDateTime>) -> Option<String> {
     at.map(rfc3339)
 }
 
@@ -175,18 +179,22 @@ fn expiry(days: Option<i32>) -> ApiResult<Option<OffsetDateTime>> {
 }
 
 /// Completions and statuses of some students over some assignments.
-struct Progress {
+pub(super) struct Progress {
     done: HashMap<(Uuid, Uuid), OffsetDateTime>,
     now: OffsetDateTime,
 }
 
 impl Progress {
-    fn cell(&self, user: Uuid, a: &AssignmentRow) -> (AssignmentStatus, Option<OffsetDateTime>) {
+    pub(super) fn cell(
+        &self,
+        user: Uuid,
+        a: &AssignmentRow,
+    ) -> (AssignmentStatus, Option<OffsetDateTime>) {
         let at = self.done.get(&(user, a.id)).copied();
         (assignment_status(at, a.due_at, a.allow_late, self.now), at)
     }
 
-    fn percent(&self, user: Uuid, rows: &[AssignmentRow]) -> i32 {
+    pub(super) fn percent(&self, user: Uuid, rows: &[AssignmentRow]) -> i32 {
         let completed = rows
             .iter()
             .filter(|a| self.cell(user, a).0.is_completed())
@@ -194,7 +202,7 @@ impl Progress {
         percent(completed, rows.len())
     }
 
-    fn average(&self, users: &[Uuid], rows: &[AssignmentRow]) -> i32 {
+    pub(super) fn average(&self, users: &[Uuid], rows: &[AssignmentRow]) -> i32 {
         if users.is_empty() {
             return 0;
         }
@@ -213,7 +221,7 @@ impl ClassroomState {
     }
 
     /// The class for a member or an administrator; anyone else gets 404.
-    async fn open(&self, user: &AuthUser, id: Uuid) -> ApiResult<Ctx> {
+    pub(super) async fn open(&self, user: &AuthUser, id: Uuid) -> ApiResult<Ctx> {
         let class = self.db.class(id).await?.ok_or_else(no_class)?;
         let role = self.db.member_role(id, user.id).await?;
         let admin = self.is_admin(user);
@@ -223,7 +231,7 @@ impl ClassroomState {
         Ok(Ctx { class, role, admin })
     }
 
-    async fn names(&self, ids: &[Uuid]) -> ApiResult<HashMap<Uuid, String>> {
+    pub(super) async fn names(&self, ids: &[Uuid]) -> ApiResult<HashMap<Uuid, String>> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -236,14 +244,14 @@ impl ClassroomState {
             .collect())
     }
 
-    fn person(names: &HashMap<Uuid, String>, id: Uuid) -> ClassPerson {
+    pub(super) fn person(names: &HashMap<Uuid, String>, id: Uuid) -> ClassPerson {
         ClassPerson {
             id,
             name: names.get(&id).cloned(),
         }
     }
 
-    async fn progress(
+    pub(super) async fn progress(
         &self,
         targets: &Targets,
         rows: &[AssignmentRow],
@@ -487,6 +495,7 @@ impl ClassroomState {
                 author: Self::person(&names, r.author_id),
                 body: r.body,
                 created_at: rfc3339(r.created_at),
+                edited_at: opt_time(r.edited_at),
             })
             .collect())
     }
@@ -600,9 +609,10 @@ pub fn router() -> OpenApiRouter<ClassroomState> {
         .routes(routes!(update_assignment, delete_assignment))
         .routes(routes!(feed))
         .routes(routes!(post_announcement))
-        .routes(routes!(delete_announcement))
+        .routes(routes!(edit_announcement, delete_announcement))
         .routes(routes!(gradebook))
         .routes(routes!(gradebook_csv))
+        .merge(super::teacher::router())
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -624,11 +634,11 @@ pub struct ClassPerson {
 pub struct NextDeadline {
     /// Assignment id.
     pub assignment_id: Uuid,
-    /// Title of the course or lesson.
+    /// Title of the course, lesson or lab.
     pub title: String,
-    /// Course or lesson.
+    /// Course, lesson, quiz or lab.
     pub kind: TargetKind,
-    /// The lesson's kind (`video`, `text`, `lab`, `quiz`); `null` for a course.
+    /// The lesson's kind (`video`, `text`, `lab`, `quiz`); `null` for a course or a lab.
     pub lesson_kind: Option<String>,
     /// Deadline (RFC 3339).
     pub due_at: String,
@@ -809,22 +819,25 @@ pub struct RoleChange {
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase")]
 pub struct AssignmentTarget {
-    /// Course or lesson.
+    /// Course, lesson, quiz (a quiz lesson) or lab (a lab of the catalogue).
     pub kind: TargetKind,
-    /// The course id or the lesson id.
-    pub id: Uuid,
-    /// The course (for a lesson: its course).
-    pub course_id: Uuid,
-    /// Title of the course or lesson; `null` if it was deleted.
+    /// The course id or the lesson id (UUIDs); for a lab its template id, e.g.
+    /// `netpol-default-deny` (the lab's page is `/labs/<id>`).
+    pub id: String,
+    /// The course (for a lesson or quiz: its course); `null` for a lab.
+    pub course_id: Option<Uuid>,
+    /// Title of the course, lesson or lab; `null` if it was deleted (a lab: no longer
+    /// published).
     pub title: Option<String>,
-    /// For a lesson: the course title.
+    /// For a lesson or quiz: the course title.
     pub course_title: Option<String>,
-    /// For a lesson: `video`, `text`, `lab` or `quiz`.
+    /// For a lesson or quiz: `video`, `text`, `lab` or `quiz`.
     pub lesson_kind: Option<String>,
-    /// The course's slug, for links (`/learn/<courseSlug>`); `null` if the course was deleted.
+    /// The course's slug, for links (`/learn/<courseSlug>`); `null` for a lab, or if the course
+    /// was deleted.
     pub course_slug: Option<String>,
-    /// For a lesson: its slug (`/learn/<courseSlug>/<lessonSlug>`); `null` for a course, or if the
-    /// lesson was deleted.
+    /// For a lesson or quiz: its slug (`/learn/<courseSlug>/<lessonSlug>`); `null` for a course
+    /// or lab, or if the lesson was deleted.
     pub lesson_slug: Option<String>,
 }
 
@@ -856,10 +869,11 @@ pub struct Assignment {
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AssignmentDraft {
-    /// Course or lesson.
+    /// Course, lesson, quiz or lab.
     pub kind: TargetKind,
-    /// The course id or lesson id (must exist and be published).
-    pub target_id: Uuid,
+    /// The id of a published course, of a lesson of one (`quiz`: a quiz lesson), or of a
+    /// published lab template.
+    pub target_id: String,
     /// Deadline (RFC 3339, in the future); absent or `null` for none.
     #[serde(default, with = "time::serde::rfc3339::option")]
     #[schema(value_type = Option<String>, format = DateTime)]
@@ -899,9 +913,11 @@ pub struct Announcement {
     pub body: String,
     /// When it was posted (RFC 3339).
     pub created_at: String,
+    /// When its author last changed the text (RFC 3339); `null` if never.
+    pub edited_at: Option<String>,
 }
 
-/// A new announcement.
+/// A new announcement, or the new text of one.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct AnnouncementDraft {
@@ -1463,7 +1479,8 @@ async fn assignments(
     Ok(Json(state.assignment_view(&ctx, &user, &rows).await?))
 }
 
-/// Assigns a course or lesson (teachers). Students are notified.
+/// Assigns a course, a lesson, a quiz lesson or a lab (teachers). Students are notified. A lab
+/// counts as done when a session of the student passes after the assignment was given.
 #[utoipa::path(
     post, path = "/api/v1/classes/{id}/assignments", tag = "classroom", operation_id = "create_class_assignment",
     security(("bearer" = [])),
@@ -1475,7 +1492,7 @@ async fn assignments(
         (status = 403, description = "Not a teacher of this class", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such class, or not a member", body = Problem, content_type = PROBLEM),
         (status = 409, description = "Already assigned, or the class is archived", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "Unknown course or lesson, or a deadline in the past", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Unknown course, lesson or lab, a lesson that is not a quiz, or a deadline in the past", body = Problem, content_type = PROBLEM),
     )
 )]
 async fn create_assignment(
@@ -1491,41 +1508,68 @@ async fn create_assignment(
         return Err(ApiError::field("dueAt", "past", texts::deadline_in_past()));
     }
     let unknown = |what: platform::text::Msg| ApiError::field("targetId", "unknown", what);
-    let (course_id, title) = match draft.kind {
+    let target_id = draft.target_id.trim().to_owned();
+    let (target_id, course_id, title) = match draft.kind {
         TargetKind::Course => {
+            let id: Uuid = target_id
+                .parse()
+                .map_err(|_| unknown(texts::no_published_course()))?;
             let course = state
                 .courses
-                .courses(&[draft.target_id])
+                .courses(&[id])
                 .await?
                 .into_iter()
                 .find(|c| c.published)
                 .ok_or_else(|| unknown(texts::no_published_course()))?;
-            (course.id, course.title)
+            (course.id.to_string(), Some(course.id), course.title)
         }
-        TargetKind::Lesson => {
+        TargetKind::Lesson | TargetKind::Quiz => {
+            let quiz = draft.kind == TargetKind::Quiz;
+            let missing = || {
+                unknown(if quiz {
+                    texts::no_published_quiz()
+                } else {
+                    texts::no_published_lesson()
+                })
+            };
+            let id: Uuid = target_id.parse().map_err(|_| missing())?;
             let course_id = state
                 .courses
-                .course_of_lesson(draft.target_id)
+                .course_of_lesson(id)
                 .await?
-                .ok_or_else(|| unknown(texts::no_published_lesson()))?;
+                .ok_or_else(missing)?;
             let course = state
                 .courses
                 .courses(&[course_id])
                 .await?
                 .into_iter()
                 .find(|c| c.published)
-                .ok_or_else(|| unknown(texts::no_published_lesson()))?;
+                .ok_or_else(missing)?;
             let lesson = course
                 .lessons
                 .iter()
-                .find(|l| l.id == draft.target_id)
-                .ok_or_else(|| unknown(texts::no_published_lesson()))?;
-            (course.id, lesson.title.clone())
+                .find(|l| l.id == id && (!quiz || l.kind == "quiz"))
+                .ok_or_else(missing)?;
+            (id.to_string(), Some(course.id), lesson.title.clone())
+        }
+        TargetKind::Lab => {
+            let lab = if target_id.is_empty() || target_id.chars().count() > 100 {
+                None
+            } else {
+                state
+                    .courses
+                    .labs(std::slice::from_ref(&target_id))
+                    .await?
+                    .into_iter()
+                    .find(|l| l.id == target_id)
+            };
+            let lab = lab.ok_or_else(|| unknown(texts::no_published_lab()))?;
+            (lab.id, None, lab.title)
         }
     };
     let new = NewAssignment {
         kind: draft.kind,
-        target_id: draft.target_id,
+        target_id,
         course_id,
         due_at: draft.due_at,
         allow_late: draft.allow_late,
@@ -1736,7 +1780,56 @@ async fn post_announcement(
     Ok((StatusCode::CREATED, Json(made)))
 }
 
-/// Deletes an announcement (teachers).
+/// Changes the text of an announcement (its author only). The old text is kept in the class's
+/// announcement audit. Students are not notified again.
+#[utoipa::path(
+    patch, path = "/api/v1/classes/{id}/announcements/{announcement_id}", tag = "classroom",
+    operation_id = "edit_class_announcement",
+    security(("bearer" = [])),
+    params(
+        ("id" = Uuid, Path, description = "Class id"),
+        ("announcement_id" = Uuid, Path, description = "Announcement id"),
+    ),
+    request_body = AnnouncementDraft,
+    responses(
+        (status = 200, description = "Changed", body = Announcement),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not the author", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such class or announcement", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "The class is archived", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Empty or too long", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn edit_announcement(
+    State(state): State<ClassroomState>,
+    user: AuthUser,
+    ApiPath((id, announcement)): ApiPath<(Uuid, Uuid)>,
+    ApiJson(draft): ApiJson<AnnouncementDraft>,
+) -> ApiResult<Json<Announcement>> {
+    let ctx = state.open(&user, id).await?;
+    ctx.need_teacher()?;
+    let missing = || ApiError::not_found(texts::announcement_not_found());
+    let row = state
+        .db
+        .announcement(id, announcement)
+        .await?
+        .ok_or_else(missing)?;
+    if row.author_id != user.id {
+        return Err(ApiError::Forbidden);
+    }
+    ctx.need_active()?;
+    let body = platform::input::text("body", &draft.body, 4000)?;
+    let row = state
+        .db
+        .edit_announcement(id, announcement, user.id, &body)
+        .await?
+        .ok_or_else(missing)?;
+    let mut view = state.announcement_view(vec![row]).await?;
+    view.pop().map(Json).ok_or_else(missing)
+}
+
+/// Deletes an announcement (its author, or an administrator). The text is kept in the class's
+/// announcement audit.
 #[utoipa::path(
     delete, path = "/api/v1/classes/{id}/announcements/{announcement_id}", tag = "classroom",
     operation_id = "delete_class_announcement",
@@ -1748,7 +1841,7 @@ async fn post_announcement(
     responses(
         (status = 204, description = "Deleted"),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
-        (status = 403, description = "Not a teacher of this class", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not the author", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such class or announcement", body = Problem, content_type = PROBLEM),
     )
 )]
@@ -1759,10 +1852,23 @@ async fn delete_announcement(
 ) -> ApiResult<StatusCode> {
     let ctx = state.open(&user, id).await?;
     ctx.need_teacher()?;
-    if state.db.delete_announcement(id, announcement).await? {
+    let missing = || ApiError::not_found(texts::announcement_not_found());
+    let row = state
+        .db
+        .announcement(id, announcement)
+        .await?
+        .ok_or_else(missing)?;
+    if row.author_id != user.id && !ctx.admin {
+        return Err(ApiError::Forbidden);
+    }
+    if state
+        .db
+        .delete_announcement(id, announcement, user.id)
+        .await?
+    {
         Ok(StatusCode::NO_CONTENT)
     } else {
-        Err(ApiError::not_found(texts::announcement_not_found()))
+        Err(missing())
     }
 }
 

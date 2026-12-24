@@ -48,9 +48,15 @@ impl learning::app::ConfirmedEmail for AccountsConfirmedEmail {
     }
 }
 
-/// Course and lesson facts for classes, from the catalog.
+/// Course and lesson facts for classes from the catalog, and the labs that can be assigned from
+/// the lab catalogue.
 #[derive(Clone)]
-pub struct ClassroomCourses(pub Arc<dyn catalog::app::CatalogQueries>);
+pub struct ClassroomCourses {
+    /// Courses and lessons.
+    pub catalog: Arc<dyn catalog::app::CatalogQueries>,
+    /// Published lab templates.
+    pub labs: Arc<dyn labs::app::LabWork>,
+}
 
 impl std::fmt::Debug for ClassroomCourses {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -63,7 +69,7 @@ impl classroom::app::CourseDirectory for ClassroomCourses {
     async fn courses(&self, ids: &[Uuid]) -> anyhow::Result<Vec<classroom::app::CourseInfo>> {
         let mut out = Vec::with_capacity(ids.len());
         for id in ids {
-            if let Some(course) = self.0.course_by_id(*id).await? {
+            if let Some(course) = self.catalog.course_by_id(*id).await? {
                 out.push(classroom::app::CourseInfo {
                     id: course.id,
                     slug: course.slug.clone(),
@@ -85,13 +91,31 @@ impl classroom::app::CourseDirectory for ClassroomCourses {
     }
 
     async fn course_of_lesson(&self, lesson: Uuid) -> anyhow::Result<Option<Uuid>> {
-        self.0.course_of_lesson(lesson).await
+        self.catalog.course_of_lesson(lesson).await
+    }
+
+    async fn labs(&self, ids: &[String]) -> anyhow::Result<Vec<classroom::app::LabInfo>> {
+        Ok(self
+            .labs
+            .published(ids)
+            .await?
+            .into_iter()
+            .map(|(id, title)| classroom::app::LabInfo { id, title })
+            .collect())
     }
 }
 
-/// Verified lesson completions for class progress, from learning.
+/// What students did, for class progress: verified lesson completions from learning, quiz scores
+/// from assessment, lab sessions from labs.
 #[derive(Clone)]
-pub struct ClassroomCompletions(pub Arc<dyn learning::app::LearningQueries>);
+pub struct ClassroomCompletions {
+    /// Lesson progress.
+    pub learning: Arc<dyn learning::app::LearningQueries>,
+    /// Quiz scores.
+    pub assessment: Arc<dyn assessment::app::AssessmentQueries>,
+    /// Lab sessions.
+    pub labs: Arc<dyn labs::app::LabWork>,
+}
 
 impl std::fmt::Debug for ClassroomCompletions {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -107,7 +131,74 @@ impl classroom::app::Completions for ClassroomCompletions {
         users: &[Uuid],
         lessons: &[Uuid],
     ) -> anyhow::Result<Vec<(Uuid, Uuid, time::OffsetDateTime)>> {
-        self.0.lesson_completions(users, lessons).await
+        self.learning.lesson_completions(users, lessons).await
+    }
+
+    async fn lab_sessions(
+        &self,
+        users: &[Uuid],
+        labs: &[String],
+    ) -> anyhow::Result<Vec<classroom::app::LabSessionWork>> {
+        Ok(self
+            .labs
+            .attempts(users, labs)
+            .await?
+            .into_iter()
+            .map(|a| classroom::app::LabSessionWork {
+                user_id: a.user_id,
+                template_id: a.template_id,
+                started_at: a.started_at,
+                passed_at: a.passed_at,
+            })
+            .collect())
+    }
+}
+
+#[async_trait::async_trait]
+impl classroom::app::StudentWork for ClassroomCompletions {
+    async fn lesson_work(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<classroom::app::LessonWork>> {
+        Ok(self
+            .learning
+            .lesson_activity(users, lessons)
+            .await?
+            .into_iter()
+            .map(|a| classroom::app::LessonWork {
+                user_id: a.user_id,
+                lesson_id: a.lesson_id,
+                completed_at: a.verified_at,
+                last_activity_at: a.last_activity_at,
+            })
+            .collect())
+    }
+
+    async fn quiz_scores(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, i32)>> {
+        self.assessment.quiz_scores(users, lessons).await
+    }
+
+    async fn last_activity(
+        &self,
+        users: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, time::OffsetDateTime)>> {
+        let mut last: std::collections::HashMap<Uuid, time::OffsetDateTime> = self
+            .learning
+            .last_activity(users)
+            .await?
+            .into_iter()
+            .collect();
+        for (user, at) in self.labs.last_activity(users).await? {
+            last.entry(user)
+                .and_modify(|seen| *seen = (*seen).max(at))
+                .or_insert(at);
+        }
+        Ok(last.into_iter().collect())
     }
 }
 

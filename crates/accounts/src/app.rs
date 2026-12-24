@@ -134,3 +134,107 @@ pub trait AccountsAdmin: Send + Sync + 'static {
         reason: Option<&str>,
     ) -> anyhow::Result<bool>;
 }
+
+/// A teacher's text about themselves in each language; an empty text means none. Plain text.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TeacherBio {
+    /// Uzbek: also shown to readers of a language that has no text.
+    pub uz: String,
+    /// Russian.
+    pub ru: String,
+    /// English.
+    pub en: String,
+}
+
+impl TeacherBio {
+    /// The text for a reader of `locale` and the language it is in: the asked language when it
+    /// has a text, else Uzbek. `None` when neither has one.
+    pub fn for_reader(&self, locale: Locale) -> Option<(&str, Locale)> {
+        let asked = match locale {
+            Locale::Uz => &self.uz,
+            Locale::Ru => &self.ru,
+            Locale::En => &self.en,
+        };
+        if !asked.is_empty() {
+            Some((asked, locale))
+        } else if !self.uz.is_empty() {
+            Some((&self.uz, Locale::Uz))
+        } else {
+            None
+        }
+    }
+}
+
+/// A teacher's public profile as the teacher and administrators see it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeacherProfile {
+    /// The teacher.
+    pub user_id: Uuid,
+    /// The address: `/teachers/<slug>`.
+    pub slug: String,
+    /// Whether the teacher wants the page shown.
+    pub public: bool,
+    /// Whether an administrator took the page down.
+    pub hidden_by_admin: bool,
+    /// The photo: an uploaded image.
+    pub photo_media_id: Option<Uuid>,
+    /// The texts.
+    pub bio: TeacherBio,
+    /// Last change.
+    pub updated_at: OffsetDateTime,
+}
+
+/// What a teacher saves; already checked ([`crate::domain::teacher_slug`],
+/// [`crate::domain::clean_bio`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TeacherProfileDraft {
+    /// The address.
+    pub slug: String,
+    /// Show the page.
+    pub public: bool,
+    /// The photo.
+    pub photo_media_id: Option<Uuid>,
+    /// The texts.
+    pub bio: TeacherBio,
+}
+
+/// A teacher's page as everyone may see it. `user_id` is for the module that builds the page
+/// (courses, live lessons) and is never sent to readers.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublicTeacher {
+    /// The teacher.
+    pub user_id: Uuid,
+    /// The address.
+    pub slug: String,
+    /// Display name.
+    pub name: String,
+    /// The photo.
+    pub photo_media_id: Option<Uuid>,
+    /// The texts.
+    pub bio: TeacherBio,
+}
+
+/// The teachers' public profiles (implemented by [`crate::PgTeacherProfiles`]).
+#[async_trait::async_trait]
+pub trait TeacherProfiles: Send + Sync + 'static {
+    /// The user's own profile; `None` until they saved one.
+    async fn own(&self, user: Uuid) -> anyhow::Result<Option<TeacherProfile>>;
+    /// Creates or replaces the user's profile (`hidden_by_admin` stays as it is). `None` when
+    /// another teacher has the slug.
+    async fn save(
+        &self,
+        user: Uuid,
+        draft: &TeacherProfileDraft,
+    ) -> anyhow::Result<Option<TeacherProfile>>;
+    /// The page at `slug`, only while it is public, not hidden by an administrator, and its
+    /// account is not blocked and still has the `teacher` role as the profile stores it (D-114).
+    async fn public_by_slug(&self, slug: &str) -> anyhow::Result<Option<PublicTeacher>>;
+    /// Hides or shows a profile on an administrator's word. `false` when the user has none. Runs
+    /// in the caller's transaction (the admin module commits it with its audit entry).
+    async fn set_hidden(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        user: Uuid,
+        hidden: bool,
+    ) -> anyhow::Result<bool>;
+}

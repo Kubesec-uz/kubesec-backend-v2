@@ -587,6 +587,15 @@ impl PageEditor for Pages {
             tracing::warn!(%error, key = %image.object_key, "pages: an unused image stays in storage");
         }
     }
+
+    async fn image_exists(&self, id: Uuid) -> anyhow::Result<bool> {
+        Ok(
+            sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM catalog.media WHERE id = $1)")
+                .bind(id)
+                .fetch_one(&self.pool)
+                .await?,
+        )
+    }
 }
 
 fn storage_error(error: platform::objects::ObjectError) -> ApiError {

@@ -30,6 +30,7 @@ pub use adapters::templates::{
     PgLabTemplates, SEED_LABS, TemplateRefusal, can_become as template_can_become, import_seed_labs,
 };
 pub use adapters::terminal_ticket::{TICKETS_PER_MINUTE, TerminalTickets};
+pub use adapters::work::PgLabWork;
 
 /// Schemas no route names: the terminal socket's control messages (the socket is
 /// terminal-gateway's, not core-api's) and the labs codes (problems carry `code` as a string).

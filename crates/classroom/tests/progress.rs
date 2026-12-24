@@ -377,22 +377,21 @@ async fn the_feed_pages_announcements_and_assignments_newest_first() {
         StatusCode::UNPROCESSABLE_ENTITY
     );
 
-    // Deleting an announcement: teachers only.
+    // Deleting an announcement: its author only (D-258), here the co-teacher.
     let uri = format!("{base}/announcements/{}", made[0]);
+    for who in [Who::S1, Who::Owner] {
+        assert_eq!(
+            ctx.call(who, Method::DELETE, &uri, None).await.status,
+            StatusCode::FORBIDDEN,
+            "{who:?}"
+        );
+    }
     assert_eq!(
-        ctx.call(Who::S1, Method::DELETE, &uri, None).await.status,
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        ctx.call(Who::Owner, Method::DELETE, &uri, None)
-            .await
-            .status,
+        ctx.call(Who::Co, Method::DELETE, &uri, None).await.status,
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        ctx.call(Who::Owner, Method::DELETE, &uri, None)
-            .await
-            .status,
+        ctx.call(Who::Co, Method::DELETE, &uri, None).await.status,
         StatusCode::NOT_FOUND
     );
     let empty = ctx

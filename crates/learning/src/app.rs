@@ -69,6 +69,20 @@ pub struct LearnerTotals {
     pub labs_completed: i64,
 }
 
+/// Where a learner is with one lesson.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LessonActivity {
+    /// The learner.
+    pub user_id: Uuid,
+    /// The lesson.
+    pub lesson_id: Uuid,
+    /// When the completion was verified; `None` while the lesson is only started (or reported
+    /// done without a verification).
+    pub verified_at: Option<OffsetDateTime>,
+    /// The last write to the lesson's progress.
+    pub last_activity_at: OffsetDateTime,
+}
+
 /// Learning reads for other modules.
 #[async_trait::async_trait]
 pub trait LearningQueries: Send + Sync + 'static {
@@ -87,6 +101,15 @@ pub trait LearningQueries: Send + Sync + 'static {
         users: &[Uuid],
         lessons: &[Uuid],
     ) -> anyhow::Result<Vec<(Uuid, Uuid, OffsetDateTime)>>;
+    /// Where these users are with these lessons: one entry per lesson a user has opened.
+    async fn lesson_activity(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<LessonActivity>>;
+    /// When each of these users last wrote progress to any lesson (users who never did are
+    /// absent).
+    async fn last_activity(&self, users: &[Uuid]) -> anyhow::Result<Vec<(Uuid, OffsetDateTime)>>;
 }
 
 /// Outcome of [`LessonVerification::verify`].

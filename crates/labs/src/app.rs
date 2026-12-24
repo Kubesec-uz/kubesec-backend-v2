@@ -311,6 +311,40 @@ pub trait LabInstances: Send + Sync + 'static {
     ) -> platform::error::ApiResult<Option<LabSession>>;
 }
 
+/// One session of a learner in a lab (lesson and catalogue sessions; an administrator's test runs
+/// are not among them).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabAttempt {
+    /// The learner.
+    pub user_id: Uuid,
+    /// Template id.
+    pub template_id: String,
+    /// When the session was asked for.
+    pub started_at: time::OffsetDateTime,
+    /// When its checks passed, if they did.
+    pub passed_at: Option<time::OffsetDateTime>,
+}
+
+/// What learners did in the labs, for the modules that follow their work (classes: a lab given
+/// as an assignment, step 21). Implemented by [`crate::PgLabWork`].
+#[async_trait::async_trait]
+pub trait LabWork: Send + Sync + 'static {
+    /// `(id, title)` of the templates among `ids` that have a published version.
+    async fn published(&self, ids: &[String]) -> anyhow::Result<Vec<(String, String)>>;
+    /// The sessions of these learners in these templates, oldest first.
+    async fn attempts(
+        &self,
+        users: &[Uuid],
+        templates: &[String],
+    ) -> anyhow::Result<Vec<LabAttempt>>;
+    /// When each of these learners last started or passed a lab (learners without a session are
+    /// absent).
+    async fn last_activity(
+        &self,
+        users: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, time::OffsetDateTime)>>;
+}
+
 /// Lab template administration, as the admin crate calls it (its routes write the audit rows).
 /// Implemented by W2 (D-128).
 #[async_trait::async_trait]

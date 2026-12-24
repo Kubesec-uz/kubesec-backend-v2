@@ -14,6 +14,32 @@ platform::texts! {
         ru: "Не должно быть переносов строк и других управляющих символов.",
         en: "Must not contain line breaks or other control characters.",
     }
+    /// Field message (`PUT /api/v1/teach/profile`, `slug`): not an address for a teacher's page.
+    teacher_slug_invalid() = "accounts.teacher-slug-invalid" {
+        uz: "Manzil 3–41 ta belgidan iborat boʻlishi kerak: kichik lotin harflari, raqamlar va chiziqcha; chiziqcha bilan boshlanmaydi.",
+        ru: "Адрес должен состоять из 3–41 символа: строчные латинские буквы, цифры и дефис; не начинается с дефиса.",
+        en: "The address must be 3 to 41 characters: lowercase Latin letters, digits and hyphens; it cannot start with a hyphen.",
+    }
+    /// Problem detail (409 `slug-taken`, `PUT /api/v1/teach/profile`): another teacher's page has
+    /// the address.
+    teacher_slug_taken() = "accounts.teacher-slug-taken" {
+        uz: "Bu manzil band. Boshqasini tanlang.",
+        ru: "Этот адрес занят. Выберите другой.",
+        en: "This address is taken. Choose another one.",
+    }
+    /// Problem detail (404, `GET /api/v1/teachers/{slug}`, `POST
+    /// /api/v1/admin/teachers/{user_id}/hide`): no teacher's page is there.
+    teacher_profile_not_found() = "accounts.teacher-profile-not-found" {
+        uz: "Oʻqituvchi sahifasi topilmadi.",
+        ru: "Страница преподавателя не найдена.",
+        en: "Teacher page not found.",
+    }
+    /// Field message (`PUT /api/v1/teach/profile`, `photoMediaId`): no uploaded image has the id.
+    teacher_photo_unknown() = "accounts.teacher-photo-unknown" {
+        uz: "Bu id bilan yuklangan rasm yoʻq.",
+        ru: "Загруженного изображения с таким id нет.",
+        en: "There is no uploaded image with this id.",
+    }
     /// Problem detail (409, `POST /api/v1/me/email-verification`): the address is confirmed.
     email_confirmed_already() = "accounts.email-confirmed-already" {
         uz: "Email manzilingiz allaqachon tasdiqlangan.",

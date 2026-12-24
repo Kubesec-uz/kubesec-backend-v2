@@ -12,7 +12,8 @@ use catalog::app::{CourseOutline, LessonOutline};
 
 use crate::SCHEMA;
 use crate::app::{
-    LearnerTotals, LearningQueries, LessonCompleted, LessonVerification, Verification,
+    LearnerTotals, LearningQueries, LessonActivity, LessonCompleted, LessonVerification,
+    Verification,
 };
 use crate::domain::{
     Progress, ProgressReport, ProgressStatus, Verifier, apply_report, apply_verification,
@@ -342,6 +343,42 @@ impl LearningQueries for PgLearning {
         )
         .bind(users)
         .bind(lessons)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    async fn lesson_activity(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<LessonActivity>> {
+        let rows: Vec<(Uuid, Uuid, Option<OffsetDateTime>, OffsetDateTime)> = sqlx::query_as(
+            "SELECT user_id, lesson_id, verified_at, updated_at FROM learning.lesson_progress
+             WHERE user_id = ANY($1) AND lesson_id = ANY($2)",
+        )
+        .bind(users)
+        .bind(lessons)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(rows
+            .into_iter()
+            .map(
+                |(user_id, lesson_id, verified_at, last_activity_at)| LessonActivity {
+                    user_id,
+                    lesson_id,
+                    verified_at,
+                    last_activity_at,
+                },
+            )
+            .collect())
+    }
+
+    async fn last_activity(&self, users: &[Uuid]) -> anyhow::Result<Vec<(Uuid, OffsetDateTime)>> {
+        Ok(sqlx::query_as(
+            "SELECT user_id, max(updated_at) FROM learning.lesson_progress
+             WHERE user_id = ANY($1) GROUP BY user_id",
+        )
+        .bind(users)
         .fetch_all(&self.pool)
         .await?)
     }

@@ -162,6 +162,13 @@ platform::texts! {
         ru: "На этом сервере редактирование визуальных уроков не настроено.",
         en: "Editing of visual lessons is not set up on this server.",
     }
+    /// Problem detail (503, the teacher's home page and the teachers' public pages): they are
+    /// not set up here.
+    teaching_off() = "admin.teaching-off" {
+        uz: "Bu serverda oʻqituvchi sahifalari sozlanmagan.",
+        ru: "На этом сервере страницы преподавателя не настроены.",
+        en: "The teacher pages are not set up on this server.",
+    }
     /// Problem detail (503, admin lab template routes): lab templates are not set up here.
     lab_templates_off() = "admin.lab-templates-off" {
         uz: "Bu serverda lab shablonlari sozlanmagan.",

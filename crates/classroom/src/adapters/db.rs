@@ -76,8 +76,10 @@ pub struct AssignmentRow {
     pub id: Uuid,
     pub class_id: Uuid,
     pub target_kind: String,
-    pub target_id: Uuid,
-    pub course_id: Uuid,
+    /// The id of the course or lesson, or the lab template id.
+    pub target_id: String,
+    /// The course (for a lesson or quiz: its course); `None` for a lab.
+    pub course_id: Option<Uuid>,
     pub due_at: Option<OffsetDateTime>,
     pub allow_late: bool,
     #[allow(dead_code)]
@@ -89,6 +91,11 @@ impl AssignmentRow {
     pub fn kind(&self) -> anyhow::Result<TargetKind> {
         decode(&self.target_kind)
     }
+
+    /// The target's id as a UUID (courses, lessons and quizzes).
+    pub fn target_uuid(&self) -> Option<Uuid> {
+        self.target_id.parse().ok()
+    }
 }
 
 /// An announcement row.
@@ -99,7 +106,10 @@ pub struct AnnouncementRow {
     pub author_id: Uuid,
     pub body: String,
     pub created_at: OffsetDateTime,
+    pub edited_at: Option<OffsetDateTime>,
 }
+
+const ANNOUNCEMENT_COLS: &str = "id, class_id, author_id, body, created_at, edited_at";
 
 /// Fields of a new class.
 #[derive(Debug, Clone)]
@@ -124,8 +134,8 @@ pub struct ClassChanges {
 #[derive(Debug, Clone)]
 pub struct NewAssignment {
     pub kind: TargetKind,
-    pub target_id: Uuid,
-    pub course_id: Uuid,
+    pub target_id: String,
+    pub course_id: Option<Uuid>,
     pub due_at: Option<OffsetDateTime>,
     pub allow_late: bool,
 }
@@ -188,6 +198,30 @@ async fn audit(
     .bind(action.as_str())
     .bind(old_role.map(|r| r.as_str()))
     .bind(new_role.map(|r| r.as_str()))
+    .execute(conn)
+    .await?;
+    Ok(())
+}
+
+async fn announcement_audit(
+    conn: &mut sqlx::PgConnection,
+    class: Uuid,
+    announcement: Uuid,
+    actor: Uuid,
+    action: &str,
+    old_body: &str,
+) -> anyhow::Result<()> {
+    sqlx::query(
+        "INSERT INTO classroom.announcement_audit
+           (id, class_id, announcement_id, actor_id, action, old_body)
+         VALUES ($1, $2, $3, $4, $5, $6)",
+    )
+    .bind(Uuid::now_v7())
+    .bind(class)
+    .bind(announcement)
+    .bind(actor)
+    .bind(action)
+    .bind(old_body)
     .execute(conn)
     .await?;
     Ok(())
@@ -391,6 +425,19 @@ impl PgClassroom {
         ))
         .bind(user)
         .bind(archived)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    /// The classes (not archived) the user is a teacher of, newest first.
+    pub(crate) async fn classes_taught_by(&self, user: Uuid) -> anyhow::Result<Vec<ClassRow>> {
+        Ok(sqlx::query_as(sql!(
+            "SELECT {} FROM classroom.classes c JOIN classroom.members m ON m.class_id = c.id
+             WHERE m.user_id = $1 AND m.role = 'teacher' AND c.archived_at IS NULL
+             ORDER BY c.id DESC",
+            prefixed(CLASS_COLS)
+        ))
+        .bind(user)
         .fetch_all(&self.pool)
         .await?)
     }
@@ -611,7 +658,7 @@ impl PgClassroom {
         .bind(Uuid::now_v7())
         .bind(class.id)
         .bind(new.kind.as_str())
-        .bind(new.target_id)
+        .bind(&new.target_id)
         .bind(new.course_id)
         .bind(new.due_at)
         .bind(new.allow_late)
@@ -681,11 +728,11 @@ impl PgClassroom {
         body: &str,
     ) -> anyhow::Result<AnnouncementRow> {
         let mut tx = self.pool.begin().await?;
-        let row: AnnouncementRow = sqlx::query_as(
+        let row: AnnouncementRow = sqlx::query_as(sql!(
             "INSERT INTO classroom.announcements (id, class_id, author_id, body)
              VALUES ($1, $2, $3, $4)
-             RETURNING id, class_id, author_id, body, created_at",
-        )
+             RETURNING {ANNOUNCEMENT_COLS}"
+        ))
         .bind(Uuid::now_v7())
         .bind(class.id)
         .bind(author)
@@ -704,16 +751,101 @@ impl PgClassroom {
         Ok(row)
     }
 
-    pub(crate) async fn delete_announcement(&self, class: Uuid, id: Uuid) -> anyhow::Result<bool> {
-        Ok(
-            sqlx::query("DELETE FROM classroom.announcements WHERE class_id = $1 AND id = $2")
-                .bind(class)
-                .bind(id)
-                .execute(&self.pool)
-                .await?
-                .rows_affected()
-                == 1,
+    pub(crate) async fn announcement(
+        &self,
+        class: Uuid,
+        id: Uuid,
+    ) -> anyhow::Result<Option<AnnouncementRow>> {
+        Ok(sqlx::query_as(sql!(
+            "SELECT {ANNOUNCEMENT_COLS} FROM classroom.announcements
+             WHERE class_id = $1 AND id = $2"
+        ))
+        .bind(class)
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    /// Replaces the text of an announcement and keeps the old text in the audit; `None` when
+    /// there is no such announcement. The same text changes nothing.
+    pub(crate) async fn edit_announcement(
+        &self,
+        class: Uuid,
+        id: Uuid,
+        actor: Uuid,
+        body: &str,
+    ) -> anyhow::Result<Option<AnnouncementRow>> {
+        let mut tx = self.pool.begin().await?;
+        let old: Option<String> = sqlx::query_scalar(
+            "SELECT body FROM classroom.announcements WHERE class_id = $1 AND id = $2 FOR UPDATE",
         )
+        .bind(class)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(old) = old else {
+            return Ok(None);
+        };
+        if old != body {
+            sqlx::query(
+                "UPDATE classroom.announcements SET body = $3, edited_at = now()
+                 WHERE class_id = $1 AND id = $2",
+            )
+            .bind(class)
+            .bind(id)
+            .bind(body)
+            .execute(&mut *tx)
+            .await?;
+            announcement_audit(&mut tx, class, id, actor, "edited", &old).await?;
+        }
+        let row = sqlx::query_as(sql!(
+            "SELECT {ANNOUNCEMENT_COLS} FROM classroom.announcements
+             WHERE class_id = $1 AND id = $2"
+        ))
+        .bind(class)
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(Some(row))
+    }
+
+    /// Deletes an announcement and keeps its text in the audit; `false` when there is none.
+    pub(crate) async fn delete_announcement(
+        &self,
+        class: Uuid,
+        id: Uuid,
+        actor: Uuid,
+    ) -> anyhow::Result<bool> {
+        let mut tx = self.pool.begin().await?;
+        let old: Option<String> = sqlx::query_scalar(
+            "DELETE FROM classroom.announcements WHERE class_id = $1 AND id = $2 RETURNING body",
+        )
+        .bind(class)
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some(old) = old else {
+            return Ok(false);
+        };
+        announcement_audit(&mut tx, class, id, actor, "deleted", &old).await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
+    /// `(announcement, actor, action, old text)` of a class's announcement audit, oldest first
+    /// (tests and admin tools).
+    pub async fn announcement_audit(
+        &self,
+        class: Uuid,
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, String, String)>> {
+        Ok(sqlx::query_as(
+            "SELECT announcement_id, actor_id, action, old_body
+             FROM classroom.announcement_audit WHERE class_id = $1 ORDER BY id",
+        )
+        .bind(class)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     /// Feed keys, newest first, older than `before`.
@@ -751,10 +883,9 @@ impl PgClassroom {
         &self,
         ids: &[Uuid],
     ) -> anyhow::Result<Vec<AnnouncementRow>> {
-        Ok(sqlx::query_as(
-            "SELECT id, class_id, author_id, body, created_at FROM classroom.announcements
-             WHERE id = ANY($1)",
-        )
+        Ok(sqlx::query_as(sql!(
+            "SELECT {ANNOUNCEMENT_COLS} FROM classroom.announcements WHERE id = ANY($1)"
+        ))
         .bind(ids)
         .fetch_all(&self.pool)
         .await?)
@@ -905,11 +1036,11 @@ impl ClassroomQueries for PgClassroom {
                 JOIN classroom.members m ON m.class_id = a.class_id
                      AND m.user_id = $1 AND m.role = 'teacher'
                 WHERE (a.target_kind = 'course' AND a.course_id = $2)
-                   OR (a.target_kind = 'lesson' AND a.target_id = $3))",
+                   OR (a.target_kind IN ('lesson', 'quiz') AND a.target_id = $3))",
         )
         .bind(user)
         .bind(course)
-        .bind(lesson)
+        .bind(lesson.to_string())
         .fetch_one(&self.pool)
         .await?)
     }

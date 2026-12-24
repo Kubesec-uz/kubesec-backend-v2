@@ -110,8 +110,9 @@ pub fn handlers(deps: &Deps) -> anyhow::Result<Vec<Arc<dyn EventHandler>>> {
     Ok(handlers)
 }
 
-/// Course facts for the deadline reminders (same port as the API's, over the catalog).
-struct CatalogCourses(catalog::PgCatalog);
+/// Course and lab facts for the deadline reminders (same port as the API's, over the catalog and
+/// the lab catalogue).
+struct CatalogCourses(catalog::PgCatalog, labs::PgLabWork);
 
 #[async_trait::async_trait]
 impl classroom::app::CourseDirectory for CatalogCourses {
@@ -144,10 +145,21 @@ impl classroom::app::CourseDirectory for CatalogCourses {
         use catalog::app::CatalogQueries as _;
         self.0.course_of_lesson(lesson).await
     }
+
+    async fn labs(&self, ids: &[String]) -> anyhow::Result<Vec<classroom::app::LabInfo>> {
+        use labs::app::LabWork as _;
+        Ok(self
+            .1
+            .published(ids)
+            .await?
+            .into_iter()
+            .map(|(id, title)| classroom::app::LabInfo { id, title })
+            .collect())
+    }
 }
 
-/// Verified completions for the deadline reminders (learning).
-struct LearningCompletions(learning::PgLearning);
+/// Verified completions (learning) and passed lab sessions (labs) for the deadline reminders.
+struct LearningCompletions(learning::PgLearning, labs::PgLabWork);
 
 #[async_trait::async_trait]
 impl classroom::app::Completions for LearningCompletions {
@@ -158,6 +170,26 @@ impl classroom::app::Completions for LearningCompletions {
     ) -> anyhow::Result<Vec<(uuid::Uuid, uuid::Uuid, time::OffsetDateTime)>> {
         use learning::app::LearningQueries as _;
         self.0.lesson_completions(users, lessons).await
+    }
+
+    async fn lab_sessions(
+        &self,
+        users: &[uuid::Uuid],
+        labs: &[String],
+    ) -> anyhow::Result<Vec<classroom::app::LabSessionWork>> {
+        use labs::app::LabWork as _;
+        Ok(self
+            .1
+            .attempts(users, labs)
+            .await?
+            .into_iter()
+            .map(|a| classroom::app::LabSessionWork {
+                user_id: a.user_id,
+                template_id: a.template_id,
+                started_at: a.started_at,
+                passed_at: a.passed_at,
+            })
+            .collect())
     }
 }
 
@@ -228,10 +260,14 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
         });
     }
     let classroom = classroom::PgClassroom::new(deps.pool.clone());
-    let courses = Arc::new(CatalogCourses(catalog::PgCatalog::new(deps.pool.clone())));
-    let completions = Arc::new(LearningCompletions(learning::PgLearning::new(
-        deps.pool.clone(),
-    )));
+    let courses = Arc::new(CatalogCourses(
+        catalog::PgCatalog::new(deps.pool.clone()),
+        labs::PgLabWork::new(deps.pool.clone()),
+    ));
+    let completions = Arc::new(LearningCompletions(
+        learning::PgLearning::new(deps.pool.clone()),
+        labs::PgLabWork::new(deps.pool.clone()),
+    ));
     jobs.push(Job {
         name: "class-deadlines",
         every: Duration::from_secs(300),

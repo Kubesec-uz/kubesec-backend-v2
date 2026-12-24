@@ -38,7 +38,8 @@ use uuid::Uuid;
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
     articles, content, courses, ctf, exams, exports, labs, live, live_youtube, moderation, pages,
-    payments, progress, teach, teach_visual, translations, users, visual,
+    payments, progress, teach, teach_home, teach_visual, teacher_profile, translations, users,
+    visual,
 };
 use crate::settings::AdminSettings;
 use crate::texts;
@@ -111,6 +112,10 @@ pub struct AdminState {
     pub(crate) teachers: Option<Arc<dyn CourseTeachers>>,
     /// Visual lessons (step 21); `None` until wired (those routes then answer 503).
     pub(crate) visuals: Option<Arc<dyn VisualEditor>>,
+    /// The classes as their teacher sees them, and the teachers' public profiles (step 21);
+    /// `None` until wired (those routes then answer 503).
+    pub(crate) teaching: Option<Arc<dyn classroom::app::TeacherQueries>>,
+    pub(crate) teacher_profiles: Option<Arc<dyn accounts::app::TeacherProfiles>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -133,7 +138,22 @@ impl AdminState {
             content: None,
             teachers: None,
             visuals: None,
+            teaching: None,
+            teacher_profiles: None,
         }
+    }
+
+    /// Adds the teacher's home page (`classroom::ClassroomState`) and the teachers' public
+    /// profiles (`accounts::PgTeacherProfiles`).
+    #[must_use]
+    pub fn with_teaching(
+        mut self,
+        teaching: Arc<dyn classroom::app::TeacherQueries>,
+        profiles: Arc<dyn accounts::app::TeacherProfiles>,
+    ) -> Self {
+        self.teaching = Some(teaching);
+        self.teacher_profiles = Some(profiles);
+        self
     }
 
     /// Adds the lessons and docs (`catalog::Content`).
@@ -327,6 +347,8 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .merge(content::router())
         .merge(teach::router())
         .merge(teach_visual::router())
+        .merge(teach_home::router())
+        .merge(teacher_profile::router())
         .merge(ctf::router())
         .merge(visual::router())
 }

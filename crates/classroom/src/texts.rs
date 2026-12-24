@@ -68,6 +68,27 @@ platform::texts! {
         ru: "Опубликованного урока с таким id нет.",
         en: "There is no published lesson with this id.",
     }
+    /// Field message (`POST /api/v1/classes/{id}/assignments`, `targetId` of kind `quiz`): no
+    /// quiz lesson of a published course has the id.
+    no_published_quiz() = "classroom.no-published-quiz" {
+        uz: "Bu id bilan nashr qilingan test darsi yoʻq.",
+        ru: "Опубликованного урока-теста с таким id нет.",
+        en: "There is no published quiz lesson with this id.",
+    }
+    /// Field message (`POST /api/v1/classes/{id}/assignments`, `targetId` of kind `lab`): no
+    /// published lab has the id.
+    no_published_lab() = "classroom.no-published-lab" {
+        uz: "Bu id bilan nashr qilingan laboratoriya yoʻq.",
+        ru: "Опубликованной лабораторной с таким id нет.",
+        en: "There is no published lab with this id.",
+    }
+    /// Problem detail (404, `GET /api/v1/classes/{id}/students/{user_id}/progress`): the user is
+    /// not a student of the class.
+    student_not_found() = "classroom.student-not-found" {
+        uz: "Sinfda bunday talaba yoʻq.",
+        ru: "В классе нет такого ученика.",
+        en: "The class has no such student.",
+    }
     /// Problem detail (409, `POST /api/v1/classes/{id}/assignments`): the course or lesson is
     /// assigned to the class already.
     already_assigned() = "classroom.already-assigned" {
@@ -81,7 +102,8 @@ platform::texts! {
         ru: "Задание не найдено.",
         en: "Assignment not found.",
     }
-    /// Problem detail (404, `DELETE /api/v1/classes/{id}/announcements/{announcement_id}`).
+    /// Problem detail (404, `PATCH` and `DELETE
+    /// /api/v1/classes/{id}/announcements/{announcement_id}`).
     announcement_not_found() = "classroom.announcement-not-found" {
         uz: "Eʼlon topilmadi.",
         ru: "Объявление не найдено.",

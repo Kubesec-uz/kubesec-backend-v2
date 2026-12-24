@@ -12,6 +12,10 @@ mod adapters;
 
 pub use adapters::db::PgClassroom;
 pub use adapters::http::{ClassroomSettings, ClassroomState, router};
+pub use adapters::teacher::{
+    ClassProgress, CourseCounts, LabCount, LessonCount, StudentCourse, StudentLab, StudentLesson,
+    StudentProgress,
+};
 
 /// Event schema of this module (`classroom.outbox`).
 pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("classroom");

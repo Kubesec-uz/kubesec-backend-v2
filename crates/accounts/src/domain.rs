@@ -119,9 +119,91 @@ pub fn normalize_skills(skills: &[String]) -> Result<Vec<String>, InvalidField> 
     Ok(out)
 }
 
+/// Longest text of a teacher's public profile, per language.
+pub const TEACHER_BIO_MAX: usize = 1000;
+
+/// Whether `value` can be the address of a teacher's public page: 3 to 41 lowercase Latin
+/// letters, digits and hyphens, not starting with a hyphen (`^[a-z0-9][a-z0-9-]{2,40}$`).
+pub fn is_teacher_slug(value: &str) -> bool {
+    (3..=41).contains(&value.len())
+        && !value.starts_with('-')
+        && value
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+/// Checks the address of a teacher's public page.
+pub fn teacher_slug(field: &str, value: &str) -> Result<String, InvalidField> {
+    let value = value.trim();
+    if is_teacher_slug(value) {
+        Ok(value.to_owned())
+    } else {
+        Err(InvalidField::new(
+            field,
+            "format",
+            texts::teacher_slug_invalid(),
+        ))
+    }
+}
+
+/// A text of a teacher's public profile as it is stored: plain text with its line breaks (`\n`),
+/// without other control characters, trimmed; at most [`TEACHER_BIO_MAX`] characters. Markup is
+/// not interpreted anywhere: the text is shown as text.
+pub fn clean_bio(field: &str, value: &str) -> Result<String, InvalidField> {
+    let cleaned: String = value
+        .replace("\r\n", "\n")
+        .replace('\r', "\n")
+        .chars()
+        .filter(|c| *c == '\n' || !c.is_control())
+        .collect();
+    let cleaned = cleaned.trim();
+    if cleaned.chars().count() > TEACHER_BIO_MAX {
+        return Err(InvalidField::new(
+            field,
+            "length",
+            platform::texts::at_most_chars(TEACHER_BIO_MAX),
+        ));
+    }
+    Ok(cleaned.to_owned())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn teacher_slugs() {
+        for ok in ["ali", "a-b", "ali-valiyev-2", &"a".repeat(41)] {
+            assert!(is_teacher_slug(ok), "{ok}");
+        }
+        for bad in [
+            "ab",
+            "-ab",
+            "Ali",
+            "a b",
+            "a_b",
+            "ali.v",
+            &"a".repeat(42),
+            "али",
+        ] {
+            assert!(!is_teacher_slug(bad), "{bad}");
+        }
+        assert_eq!(teacher_slug("slug", " ali ").unwrap(), "ali");
+    }
+
+    #[test]
+    fn bios_are_plain_text() {
+        assert_eq!(
+            clean_bio("bio.uz", "  A\r\nB\u{7}\u{0}\tC \n").unwrap(),
+            "A\nBC"
+        );
+        assert_eq!(clean_bio("bio.uz", "<b>x</b>").unwrap(), "<b>x</b>");
+        assert!(clean_bio("bio.uz", &"a".repeat(1000)).is_ok());
+        assert_eq!(
+            clean_bio("bio.uz", &"a".repeat(1001)).unwrap_err().code,
+            "length"
+        );
+    }
 
     #[test]
     fn display_name_fallbacks() {

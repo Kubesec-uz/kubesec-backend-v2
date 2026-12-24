@@ -4,7 +4,10 @@
 use std::sync::{Arc, Mutex};
 
 use axum::http::{Method, StatusCode};
-use classroom::app::{Completions, CourseDirectory, CourseInfo, LessonInfo};
+use classroom::app::{
+    Completions, CourseDirectory, CourseInfo, LabInfo, LabSessionWork, LessonInfo, LessonWork,
+    StudentWork,
+};
 use classroom::{ClassroomSettings, ClassroomState, PgClassroom};
 use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, redis, test_db};
 use serde_json::{Value, json};
@@ -13,8 +16,11 @@ use uuid::Uuid;
 
 pub const WEB: &str = "https://kubesec.example";
 
+/// The lab every test may assign.
+pub const LAB: &str = "netpol-default-deny";
+
 #[derive(Default)]
-pub struct FakeCourses(pub Mutex<Vec<CourseInfo>>);
+pub struct FakeCourses(pub Mutex<Vec<CourseInfo>>, pub Mutex<Vec<LabInfo>>);
 
 #[async_trait::async_trait]
 impl CourseDirectory for FakeCourses {
@@ -38,10 +44,32 @@ impl CourseDirectory for FakeCourses {
             .find(|c| c.lessons.iter().any(|l| l.id == lesson))
             .map(|c| c.id))
     }
+
+    async fn labs(&self, ids: &[String]) -> anyhow::Result<Vec<LabInfo>> {
+        Ok(self
+            .1
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|l| ids.contains(&l.id))
+            .cloned()
+            .collect())
+    }
 }
 
+/// What the server checked: verified completions, lab sessions, and for the teacher's pages
+/// the lessons a student opened without completing, quiz scores, and other work.
 #[derive(Default)]
-pub struct FakeCompletions(pub Mutex<Vec<(Uuid, Uuid, OffsetDateTime)>>);
+pub struct FakeCompletions(
+    pub Mutex<Vec<(Uuid, Uuid, OffsetDateTime)>>,
+    pub Mutex<Vec<LabSessionWork>>,
+    /// `(user, lesson, last write)` of lessons opened and not completed.
+    pub Mutex<Vec<(Uuid, Uuid, OffsetDateTime)>>,
+    /// `(user, lesson, best score)`.
+    pub Mutex<Vec<(Uuid, Uuid, i32)>>,
+    /// `(user, last work anywhere)`.
+    pub Mutex<Vec<(Uuid, OffsetDateTime)>>,
+);
 
 #[async_trait::async_trait]
 impl Completions for FakeCompletions {
@@ -59,6 +87,81 @@ impl Completions for FakeCompletions {
             .copied()
             .collect())
     }
+
+    async fn lab_sessions(
+        &self,
+        users: &[Uuid],
+        labs: &[String],
+    ) -> anyhow::Result<Vec<LabSessionWork>> {
+        Ok(self
+            .1
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|s| users.contains(&s.user_id) && labs.contains(&s.template_id))
+            .cloned()
+            .collect())
+    }
+}
+
+#[async_trait::async_trait]
+impl StudentWork for FakeCompletions {
+    async fn lesson_work(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<LessonWork>> {
+        let wanted = |u: &Uuid, l: &Uuid| users.contains(u) && lessons.contains(l);
+        let done = self.0.lock().unwrap();
+        let opened = self.2.lock().unwrap();
+        Ok(done
+            .iter()
+            .filter(|(u, l, _)| wanted(u, l))
+            .map(|(u, l, at)| LessonWork {
+                user_id: *u,
+                lesson_id: *l,
+                completed_at: Some(*at),
+                last_activity_at: *at,
+            })
+            .chain(
+                opened
+                    .iter()
+                    .filter(|(u, l, _)| wanted(u, l))
+                    .map(|(u, l, at)| LessonWork {
+                        user_id: *u,
+                        lesson_id: *l,
+                        completed_at: None,
+                        last_activity_at: *at,
+                    }),
+            )
+            .collect())
+    }
+
+    async fn quiz_scores(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, i32)>> {
+        Ok(self
+            .3
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(u, l, _)| users.contains(u) && lessons.contains(l))
+            .copied()
+            .collect())
+    }
+
+    async fn last_activity(&self, users: &[Uuid]) -> anyhow::Result<Vec<(Uuid, OffsetDateTime)>> {
+        Ok(self
+            .4
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|(u, _)| users.contains(u))
+            .copied()
+            .collect())
+    }
 }
 
 pub struct Ctx {
@@ -66,6 +169,8 @@ pub struct Ctx {
     pub issuer: TestIssuer,
     pub client: TestClient,
     pub store: PgClassroom,
+    /// The routes' state: also the teacher's overview (`TeacherQueries`).
+    pub state: ClassroomState,
     pub courses: Arc<FakeCourses>,
     pub completions: Arc<FakeCompletions>,
     pub owner: Uuid,
@@ -75,10 +180,15 @@ pub struct Ctx {
     pub other_teacher: Uuid,
     pub outsider: Uuid,
     pub admin: Uuid,
+    pub moderator: Uuid,
     /// Course 1 (published) with lessons `l1` (video) and `l2` (lab).
     pub c1: Uuid,
     pub l1: Uuid,
     pub l2: Uuid,
+    /// Course 3 (published) with lessons `q1` (quiz) and `l4` (text).
+    pub c3: Uuid,
+    pub q1: Uuid,
+    pub l4: Uuid,
     /// Course 2 (a draft) with lesson `l3`.
     pub c2: Uuid,
     pub l3: Uuid,
@@ -93,6 +203,7 @@ pub enum Who {
     OtherTeacher,
     Outsider,
     Admin,
+    Moderator,
 }
 
 pub async fn profile(db: &TestDb, name: &str) -> Uuid {
@@ -111,6 +222,11 @@ pub async fn setup() -> Ctx {
     let store = PgClassroom::new(db.pool.clone());
     let courses = Arc::new(FakeCourses::default());
     let completions = Arc::new(FakeCompletions::default());
+    let (c3, q1, l4) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
+    *courses.1.lock().unwrap() = vec![LabInfo {
+        id: LAB.to_owned(),
+        title: "[LABORATORIYA]".to_owned(),
+    }];
     let (c1, l1, l2, c2, l3) = (
         Uuid::now_v7(),
         Uuid::now_v7(),
@@ -142,12 +258,23 @@ pub async fn setup() -> Ctx {
             published: false,
             lessons: vec![lesson(l3, "dars-3", "[DARS 3]", "text")],
         },
+        CourseInfo {
+            id: c3,
+            slug: "kurs-3".to_owned(),
+            title: "[KURS 3]".to_owned(),
+            published: true,
+            lessons: vec![
+                lesson(q1, "test-1", "[TEST 1]", "quiz"),
+                lesson(l4, "dars-4", "[DARS 4]", "text"),
+            ],
+        },
     ];
     let issuer = TestIssuer::default();
     let state = ClassroomState::new(
         store.clone(),
         Arc::new(accounts::PgAccounts::new(db.pool.clone())),
         courses.clone(),
+        completions.clone(),
         completions.clone(),
         redis().await,
         ClassroomSettings {
@@ -156,7 +283,9 @@ pub async fn setup() -> Ctx {
             admin_role: "kubesec-admin".to_owned(),
         },
     );
-    let (router, _) = classroom::router().with_state(state).split_for_parts();
+    let (router, _) = classroom::router()
+        .with_state(state.clone())
+        .split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
     Ctx {
         owner: profile(&db, "[OʻQITUVCHI]").await,
@@ -166,6 +295,8 @@ pub async fn setup() -> Ctx {
         other_teacher: profile(&db, "[BOSHQA OʻQITUVCHI]").await,
         outsider: profile(&db, "[BEGONA]").await,
         admin: profile(&db, "[ADMIN]").await,
+        moderator: profile(&db, "[MODERATOR]").await,
+        state,
         db,
         issuer,
         client,
@@ -175,6 +306,9 @@ pub async fn setup() -> Ctx {
         c1,
         l1,
         l2,
+        c3,
+        q1,
+        l4,
         c2,
         l3,
     }
@@ -190,6 +324,7 @@ impl Ctx {
             Who::OtherTeacher => (self.other_teacher, &["teacher"]),
             Who::Outsider => (self.outsider, &["student"]),
             Who::Admin => (self.admin, &["kubesec-admin"]),
+            Who::Moderator => (self.moderator, &["moderator"]),
         }
     }
 
@@ -257,9 +392,10 @@ impl Ctx {
         &self,
         class: Uuid,
         kind: &str,
-        target: Uuid,
+        target: impl ToString,
         due: Option<Duration>,
     ) -> TestResponse {
+        let target = target.to_string();
         let due_at = due.map(|d| platform::time_fmt::rfc3339(OffsetDateTime::now_utc() + d));
         self.post(
             Who::Owner,
@@ -267,6 +403,34 @@ impl Ctx {
             json!({"kind": kind, "targetId": target, "dueAt": due_at}),
         )
         .await
+    }
+
+    /// A lab session of `user`, started at `at` and passed then when `passed`.
+    pub fn lab_session(&self, user: Uuid, at: OffsetDateTime, passed: bool) {
+        self.completions.1.lock().unwrap().push(LabSessionWork {
+            user_id: user,
+            template_id: LAB.to_owned(),
+            started_at: at,
+            passed_at: passed.then_some(at),
+        });
+    }
+
+    /// When `user` last worked anywhere on the platform.
+    pub fn active(&self, user: Uuid, at: OffsetDateTime) {
+        self.completions.4.lock().unwrap().push((user, at));
+    }
+
+    /// Moves the time a student joined a class.
+    pub async fn set_joined(&self, class: Uuid, user: Uuid, at: OffsetDateTime) {
+        sqlx::query(
+            "UPDATE classroom.members SET joined_at = $3 WHERE class_id = $1 AND user_id = $2",
+        )
+        .bind(class)
+        .bind(user)
+        .bind(at)
+        .execute(&self.db.pool)
+        .await
+        .unwrap();
     }
 
     pub fn complete(&self, user: Uuid, lesson: Uuid, at: OffsetDateTime) {

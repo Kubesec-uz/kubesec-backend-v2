@@ -58,7 +58,7 @@ pub(super) fn router() -> OpenApiRouter<AdminState> {
 
 /// A signed-in user with the `teacher` realm role; everyone else gets 403 (moderators, content
 /// editors and administrators without the role too).
-pub(crate) struct Teacher(AuthUser);
+pub(crate) struct Teacher(pub(super) AuthUser);
 
 impl<S: Send + Sync> FromRequestParts<S> for Teacher {
     type Rejection = ApiError;

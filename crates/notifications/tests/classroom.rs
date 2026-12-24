@@ -33,6 +33,10 @@ impl CourseDirectory for Course {
     async fn course_of_lesson(&self, _lesson: Uuid) -> anyhow::Result<Option<Uuid>> {
         Ok(Some(self.0.id))
     }
+
+    async fn labs(&self, _ids: &[String]) -> anyhow::Result<Vec<classroom::app::LabInfo>> {
+        Ok(Vec::new())
+    }
 }
 
 struct Done(Vec<(Uuid, Uuid, OffsetDateTime)>);
@@ -50,6 +54,14 @@ impl Completions for Done {
             .filter(|(u, l, _)| users.contains(u) && lessons.contains(l))
             .copied()
             .collect())
+    }
+
+    async fn lab_sessions(
+        &self,
+        _users: &[Uuid],
+        _labs: &[String],
+    ) -> anyhow::Result<Vec<classroom::app::LabSessionWork>> {
+        Ok(Vec::new())
     }
 }
 

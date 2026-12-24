@@ -496,4 +496,21 @@ impl AssessmentQueries for PgAssessment {
             ExamRequirement::NotPassed
         })
     }
+
+    async fn quiz_scores(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, i32)>> {
+        Ok(sqlx::query_as(
+            "SELECT a.user_id, q.lesson_id, max(a.score_percent)
+             FROM assessment.quiz_attempts a JOIN assessment.quizzes q ON q.id = a.quiz_id
+             WHERE a.user_id = ANY($1) AND q.lesson_id = ANY($2)
+             GROUP BY a.user_id, q.lesson_id",
+        )
+        .bind(users)
+        .bind(lessons)
+        .fetch_all(&self.pool)
+        .await?)
+    }
 }

@@ -139,24 +139,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
                 Arc::new(catalog::PgCatalog::new(deps.pool.clone())),
             )),
         )
-        .merge(
-            classroom::router().with_state(classroom::ClassroomState::new(
-                classroom_db.clone(),
-                Arc::new(accounts_db.clone()),
-                Arc::new(crate::ports::ClassroomCourses(Arc::new(
-                    catalog::PgCatalog::new(deps.pool.clone()),
-                ))),
-                Arc::new(crate::ports::ClassroomCompletions(Arc::new(
-                    learning::PgLearning::new(deps.pool.clone()),
-                ))),
-                deps.redis.clone(),
-                classroom::ClassroomSettings {
-                    public_web_url: deps.config.public_web_url.clone(),
-                    redis_prefix: deps.config.redis_prefix.clone(),
-                    admin_role: deps.auth.admin_role().to_owned(),
-                },
-            )),
-        )
+        .merge(classroom::router().with_state(classroom_state(deps)))
         .merge(
             labs::router().with_state(
                 labs_state(deps)?
@@ -231,6 +214,33 @@ fn visuals(deps: &Deps) -> anyhow::Result<catalog::Visuals> {
 
 /// Labs: sessions, limits and their event streams over the catalog, enrolments, plans and the
 /// e-mail confirmation (step 13). The admin routes use the same state as `LabsAdmin`.
+/// The classes, over the catalog, learning, assessment and labs (their ports).
+fn classroom_state(deps: &Deps) -> classroom::ClassroomState {
+    let pool = &deps.pool;
+    let lab_work: Arc<dyn labs::app::LabWork> = Arc::new(labs::PgLabWork::new(pool.clone()));
+    let work = crate::ports::ClassroomCompletions {
+        learning: Arc::new(learning::PgLearning::new(pool.clone())),
+        assessment: Arc::new(assessment::PgAssessment::new(pool.clone())),
+        labs: Arc::clone(&lab_work),
+    };
+    classroom::ClassroomState::new(
+        classroom::PgClassroom::new(pool.clone()),
+        Arc::new(accounts::PgAccounts::new(pool.clone())),
+        Arc::new(crate::ports::ClassroomCourses {
+            catalog: Arc::new(catalog::PgCatalog::new(pool.clone())),
+            labs: lab_work,
+        }),
+        Arc::new(work.clone()),
+        Arc::new(work),
+        deps.redis.clone(),
+        classroom::ClassroomSettings {
+            public_web_url: deps.config.public_web_url.clone(),
+            redis_prefix: deps.config.redis_prefix.clone(),
+            admin_role: deps.auth.admin_role().to_owned(),
+        },
+    )
+}
+
 fn labs_state(deps: &Deps) -> anyhow::Result<labs::LabsState> {
     let accounts = accounts::PgAccounts::new(deps.pool.clone());
     let billing = billing::PgBilling::new(deps.pool.clone());
@@ -393,6 +403,10 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
             .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
             .with_pages(Arc::new(pages(deps)?))
             .with_content(Arc::new(content(deps)?), Arc::new(content(deps)?))
+            .with_teaching(
+                Arc::new(classroom_state(deps)),
+                Arc::new(accounts::PgTeacherProfiles::new(pool.clone())),
+            )
             .with_ctf(Arc::new(ctf_state(deps)?))
             .with_visuals(Arc::new(visuals(deps)?)),
     )

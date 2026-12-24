@@ -17,6 +17,11 @@ platform::string_enum! {
         Course = "course",
         /// One lesson of a course.
         Lesson = "lesson",
+        /// A quiz lesson of a course: done when the student passed the quiz.
+        Quiz = "quiz",
+        /// A lab from the catalogue: done when a session of the student passed after the
+        /// assignment was given.
+        Lab = "lab",
     }
 }
 
@@ -88,6 +93,18 @@ pub fn assignment_status(
     }
 }
 
+impl TargetKind {
+    /// Whether the target is one lesson of a course (`lesson` or `quiz`).
+    pub fn is_lesson(self) -> bool {
+        matches!(self, TargetKind::Lesson | TargetKind::Quiz)
+    }
+}
+
+/// Whole days from `since` to `now`; 0 when `since` is in the future.
+pub fn days_between(since: time::OffsetDateTime, now: time::OffsetDateTime) -> i64 {
+    (now - since).whole_days().max(0)
+}
+
 impl AssignmentStatus {
     /// Completed (`done` or `late`).
     pub fn is_completed(self) -> bool {
@@ -149,6 +166,14 @@ mod tests {
         assert_eq!(assignment_status(None, Some(now + h), true, now), Pending);
         assert_eq!(assignment_status(None, None, true, now), Pending);
         assert_eq!(assignment_status(None, Some(now - h), true, now), Overdue);
+    }
+
+    #[test]
+    fn idle_days_are_whole_days() {
+        let now = OffsetDateTime::now_utc();
+        assert_eq!(days_between(now - Duration::hours(47), now), 1);
+        assert_eq!(days_between(now - Duration::days(7), now), 7);
+        assert_eq!(days_between(now + Duration::hours(1), now), 0);
     }
 
     #[test]

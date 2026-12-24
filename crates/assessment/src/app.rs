@@ -72,6 +72,13 @@ pub enum ExamRequirement {
 pub trait AssessmentQueries: Send + Sync + 'static {
     /// The exam requirement of a course for a user.
     async fn requirement(&self, user: Uuid, course: Uuid) -> anyhow::Result<ExamRequirement>;
+    /// `(user, lesson, best score in percent)` of these users in the quizzes of these lessons
+    /// (pairs without a submission are absent).
+    async fn quiz_scores(
+        &self,
+        users: &[Uuid],
+        lessons: &[Uuid],
+    ) -> anyhow::Result<Vec<(Uuid, Uuid, i32)>>;
 }
 
 /// Port: points granted for an event (implemented by gamification).
