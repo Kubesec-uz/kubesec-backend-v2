@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT EXISTS (\n              SELECT 1 FROM catalog.visual_revisions\n              WHERE visual_id = $1 AND state = 'published') AS \"ready!\"\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ready!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "6ac589945e881507933127af0968b23a7cb0210ba8865ed5d9880fdc50952f18"
+}

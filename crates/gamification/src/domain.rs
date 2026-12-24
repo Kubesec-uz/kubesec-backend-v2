@@ -6,7 +6,7 @@ use time::{Date, OffsetDateTime};
 /// Points for finishing a lesson of each kind.
 pub fn lesson_points(kind: LessonKind) -> i32 {
     match kind {
-        LessonKind::Video | LessonKind::Text => 10,
+        LessonKind::Video | LessonKind::Text | LessonKind::Visual => 10,
         LessonKind::Quiz => 20,
         LessonKind::Lab => 30,
     }

@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT r.data, r.published_at\n             FROM catalog.visual_lessons v\n             JOIN catalog.visual_revisions r ON r.visual_id = v.id AND r.state = 'published'\n             WHERE v.slug = $2\n               AND (EXISTS (SELECT 1 FROM catalog.lessons l\n                            WHERE l.id = $1 AND l.visual_id = v.id)\n                    OR EXISTS (\n                      SELECT 1 FROM catalog.content_revisions c\n                      WHERE c.owner_kind = 'lesson' AND c.owner_id = $1\n                        AND c.state = 'published'\n                        AND catalog.shows_visual(c.blocks, v.id)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true
+    ]
+  },
+  "hash": "6af0ab28b044e31c05ac3ba60d704d038f66fd21dfe55a4829ca91977e70fdac"
+}

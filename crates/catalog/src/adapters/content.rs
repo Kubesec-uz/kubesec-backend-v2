@@ -1281,6 +1281,12 @@ impl ContentEditor for Content {
             .ok_or_else(no_draft)?;
         self.check_ready(conn, owner, &locked, locale, &working.typed_blocks()?)
             .await?;
+        // A visual lesson of a course is shown to learners with a visual lesson they can open.
+        if locked.kind == Some(LessonKind::Visual)
+            && !super::visual::lesson_visual_ready(conn, owner.id).await?
+        {
+            return Err(ApiError::Unprocessable(texts::visual_lesson_not_ready()));
+        }
         // The old revision first: one published row per language at any moment.
         sqlx::query!(
             "UPDATE catalog.content_revisions SET state = 'superseded', search = NULL
@@ -1626,9 +1632,38 @@ impl ContentEditor for Content {
         new: &NewTeacherLesson,
         by: Uuid,
     ) -> ApiResult<Uuid> {
-        if new.kind != LessonKind::Text.as_str() {
-            return Err(ApiError::Unprocessable(texts::content_teacher_kind()));
-        }
+        let kind = match new.kind.as_str() {
+            "text" => LessonKind::Text,
+            "visual" => LessonKind::Visual,
+            _ => return Err(ApiError::Unprocessable(texts::content_teacher_kind())),
+        };
+        let visual = match (kind, new.visual_id) {
+            (LessonKind::Visual, Some(id)) => {
+                if !super::visual::usable_by(conn, id, by).await? {
+                    return Err(ApiError::field(
+                        "visualId",
+                        "reference",
+                        texts::visual_id_unknown(),
+                    ));
+                }
+                Some(id)
+            }
+            (LessonKind::Visual, None) => {
+                return Err(ApiError::field(
+                    "visualId",
+                    "required",
+                    texts::page_field_required(),
+                ));
+            }
+            (_, Some(_)) => {
+                return Err(ApiError::field(
+                    "visualId",
+                    "unknown",
+                    texts::page_unknown_field(),
+                ));
+            }
+            (_, None) => None,
+        };
         let title = text("title", &new.title, crate::blocks::TITLE_MAX)?;
         sqlx::query!(
             "SELECT id FROM catalog.courses WHERE id = $1 FOR UPDATE",
@@ -1650,7 +1685,10 @@ impl ContentEditor for Content {
             Some(_) => wanted,
             None => free_slug(conn, course, wanted).await?,
         };
-        let id = Self::insert_text_lesson(conn, course, module, &slug, &title).await?;
+        let id = Self::insert_lesson(conn, course, module, &slug, &title, kind).await?;
+        if visual.is_some() {
+            super::visual::attach_to_lesson(conn, id, visual, false).await?;
+        }
         let texts = DraftTexts {
             content: CleanContent {
                 title,
@@ -1732,16 +1770,29 @@ impl Content {
         slug: &str,
         title: &str,
     ) -> ApiResult<Uuid> {
+        Self::insert_lesson(conn, course, module, slug, title, LessonKind::Text).await
+    }
+
+    /// A new lesson of `kind` (text or visual) at the end of a module.
+    async fn insert_lesson(
+        conn: &mut PgConnection,
+        course: Uuid,
+        module: Uuid,
+        slug: &str,
+        title: &str,
+        kind: LessonKind,
+    ) -> ApiResult<Uuid> {
         let id = Uuid::now_v7();
         sqlx::query!(
             "INSERT INTO catalog.lessons (id, course_id, module_id, slug, kind, position, title)
-             SELECT $1, $2, $3, $4, 'text', coalesce(max(position) + 1, 0), $5
+             SELECT $1, $2, $3, $4, $6, coalesce(max(position) + 1, 0), $5
              FROM catalog.lessons WHERE module_id = $3",
             id,
             course,
             module,
             slug,
-            title
+            title,
+            kind.as_str()
         )
         .execute(conn)
         .await

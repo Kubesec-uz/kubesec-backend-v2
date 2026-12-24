@@ -2,6 +2,7 @@
 
 pub mod content;
 pub mod pages;
+pub mod visual;
 
 use platform::error::ApiResult;
 use platform::i18n::Locale;
@@ -251,6 +252,30 @@ pub trait CatalogQueries: Send + Sync + 'static {
     async fn published_course_labs_in(&self, locale: Locale) -> anyhow::Result<Vec<CourseLab>>;
     /// The text blocks of a lesson, for a reader of `locale`.
     async fn lesson_body_in(&self, lesson_id: Uuid, locale: Locale) -> anyhow::Result<LessonBody>;
+    /// The visual lesson a lesson of kind `visual` shows; `None` for other lessons and while
+    /// none is chosen (step 21).
+    async fn lesson_visual(&self, _lesson_id: Uuid) -> anyhow::Result<Option<visual::VisualRef>> {
+        Ok(None)
+    }
+    /// The published visual lesson a lesson shows, for a reader of `locale` who may open the
+    /// lesson; `None` when it shows none, or nothing of it is published (step 21).
+    async fn lesson_visual_in(
+        &self,
+        _lesson_id: Uuid,
+        _locale: Locale,
+    ) -> anyhow::Result<Option<visual::PublicVisualLesson>> {
+        Ok(None)
+    }
+    /// The published visual lesson `slug` that a lesson is, or shows in a `visual` block of a
+    /// published text, for a reader of `locale` who may open the lesson (step 21).
+    async fn lesson_visual_named(
+        &self,
+        _lesson_id: Uuid,
+        _slug: &str,
+        _locale: Locale,
+    ) -> anyhow::Result<Option<visual::PublicVisualLesson>> {
+        Ok(None)
+    }
 
     /// A course by slug, any status (Uzbek source texts).
     async fn course_by_slug(&self, slug: &str) -> anyhow::Result<Option<CourseOutline>> {

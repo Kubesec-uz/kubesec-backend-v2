@@ -495,8 +495,11 @@ pub struct TeacherContent {
 pub struct NewTeacherLesson {
     /// The module, of the course in the path.
     pub module_id: Uuid,
-    /// `text`. (`visual` is refused until visual lessons exist.)
+    /// `text` or `visual`.
     pub kind: String,
+    /// For `visual`: the visual lesson it shows, one the teacher created or a published one.
+    #[serde(default)]
+    pub visual_id: Option<Uuid>,
     /// Title of the Uzbek draft (1 to 200 characters).
     pub title: String,
     /// Slug, unique within the course; made from the title when absent.

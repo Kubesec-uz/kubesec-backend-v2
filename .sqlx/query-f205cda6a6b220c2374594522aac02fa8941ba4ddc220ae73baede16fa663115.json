@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.visual_revisions SET\n               state = 'draft',\n               review_note = $2,\n               returned_by = $3,\n               returned_at = clock_timestamp(),\n               updated_at = clock_timestamp()\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f205cda6a6b220c2374594522aac02fa8941ba4ddc220ae73baede16fa663115"
+}

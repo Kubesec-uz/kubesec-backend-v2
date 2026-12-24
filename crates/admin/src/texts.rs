@@ -156,6 +156,12 @@ platform::texts! {
         ru: "На этом сервере редактирование уроков и документации не настроено.",
         en: "Editing of lessons and docs is not set up on this server.",
     }
+    /// Problem detail (503, admin visual lesson routes): visual lessons are not set up here.
+    visual_lessons_off() = "admin.visual-lessons-off" {
+        uz: "Bu serverda vizual darslar tahriri sozlanmagan.",
+        ru: "На этом сервере редактирование визуальных уроков не настроено.",
+        en: "Editing of visual lessons is not set up on this server.",
+    }
     /// Problem detail (503, admin lab template routes): lab templates are not set up here.
     lab_templates_off() = "admin.lab-templates-off" {
         uz: "Bu serverda lab shablonlari sozlanmagan.",

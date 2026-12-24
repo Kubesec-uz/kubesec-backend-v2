@@ -124,31 +124,35 @@ impl CatalogAdmin for PgCatalog {
         )
         .fetch_optional(&self.pool)
         .await?;
-        row.map(|r| {
-            Ok(AdminLessonRow {
-                id: r.id,
-                course_id: r.course_id,
-                module_id: r.module_id,
-                slug: r.slug,
-                title: r.title,
-                short_title: r.short_title,
-                // A text lesson's blocks are its Uzbek revision's, as far as the blocks of this
-                // editor can say them (D-240).
-                content: match r.blocks {
-                    Some(blocks) if r.kind == LessonKind::Text.as_str() => LessonContent::Text {
-                        blocks: legacy_blocks(&serde_json::from_value::<Vec<PageBlock>>(blocks)?),
-                    },
-                    _ => content_from(
-                        &r.kind,
-                        r.duration_seconds,
-                        r.question_count,
-                        r.lab_template,
-                        r.body,
-                    )?,
-                },
-            })
-        })
-        .transpose()
+        let Some(r) = row else {
+            return Ok(None);
+        };
+        // A text lesson's blocks are its Uzbek revision's, as far as the blocks of this
+        // editor can say them (D-240).
+        let mut content = match r.blocks {
+            Some(blocks) if r.kind == LessonKind::Text.as_str() => LessonContent::Text {
+                blocks: legacy_blocks(&serde_json::from_value::<Vec<PageBlock>>(blocks)?),
+            },
+            _ => content_from(
+                &r.kind,
+                r.duration_seconds,
+                r.question_count,
+                r.lab_template,
+                r.body,
+            )?,
+        };
+        if let LessonContent::Visual { visual_id } = &mut content {
+            *visual_id = super::visual::lesson_visual_id(&self.pool, id).await?;
+        }
+        Ok(Some(AdminLessonRow {
+            id: r.id,
+            course_id: r.course_id,
+            module_id: r.module_id,
+            slug: r.slug,
+            title: r.title,
+            short_title: r.short_title,
+            content,
+        }))
     }
 
     async fn admin_articles(&self) -> anyhow::Result<Vec<AdminArticleRow>> {

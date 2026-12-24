@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.visual_revisions SET\n                   data = $2,\n                   updated_by = $3,\n                   updated_at = clock_timestamp(),\n                   state = CASE WHEN $4 THEN 'draft' ELSE state END\n                 WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Jsonb",
+        "Uuid",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "ef58adffb0c7aa36164c455591544223e51608bc33519d731ff16c152ded903e"
+}

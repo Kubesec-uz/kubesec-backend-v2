@@ -25,12 +25,27 @@ pub(crate) const UNRANKED: i32 = i32::MAX;
 #[derive(Debug, Clone)]
 pub struct PgCatalog {
     pub(crate) pool: PgPool,
+    /// Visual lessons, for the lessons of courses that show one (step 21).
+    pub(crate) visuals: super::visual::Visuals,
 }
 
 impl PgCatalog {
     /// Storage over the shared pool.
     pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+        Self {
+            visuals: super::visual::Visuals::new(pool.clone()),
+            pool,
+        }
+    }
+
+    /// Adds the lab templates, for the lab a visual lesson offers (`Visuals::with_labs`).
+    #[must_use]
+    pub fn with_visual_labs(
+        mut self,
+        labs: std::sync::Arc<dyn crate::app::visual::VisualLabs>,
+    ) -> Self {
+        self.visuals = self.visuals.with_labs(Some(labs));
+        self
     }
 }
 
@@ -659,6 +674,31 @@ impl CatalogQueries for PgCatalog {
                 },
             )
             .collect())
+    }
+
+    async fn lesson_visual(
+        &self,
+        lesson_id: Uuid,
+    ) -> anyhow::Result<Option<crate::app::visual::VisualRef>> {
+        let slug = self.visuals.slug_of_lesson(lesson_id).await?;
+        Ok(slug.map(|slug| crate::app::visual::VisualRef { slug }))
+    }
+
+    async fn lesson_visual_in(
+        &self,
+        lesson_id: Uuid,
+        locale: Locale,
+    ) -> anyhow::Result<Option<crate::app::visual::PublicVisualLesson>> {
+        self.visuals.of_lesson(lesson_id, locale).await
+    }
+
+    async fn lesson_visual_named(
+        &self,
+        lesson_id: Uuid,
+        slug: &str,
+        locale: Locale,
+    ) -> anyhow::Result<Option<crate::app::visual::PublicVisualLesson>> {
+        self.visuals.of_lesson_named(lesson_id, slug, locale).await
     }
 
     async fn lesson_body_in(&self, lesson_id: Uuid, locale: Locale) -> anyhow::Result<LessonBody> {

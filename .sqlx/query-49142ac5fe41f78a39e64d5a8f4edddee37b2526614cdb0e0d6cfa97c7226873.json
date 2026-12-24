@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT v.slug FROM catalog.lessons l\n             JOIN catalog.visual_lessons v ON v.id = l.visual_id\n             WHERE l.id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_lessons",
+            "name": "slug"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "49142ac5fe41f78a39e64d5a8f4edddee37b2526614cdb0e0d6cfa97c7226873"
+}

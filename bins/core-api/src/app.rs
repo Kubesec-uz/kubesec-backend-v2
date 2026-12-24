@@ -49,6 +49,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         catalog::router().split_for_parts().1,
         catalog::pages_router().split_for_parts().1,
         catalog::docs_router().split_for_parts().1,
+        catalog::visual_router().split_for_parts().1,
         learning::router().split_for_parts().1,
         assessment::router().split_for_parts().1,
         gamification::router().split_for_parts().1,
@@ -67,7 +68,8 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
 /// Every module's router with its state.
 fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
     let accounts_db = accounts::PgAccounts::new(deps.pool.clone());
-    let catalog_db = catalog::PgCatalog::new(deps.pool.clone());
+    let catalog_db =
+        catalog::PgCatalog::new(deps.pool.clone()).with_visual_labs(visual_labs(deps)?);
     let learning_db = learning::PgLearning::new(deps.pool.clone());
     let certificates_db = certificates::PgCertificates::new(deps.pool.clone());
     let billing_db = billing::PgBilling::new(deps.pool.clone());
@@ -116,6 +118,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
         .merge(catalog::pages_router().with_state(pages(deps)?))
         .merge(catalog::docs_router().with_state(content(deps)?))
+        .merge(catalog::visual_router().with_state(visuals(deps)?))
         .merge(learning::router().with_state(learning_state))
         .merge(assessment::router().with_state(assessment_state))
         .merge(gamification::router().with_state(gamification_state))
@@ -180,9 +183,8 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
 
 /// Lessons and docs (step 21): their revisions, the docs routes and search, and what a block
 /// may point at: lab templates, recordings of live lessons, and the hosts of
-/// `KUBESEC_CONTENT_VIDEO_HOSTS` for a video by address. Visual lessons are added here with
-/// `.with_visuals(…)` (`catalog::app::content::VisualLookup`); until then no `visual` block can
-/// be published.
+/// `KUBESEC_CONTENT_VIDEO_HOSTS` for a video by address, and the visual lessons of a `visual`
+/// block.
 pub fn content(deps: &Deps) -> anyhow::Result<catalog::Content> {
     let hosts = platform::config::var("KUBESEC_CONTENT_VIDEO_HOSTS")?;
     let links = crate::ports::ContentLinks {
@@ -195,6 +197,7 @@ pub fn content(deps: &Deps) -> anyhow::Result<catalog::Content> {
         deps.config.redis_prefix.clone(),
     )
     .with_refs(Arc::new(links))
+    .with_visuals(Arc::new(catalog::Visuals::new(deps.pool.clone())))
     .with_video_hosts(catalog::Content::video_hosts_from(hosts.as_deref())))
 }
 
@@ -212,6 +215,18 @@ fn pages(deps: &Deps) -> anyhow::Result<catalog::Pages> {
         deps.config.redis_prefix.clone(),
         store,
     ))
+}
+
+/// The lab templates as the catalog sees them: the lab a visual lesson offers (step 21).
+fn visual_labs(deps: &Deps) -> anyhow::Result<Arc<dyn catalog::app::visual::VisualLabs>> {
+    Ok(Arc::new(crate::ports::LabsForVisuals(Arc::new(
+        labs_state(deps)?,
+    ))))
+}
+
+/// Visual lessons (step 21): the public route and the admin module's editor.
+fn visuals(deps: &Deps) -> anyhow::Result<catalog::Visuals> {
+    Ok(catalog::Visuals::new(deps.pool.clone()).with_labs(Some(visual_labs(deps)?)))
 }
 
 /// Labs: sessions, limits and their event streams over the catalog, enrolments, plans and the
@@ -378,7 +393,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
             .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
             .with_pages(Arc::new(pages(deps)?))
             .with_content(Arc::new(content(deps)?), Arc::new(content(deps)?))
-            .with_ctf(Arc::new(ctf_state(deps)?)),
+            .with_ctf(Arc::new(ctf_state(deps)?))
+            .with_visuals(Arc::new(visuals(deps)?)),
     )
 }
 

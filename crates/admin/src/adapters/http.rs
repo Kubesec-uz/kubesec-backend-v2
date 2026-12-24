@@ -16,6 +16,7 @@ use billing::app::{BillingAdmin, RefundGateway};
 use billing::domain::OrderStatus;
 use catalog::app::content::{ContentEditor, CourseTeachers};
 use catalog::app::pages::PageEditor;
+use catalog::app::visual::VisualEditor;
 use catalog::app::{ArticleEditor, CatalogAdmin, CatalogQueries, CourseEditor};
 use certificates::app::CertificatesAdmin;
 use classroom::app::ClassroomQueries;
@@ -37,7 +38,7 @@ use uuid::Uuid;
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
     articles, content, courses, ctf, exams, exports, labs, live, live_youtube, moderation, pages,
-    payments, progress, teach, translations, users,
+    payments, progress, teach, teach_visual, translations, users, visual,
 };
 use crate::settings::AdminSettings;
 use crate::texts;
@@ -108,6 +109,8 @@ pub struct AdminState {
     /// Lessons and docs (step 21); `None` until wired (those routes then answer 503).
     pub(crate) content: Option<Arc<dyn ContentEditor>>,
     pub(crate) teachers: Option<Arc<dyn CourseTeachers>>,
+    /// Visual lessons (step 21); `None` until wired (those routes then answer 503).
+    pub(crate) visuals: Option<Arc<dyn VisualEditor>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -129,6 +132,7 @@ impl AdminState {
             ctf: None,
             content: None,
             teachers: None,
+            visuals: None,
         }
     }
 
@@ -156,6 +160,20 @@ impl AdminState {
         self.teachers
             .as_ref()
             .ok_or_else(|| ApiError::Unavailable(crate::texts::content_off()))
+    }
+
+    /// Adds the visual lessons (`catalog::Visuals`).
+    #[must_use]
+    pub fn with_visuals(mut self, visuals: Arc<dyn VisualEditor>) -> Self {
+        self.visuals = Some(visuals);
+        self
+    }
+
+    /// The visual lessons, or 503 when they are not wired.
+    pub(super) fn visuals(&self) -> ApiResult<&Arc<dyn VisualEditor>> {
+        self.visuals
+            .as_ref()
+            .ok_or_else(|| ApiError::Unavailable(crate::texts::visual_lessons_off()))
     }
 
     /// Adds the editable pages (`catalog::Pages`).
@@ -308,7 +326,9 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .merge(pages::router())
         .merge(content::router())
         .merge(teach::router())
+        .merge(teach_visual::router())
         .merge(ctf::router())
+        .merge(visual::router())
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";

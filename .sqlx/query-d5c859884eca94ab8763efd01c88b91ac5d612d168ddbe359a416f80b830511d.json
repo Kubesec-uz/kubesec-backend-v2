@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT visual_id FROM catalog.lessons WHERE id = $1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "visual_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.lessons",
+            "name": "visual_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "d5c859884eca94ab8763efd01c88b91ac5d612d168ddbe359a416f80b830511d"
+}

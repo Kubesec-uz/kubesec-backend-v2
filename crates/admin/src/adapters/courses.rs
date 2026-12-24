@@ -549,6 +549,16 @@ pub struct AdminQuizContent {
     pub questions: Vec<QuestionDraft>,
 }
 
+/// Content of a visual lesson: the visual lesson it shows.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct AdminVisualContent {
+    /// Id of the visual lesson (`/api/v1/admin/visual-lessons`); `null` until one is chosen. A
+    /// published course needs one with a published revision.
+    #[serde(default)]
+    pub visual_id: Option<Uuid>,
+}
+
 /// Content of a lesson; `kind` says which.
 #[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
 #[serde(tag = "kind", rename_all = "lowercase")]
@@ -561,6 +571,8 @@ pub enum AdminLessonContent {
     Lab(AdminLabContent),
     /// Quiz.
     Quiz(AdminQuizContent),
+    /// Visual lesson.
+    Visual(AdminVisualContent),
 }
 
 impl AdminLessonContent {
@@ -586,6 +598,10 @@ impl AdminLessonContent {
             Self::Quiz(quiz) => {
                 let questions = i32::try_from(quiz.questions.len()).map_err(anyhow::Error::from)?;
                 (LessonContent::Quiz { questions }, Some(quiz))
+            }
+            Self::Visual(v) => {
+                let visual_id = v.visual_id;
+                (LessonContent::Visual { visual_id }, None)
             }
         })
     }
@@ -642,6 +658,9 @@ async fn lesson(state: &AdminState, id: Uuid) -> ApiResult<AdminLessonDetail> {
                 pass_mark,
                 questions: questions.into_iter().map(QuestionDraft::from).collect(),
             })
+        }
+        LessonContent::Visual { visual_id } => {
+            AdminLessonContent::Visual(AdminVisualContent { visual_id })
         }
     };
     Ok(AdminLessonDetail {

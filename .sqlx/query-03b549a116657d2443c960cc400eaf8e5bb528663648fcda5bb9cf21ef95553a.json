@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.visual_revisions SET state = 'superseded'\n             WHERE visual_id = $1 AND state = 'published'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "03b549a116657d2443c960cc400eaf8e5bb528663648fcda5bb9cf21ef95553a"
+}

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT EXISTS (\n          SELECT 1 FROM catalog.visual_lessons v\n          WHERE v.id = $1\n            AND (v.created_by = $2 OR EXISTS (\n              SELECT 1 FROM catalog.visual_revisions r\n              WHERE r.visual_id = v.id AND r.state = 'published'))) AS \"usable!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "usable!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "103b70767609bc9264d2c22b08121da90d2448e07c4c09f9babd7757720618f6"
+}

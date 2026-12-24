@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.visual_revisions\n                   (id, visual_id, state, data, created_by, updated_by, created_at, updated_at)\n                 VALUES ($1, $2, 'draft', $3, $4, $4, clock_timestamp(), clock_timestamp())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid",
+        "Jsonb",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "b7e8b1f7f5e2678d1f0ef2b344871ce363abe9988f63769e5a2f0a0df0dcf41e"
+}

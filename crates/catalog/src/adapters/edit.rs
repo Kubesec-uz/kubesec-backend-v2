@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use super::content::Content;
 use super::db::PgCatalog;
+use super::visual;
 use crate::app::{
     Author, CourseDraft, CourseEditor, CoursePatch, LessonDraft, LessonPatch, ModuleOrder,
 };
@@ -115,6 +116,7 @@ fn missing_text(missing: Missing) -> platform::text::Msg {
         Missing::Text => texts::missing_text(),
         Missing::Steps => texts::missing_steps(),
         Missing::Questions => texts::missing_questions(),
+        Missing::Visual => texts::missing_visual(),
     }
 }
 
@@ -297,7 +299,7 @@ fn check_content(content: &LessonContent) -> ApiResult<()> {
         }
         LessonContent::Text { blocks } => check_blocks("content.blocks", blocks),
         LessonContent::Lab { template, body } => check_lab(template.as_deref(), body),
-        LessonContent::Quiz { .. } => Ok(()),
+        LessonContent::Quiz { .. } | LessonContent::Visual { .. } => Ok(()),
     }
 }
 
@@ -327,6 +329,8 @@ impl<'a> ContentColumns<'a> {
                 columns.body = Some(serde_json::to_value(body).map_err(anyhow::Error::from)?);
             }
             LessonContent::Quiz { questions } => columns.question_count = Some(*questions),
+            // `visual_id` is written by `visual::attach_to_lesson`.
+            LessonContent::Visual { .. } => {}
         }
         Ok(columns)
     }
@@ -361,6 +365,8 @@ pub(crate) fn content_from(
         LessonKind::Quiz => LessonContent::Quiz {
             questions: question_count.unwrap_or(0),
         },
+        // The caller that shows the content reads `visual_id` (`visual::lesson_visual_id`).
+        LessonKind::Visual => LessonContent::Visual { visual_id: None },
     })
 }
 
@@ -394,12 +400,16 @@ async fn check_publishable(conn: &mut PgConnection, course: Uuid) -> ApiResult<(
         "#,
         course
     )
-    .fetch_all(conn)
+    .fetch_all(&mut *conn)
     .await?;
     if lessons.is_empty() {
         return Err(ApiError::Unprocessable(texts::course_without_lessons()));
     }
-    let mut unfinished: Vec<(String, Missing)> = Vec::new();
+    let mut unfinished: Vec<(String, Missing)> = visual::unfinished_lessons(conn, course)
+        .await?
+        .into_iter()
+        .map(|title| (title, Missing::Visual))
+        .collect();
     for l in lessons {
         let missing = if l.kind == LessonKind::Text.as_str() {
             (l.blocks == 0).then_some(Missing::Text)
@@ -627,6 +637,9 @@ impl CourseEditor for PgCatalog {
             _ => None,
         };
         Content::publish_legacy(conn, id, Some(&title), Some(short.as_deref()), blocks).await?;
+        if let LessonContent::Visual { visual_id } = &new.content {
+            visual::attach_to_lesson(conn, id, *visual_id, course.is_published()).await?;
+        }
         course.touch(conn).await?;
         Ok(id)
     }
@@ -687,6 +700,9 @@ impl CourseEditor for PgCatalog {
             .rows_affected();
             if changed == 0 {
                 return Err(ApiError::Conflict(texts::lesson_kind_fixed()));
+            }
+            if let LessonContent::Visual { visual_id } = content {
+                visual::attach_to_lesson(conn, id, *visual_id, course.is_published()).await?;
             }
         }
         // This editor publishes at once, as it always did: its texts become the next published

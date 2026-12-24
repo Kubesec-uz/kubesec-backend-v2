@@ -18,10 +18,11 @@ platform::string_enum! {
 }
 
 /// Whether the learner's own report is enough to count a lesson of this kind. Labs and quizzes
-/// have a result that can be checked, so a report alone never counts for them.
+/// have a result that can be checked, so a report alone never counts for them. A visual lesson
+/// is read like a text lesson: the client reports it on the last step (D-253).
 pub fn report_is_proof(kind: LessonKind) -> bool {
     match kind {
-        LessonKind::Video | LessonKind::Text => true,
+        LessonKind::Video | LessonKind::Text | LessonKind::Visual => true,
         LessonKind::Lab | LessonKind::Quiz => false,
     }
 }
@@ -232,12 +233,10 @@ mod tests {
     fn completing_directly_counts_as_start_and_completion() {
         let a = video(None, report(ProgressStatus::Completed, None, None));
         assert!(a.newly_started && a.newly_verified);
-        let t = apply_report(
-            LessonKind::Text,
-            None,
-            report(ProgressStatus::Completed, None, None),
-        );
-        assert!(t.progress.verified);
+        for kind in [LessonKind::Text, LessonKind::Visual] {
+            let t = apply_report(kind, None, report(ProgressStatus::Completed, None, None));
+            assert!(t.progress.verified, "{kind}");
+        }
     }
 
     #[test]

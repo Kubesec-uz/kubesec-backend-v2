@@ -73,6 +73,11 @@ impl<S: Send + Sync> FromRequestParts<S> for Teacher {
 }
 
 impl Teacher {
+    /// The teacher's user id.
+    pub(crate) fn id(&self) -> Uuid {
+        self.0.id
+    }
+
     fn actor(&self) -> Actor {
         Actor {
             id: self.0.id,
@@ -117,8 +122,10 @@ pub struct CreatedLesson {
     pub id: Uuid,
 }
 
-/// Adds a text lesson at the end of a module, with an Uzbek draft that has the title. Learners
-/// do not see the lesson until an administrator publishes its Uzbek text.
+/// Adds a text or visual lesson at the end of a module, with an Uzbek draft that has the title.
+/// A `visual` lesson names the visual lesson it shows (`visualId`): one the caller created, or a
+/// published one. Learners do not see the lesson until an administrator publishes its Uzbek
+/// text, and for a visual lesson that needs the visual lesson published first.
 #[utoipa::path(
     post, path = "/api/v1/teach/content/courses/{course_id}/lessons", tag = "teach",
     security(("bearer" = [])),
@@ -130,7 +137,7 @@ pub struct CreatedLesson {
         (status = 403, description = "Not a teacher", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such course or module, or the caller does not teach the course", body = Problem, content_type = PROBLEM),
         (status = 409, description = "The slug is taken in the course", body = Problem, content_type = PROBLEM),
-        (status = 422, description = "Invalid title or slug, or a kind other than `text`", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Invalid title or slug, a kind other than `text` and `visual`, or a `visualId` that is missing or names no visual lesson the caller may use", body = Problem, content_type = PROBLEM),
     )
 )]
 pub(super) async fn teacher_create_lesson(

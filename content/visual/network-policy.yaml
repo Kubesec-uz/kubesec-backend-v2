@@ -1,0 +1,686 @@
+# Visual lesson: how NetworkPolicy works (step 21). The lesson of the VisualLesson design board
+# in the format of api/visual-lesson.schema.json, in Uzbek (the source), Russian and English.
+# It is a file: an administrator imports it (POST /api/v1/admin/visual-lessons/import), which
+# saves it as a draft. Nothing here is published by a migration or a seed.
+#
+# Every statement was checked on 2026-12-23 against the pages in `sources`. Where the board's
+# text was wrong or imprecise it is corrected here (docs/decisions.md, D-250).
+slug: network-policy
+data:
+  title:
+    uz: NetworkPolicy qanday ishlaydi
+    ru: Как работает NetworkPolicy
+    en: How NetworkPolicy works
+  summary:
+    uz: Podlar orasidagi trafikni qadamma-qadam yopamiz va faqat kerakli yoʻllarni ochamiz.
+    ru: Шаг за шагом закрываем трафик между подами и открываем только нужные пути.
+    en: Step by step we close the traffic between pods and open only the paths that are needed.
+  duration: 8
+  level: 2
+  goals:
+    - uz: Standart holatda podlar qanday gaplashadi
+      ru: Как поды общаются по умолчанию
+      en: How pods talk to each other by default
+    - uz: Default-deny nima uchun birinchi qadam
+      ru: Почему default-deny — первый шаг
+      en: Why default-deny is the first step
+    - uz: DNS'ni alohida ochish
+      ru: Как отдельно открыть DNS
+      en: Opening DNS separately
+    - uz: Ingress va egress farqi
+      ru: Чем отличаются ingress и egress
+      en: The difference between ingress and egress
+    - uz: Eng kam huquq tamoyili tarmoqda
+      ru: Принцип наименьших привилегий в сети
+      en: The principle of least privilege on the network
+  sources:
+    - title: Network Policies (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    - title: Debugging DNS Resolution (Kubernetes documentation)
+      url: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
+  lastChecked: "2026-12-23"
+  toolVersions: []
+  labTemplate: netpol-default-deny
+  scene:
+    grid:
+      cols: 12
+      rows: 6
+    groups:
+      - id: team-a
+        kind: namespace
+        label:
+          uz: "ns: team-a"
+          ru: "ns: team-a"
+          en: "ns: team-a"
+        x: 0
+        y: 0
+        w: 7
+        h: 6
+      - id: kube-system
+        kind: namespace
+        label:
+          uz: "ns: kube-system"
+          ru: "ns: kube-system"
+          en: "ns: kube-system"
+        x: 8
+        y: 3
+        w: 3
+        h: 3
+    nodes:
+      - id: frontend
+        kind: pod
+        label:
+          uz: frontend
+          ru: frontend
+          en: frontend
+        x: 1
+        y: 2
+        group: team-a
+      - id: backend
+        kind: pod
+        label:
+          uz: backend
+          ru: backend
+          en: backend
+        x: 4
+        y: 1
+        group: team-a
+      - id: db
+        kind: database
+        label:
+          uz: db
+          ru: db
+          en: db
+        x: 4
+        y: 4
+        group: team-a
+      - id: kube-dns
+        kind: dns
+        label:
+          uz: kube-dns
+          ru: kube-dns
+          en: kube-dns
+        x: 9
+        y: 4
+        group: kube-system
+      - id: internet
+        kind: internet
+        label:
+          uz: Internet
+          ru: Интернет
+          en: Internet
+        x: 10
+        y: 1
+    links:
+      - id: fe-be
+        from: frontend
+        to: backend
+        label:
+          uz: TCP 8080
+          ru: TCP 8080
+          en: TCP 8080
+      - id: fe-db
+        from: frontend
+        to: db
+        label:
+          uz: TCP 5432
+          ru: TCP 5432
+          en: TCP 5432
+      - id: be-db
+        from: backend
+        to: db
+        label:
+          uz: TCP 5432
+          ru: TCP 5432
+          en: TCP 5432
+      - id: fe-dns
+        from: frontend
+        to: kube-dns
+        label:
+          uz: UDP/TCP 53
+          ru: UDP/TCP 53
+          en: UDP/TCP 53
+      - id: be-dns
+        from: backend
+        to: kube-dns
+        label:
+          uz: UDP/TCP 53
+          ru: UDP/TCP 53
+          en: UDP/TCP 53
+      - id: be-net
+        from: backend
+        to: internet
+  steps:
+    - id: open
+      short:
+        uz: Ochiq tarmoq
+        ru: Открытая сеть
+        en: Open network
+      title:
+        uz: Standartda hamma hammaga ulanadi
+        ru: По умолчанию все соединяются со всеми
+        en: By default everything can reach everything
+      text:
+        uz:
+          - kind: p
+            content:
+              - "NetworkPolicy boʻlmasa, pod izolyatsiya qilinmagan: unga istalgan joydan ulanish mumkin va u istalgan joyga ulana oladi, boshqa namespace'lardagi podlarga ham. frontend toʻgʻridan-toʻgʻri maʼlumotlar bazasiga ham yeta oladi — buni hech kim xohlamaydi."
+        ru:
+          - kind: p
+            content:
+              - "Пока нет NetworkPolicy, под не изолирован: к нему можно подключиться откуда угодно, и он сам может подключиться куда угодно, в том числе к подам в других namespace. frontend может напрямую дойти и до базы данных — этого не хочет никто."
+        en:
+          - kind: p
+            content:
+              - "Without a NetworkPolicy a pod is not isolated: anything can connect to it and it can connect anywhere, including pods in other namespaces. frontend can reach the database directly too, and nobody wants that."
+      description:
+        uz: "Rasmda team-a namespace'ida uchta pod bor: frontend, backend va db. Yonida kube-system namespace'idagi kube-dns va klasterdan tashqaridagi Internet turibdi. Barcha yoʻllar ochiq: frontend'dan backend'ga, backend'dan db'ga, frontend va backend'dan kube-dns'ga, backend'dan Internetga. frontend'dan db'ga boradigan yoʻl ham ochiq va xavfli deb belgilangan."
+        ru: "На рисунке в namespace team-a три пода: frontend, backend и db. Рядом — kube-dns в namespace kube-system и Интернет за пределами кластера. Все пути открыты: от frontend к backend, от backend к db, от frontend и backend к kube-dns, от backend в Интернет. Путь от frontend к db тоже открыт и отмечен как опасный."
+        en: "The picture shows three pods in the team-a namespace: frontend, backend and db. Next to them are kube-dns in the kube-system namespace and the Internet outside the cluster. Every path is open: frontend to backend, backend to db, frontend and backend to kube-dns, backend to the Internet. The path from frontend to db is open too and is marked as dangerous."
+      points:
+        - uz: NetworkPolicy yoʻq — trafik cheklanmagan
+          ru: NetworkPolicy нет — трафик не ограничен
+          en: No NetworkPolicy, so traffic is not limited
+        - uz: frontend → db yoʻli ochiq (xavfli)
+          ru: Путь frontend → db открыт (опасно)
+          en: The path frontend → db is open (dangerous)
+        - uz: Hujumchi bitta podni egallasa, tarmoq orqali qolganlariga ham yetadi
+          ru: Захватив один под, атакующий по сети дотянется и до остальных
+          en: An attacker who takes one pod can reach the others over the network
+      code:
+        language: bash
+        text: kubectl get networkpolicy --namespace team-a
+      links:
+        fe-be: ok
+        fe-db: warning
+        be-db: ok
+        fe-dns: ok
+        be-dns: ok
+        be-net: ok
+      nodes: {}
+    - id: default-deny
+      short:
+        uz: Default-deny
+        ru: Default-deny
+        en: Default-deny
+      title:
+        uz: Avval hammasini yopamiz
+        ru: Сначала закрываем всё
+        en: First we close everything
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Boʻsh "
+              - text: podSelector
+                code: true
+              - " namespace'dagi barcha podlarni tanlaydi. Ingress va Egress qoidalari boʻlmagani uchun endi bu podlarga ulanish ham, ularning boshqa joyga ulanishi ham taqiqlanadi — hatto DNS ham."
+          - kind: p
+            content:
+              - "Bu faqat klasterning tarmoq plagini NetworkPolicy'ni qoʻllab-quvvatlasa ishlaydi. Aks holda obyekt yaratiladi, lekin hech narsani oʻzgartirmaydi."
+        ru:
+          - kind: p
+            content:
+              - "Пустой "
+              - text: podSelector
+                code: true
+              - " выбирает все поды в namespace. Правил Ingress и Egress нет, поэтому теперь запрещены и подключения к этим подам, и их подключения куда-либо — даже DNS."
+          - kind: p
+            content:
+              - "Это работает, только если сетевой плагин кластера поддерживает NetworkPolicy. Иначе объект создаётся, но ничего не меняет."
+        en:
+          - kind: p
+            content:
+              - "An empty "
+              - text: podSelector
+                code: true
+              - " selects every pod in the namespace. There are no Ingress or Egress rules, so connections to these pods and connections from them are now forbidden, DNS included."
+          - kind: p
+            content:
+              - "This works only when the cluster's network plugin supports NetworkPolicy. Otherwise the object is created and changes nothing."
+      description:
+        uz: "Rasmda team-a namespace'i atrofida default-deny devori paydo boʻldi. Barcha yoʻllar bloklangan: frontend'dan backend'ga va db'ga, backend'dan db'ga, ikkala poddan kube-dns'ga hamda backend'dan Internetga."
+        ru: "На рисунке вокруг namespace team-a появилась стена default-deny. Все пути заблокированы: от frontend к backend и к db, от backend к db, от обоих подов к kube-dns и от backend в Интернет."
+        en: "In the picture a default-deny wall now stands around the team-a namespace. Every path is blocked: frontend to backend and to db, backend to db, both pods to kube-dns, and backend to the Internet."
+      points:
+        - uz: "podSelector: {} — namespace'dagi barcha podlar"
+          ru: "podSelector: {} — все поды в namespace"
+          en: "podSelector: {} means every pod in the namespace"
+        - uz: Ruxsat qoidasi yoʻq = hammasi taqiqlangan
+          ru: Нет разрешающих правил = запрещено всё
+          en: No allow rule = everything is forbidden
+        - uz: "DNS ham yopildi: nomlar endi topilmaydi"
+          ru: "DNS тоже закрыт: имена больше не находятся"
+          en: "DNS is closed too: names no longer resolve"
+      code:
+        language: yaml
+        text: |-
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: default-deny
+            namespace: team-a
+          spec:
+            podSelector: {}
+            policyTypes:
+            - Ingress
+            - Egress
+      links:
+        fe-be: blocked
+        fe-db: blocked
+        be-db: blocked
+        fe-dns: blocked
+        be-dns: blocked
+        be-net: blocked
+      nodes: {}
+      walls:
+        - team-a
+    - id: dns
+      short:
+        uz: DNS
+        ru: DNS
+        en: DNS
+      title:
+        uz: DNS'ga qaytadan ruxsat
+        ru: Снова разрешаем DNS
+        en: Allow DNS again
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Podlar Service nomlarini topishi uchun kube-dns'ga 53-portda chiqishi kerak. Faqat shu yoʻlni ochamiz."
+          - kind: p
+            content:
+              - text: kubernetes.io/metadata.name
+                code: true
+              - " yorligʻini har bir namespace'ga Kubernetes oʻzi qoʻyadi, CoreDNS podlarida esa "
+              - text: k8s-app=kube-dns
+                code: true
+              - " yorligʻi boʻladi. Klasteringizda DNS boshqacha oʻrnatilgan boʻlsa, selektor ham boshqacha boʻladi."
+        ru:
+          - kind: p
+            content:
+              - "Чтобы находить имена Service, подам нужен выход к kube-dns на порт 53. Открываем только этот путь."
+          - kind: p
+            content:
+              - "Метку "
+              - text: kubernetes.io/metadata.name
+                code: true
+              - " Kubernetes сам ставит на каждый namespace, а у подов CoreDNS есть метка "
+              - text: k8s-app=kube-dns
+                code: true
+              - ". Если DNS в вашем кластере устроен иначе, селектор тоже будет другим."
+        en:
+          - kind: p
+            content:
+              - "To find Service names, pods need to reach kube-dns on port 53. We open this path only."
+          - kind: p
+            content:
+              - "Kubernetes itself puts the label "
+              - text: kubernetes.io/metadata.name
+                code: true
+              - " on every namespace, and the CoreDNS pods carry the label "
+              - text: k8s-app=kube-dns
+                code: true
+              - ". If DNS is set up differently in your cluster, the selector is different too."
+      description:
+        uz: "Rasmda default-deny devori joyida turibdi. frontend va backend'dan kube-dns'ga boradigan ikki yoʻl ochildi, kube-dns ajratib koʻrsatilgan. Qolgan yoʻllar bloklangan: frontend'dan backend'ga va db'ga, backend'dan db'ga va Internetga."
+        ru: "На рисунке стена default-deny на месте. Открылись два пути — от frontend и от backend к kube-dns; kube-dns выделен. Остальные пути заблокированы: от frontend к backend и к db, от backend к db и в Интернет."
+        en: "In the picture the default-deny wall is still in place. Two paths are open now, from frontend and from backend to kube-dns, and kube-dns is highlighted. The other paths stay blocked: frontend to backend and to db, backend to db and to the Internet."
+      points:
+        - uz: "Egress: kube-system'dagi kube-dns"
+          ru: "Egress: kube-dns в kube-system"
+          en: "Egress: kube-dns in kube-system"
+        - uz: Port 53, UDP va TCP
+          ru: Порт 53, UDP и TCP
+          en: Port 53, UDP and TCP
+        - uz: Boshqa hamma narsa hali ham yopiq
+          ru: Всё остальное по-прежнему закрыто
+          en: Everything else is still closed
+      code:
+        language: yaml
+        text: |-
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: allow-dns
+            namespace: team-a
+          spec:
+            podSelector: {}
+            policyTypes:
+            - Egress
+            egress:
+            - to:
+              - namespaceSelector:
+                  matchLabels:
+                    kubernetes.io/metadata.name: kube-system
+                podSelector:
+                  matchLabels:
+                    k8s-app: kube-dns
+              ports:
+              - protocol: UDP
+                port: 53
+              - protocol: TCP
+                port: 53
+      links:
+        fe-be: blocked
+        fe-db: blocked
+        be-db: blocked
+        fe-dns: ok
+        be-dns: ok
+        be-net: blocked
+      nodes:
+        kube-dns: highlight
+      walls:
+        - team-a
+    - id: frontend-backend
+      short:
+        uz: frontend → backend
+        ru: frontend → backend
+        en: frontend → backend
+      title:
+        uz: frontend backend'ga murojaat qila olsin
+        ru: Пусть frontend обращается к backend
+        en: Let frontend call backend
+      text:
+        uz:
+          - kind: p
+            content:
+              - "backend'ga faqat frontend'dan, faqat 8080-portga kirishga ruxsat beramiz. Buning uchun ikki tomon kerak: backend'ning ingress'i va frontend'ning egress'i. Bittasi ruxsat bermasa, ulanish boʻlmaydi."
+          - kind: p
+            content:
+              - "Ruxsat etilgan ulanishning javob trafigi oʻz-oʻzidan oʻtadi: unga alohida qoida kerak emas."
+        ru:
+          - kind: p
+            content:
+              - "Разрешаем вход в backend только от frontend и только на порт 8080. Для этого нужны обе стороны: ingress у backend и egress у frontend. Если хотя бы одна не разрешает, соединения не будет."
+          - kind: p
+            content:
+              - "Ответный трафик разрешённого соединения проходит сам: отдельное правило для него не нужно."
+        en:
+          - kind: p
+            content:
+              - "We allow traffic into backend from frontend only, and to port 8080 only. That takes both sides: the ingress of backend and the egress of frontend. If either side does not allow it, there is no connection."
+          - kind: p
+            content:
+              - "The reply traffic of an allowed connection passes by itself: it needs no rule of its own."
+      description:
+        uz: "Rasmda frontend'dan backend'ga boradigan yoʻl ochildi, backend va kube-dns ajratib koʻrsatilgan. kube-dns'ga boradigan ikki yoʻl ochiq. frontend'dan db'ga, backend'dan db'ga va backend'dan Internetga boradigan yoʻllar bloklangan. default-deny devori joyida."
+        ru: "На рисунке открылся путь от frontend к backend; backend и kube-dns выделены. Два пути к kube-dns открыты. Пути от frontend к db, от backend к db и от backend в Интернет заблокированы. Стена default-deny на месте."
+        en: "In the picture the path from frontend to backend is open now; backend and kube-dns are highlighted. The two paths to kube-dns are open. The paths from frontend to db, from backend to db and from backend to the Internet are blocked. The default-deny wall is in place."
+      points:
+        - uz: "backend ingress: from app=frontend, port 8080"
+          ru: "ingress у backend: from app=frontend, порт 8080"
+          en: "backend ingress: from app=frontend, port 8080"
+        - uz: "frontend egress: to app=backend, port 8080"
+          ru: "egress у frontend: to app=backend, порт 8080"
+          en: "frontend egress: to app=backend, port 8080"
+        - uz: frontend → db hali ham yopiq
+          ru: frontend → db по-прежнему закрыт
+          en: frontend → db is still closed
+      code:
+        language: yaml
+        text: |-
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: backend-from-frontend
+            namespace: team-a
+          spec:
+            podSelector:
+              matchLabels:
+                app: backend
+            policyTypes:
+            - Ingress
+            ingress:
+            - from:
+              - podSelector:
+                  matchLabels:
+                    app: frontend
+              ports:
+              - protocol: TCP
+                port: 8080
+          ---
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: frontend-to-backend
+            namespace: team-a
+          spec:
+            podSelector:
+              matchLabels:
+                app: frontend
+            policyTypes:
+            - Egress
+            egress:
+            - to:
+              - podSelector:
+                  matchLabels:
+                    app: backend
+              ports:
+              - protocol: TCP
+                port: 8080
+      links:
+        fe-be: ok
+        fe-db: blocked
+        be-db: blocked
+        fe-dns: ok
+        be-dns: ok
+        be-net: blocked
+      nodes:
+        kube-dns: highlight
+        backend: highlight
+      walls:
+        - team-a
+    - id: backend-db
+      short:
+        uz: backend → db
+        ru: backend → db
+        en: backend → db
+      title:
+        uz: Bazaga faqat backend yeta olsin
+        ru: Пусть до базы добирается только backend
+        en: Only backend may reach the database
+      text:
+        uz:
+          - kind: p
+            content:
+              - "db faqat backend'dan 5432-portga ulanishni qabul qiladi. Bu yerda ham ikki tomon kerak: db'ning ingress'i va backend'ning egress'i. frontend buzilsa ham, hujumchi bazaga toʻgʻridan-toʻgʻri yeta olmaydi."
+        ru:
+          - kind: p
+            content:
+              - "db принимает подключения только от backend на порт 5432. Здесь тоже нужны обе стороны: ingress у db и egress у backend. Даже если frontend взломают, напрямую до базы атакующий не дойдёт."
+        en:
+          - kind: p
+            content:
+              - "db accepts connections from backend only, on port 5432. Both sides are needed here too: the ingress of db and the egress of backend. Even if frontend is broken into, the attacker cannot reach the database directly."
+      description:
+        uz: "Rasmda backend'dan db'ga boradigan yoʻl ochildi; db, backend va kube-dns ajratib koʻrsatilgan. frontend'dan backend'ga va ikkala poddan kube-dns'ga boradigan yoʻllar ochiq. frontend'dan db'ga va backend'dan Internetga boradigan yoʻllar bloklangan. default-deny devori joyida."
+        ru: "На рисунке открылся путь от backend к db; db, backend и kube-dns выделены. Пути от frontend к backend и от обоих подов к kube-dns открыты. Пути от frontend к db и от backend в Интернет заблокированы. Стена default-deny на месте."
+        en: "In the picture the path from backend to db is open now; db, backend and kube-dns are highlighted. The paths from frontend to backend and from both pods to kube-dns are open. The paths from frontend to db and from backend to the Internet are blocked. The default-deny wall is in place."
+      points:
+        - uz: "db ingress: from app=backend, port 5432"
+          ru: "ingress у db: from app=backend, порт 5432"
+          en: "db ingress: from app=backend, port 5432"
+        - uz: "backend egress: to app=db, port 5432"
+          ru: "egress у backend: to app=db, порт 5432"
+          en: "backend egress: to app=db, port 5432"
+        - uz: frontend → db bloklangan — eng muhim yutuq
+          ru: frontend → db заблокирован — главный выигрыш
+          en: frontend → db is blocked, and that is the main gain
+        - uz: Eng kam huquq tamoyili tarmoqda
+          ru: Принцип наименьших привилегий в сети
+          en: The principle of least privilege on the network
+      code:
+        language: yaml
+        text: |-
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: db-from-backend
+            namespace: team-a
+          spec:
+            podSelector:
+              matchLabels:
+                app: db
+            policyTypes:
+            - Ingress
+            ingress:
+            - from:
+              - podSelector:
+                  matchLabels:
+                    app: backend
+              ports:
+              - protocol: TCP
+                port: 5432
+          ---
+          apiVersion: networking.k8s.io/v1
+          kind: NetworkPolicy
+          metadata:
+            name: backend-to-db
+            namespace: team-a
+          spec:
+            podSelector:
+              matchLabels:
+                app: backend
+            policyTypes:
+            - Egress
+            egress:
+            - to:
+              - podSelector:
+                  matchLabels:
+                    app: db
+              ports:
+              - protocol: TCP
+                port: 5432
+      links:
+        fe-be: ok
+        fe-db: blocked
+        be-db: ok
+        fe-dns: ok
+        be-dns: ok
+        be-net: blocked
+      nodes:
+        kube-dns: highlight
+        backend: highlight
+        db: highlight
+      walls:
+        - team-a
+    - id: summary
+      short:
+        uz: Xulosa
+        ru: Итог
+        en: Summary
+      title:
+        uz: Faqat kerakli yoʻllar ochiq
+        ru: Открыты только нужные пути
+        en: Only the needed paths are open
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Natija: har bir pod faqat oʻziga kerakli joyga ulanadi. Internetga chiqish ham yopiq — zararli kod tashqaridagi serverga toʻgʻridan-toʻgʻri ulana olmaydi. team-a namespace'ida endi oltita NetworkPolicy bor:"
+          - kind: ul
+            items:
+              - - text: default-deny
+                  code: true
+                - " va "
+                - text: allow-dns
+                  code: true
+              - - text: backend-from-frontend
+                  code: true
+                - " va "
+                - text: frontend-to-backend
+                  code: true
+              - - text: db-from-backend
+                  code: true
+                - " va "
+                - text: backend-to-db
+                  code: true
+          - kind: p
+            content:
+              - "frontend'ga tashqaridan kirish hali yopiq: foydalanuvchilar unga yetishi uchun yana bitta ingress qoidasi kerak boʻladi. Endi buni haqiqiy klasterda oʻzingiz qiling."
+        ru:
+          - kind: p
+            content:
+              - "Итог: каждый под подключается только туда, куда ему нужно. Выход в Интернет тоже закрыт — вредоносный код не сможет напрямую подключиться к внешнему серверу. В namespace team-a теперь шесть NetworkPolicy:"
+          - kind: ul
+            items:
+              - - text: default-deny
+                  code: true
+                - " и "
+                - text: allow-dns
+                  code: true
+              - - text: backend-from-frontend
+                  code: true
+                - " и "
+                - text: frontend-to-backend
+                  code: true
+              - - text: db-from-backend
+                  code: true
+                - " и "
+                - text: backend-to-db
+                  code: true
+          - kind: p
+            content:
+              - "Вход во frontend снаружи пока закрыт: чтобы до него дошли пользователи, понадобится ещё одно правило ingress. Теперь сделайте это сами в настоящем кластере."
+        en:
+          - kind: p
+            content:
+              - "The result: every pod connects only where it needs to. The way out to the Internet is closed too, so malicious code cannot connect directly to a server outside. The team-a namespace now has six NetworkPolicies:"
+          - kind: ul
+            items:
+              - - text: default-deny
+                  code: true
+                - " and "
+                - text: allow-dns
+                  code: true
+              - - text: backend-from-frontend
+                  code: true
+                - " and "
+                - text: frontend-to-backend
+                  code: true
+              - - text: db-from-backend
+                  code: true
+                - " and "
+                - text: backend-to-db
+                  code: true
+          - kind: p
+            content:
+              - "Traffic into frontend from outside is still closed: for users to reach it, one more ingress rule will be needed. Now do this yourself on a real cluster."
+      description:
+        uz: "Yakuniy rasm: default-deny devori team-a namespace'i atrofida turibdi. Ochiq yoʻllar: frontend'dan backend'ga, backend'dan db'ga hamda frontend va backend'dan kube-dns'ga. frontend'dan db'ga va backend'dan Internetga boradigan yoʻllar bloklangan. backend, db va kube-dns ajratib koʻrsatilgan."
+        ru: "Итоговый рисунок: стена default-deny стоит вокруг namespace team-a. Открытые пути: от frontend к backend, от backend к db, от frontend и backend к kube-dns. Пути от frontend к db и от backend в Интернет заблокированы. backend, db и kube-dns выделены."
+        en: "The final picture: the default-deny wall stands around the team-a namespace. The open paths: frontend to backend, backend to db, and frontend and backend to kube-dns. The paths from frontend to db and from backend to the Internet are blocked. backend, db and kube-dns are highlighted."
+      points:
+        - uz: Default-deny + aniq ruxsatlar
+          ru: Default-deny + точные разрешения
+          en: Default-deny plus exact allow rules
+        - uz: DNS alohida ochiladi
+          ru: DNS открывается отдельно
+          en: DNS is opened separately
+        - uz: Ingress ham, egress ham kerak
+          ru: Нужны и ingress, и egress
+          en: Both ingress and egress are needed
+        - uz: Tashqi trafik ham nazoratda
+          ru: Внешний трафик тоже под контролем
+          en: Outside traffic is under control too
+        - uz: Natija tekshiriladi, buyruqlar emas
+          ru: Проверяется результат, а не команды
+          en: The result is checked, not the commands
+      code:
+        language: bash
+        text: kubectl get networkpolicy --namespace team-a
+      links:
+        fe-be: ok
+        fe-db: blocked
+        be-db: ok
+        fe-dns: ok
+        be-dns: ok
+        be-net: blocked
+      nodes:
+        kube-dns: highlight
+        backend: highlight
+        db: highlight
+      walls:
+        - team-a

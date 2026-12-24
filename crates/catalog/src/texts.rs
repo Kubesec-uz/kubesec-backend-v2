@@ -217,6 +217,13 @@ platform::texts! {
         ru: "вопросы",
         en: "questions",
     }
+    /// What an unfinished visual lesson lacks (inside the two texts above): no visual lesson is
+    /// chosen, or the chosen one has no published revision.
+    missing_visual() = "catalog.missing-visual" {
+        uz: "nashr qilingan vizual dars",
+        ru: "опубликованный визуальный урок",
+        en: "a published visual lesson",
+    }
     /// Problem detail (422, admin article editing): publishing an article without text.
     article_without_text() = "catalog.article-without-text" {
         uz: "Matnsiz maqolani nashr qilib boʻlmaydi.",
@@ -601,5 +608,177 @@ platform::texts! {
         uz: "Fayl boshqa tur, til yoki sahifa uchun yozilgan.",
         ru: "Файл написан для другого вида, языка или страницы.",
         en: "The file is written for another kind, language or page.",
+    }
+    /// Problem detail (404, `GET /api/v1/visual-lessons/{slug}`, admin visual lesson editing): no
+    /// such visual lesson, or nothing of it is published, or it is read through its course.
+    visual_not_found() = "catalog.visual-not-found" {
+        uz: "Vizual dars topilmadi.",
+        ru: "Визуальный урок не найден.",
+        en: "Visual lesson not found.",
+    }
+    /// Problem detail (404, admin visual lesson editing): no such revision of the visual lesson.
+    visual_revision_not_found() = "catalog.visual-revision-not-found" {
+        uz: "Vizual darsning bunday tahriri topilmadi.",
+        ru: "Такая версия визуального урока не найдена.",
+        en: "No such revision of the visual lesson.",
+    }
+    /// Problem detail (409 `no-draft`, admin visual lesson editing): submitting, publishing or
+    /// discarding when there is no working copy.
+    visual_no_draft() = "catalog.visual-no-draft" {
+        uz: "Vizual darsning qoralamasi yoʻq.",
+        ru: "У визуального урока нет черновика.",
+        en: "The visual lesson has no draft.",
+    }
+    /// Problem detail (409 `stale-draft`, visual lesson editing): the working copy was changed by
+    /// someone else after the editor loaded it.
+    visual_stale_draft() = "catalog.visual-stale-draft" {
+        uz: "Qoralamani siz ochganingizdan keyin boshqa kishi oʻzgartirgan. Sahifani yangilab, oʻzgarishlaringizni qayta kiriting.",
+        ru: "После того как вы открыли черновик, его изменил другой человек. Обновите страницу и внесите свои изменения заново.",
+        en: "Someone else changed the draft after you opened it. Reload the page and make your changes again.",
+    }
+    /// Problem detail (409 `submitted`, visual lesson editing): the author changes or submits a
+    /// working copy that is waiting for review.
+    visual_submitted() = "catalog.visual-submitted" {
+        uz: "Qoralama tekshiruvga yuborilgan. Administrator qaytarmaguncha uni oʻzgartirib boʻlmaydi.",
+        ru: "Черновик отправлен на проверку. Пока администратор его не вернёт, изменить его нельзя.",
+        en: "The draft is in review. It cannot change until an administrator returns it.",
+    }
+    /// Problem detail (409 `not-submitted`, admin visual lesson editing): returning a working
+    /// copy that nobody submitted.
+    visual_not_submitted() = "catalog.visual-not-submitted" {
+        uz: "Qoralama tekshiruvga yuborilmagan.",
+        ru: "Черновик не отправлен на проверку.",
+        en: "The draft is not in review.",
+    }
+    /// Problem detail (409 `slug-taken`, admin visual lesson editing): another visual lesson has
+    /// this slug.
+    visual_slug_taken() = "catalog.visual-slug-taken" {
+        uz: "Bunday havola nomi (slug) boshqa vizual darsda bor.",
+        ru: "Такой адрес (slug) уже есть у другого визуального урока.",
+        en: "Another visual lesson has this slug.",
+    }
+    /// Field message (admin visual lesson editing, `slug`): not a slug of a visual lesson.
+    visual_slug_format() = "catalog.visual-slug-format" {
+        uz: "Kichik lotin harfi bilan boshlanadi; kichik lotin harflari, raqamlar va chiziqcha; 2–60 ta belgi.",
+        ru: "Начинается со строчной латинской буквы; строчные латинские буквы, цифры и дефис; от 2 до 60 символов.",
+        en: "Starts with a lowercase ASCII letter; lowercase ASCII letters, digits and hyphens; 2 to 60 characters.",
+    }
+    /// Field message (visual lesson editing, `id` of a group, node, link or step, and the fields
+    /// that name one): not an id.
+    visual_id_format() = "catalog.visual-id-format" {
+        uz: "Kichik lotin harfi bilan boshlanadi; kichik lotin harflari, raqamlar va chiziqcha; koʻpi bilan 40 ta belgi.",
+        ru: "Начинается со строчной латинской буквы; строчные латинские буквы, цифры и дефис; не более 40 символов.",
+        en: "Starts with a lowercase ASCII letter; lowercase ASCII letters, digits and hyphens; at most 40 characters.",
+    }
+    /// Field message (visual lesson editing, `id`): another group, node or link of the scene, or
+    /// another step, has this id.
+    visual_duplicate_id() = "catalog.visual-duplicate-id" {
+        uz: "Bu identifikator boshqa elementda ishlatilgan.",
+        ru: "Этот идентификатор уже занят другим элементом.",
+        en: "Another element has this id.",
+    }
+    /// Field message (visual lesson editing; `from`, `to`, `group`, a key of a step's `links` or
+    /// `nodes`, an item of `walls`): `id` names nothing of that kind in the scene.
+    visual_unknown_reference(id) = "catalog.visual-unknown-reference" {
+        uz: "Sahnada «{id}» nomli bunday element yoʻq.",
+        ru: "В сцене нет такого элемента с именем «{id}».",
+        en: "The scene has no such element named “{id}”.",
+    }
+    /// Field message (visual lesson editing; `x`, `y`, `w`, `h`): the cell or rectangle is not
+    /// inside the grid of `cols` columns and `rows` rows.
+    visual_outside_grid(cols, rows) = "catalog.visual-outside-grid" {
+        uz: "Katakchalar toʻridan tashqarida: toʻr {cols} ustun va {rows} qatordan iborat.",
+        ru: "За пределами сетки: в сетке {cols, plural, one {# столбец} few {# столбца} many {# столбцов} other {# столбца}} и {rows, plural, one {# строка} few {# строки} many {# строк} other {# строки}}.",
+        en: "Outside the grid: it has {cols, plural, one {# column} other {# columns}} and {rows, plural, one {# row} other {# rows}}.",
+    }
+    /// Field message (visual lesson editing, `x` of a node): another node is in the same cell.
+    visual_cell_taken() = "catalog.visual-cell-taken" {
+        uz: "Bu katakchada boshqa tugun turibdi.",
+        ru: "В этой клетке уже стоит другой узел.",
+        en: "Another node is in this cell.",
+    }
+    /// Field message (visual lesson editing, `to` of a link): the link ends where it starts.
+    visual_link_loop() = "catalog.visual-link-loop" {
+        uz: "Bogʻlanish boshlangan tugunida tugashi mumkin emas.",
+        ru: "Связь не может заканчиваться в том же узле, где начинается.",
+        en: "A link cannot end at the node it starts from.",
+    }
+    /// Field message (visual lesson editing, `description` of a step in one language): the step
+    /// has texts in that language, so screen readers need the description of the picture in it.
+    visual_description_required() = "catalog.visual-description-required" {
+        uz: "Qadamning bu tildagi matni bor, shuning uchun rasm tavsifi ham shu tilda kerak (ekran oʻquvchi dasturlar uchun).",
+        ru: "У шага есть текст на этом языке, поэтому описание картинки тоже нужно на нём (для программ экранного доступа).",
+        en: "The step has text in this language, so the description of the picture is needed in it too (for screen readers).",
+    }
+    /// Field message (visual lesson editing, `url` of a source): not an `https://` address.
+    visual_source_https() = "catalog.visual-source-https" {
+        uz: "Manba manzili https:// bilan boshlanishi kerak.",
+        ru: "Адрес источника должен начинаться с https://.",
+        en: "The address of a source must start with https://.",
+    }
+    /// Field message (visual lesson editing, `lastChecked`): not a day written as `2026-12-23`.
+    visual_date_format() = "catalog.visual-date-format" {
+        uz: "Sana YYYY-OO-KK koʻrinishida boʻlishi kerak, masalan 2026-12-23.",
+        ru: "Дата должна быть в виде ГГГГ-ММ-ДД, например 2026-12-23.",
+        en: "The date must be written as YYYY-MM-DD, for example 2026-12-23.",
+    }
+    /// Field message (visual lesson editing, a number): smaller than `min`.
+    visual_at_least(min) = "catalog.visual-at-least" {
+        uz: "Kamida {min} boʻlishi kerak.",
+        ru: "Должно быть не меньше {min}.",
+        en: "Must be at least {min}.",
+    }
+    /// Field message (visual lesson editing, a number): larger than `max`.
+    visual_at_most(max) = "catalog.visual-at-most" {
+        uz: "Koʻpi bilan {max} boʻlishi mumkin.",
+        ru: "Должно быть не больше {max}.",
+        en: "Must be at most {max}.",
+    }
+    /// Field message (visual lesson editing, a list): fewer than `min` items (a lesson needs two
+    /// steps).
+    visual_at_least_items(min) = "catalog.visual-at-least-items" {
+        uz: "Kamida {min} ta element boʻlishi kerak.",
+        ru: "Нужно не меньше {min, plural, one {# элемента} few {# элементов} many {# элементов} other {# элемента}}.",
+        en: "At least {min, plural, one {# item} other {# items}} needed.",
+    }
+    /// Field message (visual lesson editing, `data`): the document is larger than `max` KiB.
+    visual_too_large(max) = "catalog.visual-too-large" {
+        uz: "Vizual dars hujjati koʻpi bilan {max} KiB boʻlishi mumkin.",
+        ru: "Документ визуального урока не может быть больше {max} КиБ.",
+        en: "The document of a visual lesson can be at most {max} KiB.",
+    }
+    /// Field message (visual lesson editing, `labTemplate`, on submitting or publishing): no lab
+    /// template has this id.
+    visual_lab_unknown() = "catalog.visual-lab-unknown" {
+        uz: "Bunday lab shabloni yoʻq.",
+        ru: "Такого шаблона лабораторной нет.",
+        en: "There is no such lab template.",
+    }
+    /// Field message (admin course editing, `content.visualId`): no visual lesson has this id.
+    visual_id_unknown() = "catalog.visual-id-unknown" {
+        uz: "Bunday vizual dars yoʻq.",
+        ru: "Такого визуального урока нет.",
+        en: "There is no such visual lesson.",
+    }
+    /// Problem detail (422, `POST /api/v1/admin/visual-lessons/import`): the file is not YAML or
+    /// JSON a visual lesson can be read from; `reason` is the parser's message (English).
+    visual_source_unreadable(reason) = "catalog.visual-source-unreadable" {
+        uz: "Faylni oʻqib boʻlmadi: {reason}",
+        ru: "Не удалось прочитать файл: {reason}",
+        en: "The file cannot be read: {reason}",
+    }
+    /// Problem detail (422, `POST /api/v1/admin/visual-lessons/import`): the file is not a
+    /// mapping with `slug` and `data`.
+    visual_source_shape() = "catalog.visual-source-shape" {
+        uz: "Faylda ikkita kalit boʻlishi kerak: slug (havola nomi) va data (dars hujjati).",
+        ru: "В файле должно быть два ключа: slug (адрес) и data (документ урока).",
+        en: "The file needs two keys: slug and data (the document of the lesson).",
+    }
+    /// Problem detail (422, publishing the text of a lesson of kind `visual`): the visual lesson
+    /// it shows has no published revision, so learners would open an empty lesson.
+    visual_lesson_not_ready() = "catalog.visual-lesson-not-ready" {
+        uz: "Bu dars koʻrsatadigan vizual dars hali nashr qilinmagan. Avval vizual darsni nashr qiling.",
+        ru: "Визуальный урок, который показывает этот урок, ещё не опубликован. Сначала опубликуйте его.",
+        en: "The visual lesson this lesson shows is not published yet. Publish the visual lesson first.",
     }
 }

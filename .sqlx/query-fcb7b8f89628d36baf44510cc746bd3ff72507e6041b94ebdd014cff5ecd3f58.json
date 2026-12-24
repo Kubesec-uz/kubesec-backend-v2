@@ -1,0 +1,47 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT r.data, r.published_at,\n                   (EXISTS (\n                      SELECT 1 FROM catalog.content_revisions c\n                      WHERE c.owner_kind = 'doc' AND c.state = 'published'\n                        AND catalog.shows_visual(c.blocks, v.id))\n                    OR EXISTS (\n                      SELECT 1 FROM catalog.lessons l\n                      JOIN catalog.courses co ON co.id = l.course_id\n                      WHERE co.status = 'published' AND co.price_plan = 'free'\n                        AND EXISTS (\n                          SELECT 1 FROM catalog.content_revisions u\n                          WHERE u.owner_kind = 'lesson' AND u.owner_id = l.id\n                            AND u.locale = 'uz' AND u.state = 'published')\n                        AND (l.visual_id = v.id OR EXISTS (\n                          SELECT 1 FROM catalog.content_revisions c\n                          WHERE c.owner_kind = 'lesson' AND c.owner_id = l.id\n                            AND c.state = 'published'\n                            AND catalog.shows_visual(c.blocks, v.id))))) AS \"open!\"\n            FROM catalog.visual_lessons v\n            JOIN catalog.visual_revisions r ON r.visual_id = v.id AND r.state = 'published'\n            WHERE v.slug = $1\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "published_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "open!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "fcb7b8f89628d36baf44510cc746bd3ff72507e6041b94ebdd014cff5ecd3f58"
+}

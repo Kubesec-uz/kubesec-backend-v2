@@ -1,0 +1,107 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT v.id, v.slug,\n                   (SELECT count(*) FROM catalog.lessons l WHERE l.visual_id = v.id) AS \"lessons!\",\n                   r.state AS \"state?\", r.number, r.data AS \"data?\",\n                   r.updated_at AS \"updated_at?\", r.published_at\n            FROM catalog.visual_lessons v\n            LEFT JOIN catalog.visual_revisions r\n              ON r.visual_id = v.id AND r.state IN ('draft', 'submitted', 'published')\n            WHERE $1::uuid IS NULL OR v.created_by = $1\n            ORDER BY v.slug, (r.state = 'published')\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_lessons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_lessons",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "lessons!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "state?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "state"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "number",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "number"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "data?",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "updated_at"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "published_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "published_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      null,
+      false,
+      true,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "4e891bf40f6072805ce8b801ccfbc6ec0378d27c396570783170a2365e29d923"
+}

@@ -23,6 +23,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use catalog::app::content::{LessonReader, RelatedLab, Source, ToolVersion};
+use catalog::app::visual::{PublicVisualLesson, VisualRef};
 use catalog::app::{CatalogQueries, CourseOutline, LabContent, LessonOutline};
 use catalog::blocks::{PageBlock, is_anchor, legacy_blocks};
 use catalog::domain::{DocBlock, LessonKind};
@@ -123,6 +124,8 @@ pub fn router() -> OpenApiRouter<LearningState> {
         .routes(routes!(my_learning))
         .routes(routes!(learn_course))
         .routes(routes!(lesson_view))
+        .routes(routes!(lesson_visual))
+        .routes(routes!(lesson_embedded_visual))
         .routes(routes!(put_progress))
         .routes(routes!(add_bookmark, remove_bookmark))
         .routes(routes!(recommendations))
@@ -552,6 +555,9 @@ pub struct LessonView {
     /// The lesson's blocks (step 21): the text of a text lesson, and for the other kinds the
     /// optional text under the player or task. Headings carry their `id`.
     pub content: Vec<PageBlock>,
+    /// The visual lesson a lesson of kind `visual` shows; `null` for other kinds. Its document
+    /// is at `…/lessons/{lesson_slug}/visual`.
+    pub visual: Option<VisualRef>,
     /// Language of `content`, `summary` and `goals`.
     pub locale: Locale,
     /// True when `locale` is not the language the request asked for.
@@ -652,6 +658,11 @@ async fn lesson_view(
         None => Vec::new(),
     };
     let anchor = state.db.anchor(user.id, lesson.id).await?;
+    let visual = if lesson.kind == LessonKind::Visual {
+        state.catalog.lesson_visual(lesson.id).await?
+    } else {
+        None
+    };
     let mut view = LessonView {
         lesson: item(lesson, &progress),
         module: ModuleRef {
@@ -665,6 +676,7 @@ async fn lesson_view(
         position_seconds: progress.get(&lesson.id).map_or(0, |p| p.position_seconds),
         playback: None,
         blocks,
+        visual,
         content: Vec::new(),
         locale: lesson.locale,
         locale_fallback: lesson.locale_fallback,
@@ -706,6 +718,88 @@ async fn lesson_view(
     Ok(Json(view))
 }
 
+/// The visual lesson of a lesson of an enrolled course: the published document in one language.
+///
+/// The same answer as `GET /api/v1/visual-lessons/{slug}`, under the access rule of the lesson:
+/// the caller is enrolled and the plan includes the course. The texts come in the request's
+/// language (`Accept-Language`) when the whole visual lesson exists in it, else in Uzbek with
+/// `localeFallback: true`. The client reports the lesson complete on the last step
+/// (`PUT /api/v1/lessons/{id}/progress`).
+#[utoipa::path(
+    get, path = "/api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}/visual", tag = "learning",
+    security(("bearer" = [])),
+    params(
+        ("slug" = String, Path, description = "Course slug"),
+        ("lesson_slug" = String, Path, description = "Lesson slug"),
+    ),
+    responses(
+        (status = 200, description = "The visual lesson", body = PublicVisualLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such course or lesson, not enrolled, or the lesson shows no published visual lesson", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn lesson_visual(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    RequestLocale(locale): RequestLocale,
+    ApiPath((slug, lesson_slug)): ApiPath<(String, String)>,
+) -> ApiResult<Json<PublicVisualLesson>> {
+    let course = state.open_course(user.id, &slug, locale).await?;
+    let lesson = course
+        .lessons()
+        .map(|(_, lesson)| lesson)
+        .find(|lesson| lesson.slug == lesson_slug && lesson.kind == LessonKind::Visual)
+        .ok_or_else(|| ApiError::not_found(catalog::texts::lesson_not_found()))?;
+    let visual = state
+        .catalog
+        .lesson_visual_in(lesson.id, locale)
+        .await?
+        .ok_or_else(|| ApiError::not_found(catalog::texts::visual_not_found()))?;
+    Ok(Json(visual))
+}
+
+/// A visual lesson that a lesson of an enrolled course shows: the lesson's own, or one in a
+/// `visual` block of its published text. The published document in one language.
+///
+/// The same answer as `GET /api/v1/visual-lessons/{slug}`, under the access rule of the lesson,
+/// for a visual lesson that readers without an account cannot open.
+#[utoipa::path(
+    get, path = "/api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}/visuals/{visual_slug}",
+    tag = "learning",
+    security(("bearer" = [])),
+    params(
+        ("slug" = String, Path, description = "Course slug"),
+        ("lesson_slug" = String, Path, description = "Lesson slug"),
+        ("visual_slug" = String, Path, description = "Slug of the visual lesson (`slug` of the `visual` block)"),
+    ),
+    responses(
+        (status = 200, description = "The visual lesson", body = PublicVisualLesson),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 402, description = "The caller's plan does not include the course", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such course or lesson, not enrolled, or the lesson does not show this visual lesson", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn lesson_embedded_visual(
+    State(state): State<LearningState>,
+    user: AuthUser,
+    RequestLocale(locale): RequestLocale,
+    ApiPath((slug, lesson_slug, visual_slug)): ApiPath<(String, String, String)>,
+) -> ApiResult<Json<PublicVisualLesson>> {
+    let course = state.open_course(user.id, &slug, locale).await?;
+    let lesson = course
+        .lessons()
+        .map(|(_, lesson)| lesson)
+        .find(|lesson| lesson.slug == lesson_slug)
+        .ok_or_else(|| ApiError::not_found(catalog::texts::lesson_not_found()))?;
+    let visual = state
+        .catalog
+        .lesson_visual_named(lesson.id, &visual_slug, locale)
+        .await?
+        .ok_or_else(|| ApiError::not_found(catalog::texts::visual_not_found()))?;
+    Ok(Json(visual))
+}
+
 /// Body of `PUT /lessons/{id}/progress`.
 #[derive(Debug, Clone, Deserialize, ToSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -735,8 +829,8 @@ pub struct LessonProgress {
     pub position_seconds: i32,
     /// When the lesson was completed.
     pub completed_at: Option<String>,
-    /// The completion counts (points, course progress, certificate). Reports complete video and
-    /// text lessons only; a quiz is verified by passing it, a lab by the lab checker.
+    /// The completion counts (points, course progress, certificate). Reports complete video,
+    /// text and visual lessons only; a quiz is verified by passing it, a lab by the lab checker.
     pub verified: bool,
     /// The heading the reader is at; present when the request named one.
     #[serde(default, skip_serializing_if = "Option::is_none")]

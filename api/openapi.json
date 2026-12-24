@@ -10794,6 +10794,1134 @@
         ]
       }
     },
+    "/api/v1/admin/visual-lessons": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Every visual lesson with the state of its working copy and of what is published.",
+        "operationId": "list_visual_lessons",
+        "responses": {
+          "200": {
+            "description": "Visual lessons, by slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VisualSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Creates a visual lesson; with `data` that document is its first draft. Nothing is published.",
+        "operationId": "create_visual_lesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewVisual"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another visual lesson has this slug (`slug-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid slug, or an invalid document (as `PUT …/draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/import": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Imports a file (YAML or JSON with `slug` and `data`, as an export writes it): its document\nbecomes the draft of the visual lesson with that slug, which is created when there is none.\nNothing is published.",
+        "operationId": "import_visual_lesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualImport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft of an existing visual lesson was replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDetail"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "A visual lesson was created with this draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a readable file, or an invalid document (as `PUT …/draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/review": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The working copies of visual lessons that wait for review, the oldest first. The lessons and\ndocs that wait are in `GET /api/v1/admin/content/review`.",
+        "operationId": "visual_review_queue",
+        "responses": {
+          "200": {
+            "description": "Submitted working copies",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VisualReviewItem"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/schema": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The format of a visual lesson's document as JSON Schema (`api/visual-lesson.schema.json`),\nfor the editor.",
+        "operationId": "visual_lesson_schema",
+        "responses": {
+          "200": {
+            "description": "JSON Schema (draft-07)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/validate": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Checks a document without saving it: the schema and the rules a schema cannot state (unique\nids, links between existing nodes, steps that name things of the scene, places inside the\ngrid, a description of every step in each of its languages, safe links).",
+        "operationId": "validate_visual_lesson",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the document can be saved, and every problem with the JSON pointer of its value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualValidation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A visual lesson: its working copy, what is published, and the history.",
+        "operationId": "visual_lesson_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The visual lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/draft": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Saves the working copy. Readers see nothing of it until it is published.",
+        "description": "`baseUpdatedAt` is the `updatedAt` of the working copy the editor loaded (absent when there\nwas none). When someone else saved, discarded or published it meanwhile, the save is refused\nwith 409 `stale-draft` and nothing is lost.",
+        "operationId": "save_visual_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The working copy changed since the editor loaded it (`stale-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid document: an unknown field, an id that names nothing, a place outside the grid, a missing description, an unsafe link, a text of the wrong length. `errors[].field` is the JSON pointer of the value",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Throws the working copy away. What is published stays.",
+        "operationId": "discard_visual_draft",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/export": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "A visual lesson as a file: its working copy, else the published revision, with all\nlanguages. `POST /api/v1/admin/visual-lessons/import` reads it back.",
+        "operationId": "export_visual_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "`yaml` (the default) or `json`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Format of an exported visual lesson.",
+              "enum": [
+                "yaml",
+                "json"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing is written yet (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/publish": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Publishes the working copy (a draft or a submitted one): it gets the next revision number and\nreaders get it at once; the revision that was published stays in the history.",
+        "operationId": "publish_visual_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The published revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The document names a lab template that does not exist (`/data/labTemplate`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/return": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Returns a submitted working copy to its author with a note: it is a draft again.",
+        "operationId": "return_visual_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualReturn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft, with `reviewNote`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it is not in review (`not-submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The note is empty or longer than 1000 characters",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/revisions/{revision}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One revision of a visual lesson with its document.",
+        "operationId": "visual_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such revision of this visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/revisions/{revision}/restore": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Copies an earlier revision into the working copy (a draft), replacing the one there was.\nNothing is published: that is a step of its own.",
+        "operationId": "restore_visual_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "description": "Id of a published or superseded revision",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, or no such published revision of it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/visual-lessons/{id}/submit": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Sends the draft to review: it becomes `submitted`, and its author can no longer change it.",
+        "operationId": "submit_visual_lesson",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The submitted working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it is already in review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The document names a lab template that does not exist (`/data/labTemplate`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/articles": {
       "get": {
         "tags": [
@@ -18815,6 +19943,169 @@
         ]
       }
     },
+    "/api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}/visual": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "The visual lesson of a lesson of an enrolled course: the published document in one language.",
+        "description": "The same answer as `GET /api/v1/visual-lessons/{slug}`, under the access rule of the lesson:\nthe caller is enrolled and the plan includes the course. The texts come in the request's\nlanguage (`Accept-Language`) when the whole visual lesson exists in it, else in Uzbek with\n`localeFallback: true`. The client reports the lesson complete on the last step\n(`PUT /api/v1/lessons/{id}/progress`).",
+        "operationId": "lesson_visual",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lesson_slug",
+            "in": "path",
+            "description": "Lesson slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The visual lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVisualLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course or lesson, not enrolled, or the lesson shows no published visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}/visuals/{visual_slug}": {
+      "get": {
+        "tags": [
+          "learning"
+        ],
+        "summary": "A visual lesson that a lesson of an enrolled course shows: the lesson's own, or one in a\n`visual` block of its published text. The published document in one language.",
+        "description": "The same answer as `GET /api/v1/visual-lessons/{slug}`, under the access rule of the lesson,\nfor a visual lesson that readers without an account cannot open.",
+        "operationId": "lesson_embedded_visual",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Course slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lesson_slug",
+            "in": "path",
+            "description": "Lesson slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visual_slug",
+            "in": "path",
+            "description": "Slug of the visual lesson (`slug` of the `visual` block)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The visual lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVisualLesson"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "402": {
+            "description": "The caller's plan does not include the course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such course or lesson, not enrolled, or the lesson does not show this visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/me/notification-preferences": {
       "get": {
         "tags": [
@@ -19499,7 +20790,7 @@
         "tags": [
           "teach"
         ],
-        "summary": "Adds a text lesson at the end of a module, with an Uzbek draft that has the title. Learners\ndo not see the lesson until an administrator publishes its Uzbek text.",
+        "summary": "Adds a text or visual lesson at the end of a module, with an Uzbek draft that has the title.\nA `visual` lesson names the visual lesson it shows (`visualId`): one the caller created, or a\npublished one. Learners do not see the lesson until an administrator publishes its Uzbek\ntext, and for a visual lesson that needs the visual lesson published first.",
         "operationId": "teacher_create_lesson",
         "parameters": [
           {
@@ -19575,7 +20866,7 @@
             }
           },
           "422": {
-            "description": "Invalid title or slug, or a kind other than `text`",
+            "description": "Invalid title or slug, a kind other than `text` and `visual`, or a `visualId` that is missing or names no visual lesson the caller may use",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20582,6 +21873,822 @@
         ]
       }
     },
+    "/api/v1/teach/visual-lessons": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "The visual lessons the caller created, with the state of their working copies.",
+        "operationId": "teacher_visual_lessons",
+        "responses": {
+          "200": {
+            "description": "The caller's visual lessons, by slug",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/VisualSummary"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Creates a visual lesson of the caller; with `data` that document is its first draft. Nothing\nis published: an administrator does that after a review.",
+        "operationId": "teacher_create_visual",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewVisual"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Another visual lesson has this slug (`slug-taken`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid slug, or an invalid document (as `PUT …/draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/schema": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "The format of a visual lesson's document as JSON Schema, for the editor.",
+        "operationId": "teacher_visual_schema",
+        "responses": {
+          "200": {
+            "description": "JSON Schema (draft-07)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/validate": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Checks a document without saving it, as the administrator's route does.",
+        "operationId": "teacher_validate_visual",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualCheck"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Whether the document can be saved, and every problem with the JSON pointer of its value",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualValidation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/{id}": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "A visual lesson the caller created: its working copy, what is published, the history.",
+        "operationId": "teacher_visual_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The visual lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, or someone else created it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/{id}/draft": {
+      "put": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Saves the working copy. A copy that waits for review cannot be changed until an\nadministrator returns it.",
+        "operationId": "teacher_save_visual",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VisualDraft"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, or someone else created it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The working copy changed since the editor loaded it (`stale-draft`), or it waits for review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid document; `errors[].field` is the JSON pointer of the value",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Throws the working copy away, unless it waits for review.",
+        "operationId": "teacher_discard_visual",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, or someone else created it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it waits for review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/{id}/export": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "A visual lesson the caller created as a file: its working copy, else the published revision.",
+        "operationId": "teacher_export_visual",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "`yaml` (the default) or `json`.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Format of an exported visual lesson.",
+              "enum": [
+                "yaml",
+                "json"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The file",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualExport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, or someone else created it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing is written yet (`no-draft`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/{id}/revisions/{revision}": {
+      "get": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "One revision of a visual lesson the caller created.",
+        "operationId": "teacher_visual_revision",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "description": "Revision id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The revision",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such revision, or someone else created the visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/{id}/revisions/{revision}/restore": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Copies an earlier revision the caller wrote into the working copy (a draft).",
+        "operationId": "teacher_restore_visual",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "revision",
+            "in": "path",
+            "description": "Id of a published or superseded revision",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher, or the revision is someone else's work",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such published revision, or someone else created the visual lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The working copy waits for review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/teach/visual-lessons/{id}/submit": {
+      "post": {
+        "tags": [
+          "teach"
+        ],
+        "summary": "Sends the draft for review. An administrator publishes it or returns it with a note.",
+        "operationId": "teacher_submit_visual",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Visual lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NoFields"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The submitted working copy",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VisualRevision"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, or someone else created it",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "There is no working copy (`no-draft`), or it is already in review (`submitted`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The document names a lab template that does not exist (`/data/labTemplate`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/threads": {
       "get": {
         "tags": [
@@ -20766,6 +22873,49 @@
             "bearer": []
           }
         ]
+      }
+    },
+    "/api/v1/visual-lessons/{slug}": {
+      "get": {
+        "tags": [
+          "catalog"
+        ],
+        "summary": "A visual lesson, as readers without an account get it.",
+        "description": "The published document in one language: the request's (`Accept-Language`) when every text of\nthe lesson exists in it, else Uzbek with `localeFallback: true`. A visual lesson that is the\ncontent of a course lesson is answered here only while one of those courses is published and\nfree; otherwise learners of the course read it at\n`GET /api/v1/me/learning/courses/{slug}/lessons/{lesson_slug}/visual`.",
+        "operationId": "get_visual_lesson",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Slug of the visual lesson",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The visual lesson",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicVisualLesson"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such visual lesson, nothing of it is published, or it is read through its course",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/webhooks/click/complete": {
@@ -22121,6 +24271,29 @@
               }
             ],
             "description": "Quiz."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AdminVisualContent",
+                "description": "Visual lesson."
+              },
+              {
+                "type": "object",
+                "required": [
+                  "kind"
+                ],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "visual"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Visual lesson."
           }
         ],
         "description": "Content of a lesson; `kind` says which."
@@ -23066,6 +25239,21 @@
             ],
             "format": "int32",
             "description": "Length in seconds."
+          }
+        },
+        "additionalProperties": false
+      },
+      "AdminVisualContent": {
+        "type": "object",
+        "description": "Content of a visual lesson: the visual lesson it shows.",
+        "properties": {
+          "visualId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Id of the visual lesson (`/api/v1/admin/visual-lessons`); `null` until one is chosen. A\npublished course needs one with a published revision."
           }
         },
         "additionalProperties": false
@@ -25797,6 +27985,26 @@
           }
         }
       },
+      "CodeLanguage": {
+        "type": "string",
+        "description": "Language of a step's code, for highlighting.",
+        "enum": [
+          "bash",
+          "sh",
+          "yaml",
+          "json",
+          "hcl",
+          "dockerfile",
+          "go",
+          "python",
+          "rust",
+          "sql",
+          "ini",
+          "toml",
+          "diff",
+          "text"
+        ]
+      },
       "CodeRotation": {
         "type": "object",
         "description": "A new join code (the old one stops working at once).",
@@ -28457,6 +30665,39 @@
           }
         }
       },
+      "Grid": {
+        "type": "object",
+        "description": "The grid of a scene. `x` grows to the right from 0, `y` downwards from 0.",
+        "required": [
+          "cols",
+          "rows"
+        ],
+        "properties": {
+          "cols": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Columns (4 to 24).",
+            "minimum": 0
+          },
+          "rows": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Rows (4 to 24).",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "GroupKind": {
+        "type": "string",
+        "description": "What a group of the scene stands for.",
+        "enum": [
+          "namespace",
+          "node",
+          "cluster",
+          "zone"
+        ]
+      },
       "HideChallenge": {
         "type": "object",
         "description": "Hides or shows a challenge of an event.",
@@ -29546,6 +31787,27 @@
           }
         }
       },
+      "LanguagePresence": {
+        "type": "object",
+        "description": "Whether a document has a language, and what it lacks when it does not.",
+        "required": [
+          "present",
+          "missing"
+        ],
+        "properties": {
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "JSON pointers into the document (`/steps/2/title`) of the texts that lack the language;\nthe first 50."
+          },
+          "present": {
+            "type": "boolean",
+            "description": "True when every text of the document exists in the language: readers asking for it get\nit. Otherwise they get the Uzbek lesson."
+          }
+        }
+      },
       "LeaderboardMe": {
         "type": "object",
         "description": "The caller's place.",
@@ -30059,7 +32321,8 @@
           "video",
           "text",
           "lab",
-          "quiz"
+          "quiz",
+          "visual"
         ]
       },
       "LessonMeta": {
@@ -30336,7 +32599,7 @@
           },
           "verified": {
             "type": "boolean",
-            "description": "The completion counts (points, course progress, certificate). Reports complete video and\ntext lessons only; a quiz is verified by passing it, a lab by the lab checker."
+            "description": "The completion counts (points, course progress, certificate). Reports complete video,\ntext and visual lessons only; a quiz is verified by passing it, a lab by the lab checker."
           }
         }
       },
@@ -30490,8 +32753,29 @@
               "$ref": "#/components/schemas/ToolVersion"
             },
             "description": "The tools and versions it was checked with."
+          },
+          "visual": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualRef",
+                "description": "The visual lesson a lesson of kind `visual` shows; `null` for other kinds. Its document\nis at `…/lessons/{lesson_slug}/visual`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
+      },
+      "LinkState": {
+        "type": "string",
+        "description": "How a link is drawn at a step.",
+        "enum": [
+          "ok",
+          "blocked",
+          "warning",
+          "hidden"
+        ]
       },
       "LiveAccess": {
         "type": "string",
@@ -30888,6 +33172,71 @@
             "description": "Last change of the working copy, else of the published revision (RFC 3339)."
           }
         }
+      },
+      "Localized": {
+        "type": "object",
+        "description": "A text in Uzbek and, when translated, in Russian and English.",
+        "required": [
+          "uz"
+        ],
+        "properties": {
+          "en": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "English."
+          },
+          "ru": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Russian."
+          },
+          "uz": {
+            "type": "string",
+            "description": "Uzbek: the source."
+          }
+        },
+        "additionalProperties": false
+      },
+      "LocalizedRich": {
+        "type": "object",
+        "description": "Rich text (paragraphs and lists, as the `richText` block of pages) per language.",
+        "required": [
+          "uz"
+        ],
+        "properties": {
+          "en": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "description": "English."
+          },
+          "ru": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "description": "Russian."
+          },
+          "uz": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "description": "Uzbek: the source."
+          }
+        },
+        "additionalProperties": false
       },
       "MarkRead": {
         "type": "object",
@@ -31530,7 +33879,7 @@
         "properties": {
           "kind": {
             "type": "string",
-            "description": "`text`. (`visual` is refused until visual lessons exist.)"
+            "description": "`text` or `visual`."
           },
           "moduleId": {
             "type": "string",
@@ -31547,6 +33896,14 @@
           "title": {
             "type": "string",
             "description": "Title of the Uzbek draft (1 to 200 characters)."
+          },
+          "visualId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "For `visual`: the visual lesson it shows, one the teacher created or a published one."
           }
         },
         "additionalProperties": false
@@ -31571,6 +33928,31 @@
           "title": {
             "type": "string",
             "description": "Title, 5–200 characters."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewVisual": {
+        "type": "object",
+        "description": "A visual lesson to create.",
+        "required": [
+          "slug"
+        ],
+        "properties": {
+          "data": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualData",
+                "description": "The first draft; without it the visual lesson starts with no working copy."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug: a lowercase letter, then lowercase letters, digits and hyphens; 2 to 60 characters.\nIt cannot change later."
           }
         },
         "additionalProperties": false
@@ -31658,6 +34040,39 @@
         "type": "object",
         "description": "The body of a request that takes no fields.",
         "additionalProperties": false
+      },
+      "NodeKind": {
+        "type": "string",
+        "description": "What a node of the scene stands for; the renderer picks the icon by it.",
+        "enum": [
+          "pod",
+          "service",
+          "namespace",
+          "node",
+          "internet",
+          "user",
+          "file",
+          "process",
+          "database",
+          "dns",
+          "ingress",
+          "policy",
+          "secret",
+          "configmap",
+          "serviceaccount",
+          "role",
+          "volume"
+        ]
+      },
+      "NodeState": {
+        "type": "string",
+        "description": "How a node is drawn at a step.",
+        "enum": [
+          "normal",
+          "highlight",
+          "dim",
+          "hidden"
+        ]
       },
       "NotificationItem": {
         "type": "object",
@@ -34142,6 +36557,113 @@
           }
         }
       },
+      "PublicVisualLesson": {
+        "type": "object",
+        "description": "A visual lesson as readers get it: the published document in one language.",
+        "required": [
+          "slug",
+          "locale",
+          "localeFallback",
+          "title",
+          "summary",
+          "duration",
+          "level",
+          "goals",
+          "sources",
+          "toolVersions",
+          "scene",
+          "steps",
+          "publishedAt"
+        ],
+        "properties": {
+          "duration": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes a learner needs.",
+            "minimum": 0
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the learner knows afterwards."
+          },
+          "labTemplate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualLabRef",
+                "description": "The lab offered on the last step; `null` when the lesson names none, or its template is\nnot published."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lastChecked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The day the statements were last checked (`2026-12-23`)."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1 to 3.",
+            "minimum": 0
+          },
+          "locale": {
+            "$ref": "#/components/schemas/Locale",
+            "description": "Language of the texts: the request's (`Accept-Language`) when every text of the lesson\nexists in it, else `uz`."
+          },
+          "localeFallback": {
+            "type": "boolean",
+            "description": "True when `locale` is not the language the request asked for. The whole lesson falls\nback, never one text."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "When this revision was published (RFC 3339)."
+          },
+          "scene": {
+            "$ref": "#/components/schemas/ResolvedScene",
+            "description": "The picture."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualSource"
+            },
+            "description": "Where the statements were checked."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedStep"
+            },
+            "description": "The steps in order. Each names the state of every link and node of the scene."
+          },
+          "summary": {
+            "type": "string",
+            "description": "What the lesson is about."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "toolVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualToolVersion"
+            },
+            "description": "Tools the lesson was checked with."
+          }
+        }
+      },
       "QuestionDraft": {
         "type": "object",
         "description": "A question with its answer key, as an author writes it.",
@@ -34534,6 +37056,255 @@
           }
         }
       },
+      "ResolvedGroup": {
+        "type": "object",
+        "description": "A group in one language.",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "properties": {
+          "h": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Height in cells.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GroupKind",
+            "description": "What it stands for."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name in the picture."
+          },
+          "w": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Width in cells.",
+            "minimum": 0
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Left column.",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Top row.",
+            "minimum": 0
+          }
+        }
+      },
+      "ResolvedLink": {
+        "type": "object",
+        "description": "A link in one language.",
+        "required": [
+          "id",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Id of the node it starts from."
+          },
+          "id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text on the arrow."
+          },
+          "to": {
+            "type": "string",
+            "description": "Id of the node it ends at."
+          }
+        }
+      },
+      "ResolvedNode": {
+        "type": "object",
+        "description": "A node in one language.",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the group it belongs to."
+          },
+          "id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NodeKind",
+            "description": "What it stands for."
+          },
+          "label": {
+            "type": "string",
+            "description": "Its name in the picture."
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Column.",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Row.",
+            "minimum": 0
+          }
+        }
+      },
+      "ResolvedScene": {
+        "type": "object",
+        "description": "The picture in one language.",
+        "required": [
+          "grid",
+          "groups",
+          "nodes",
+          "links"
+        ],
+        "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/Grid",
+            "description": "The grid."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedGroup"
+            },
+            "description": "Groups."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedLink"
+            },
+            "description": "Links."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ResolvedNode"
+            },
+            "description": "Nodes."
+          }
+        }
+      },
+      "ResolvedStep": {
+        "type": "object",
+        "description": "A step in one language.",
+        "required": [
+          "id",
+          "title",
+          "text",
+          "description",
+          "points",
+          "links",
+          "nodes",
+          "walls"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepCode",
+                "description": "Code shown at the step."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "type": "string",
+            "description": "What the picture shows at this step, for screen readers."
+          },
+          "id": {
+            "type": "string",
+            "description": "Id."
+          },
+          "links": {
+            "type": "object",
+            "description": "The state of every link of the scene at this step, by link id.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LinkState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "nodes": {
+            "type": "object",
+            "description": "The state of every node of the scene at this step, by node id.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NodeState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Short points under the text."
+          },
+          "short": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The step's name on its button; `null`: use its number."
+          },
+          "text": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PageNode"
+            },
+            "description": "The explanation: paragraphs and lists."
+          },
+          "title": {
+            "type": "string",
+            "description": "Title."
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the groups with a policy wall drawn around them."
+          }
+        }
+      },
       "ReturnRequest": {
         "type": "object",
         "description": "Body of `POST …/return`.",
@@ -34887,6 +37658,174 @@
           "role": {
             "$ref": "#/components/schemas/MemberRole",
             "description": "The new role. A co-teacher must have the realm role `teacher`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Scene": {
+        "type": "object",
+        "description": "The picture: what is drawn at every step, in one state or another.",
+        "required": [
+          "grid",
+          "nodes"
+        ],
+        "properties": {
+          "grid": {
+            "$ref": "#/components/schemas/Grid",
+            "description": "The grid."
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SceneGroup"
+            },
+            "description": "Groups (at most 12)."
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SceneLink"
+            },
+            "description": "Links (at most 80)."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SceneNode"
+            },
+            "description": "Nodes (1 to 40)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SceneGroup": {
+        "type": "object",
+        "description": "A rectangle of cells drawn under the nodes.",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "x",
+          "y",
+          "w",
+          "h"
+        ],
+        "properties": {
+          "h": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Height in cells.",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "Id, unique among the groups, nodes and links of the scene."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/GroupKind",
+            "description": "What it stands for."
+          },
+          "label": {
+            "$ref": "#/components/schemas/Localized",
+            "description": "Its name in the picture."
+          },
+          "w": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Width in cells.",
+            "minimum": 0
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Left column.",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Top row.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "SceneLink": {
+        "type": "object",
+        "description": "An arrow from one node to another.",
+        "required": [
+          "id",
+          "from",
+          "to"
+        ],
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "Id of the node it starts from."
+          },
+          "id": {
+            "type": "string",
+            "description": "Id, unique among the groups, nodes and links of the scene."
+          },
+          "label": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Localized",
+                "description": "Text on the arrow, such as a port."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "type": "string",
+            "description": "Id of the node it ends at."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SceneNode": {
+        "type": "object",
+        "description": "A thing of the picture, in one cell.",
+        "required": [
+          "id",
+          "kind",
+          "label",
+          "x",
+          "y"
+        ],
+        "properties": {
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the group it belongs to."
+          },
+          "id": {
+            "type": "string",
+            "description": "Id, unique among the groups, nodes and links of the scene."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/NodeKind",
+            "description": "What it stands for."
+          },
+          "label": {
+            "$ref": "#/components/schemas/Localized",
+            "description": "Its name in the picture."
+          },
+          "x": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Column.",
+            "minimum": 0
+          },
+          "y": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Row.",
+            "minimum": 0
           }
         },
         "additionalProperties": false
@@ -35297,6 +38236,25 @@
             "description": "`testing`, `published` or `disabled` (`draft` only for a version never published)."
           }
         }
+      },
+      "StepCode": {
+        "type": "object",
+        "description": "Code shown at a step.",
+        "required": [
+          "language",
+          "text"
+        ],
+        "properties": {
+          "language": {
+            "$ref": "#/components/schemas/CodeLanguage",
+            "description": "Language, for highlighting."
+          },
+          "text": {
+            "type": "string",
+            "description": "The code (1 to 20 000 characters); line breaks and indentation are kept."
+          }
+        },
+        "additionalProperties": false
       },
       "StepState": {
         "type": "string",
@@ -36744,6 +39702,769 @@
           "valid": {
             "type": "boolean",
             "description": "`false` when the certificate was revoked."
+          }
+        }
+      },
+      "VisualCheck": {
+        "type": "object",
+        "description": "Body of `POST /admin/visual-lessons/validate`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "data": {
+            "type": "object",
+            "description": "The document to check."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualData": {
+        "type": "object",
+        "description": "The document of a visual lesson: everything of it in all three languages (D-250).",
+        "required": [
+          "title",
+          "summary",
+          "duration",
+          "level",
+          "scene",
+          "steps"
+        ],
+        "properties": {
+          "duration": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Minutes a learner needs (1 to 240).",
+            "minimum": 0
+          },
+          "goals": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Localized"
+            },
+            "description": "What the learner knows afterwards (at most 8)."
+          },
+          "labTemplate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Id of the lab template offered on the last step."
+          },
+          "lastChecked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The day the statements were last checked (`2026-12-23`)."
+          },
+          "level": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Level 1 to 3.",
+            "minimum": 0
+          },
+          "scene": {
+            "$ref": "#/components/schemas/Scene",
+            "description": "The picture."
+          },
+          "sources": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualSource"
+            },
+            "description": "Where the statements were checked (at most 30)."
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualStep"
+            },
+            "description": "The steps in order (2 to 20)."
+          },
+          "summary": {
+            "$ref": "#/components/schemas/Localized",
+            "description": "What the lesson is about (1 to 600 characters)."
+          },
+          "title": {
+            "$ref": "#/components/schemas/Localized",
+            "description": "Title (1 to 200 characters)."
+          },
+          "toolVersions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualToolVersion"
+            },
+            "description": "Tools the lesson was checked with (at most 20)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualDetail": {
+        "type": "object",
+        "description": "A visual lesson, for the editor.",
+        "required": [
+          "id",
+          "slug",
+          "createdAt",
+          "revisions"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "When it was created (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "published": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualRevision",
+                "description": "What readers get, if anything is published."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revisions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualRevisionInfo"
+            },
+            "description": "Published and superseded revisions, newest first."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "working": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualRevision",
+                "description": "The working copy (`draft` or `submitted`), if there is one."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VisualDraft": {
+        "type": "object",
+        "description": "Body of `PUT …/draft`.",
+        "required": [
+          "data"
+        ],
+        "properties": {
+          "baseUpdatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`updatedAt` of the working copy the editor loaded; absent when it loaded none. When the\nworking copy is no longer that one, the save is refused (409 `stale-draft`)."
+          },
+          "data": {
+            "$ref": "#/components/schemas/VisualData",
+            "description": "The document. A field that is not in the format is refused (422 with its JSON pointer)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualExport": {
+        "type": "object",
+        "description": "An exported visual lesson.",
+        "required": [
+          "slug",
+          "format",
+          "source"
+        ],
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/VisualFormat",
+            "description": "Format of `source`."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "source": {
+            "type": "string",
+            "description": "The file: `slug` and `data` (the working copy, else the published revision)."
+          }
+        }
+      },
+      "VisualFormat": {
+        "type": "string",
+        "description": "Format of an exported visual lesson.",
+        "enum": [
+          "yaml",
+          "json"
+        ]
+      },
+      "VisualImport": {
+        "type": "object",
+        "description": "Body of `POST /admin/visual-lessons/import`.",
+        "required": [
+          "source"
+        ],
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "The file: YAML or JSON with the keys `slug` and `data`, as an export writes it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualLabRef": {
+        "type": "object",
+        "description": "The lab offered on the last step of a visual lesson.",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Lab template id."
+          },
+          "title": {
+            "type": "string",
+            "description": "Its title."
+          }
+        }
+      },
+      "VisualLanguageFlags": {
+        "type": "object",
+        "description": "Which languages a document has.",
+        "required": [
+          "uz",
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "type": "boolean",
+            "description": "English."
+          },
+          "ru": {
+            "type": "boolean",
+            "description": "Russian."
+          },
+          "uz": {
+            "type": "boolean",
+            "description": "Uzbek: always."
+          }
+        }
+      },
+      "VisualLanguages": {
+        "type": "object",
+        "description": "The languages of a document.",
+        "required": [
+          "uz",
+          "ru",
+          "en"
+        ],
+        "properties": {
+          "en": {
+            "$ref": "#/components/schemas/LanguagePresence",
+            "description": "English."
+          },
+          "ru": {
+            "$ref": "#/components/schemas/LanguagePresence",
+            "description": "Russian."
+          },
+          "uz": {
+            "$ref": "#/components/schemas/LanguagePresence",
+            "description": "Uzbek: always present."
+          }
+        }
+      },
+      "VisualProblem": {
+        "type": "object",
+        "description": "One problem of a document.",
+        "required": [
+          "field",
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "What kind of problem: `required`, `unknown`, `type`, `length`, `range`, `format`,\n`duplicate`, `reference`, `overlap`, `loop`, `href`, `date`, `invalid`."
+          },
+          "field": {
+            "type": "string",
+            "description": "JSON pointer of the value in the request body (`/data/scene/links/0/from`)."
+          },
+          "message": {
+            "type": "string",
+            "description": "The problem in the request's language."
+          }
+        }
+      },
+      "VisualRef": {
+        "type": "object",
+        "description": "A visual lesson another content names (a lesson of a course, a `visual` block).",
+        "required": [
+          "slug"
+        ],
+        "properties": {
+          "slug": {
+            "type": "string",
+            "description": "Slug: `GET /api/v1/visual-lessons/{slug}`."
+          }
+        }
+      },
+      "VisualReturn": {
+        "type": "object",
+        "description": "Body of `POST …/return`.",
+        "required": [
+          "note"
+        ],
+        "properties": {
+          "note": {
+            "type": "string",
+            "description": "What the author should change (1 to 1000 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualReviewItem": {
+        "type": "object",
+        "description": "A working copy of a visual lesson that waits for review.",
+        "required": [
+          "id",
+          "slug",
+          "revision",
+          "title",
+          "first",
+          "submittedAt"
+        ],
+        "properties": {
+          "first": {
+            "type": "boolean",
+            "description": "True when nothing of the visual lesson is published yet."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id of the visual lesson."
+          },
+          "revision": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The working copy."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Its slug."
+          },
+          "submittedAt": {
+            "type": "string",
+            "description": "When (RFC 3339)."
+          },
+          "submittedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who sent it."
+          },
+          "title": {
+            "type": "string",
+            "description": "Uzbek title of the working copy."
+          }
+        }
+      },
+      "VisualRevision": {
+        "type": "object",
+        "description": "One saved state of a visual lesson.",
+        "required": [
+          "id",
+          "state",
+          "data",
+          "languages",
+          "createdAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "When it was first saved (RFC 3339)."
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who saved it first."
+          },
+          "data": {
+            "$ref": "#/components/schemas/VisualData",
+            "description": "The document, in all languages."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "languages": {
+            "$ref": "#/components/schemas/VisualLanguages",
+            "description": "Which languages the document has, and what the others lack."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1, 2, … in the order of publishing; `null` for a working copy."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The administrator who published it."
+          },
+          "returnedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was returned (RFC 3339)."
+          },
+          "reviewNote": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why an administrator returned it; `null` once it is submitted again."
+          },
+          "state": {
+            "$ref": "#/components/schemas/VisualRevisionState",
+            "description": "State."
+          },
+          "submittedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was submitted for review (RFC 3339)."
+          },
+          "submittedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who submitted it."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When it was last saved, submitted, returned or published (RFC 3339). A save sends it back\nas `baseUpdatedAt`."
+          },
+          "updatedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Who saved it last."
+          }
+        }
+      },
+      "VisualRevisionInfo": {
+        "type": "object",
+        "description": "A published or superseded revision in the history list.",
+        "required": [
+          "id",
+          "number",
+          "state",
+          "publishedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "number": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Number."
+          },
+          "publishedAt": {
+            "type": "string",
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The administrator who published it."
+          },
+          "state": {
+            "$ref": "#/components/schemas/VisualRevisionState",
+            "description": "`published` or `superseded`."
+          }
+        }
+      },
+      "VisualRevisionState": {
+        "type": "string",
+        "description": "State of a revision of a visual lesson.",
+        "enum": [
+          "draft",
+          "submitted",
+          "published",
+          "superseded"
+        ]
+      },
+      "VisualSource": {
+        "type": "object",
+        "description": "Where a statement of the lesson was checked.",
+        "required": [
+          "title",
+          "url"
+        ],
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "Name of the page (1 to 200 characters)."
+          },
+          "url": {
+            "type": "string",
+            "description": "Its `https://` address."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualStep": {
+        "type": "object",
+        "description": "One step of a visual lesson, with its texts in every language.",
+        "required": [
+          "id",
+          "title",
+          "text",
+          "description"
+        ],
+        "properties": {
+          "code": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/StepCode",
+                "description": "Code shown at the step."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "description": {
+            "$ref": "#/components/schemas/Localized",
+            "description": "What the picture shows at this step, for screen readers (1 to 600 characters). Required\nin every language the step has."
+          },
+          "id": {
+            "type": "string",
+            "description": "Id, unique among the steps."
+          },
+          "links": {
+            "type": "object",
+            "description": "The state of links at this step, by link id. A link that is not named is `hidden`.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LinkState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "nodes": {
+            "type": "object",
+            "description": "The state of nodes at this step, by node id. A node that is not named is `normal`.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/NodeState"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "points": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Localized"
+            },
+            "description": "Short points under the text (at most 8)."
+          },
+          "short": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Localized",
+                "description": "The step's name on its button (1 to 40 characters)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "$ref": "#/components/schemas/LocalizedRich",
+            "description": "The explanation: paragraphs and lists (1 to 20 nodes per language)."
+          },
+          "title": {
+            "$ref": "#/components/schemas/Localized",
+            "description": "Title (1 to 200 characters)."
+          },
+          "walls": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the groups with a policy wall drawn around them."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualSummary": {
+        "type": "object",
+        "description": "A visual lesson in the admin list.",
+        "required": [
+          "id",
+          "slug",
+          "lessons"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "languages": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualLanguageFlags",
+                "description": "The languages of the working copy, else of the published revision."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lessons": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many lessons of courses show it."
+          },
+          "publishedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was published (RFC 3339)."
+          },
+          "publishedNumber": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Number of the published revision."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Slug."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Uzbek title of the working copy, else of the published revision; `null` when nothing is\nwritten yet."
+          },
+          "updatedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the working copy, else the published revision, last changed (RFC 3339)."
+          },
+          "working": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualRevisionState",
+                "description": "State of the working copy (`draft` or `submitted`); `null` when there is none."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "VisualToolVersion": {
+        "type": "object",
+        "description": "A tool the lesson was checked with.",
+        "required": [
+          "tool",
+          "version"
+        ],
+        "properties": {
+          "tool": {
+            "type": "string",
+            "description": "Tool, such as `kubernetes` (1 to 60 characters)."
+          },
+          "version": {
+            "type": "string",
+            "description": "Version (1 to 60 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "VisualValidation": {
+        "type": "object",
+        "description": "Answer of `POST /admin/visual-lessons/validate`.",
+        "required": [
+          "valid",
+          "errors"
+        ],
+        "properties": {
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VisualProblem"
+            },
+            "description": "Every problem found; empty when valid."
+          },
+          "languages": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VisualLanguages",
+                "description": "The languages of a valid document."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "valid": {
+            "type": "boolean",
+            "description": "True when the document can be saved."
           }
         }
       },

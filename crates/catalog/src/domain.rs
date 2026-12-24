@@ -4,6 +4,7 @@ use platform::i18n::Locale;
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use utoipa::ToSchema;
+use uuid::Uuid;
 
 platform::string_enum! {
     /// Course badge on catalog cards (the frontend maps the key to its label).
@@ -62,6 +63,8 @@ platform::string_enum! {
         Lab = "lab",
         /// Quiz.
         Quiz = "quiz",
+        /// Visual lesson: a picture that changes step by step (step 21).
+        Visual = "visual",
     }
 }
 
@@ -377,7 +380,7 @@ impl CourseStats {
                 }
                 LessonKind::Lab => stats.labs += 1,
                 LessonKind::Quiz => stats.quizzes += 1,
-                LessonKind::Text => {}
+                LessonKind::Text | LessonKind::Visual => {}
             }
         }
         stats
@@ -409,6 +412,11 @@ pub enum LessonContent {
         /// Number of questions.
         questions: i32,
     },
+    /// Visual lesson; its document is a `catalog.visual_lessons` row with revisions of its own.
+    Visual {
+        /// The visual lesson it shows; `None` until one is chosen.
+        visual_id: Option<Uuid>,
+    },
 }
 
 /// What an unfinished lesson lacks.
@@ -422,6 +430,8 @@ pub enum Missing {
     Steps,
     /// A quiz without questions.
     Questions,
+    /// A visual lesson that shows nothing published.
+    Visual,
 }
 
 impl LessonContent {
@@ -432,6 +442,7 @@ impl LessonContent {
             Self::Text { .. } => LessonKind::Text,
             Self::Lab { .. } => LessonKind::Lab,
             Self::Quiz { .. } => LessonKind::Quiz,
+            Self::Visual { .. } => LessonKind::Visual,
         }
     }
 
@@ -444,6 +455,9 @@ impl LessonContent {
             Self::Text { blocks } => blocks.is_empty().then_some(Missing::Text),
             Self::Lab { body, .. } => body.steps.is_empty().then_some(Missing::Steps),
             Self::Quiz { questions } => (*questions < 1).then_some(Missing::Questions),
+            // Whether the visual lesson is published is in the database: the course editor
+            // asks there (`adapters::visual`).
+            Self::Visual { .. } => None,
         }
     }
 }

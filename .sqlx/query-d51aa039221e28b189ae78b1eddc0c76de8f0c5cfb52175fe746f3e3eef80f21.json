@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE catalog.lessons SET visual_id = $2 WHERE id = $1 AND kind = 'visual'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d51aa039221e28b189ae78b1eddc0c76de8f0c5cfb52175fe746f3e3eef80f21"
+}

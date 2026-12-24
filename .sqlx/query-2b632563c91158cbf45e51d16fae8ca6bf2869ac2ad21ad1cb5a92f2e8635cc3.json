@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT EXISTS (\n          SELECT 1 FROM catalog.lessons l\n          JOIN catalog.visual_revisions r ON r.visual_id = l.visual_id AND r.state = 'published'\n          WHERE l.id = $1) AS \"ready!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ready!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "2b632563c91158cbf45e51d16fae8ca6bf2869ac2ad21ad1cb5a92f2e8635cc3"
+}

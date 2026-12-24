@@ -14,5 +14,7 @@ pub(crate) mod pages;
 pub(crate) mod payments;
 pub(crate) mod progress;
 pub(crate) mod teach;
+pub(crate) mod teach_visual;
 pub(crate) mod translations;
 pub(crate) mod users;
+pub(crate) mod visual;

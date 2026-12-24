@@ -1,0 +1,93 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT v.id, v.slug, r.id AS revision, r.data, r.submitted_by,\n                   r.submitted_at AS \"submitted_at!\",\n                   NOT EXISTS (\n                     SELECT 1 FROM catalog.visual_revisions p\n                     WHERE p.visual_id = v.id AND p.state = 'published') AS \"first!\"\n            FROM catalog.visual_revisions r\n            JOIN catalog.visual_lessons v ON v.id = r.visual_id\n            WHERE r.state = 'submitted'\n            ORDER BY r.submitted_at, r.id\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_lessons",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "slug",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_lessons",
+            "name": "slug"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "revision",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "data",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "data"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "submitted_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "submitted_by"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "submitted_at!",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "catalog.visual_revisions",
+            "name": "submitted_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "first!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "4a213b113c59c383896b0cf5a860880af6d33052ab4e3f1561282713bb9e5c6d"
+}

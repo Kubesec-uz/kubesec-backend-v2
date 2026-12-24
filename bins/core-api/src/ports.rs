@@ -166,3 +166,27 @@ impl catalog::app::content::ContentRefs for ContentLinks {
         Ok(found)
     }
 }
+
+/// Lab templates from labs, for the lab a visual lesson of the catalog offers on its last step.
+#[derive(Clone)]
+pub struct LabsForVisuals(pub Arc<dyn labs::app::LabInstances>);
+
+impl std::fmt::Debug for LabsForVisuals {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LabsForVisuals").finish_non_exhaustive()
+    }
+}
+
+#[async_trait::async_trait]
+impl catalog::app::visual::VisualLabs for LabsForVisuals {
+    async fn lab(&self, id: &str) -> anyhow::Result<Option<catalog::app::visual::VisualLab>> {
+        Ok(self
+            .0
+            .template(id)
+            .await?
+            .map(|template| catalog::app::visual::VisualLab {
+                title: template.title,
+                published: template.published,
+            }))
+    }
+}

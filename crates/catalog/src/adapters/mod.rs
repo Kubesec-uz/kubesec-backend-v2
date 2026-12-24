@@ -10,3 +10,4 @@ pub(crate) mod http;
 pub(crate) mod import;
 pub(crate) mod pages;
 pub(crate) mod translations;
+pub(crate) mod visual;
