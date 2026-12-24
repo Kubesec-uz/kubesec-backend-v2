@@ -4731,3 +4731,85 @@ it is `https://` and its host is in `KUBESEC_CONTENT_VIDEO_HOSTS` (comma-separat
 default, so only recordings work). For an allowed host `embedUrl` is the `url` itself.
 - A `labLink` and `relatedLabs` show the titles of published lab templates, in Uzbek (the lab
   list has no per-language title yet).
+### D-250
+DECISION (2026-12-23, step 21, W3a) — A visual lesson is one document for all languages
+(`catalog.visual_revisions.data`, jsonb). Every text is `{uz, ru?, en?}`; Uzbek is required. A
+language is present only when every text of the document has it; a reader who asks for a
+language that is not present gets the whole lesson in Uzbek (`locale: "uz"`,
+`localeFallback: true`), never a mix. Admin answers name per language what is missing as JSON
+pointers into `data`. Code (`steps[].code.text`) is not per language.
+- Rejected: one row per language. The scene and the step states would be copied three times
+  and could drift apart.
+
+### D-251
+DECISION (2026-12-23, step 21, W3a) — The scene is a grid (`cols`, `rows`, 4 to 24 each; `x`
+grows right and `y` down from 0) with groups (rectangles), nodes (one cell each, no two nodes in
+one cell) and links between two different nodes. Ids are unique among groups, nodes and links
+together; step ids are unique among steps. A step names only what differs: a link it does not
+name is `hidden`, a node it does not name is `normal`. The reader answer expands every step to
+the state of every link and node, so a client draws a step without looking at other steps.
+- Added to the contract: optional `steps[].short` (1 to 40 characters per language), the label
+  of the step button on the design board.
+- Pixels, colours and icons are not in the document; the client draws a kind in the theme.
+
+### D-252
+DECISION (2026-12-23, step 21, W3a) — A save runs in this order and answers 422 with every
+problem found at the first stage that fails: texts are cleaned (plain texts: line breaks and
+tabs to a space, control characters removed, trimmed; `code.text`: line breaks and tabs kept,
+CRLF to LF) → size (at most 256 KiB) → `api/visual-lesson.schema.json` (draft-07, crate
+`jsonschema`) → rules a schema cannot state, in code: unique ids, links and steps name what
+exists, coordinates inside the grid, one node per cell, `description` in every language the step
+has, safe `href` in rich text (the step-20 rule), a real date in `lastChecked`. `field` is a
+JSON pointer into the request body (`/data/steps/1/links/b-a`); codes: `required`, `unknown`,
+`type`, `length`, `range`, `format`, `duplicate`, `reference`, `overlap`, `loop`, `href`, `date`.
+- `labTemplate` is checked against the lab templates on submit and publish, not on every save:
+  a draft may name a lab that is written next.
+- An administrator may edit a submitted working copy and it stays submitted; an author
+  (`VisualActor::Author`, for the teacher routes) is answered 409 `submitted`. Restore and
+  import always leave a draft.
+
+### D-253
+DECISION (2026-12-23, step 21, W3a; changed 2026-12-24 after the merge of W1a) — Lesson kind
+`visual`: `catalog.lessons.kind = 'visual'` with `visual_id` → `catalog.visual_lessons`;
+`learning.lesson_progress.lesson_kind` accepts it. Like every lesson it has its title and summary
+in `catalog.content_revisions` (D-240) and is visible once its Uzbek revision is published. The
+client reports completion at the last step and the report is the proof, as for a text lesson
+(10 points). The learner's lesson view answers `visual: {slug}`; the document comes from
+`GET /api/v1/me/learning/courses/{slug}/lessons/{lesson}/visual` under the lesson's own access
+rule (added to the contract, because a paid course's visual lesson is not public, D-254).
+- A course is not published while a visual lesson learners would see shows nothing published;
+  in a published course the course editor cannot point one at nothing or at an unpublished one;
+  the Uzbek text of a lesson of kind `visual` is not published before its visual lesson is
+  (422).
+- Publishing a new revision of a visual lesson changes what learners of every course that uses
+  it see; their completion stays.
+- Teachers (this replaces D-242's point that a teacher adds `text` lessons only): `POST
+  /teach/content/courses/{courseId}/lessons` takes `kind: "visual"` with `visualId`, a visual
+  lesson the teacher created or a published one (else 422 at `visualId`). `/api/v1/teach/visual-lessons`
+  has the administrator's routes without `publish`, `return`, `import` and the review list, for
+  the visual lessons the caller created (`visual_lessons.created_by`); anyone else's is 404.
+  Course assignment is not asked: a visual lesson belongs to no course. A teacher restores only
+  a revision they wrote (403). The audit entries have `details.as: "teacher"`.
+- Review: submitted visual lessons are listed by `GET /api/v1/admin/visual-lessons/review`, next
+  to `GET /admin/content/review`. Rejected: one list. `ContentReviewItem.kind` is the owner kind
+  of `content_revisions` (`lesson`, `doc`) with a language per item; a visual lesson has neither.
+
+### D-254
+DECISION (2026-12-23, step 21, W3a; changed 2026-12-24 after the merge of W1a) —
+`GET /api/v1/visual-lessons/{slug}` needs no account and answers the published revision only
+when a public text shows the visual lesson: a published docs page has it in a `visual` block
+(also inside a tab), or a lesson learners see in a published free course (`price_plan = 'free'`)
+is it or has it in a block of a published text. Everything else is 404 there, also a published
+visual lesson nothing shows.
+- Learners of other courses read it under the lesson's access rule: `…/lessons/{lesson}/visual`
+  for a lesson of kind `visual` (D-253) and
+  `GET /api/v1/me/learning/courses/{slug}/lessons/{lesson}/visuals/{visualSlug}` for one a
+  `visual` block of the lesson's published text shows (both added to the contract).
+- `catalog.shows_visual(blocks, id)` (in `0005_visual.sql`) looks for the block with a JSON path;
+  the public route runs it over the published texts on every request. The answer is not cached.
+- `labTemplate: {id, title}` is in the answer only when the template is published.
+- `catalog::Visuals` implements `VisualLookup` (D-241): a block may name any visual lesson that
+  exists; readers get `slug` and `title` only for a published one.
+— Not tested here: `labTemplate` against the real labs module (the tests use a fake port; the
+  port over `labs::app::LabInstances` in core-api is only compiled). The cost of the public
+  route's search with many published texts.
