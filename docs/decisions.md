@@ -4813,3 +4813,100 @@ visual lesson nothing shows.
 — Not tested here: `labTemplate` against the real labs module (the tests use a fake port; the
   port over `labs::app::LabInstances` in core-api is only compiled). The cost of the public
   route's search with many published texts.
+
+### D-255
+DECISION (2026-12-24, step 21, W4a) — The teacher's home is one answer, `GET /api/v1/teach/home`
+(realm role `teacher`, as the other `/teach` routes: an administrator without the role gets 403),
+built in the admin module from the ports of the modules that own the data: `classroom::app::
+TeacherQueries` (new), the live module's lectures, the catalog's `teacher_content` and visual
+lessons. Nothing in it reads another module's tables.
+- `classes`: the classes (not archived) where the caller is a class teacher, owner or co-teacher.
+  `averageProgress` is the gradebook's number. `nextLive` is the class's first lesson on air or
+  planned in the window, whoever teaches it.
+- `live`: the caller's own lessons, `scheduled` or `live`. `today` is "on air, or starts before
+  the end of today in Tashkent (UTC+5)"; `upcoming` is the 14 days after that.
+- `stuck` (`?days=`, 1–60, default 7; else 422): a student with at least one assignment not
+  completed, whose last work is `days` whole days old or more. Work is a write to
+  `learning.lesson_progress` or a lab session started or passed, anywhere on the platform, not
+  only in the class's assignments. A student who has done nothing is counted from the day they
+  joined the class. A student without an open assignment is never listed. Rejected: counting
+  sign-ins (we do not store them) and failed quiz attempts (the assessment module keeps them,
+  but a port for one more date was not worth it; a passed quiz completes the lesson and counts).
+- `drafts`: the working copies of lesson texts the caller wrote last (D-242) and of the visual
+  lessons the caller created (D-253), newest first. `state` is `draft`, `submitted`, or
+  `returned` (a draft with a review note). A visual lesson is one document for all languages:
+  `locale` is `uz`, `courseTitle` is `null`, the title is the Uzbek one, else the slug. A visual
+  lesson without a working copy (published, nothing in progress) is not listed.
+— Not tested here: `today` against the clock (the tests plan lessons days ahead, so that they do
+  not depend on the hour they run at); a lesson on air; the cost with many classes (one query
+  set per request, no cache).
+
+### D-256
+DECISION (2026-12-24, step 21, W4a) — Classroom (`0002_teacher.sql`): two more assignment targets
+and two progress pages.
+- `kind: "lab"`: `targetId` is the id of a published lab template (text, not a UUID). It is done
+  when the student passed that lab in any session (lesson, catalogue, playground, CTF; not an
+  administrator's test run) at or after the moment the assignment was made; an earlier pass does
+  not count, the teacher asked for it to be done now. `kind: "quiz"`: `targetId` is a quiz lesson
+  of a published course; done when the lesson is completed, which for a quiz is a passed
+  attempt. An unknown target is 422 at `targetId`.
+- Contract change: `assignments.target_id` is text and `course_id` is `NULL` for a lab, so
+  `AssignmentTarget.id` and `AssignmentDraft.targetId` are strings (a UUID in text for the other
+  kinds) and `AssignmentTarget.courseId` may be `null`. The gradebook, its CSV and the deadline
+  job read the new kinds through the same code.
+- `GET /classes/{id}/students/{userId}/progress`: the student's lessons in the courses the
+  class's assignments name (done, completion time, best quiz score, last write), the assigned
+  labs, and the gradebook cells. `GET /classes/{id}/progress?courseId=`: per lesson how many
+  students completed and how many only started; labs the same (left out with `courseId`). Both
+  are for the class's teachers and administrators; a student of the class gets 403, anyone else
+  404, a user who is not a student of the class 404.
+- Ports: `Completions` (what the worker's deadline job needs too) gained lab sessions;
+  `StudentWork` (core-api only) has lesson activity, quiz scores and last activity. The labs
+  module answers through `labs::app::LabWork` (`PgLabWork`), learning and assessment through
+  two new queries each on their existing ports.
+— Not tested here: a lab session that passes through the real orchestrator (the tests insert the
+  session row); the worker's deadline job with the real labs port (compiled, tested with fakes).
+
+### D-257
+DECISION (2026-12-24, step 21, W4a) — "Work to grade" is the overdue list. Nothing in the code
+waits for a teacher's decision: quizzes and labs are checked by the platform, a lesson is
+completed by the learner, and an assignment has no submission, mark or comment. A late
+completion with `allowLate: false` is shown as `overdue`; it is not a question to the teacher.
+So `toGrade` lists each assignment of the teacher's classes whose deadline has passed and that
+some students have not completed, with their names, the oldest deadline first. No grading model
+was added; one needs a product decision (what is handed in, who sees the mark) first.
+
+### D-258
+DECISION (2026-12-24, step 21, W4a) — Announcements: `PATCH
+/classes/{id}/announcements/{announcementId}` changes the text, for its author only (another
+teacher of the class and an administrator get 403; an archived class 409); the answer and the
+feed have `editedAt`. `DELETE` is now for the author and for administrators. Before, any teacher
+of the class could delete a colleague's announcement: that is a change of the contract.
+- Audit: `classroom.announcement_audit` (class, announcement, actor, `edited` or `deleted`, the
+  text before the change, time), written in the same transaction. Rejected: `admin.audit_log`,
+  which belongs to the admin module and records what staff do in the admin routes; a class
+  teacher's own announcement is classroom data. The rows go with the class (`ON DELETE CASCADE`).
+  No route reads the table yet.
+
+### D-259
+DECISION (2026-12-24, step 21, W4a) — A teacher's public page: `accounts.teacher_profiles`
+(`0005_teacher_profiles.sql`), one row per user.
+- `GET`/`PUT /api/v1/teach/profile` (role `teacher`): `slug` (3–41 of `a-z`, `0-9`, `-`, not
+  starting with `-`; unique, else 409 `slug-taken`), `public` (default `false`: the page is
+  opt-in), `photoMediaId` (an image of `POST /teach/media`; unknown is 422), `bio` in `uz`, `ru`,
+  `en`: plain text, at most 1000 characters each, line breaks kept, markup not interpreted.
+- `GET /api/v1/teachers/{slug}` needs no account. 404 unless the page is public, not taken down,
+  and the account is not blocked and still has the `teacher` role in our profile (the stored
+  roles of D-114, which follow the newest token; a role taken away in Keycloak hides the page
+  when the profile learns of it). The answer has the display name, photo, text, the published
+  courses the teacher is assigned to and their live lessons with `access: public` in the next 60
+  days. It has no e-mail address and no user id. The text is in the language of
+  `Accept-Language` when the teacher wrote one, else Uzbek (`localeFallback: true`), else `null`.
+- `POST /api/v1/admin/teachers/{userId}/hide {hidden}` (administrators) takes the page down
+  whatever the teacher chose; audited as `teacher.profile_hide`. The teacher sees
+  `hiddenByAdmin` and cannot undo it.
+- The routes are in the admin module, next to the other `/teach` routes, over the port
+  `accounts::app::TeacherProfiles`. The photo check is `PageEditor::image_exists` in the catalog
+  (one new method; no catalog migration).
+— Not tested here: the photo upload itself (the test inserts the media row: the test stack has
+  no object storage); a role removed in Keycloak (the test sends a newer token without it).
