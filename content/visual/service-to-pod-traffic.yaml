@@ -1,0 +1,979 @@
+# Visual lesson: how traffic gets from a Service to a pod (step 21). A DRAFT in the format of
+# api/visual-lesson.schema.json, in Uzbek (the source), Russian and English. It is a file: an
+# administrator imports it (POST /api/v1/admin/visual-lessons/import), which saves it as a
+# draft. Nothing here is published.
+#
+# Every statement, manifest and command was checked on 2026-12-24 against the pages in
+# `sources`. No command output is shown. The names (namespace store, Service web, ports 80 and
+# 3000) are examples of this lesson; they differ from the lab k8s-service-expose on purpose.
+slug: service-to-pod-traffic
+data:
+  title:
+    uz: Trafik Service'dan podga qanday yetadi
+    ru: Как трафик доходит от Service до пода
+    en: How traffic gets from a Service to a pod
+  summary:
+    uz: "Soʻrov Service nomidan podgacha qanday yetib borishini qadamma-qadam koʻramiz: cluster IP, DNS nomi, selector, EndpointSlice va portlar."
+    ru: "Шаг за шагом смотрим, как запрос доходит от имени Service до пода: cluster IP, DNS-имя, selector, EndpointSlice и порты."
+    en: "Step by step we follow a request from the name of a Service to a pod: cluster IP, DNS name, selector, EndpointSlice and ports."
+  duration: 8
+  level: 1
+  goals:
+    - uz: Nega podga toʻgʻridan-toʻgʻri emas, Service orqali murojaat qilinadi
+      ru: Почему к поду обращаются не напрямую, а через Service
+      en: Why clients go through a Service and not straight to a pod
+    - uz: Service'ning cluster IP manzili va DNS nomi
+      ru: Cluster IP и DNS-имя Service
+      en: The cluster IP and the DNS name of a Service
+    - uz: selector va EndpointSlice podlarni qanday topadi
+      ru: Как selector и EndpointSlice находят поды
+      en: How the selector and EndpointSlices find the pods
+    - uz: port va targetPort farqi
+      ru: Чем отличаются port и targetPort
+      en: The difference between port and targetPort
+    - uz: Service ishlamasa, nimani tekshirish kerak
+      ru: Что проверять, если Service не работает
+      en: What to check when a Service does not work
+  sources:
+    - title: Service (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/services-networking/service/
+    - title: EndpointSlices (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+    - title: DNS for Services and Pods (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+    - title: Virtual IPs and Service Proxies (Kubernetes documentation)
+      url: https://kubernetes.io/docs/reference/networking/virtual-ips/
+    - title: Debug Services (Kubernetes documentation)
+      url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+    - title: kubectl Quick Reference (Kubernetes documentation)
+      url: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+  lastChecked: "2026-12-24"
+  toolVersions: []
+  labTemplate: k8s-service-expose
+  scene:
+    grid:
+      cols: 12
+      rows: 7
+    groups:
+      - id: store
+        kind: namespace
+        label:
+          uz: "ns: store"
+          ru: "ns: store"
+          en: "ns: store"
+        x: 0
+        y: 0
+        w: 12
+        h: 5
+      - id: kube-system
+        kind: namespace
+        label:
+          uz: "ns: kube-system"
+          ru: "ns: kube-system"
+          en: "ns: kube-system"
+        x: 0
+        y: 5
+        w: 3
+        h: 2
+    nodes:
+      - id: client
+        kind: pod
+        label:
+          uz: client
+          ru: client
+          en: client
+        x: 1
+        y: 2
+        group: store
+      - id: svc
+        kind: service
+        label:
+          uz: "Service: web"
+          ru: "Service: web"
+          en: "Service: web"
+        x: 4
+        y: 2
+        group: store
+      - id: eps
+        kind: file
+        label:
+          uz: EndpointSlice
+          ru: EndpointSlice
+          en: EndpointSlice
+        x: 4
+        y: 4
+        group: store
+      - id: web-1
+        kind: pod
+        label:
+          uz: web-1
+          ru: web-1
+          en: web-1
+        x: 10
+        y: 0
+        group: store
+      - id: web-2
+        kind: pod
+        label:
+          uz: web-2
+          ru: web-2
+          en: web-2
+        x: 10
+        y: 2
+        group: store
+      - id: web-3
+        kind: pod
+        label:
+          uz: web-3
+          ru: web-3
+          en: web-3
+        x: 10
+        y: 4
+        group: store
+      - id: kube-dns
+        kind: dns
+        label:
+          uz: kube-dns
+          ru: kube-dns
+          en: kube-dns
+        x: 1
+        y: 5
+        group: kube-system
+    links:
+      - id: c-pod
+        from: client
+        to: web-1
+        label:
+          uz: Pod IP
+          ru: Pod IP
+          en: Pod IP
+      - id: c-dns
+        from: client
+        to: kube-dns
+        label:
+          uz: DNS
+          ru: DNS
+          en: DNS
+      - id: c-svc
+        from: client
+        to: svc
+        label:
+          uz: TCP 80
+          ru: TCP 80
+          en: TCP 80
+      - id: svc-eps
+        from: svc
+        to: eps
+        label:
+          uz: podlar roʻyxati
+          ru: список подов
+          en: list of pods
+      - id: svc-w1
+        from: svc
+        to: web-1
+        label:
+          uz: TCP 3000
+          ru: TCP 3000
+          en: TCP 3000
+      - id: svc-w2
+        from: svc
+        to: web-2
+        label:
+          uz: TCP 3000
+          ru: TCP 3000
+          en: TCP 3000
+      - id: svc-w3
+        from: svc
+        to: web-3
+        label:
+          uz: TCP 3000
+          ru: TCP 3000
+          en: TCP 3000
+  steps:
+    - id: pod-ip
+      short:
+        uz: Pod IP
+        ru: Pod IP
+        en: Pod IP
+      title:
+        uz: Podning IP manziliga suyanib boʻlmaydi
+        ru: На IP-адрес пода полагаться нельзя
+        en: You cannot rely on the IP address of a pod
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Har bir pod oʻz IP manziliga ega. Lekin podlar vaqtinchalik: Deployment'ning hozir ishlayotgan podlari toʻplami bir lahzadan keyin boshqa boʻlishi mumkin."
+          - kind: p
+            content:
+              - "Shunda savol tugʻiladi: client qaysi IP manzilga ulanishni qayerdan biladi va oʻzgarishlarni qanday kuzatib boradi? Kubernetes bu muammoni Service bilan hal qiladi."
+        ru:
+          - kind: p
+            content:
+              - "У каждого пода свой IP-адрес. Но поды временны: набор подов Deployment, работающих сейчас, через мгновение может оказаться другим."
+          - kind: p
+            content:
+              - "Возникает вопрос: откуда client знает, к какому IP-адресу подключаться, и как ему следить за изменениями? Kubernetes решает эту задачу с помощью Service."
+        en:
+          - kind: p
+            content:
+              - "Every pod has its own IP address. But pods are ephemeral: the set of pods of a Deployment that run now can be a different set a moment later."
+          - kind: p
+            content:
+              - "So the question is: how does client find out which IP address to connect to, and how does it keep track of the changes? Kubernetes solves this with a Service."
+      description:
+        uz: "Rasmda store namespace'ida client podi va uchta pod bor: web-1, web-2 va web-3. Pastda kube-system namespace'idagi kube-dns xira koʻrsatilgan. Hozircha Service ham, EndpointSlice ham yoʻq. Bitta yoʻl bor: client'dan toʻgʻridan-toʻgʻri web-1 podining IP manziliga; u ishonchsiz deb belgilangan. web-1 ajratib koʻrsatilgan."
+        ru: "На рисунке в namespace store под client и три пода: web-1, web-2 и web-3. Внизу приглушённо показан kube-dns в namespace kube-system. Ни Service, ни EndpointSlice пока нет. Путь один: от client напрямую к IP-адресу пода web-1; он отмечен как ненадёжный. web-1 выделен."
+        en: "The picture shows the client pod and three pods in the store namespace: web-1, web-2 and web-3. Below, kube-dns in the kube-system namespace is dimmed. There is no Service and no EndpointSlice yet. There is one path: from client straight to the IP address of the pod web-1, and it is marked as unreliable. web-1 is highlighted."
+      points:
+        - uz: Har bir podning oʻz IP manzili bor
+          ru: У каждого пода свой IP-адрес
+          en: Every pod has its own IP address
+        - uz: Podlar vaqtinchalik, ularning toʻplami oʻzgarib turadi
+          ru: Поды временны, их набор меняется
+          en: Pods are ephemeral and the set of them keeps changing
+        - uz: Mijozga oʻzgarmas nom va manzil kerak
+          ru: Клиенту нужны постоянные имя и адрес
+          en: A client needs a name and an address that stay the same
+      code:
+        language: bash
+        text: kubectl get pods -o wide --namespace store
+      links:
+        c-pod: warning
+      nodes:
+        svc: hidden
+        eps: hidden
+        kube-dns: dim
+        web-1: highlight
+    - id: service
+      short:
+        uz: Service
+        ru: Service
+        en: Service
+      title:
+        uz: Service — podlar oldidagi oʻzgarmas manzil
+        ru: Service — постоянный адрес перед подами
+        en: A Service is a stable address in front of the pods
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Service bir guruh podni tarmoqda ochib beradi. Qaysi podlar unga tegishli ekanini odatda "
+              - text: selector
+                code: true
+              - " belgilaydi: bu yerda "
+              - text: "app: web"
+                code: true
+              - " label'i bor podlar."
+          - kind: p
+            content:
+              - "Kubernetes Service'ga IP manzil beradi — bu cluster IP. "
+              - text: type
+                code: true
+              - " koʻrsatilmasa, Service turi "
+              - text: ClusterIP
+                code: true
+              - " boʻladi: bunday Service'ga faqat klaster ichidan murojaat qilish mumkin."
+          - kind: p
+            content:
+              - "Cluster IP — virtual manzil: unga bitta aniq host javob bermaydi. Odatda har bir node'da ishlaydigan kube-proxy shu manzil va portga kelgan trafikni ushlab, Service'ning endpoint'laridan biriga (odatda podga) yoʻnaltiradi."
+        ru:
+          - kind: p
+            content:
+              - "Service открывает в сети группу подов. Какие поды к нему относятся, обычно определяет "
+              - text: selector
+                code: true
+              - ": здесь это поды с label "
+              - text: "app: web"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "Kubernetes назначает Service IP-адрес — это cluster IP. Если "
+              - text: type
+                code: true
+              - " не указан, тип Service — "
+              - text: ClusterIP
+                code: true
+              - ": к такому Service можно обратиться только изнутри кластера."
+          - kind: p
+            content:
+              - "Cluster IP — виртуальный адрес: на него не отвечает один конкретный хост. kube-proxy, который обычно работает на каждой node, перехватывает трафик на этот адрес и порт и перенаправляет его на один из endpoint'ов Service (обычно на под)."
+        en:
+          - kind: p
+            content:
+              - "A Service exposes a group of pods on the network. Which pods belong to it is usually determined by a "
+              - text: selector
+                code: true
+              - ": here, the pods that carry the label "
+              - text: "app: web"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "Kubernetes assigns the Service an IP address, the cluster IP. When "
+              - text: type
+                code: true
+              - " is not given, the type of the Service is "
+              - text: ClusterIP
+                code: true
+              - ": such a Service can be reached only from inside the cluster."
+          - kind: p
+            content:
+              - "The cluster IP is a virtual address: no single host answers it. kube-proxy, which usually runs on every node, captures the traffic to this address and port and redirects it to one of the endpoints of the Service (usually a pod)."
+      description:
+        uz: "Rasmda client va podlar orasida web Service'i paydo boʻldi va ajratib koʻrsatilgan. client'dan Service'ga 80-portdagi yoʻl ochiq. Service'dan web-1, web-2 va web-3 podlariga 3000-portdagi uchta yoʻl ochiq. client'dan web-1 ga toʻgʻridan-toʻgʻri yoʻl endi koʻrsatilmagan. EndpointSlice hali koʻrinmaydi, kube-dns xira."
+        ru: "На рисунке между client и подами появился Service web, он выделен. Путь от client к Service на порт 80 открыт. От Service к подам web-1, web-2 и web-3 открыты три пути на порт 3000. Прямой путь от client к web-1 больше не показан. EndpointSlice пока не виден, kube-dns приглушён."
+        en: "In the picture the Service web now stands between client and the pods and is highlighted. The path from client to the Service on port 80 is open. Three paths on port 3000 are open from the Service to the pods web-1, web-2 and web-3. The direct path from client to web-1 is no longer shown. The EndpointSlice is not visible yet and kube-dns is dimmed."
+      points:
+        - uz: "selector: app=web label'i bor podlar"
+          ru: "selector: поды с label app=web"
+          en: "selector: the pods with the label app=web"
+        - uz: Service'ga cluster IP beriladi — virtual manzil
+          ru: Service получает cluster IP — виртуальный адрес
+          en: The Service gets a cluster IP, a virtual address
+        - uz: "Standart tur — ClusterIP: faqat klaster ichidan"
+          ru: "Тип по умолчанию — ClusterIP: только изнутри кластера"
+          en: "The default type is ClusterIP: from inside the cluster only"
+        - uz: kube-proxy trafikni endpoint'lardan biriga yoʻnaltiradi
+          ru: kube-proxy перенаправляет трафик на один из endpoint'ов
+          en: kube-proxy redirects the traffic to one of the endpoints
+      code:
+        language: yaml
+        text: |-
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: web
+            namespace: store
+          spec:
+            selector:
+              app: web
+            ports:
+              - protocol: TCP
+                port: 80
+                targetPort: 3000
+      links:
+        c-svc: ok
+        svc-w1: ok
+        svc-w2: ok
+        svc-w3: ok
+      nodes:
+        svc: highlight
+        eps: hidden
+        kube-dns: dim
+    - id: dns
+      short:
+        uz: DNS nomi
+        ru: DNS-имя
+        en: DNS name
+      title:
+        uz: Service'ni nomi bilan topamiz
+        ru: Находим Service по имени
+        en: Finding the Service by its name
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Kubernetes Service'lar uchun DNS yozuvlarini yaratadi, shuning uchun mijoz IP manzil oʻrniga nomdan foydalanadi. Oddiy (headless boʻlmagan) Service'ning nomi cluster IP manziliga aylanadi."
+          - kind: ul
+            items:
+              - - "Oʻsha namespace'dagi pod uchun qisqa nom yetarli: "
+                - text: web
+                  code: true
+              - - "Boshqa namespace'dagi pod namespace'ni ham yozadi: "
+                - text: web.store
+                  code: true
+              - - "Toʻliq nom: "
+                - text: web.store.svc.cluster.local
+                  code: true
+          - kind: p
+            content:
+              - "Qisqa nom ishlashining sababi — kubelet har bir podga yozib beradigan "
+              - text: /etc/resolv.conf
+                code: true
+              - " faylidagi "
+              - text: search
+                code: true
+              - " roʻyxati. "
+              - text: cluster.local
+                code: true
+              - " — klaster domeni; sizning klasteringizda u boshqacha boʻlishi mumkin. Quyidagi buyruqlar pod ichidan beriladi."
+        ru:
+          - kind: p
+            content:
+              - "Kubernetes создаёт DNS-записи для Service, поэтому клиент пользуется именем вместо IP-адреса. Имя обычного (не headless) Service разрешается в его cluster IP."
+          - kind: ul
+            items:
+              - - "Поду в том же namespace достаточно короткого имени: "
+                - text: web
+                  code: true
+              - - "Под из другого namespace указывает и namespace: "
+                - text: web.store
+                  code: true
+              - - "Полное имя: "
+                - text: web.store.svc.cluster.local
+                  code: true
+          - kind: p
+            content:
+              - "Короткое имя работает благодаря списку "
+              - text: search
+                code: true
+              - " в файле "
+              - text: /etc/resolv.conf
+                code: true
+              - ", который kubelet настраивает для каждого пода. "
+              - text: cluster.local
+                code: true
+              - " — домен кластера; в вашем кластере он может быть другим. Команды ниже выполняются изнутри пода."
+        en:
+          - kind: p
+            content:
+              - "Kubernetes creates DNS records for Services, so a client uses a name instead of an IP address. The name of a normal (not headless) Service resolves to its cluster IP."
+          - kind: ul
+            items:
+              - - "For a pod in the same namespace the short name is enough: "
+                - text: web
+                  code: true
+              - - "A pod in another namespace adds the namespace: "
+                - text: web.store
+                  code: true
+              - - "The full name: "
+                - text: web.store.svc.cluster.local
+                  code: true
+          - kind: p
+            content:
+              - "The short name works because of the "
+              - text: search
+                code: true
+              - " list in the file "
+              - text: /etc/resolv.conf
+                code: true
+              - ", which the kubelet configures for every pod. "
+              - text: cluster.local
+                code: true
+              - " is the cluster domain; it may be different in your cluster. The commands below are run from inside a pod."
+      description:
+        uz: "Rasmda client'dan kube-system namespace'idagi kube-dns'ga boradigan yoʻl ochildi, kube-dns ajratib koʻrsatilgan: client avval web nomini soʻraydi. Soʻng client'dan web Service'iga 80-portdagi yoʻl va Service'dan web-1, web-2, web-3 podlariga 3000-portdagi uchta yoʻl ochiq. EndpointSlice hali koʻrinmaydi."
+        ru: "На рисунке открылся путь от client к kube-dns в namespace kube-system, kube-dns выделен: сначала client спрашивает имя web. Затем открыты путь от client к Service web на порт 80 и три пути от Service к подам web-1, web-2, web-3 на порт 3000. EndpointSlice пока не виден."
+        en: "In the picture the path from client to kube-dns in the kube-system namespace is open now and kube-dns is highlighted: client first asks for the name web. Then the path from client to the Service web on port 80 and the three paths on port 3000 from the Service to the pods web-1, web-2 and web-3 are open. The EndpointSlice is not visible yet."
+      points:
+        - uz: "Oʻsha namespace'dan: web"
+          ru: "Из того же namespace: web"
+          en: "From the same namespace: web"
+        - uz: "Boshqa namespace'dan: web.store"
+          ru: "Из другого namespace: web.store"
+          en: "From another namespace: web.store"
+        - uz: "Toʻliq nom: web.store.svc.cluster.local"
+          ru: "Полное имя: web.store.svc.cluster.local"
+          en: "The full name: web.store.svc.cluster.local"
+        - uz: Nom Service'ning cluster IP manziliga aylanadi
+          ru: Имя разрешается в cluster IP этого Service
+          en: The name resolves to the cluster IP of the Service
+      code:
+        language: bash
+        text: |-
+          nslookup web
+          nslookup web.store
+          nslookup web.store.svc.cluster.local
+      links:
+        c-dns: ok
+        c-svc: ok
+        svc-w1: ok
+        svc-w2: ok
+        svc-w3: ok
+      nodes:
+        kube-dns: highlight
+        eps: hidden
+    - id: endpointslice
+      short:
+        uz: EndpointSlice
+        ru: EndpointSlice
+        en: EndpointSlice
+      title:
+        uz: Service podlarni selector orqali topadi
+        ru: Service находит поды через selector
+        en: The Service finds its pods through the selector
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Service podlarning roʻyxatini oʻzida saqlamaydi. selector'i bor har bir Service uchun control plane oʻzi EndpointSlice obyektlarini yaratadi: ularda selector'ga mos keladigan barcha podlarga havolalar va ularning IP manzillari turadi."
+          - kind: p
+            content:
+              - "Bu bir martalik ish emas: Service kontrolleri selector'ga mos podlarni uzluksiz qidiradi va EndpointSlice'larni yangilab turadi. Pod paydo boʻlsa yoki yoʻqolsa, roʻyxat oʻzgaradi, Service'ning nomi va cluster IP manzili esa oʻsha-oʻsha qoladi."
+          - kind: p
+            content:
+              - "kube-proxy Service va EndpointSlice obyektlarini kuzatib turadi; ichki trafikni qayerga yoʻnaltirishni u aynan EndpointSlice'dan biladi. Service'ga tegishli EndpointSlice'lar "
+              - text: kubernetes.io/service-name
+                code: true
+              - " label'i orqali topiladi."
+        ru:
+          - kind: p
+            content:
+              - "Service не хранит список подов в себе. Для каждого Service с selector control plane сам создаёт объекты EndpointSlice: в них находятся ссылки на все поды, подходящие под selector, и их IP-адреса."
+          - kind: p
+            content:
+              - "Это не разовое действие: контроллер Service непрерывно ищет поды, подходящие под selector, и обновляет EndpointSlice. Когда под появляется или исчезает, список меняется, а имя и cluster IP этого Service остаются прежними."
+          - kind: p
+            content:
+              - "kube-proxy следит за объектами Service и EndpointSlice; куда направлять внутренний трафик, он узнаёт именно из EndpointSlice. EndpointSlice, принадлежащие Service, находят по label "
+              - text: kubernetes.io/service-name
+                code: true
+              - "."
+        en:
+          - kind: p
+            content:
+              - "A Service does not keep the list of pods in itself. For every Service that has a selector the control plane itself creates EndpointSlice objects: they hold references to all the pods that match the selector, and their IP addresses."
+          - kind: p
+            content:
+              - "This is not done once: the controller of the Service continuously looks for pods that match the selector and updates the EndpointSlices. When a pod appears or goes away the list changes, while the name and the cluster IP of the Service stay as they are."
+          - kind: p
+            content:
+              - "kube-proxy watches the Service and EndpointSlice objects; EndpointSlices are where it learns where to send internal traffic. The EndpointSlices that belong to a Service are found by the label "
+              - text: kubernetes.io/service-name
+                code: true
+              - "."
+      description:
+        uz: "Rasmda web Service'i ostida EndpointSlice paydo boʻldi va ajratib koʻrsatilgan; Service'dan unga «podlar roʻyxati» deb yozilgan yoʻl boradi. Roʻyxatda uchala pod bor, shuning uchun Service'dan web-1, web-2 va web-3 ga 3000-portdagi uchta yoʻl ochiq. client'dan kube-dns'ga va client'dan Service'ga 80-portdagi yoʻllar ham ochiq."
+        ru: "На рисунке под Service web появился EndpointSlice, он выделен; от Service к нему идёт путь с подписью «список подов». В списке все три пода, поэтому от Service к web-1, web-2 и web-3 открыты три пути на порт 3000. Пути от client к kube-dns и от client к Service на порт 80 тоже открыты."
+        en: "In the picture an EndpointSlice now sits under the Service web and is highlighted; a path labelled \"list of pods\" goes from the Service to it. All three pods are on the list, so the three paths on port 3000 from the Service to web-1, web-2 and web-3 are open. The paths from client to kube-dns and from client to the Service on port 80 are open too."
+      points:
+        - uz: EndpointSlice'ni control plane oʻzi yaratadi
+          ru: EndpointSlice создаёт сам control plane
+          en: The control plane itself creates the EndpointSlices
+        - uz: Unda selector'ga mos keladigan barcha podlar turadi
+          ru: В нём все поды, подходящие под selector
+          en: They list all the pods that match the selector
+        - uz: selector'siz Service uchun EndpointSlice oʻz-oʻzidan yaratilmaydi
+          ru: Для Service без selector EndpointSlice сам не создаётся
+          en: For a Service without a selector no EndpointSlice is created automatically
+        - uz: "Qidirish uchun label: kubernetes.io/service-name"
+          ru: "Label для поиска: kubernetes.io/service-name"
+          en: "The label to look them up: kubernetes.io/service-name"
+      code:
+        language: bash
+        text: kubectl get endpointslices -l kubernetes.io/service-name=web --namespace store
+      links:
+        c-dns: ok
+        c-svc: ok
+        svc-eps: ok
+        svc-w1: ok
+        svc-w2: ok
+        svc-w3: ok
+      nodes:
+        eps: highlight
+    - id: ports
+      short:
+        uz: port, targetPort
+        ru: port, targetPort
+        en: port, targetPort
+      title:
+        uz: "Ikki port: port va targetPort"
+        ru: "Два порта: port и targetPort"
+        en: "Two ports: port and targetPort"
+      text:
+        uz:
+          - kind: p
+            content:
+              - text: port
+                code: true
+              - " — Service'ning oʻz porti: mijoz shu portga murojaat qiladi. "
+              - text: targetPort
+                code: true
+              - " — trafik yuboriladigan pod porti. Service istalgan "
+              - text: port
+                code: true
+              - "'ni "
+              - text: targetPort
+                code: true
+              - "'ga bogʻlay oladi. Rasmda mijoz 80-portga murojaat qiladi, podlar esa 3000-portda tinglaydi."
+          - kind: p
+            content:
+              - text: targetPort
+                code: true
+              - " yozilmasa, u "
+              - text: port
+                code: true
+              - " bilan bir xil qiymatni oladi. Ilova boshqa portda tinglasa, buni albatta yozish kerak."
+          - kind: p
+            content:
+              - "Raqam oʻrniga nom ham yozish mumkin: pod portiga nom beriladi va "
+              - text: targetPort
+                code: true
+              - " shu nomni koʻrsatadi. Shunda keyingi versiyada pod portining raqami oʻzgarsa ham, mijozlar buzilmaydi."
+        ru:
+          - kind: p
+            content:
+              - text: port
+                code: true
+              - " — собственный порт Service: к нему обращается клиент. "
+              - text: targetPort
+                code: true
+              - " — порт пода, на который отправляется трафик. Service может связать любой "
+              - text: port
+                code: true
+              - " с "
+              - text: targetPort
+                code: true
+              - ". На рисунке клиент обращается к порту 80, а поды слушают порт 3000."
+          - kind: p
+            content:
+              - "Если "
+              - text: targetPort
+                code: true
+              - " не указан, он получает то же значение, что и "
+              - text: port
+                code: true
+              - ". Если приложение слушает другой порт, его нужно указать обязательно."
+          - kind: p
+            content:
+              - "Вместо числа можно указать имя: порту пода дают имя, и "
+              - text: targetPort
+                code: true
+              - " ссылается на это имя. Тогда клиенты не сломаются, даже если в следующей версии номер порта пода изменится."
+        en:
+          - kind: p
+            content:
+              - text: port
+                code: true
+              - " is the port of the Service itself: the client talks to it. "
+              - text: targetPort
+                code: true
+              - " is the port of the pod that the traffic is sent to. A Service can map any "
+              - text: port
+                code: true
+              - " to a "
+              - text: targetPort
+                code: true
+              - ". In the picture the client talks to port 80 and the pods listen on port 3000."
+          - kind: p
+            content:
+              - "When "
+              - text: targetPort
+                code: true
+              - " is left out, it takes the same value as "
+              - text: port
+                code: true
+              - ". If the application listens on another port, you must write it."
+          - kind: p
+            content:
+              - "A name can stand in place of the number: the port of the pod gets a name and "
+              - text: targetPort
+                code: true
+              - " refers to that name. Then clients do not break even when the port number of the pod changes in the next version."
+      description:
+        uz: "Rasm oʻzgarmadi, faqat web Service'i ajratib koʻrsatilgan. client'dan Service'ga boradigan yoʻlda «TCP 80» yozuvi bor — bu port. Service'dan web-1, web-2 va web-3 podlariga boradigan uchta yoʻlda «TCP 3000» yozuvi bor — bu targetPort. client'dan kube-dns'ga va Service'dan EndpointSlice'ga boradigan yoʻllar ham ochiq."
+        ru: "Рисунок не изменился, только Service web выделен. На пути от client к Service подпись «TCP 80» — это port. На трёх путях от Service к подам web-1, web-2 и web-3 подпись «TCP 3000» — это targetPort. Пути от client к kube-dns и от Service к EndpointSlice тоже открыты."
+        en: "The picture is the same, only the Service web is highlighted. The path from client to the Service is labelled \"TCP 80\": that is port. The three paths from the Service to the pods web-1, web-2 and web-3 are labelled \"TCP 3000\": that is targetPort. The paths from client to kube-dns and from the Service to the EndpointSlice are open too."
+      points:
+        - uz: "port — mijoz murojaat qiladigan Service porti"
+          ru: "port — порт Service, к которому обращается клиент"
+          en: "port is the port of the Service that the client talks to"
+        - uz: "targetPort — trafik yuboriladigan pod porti"
+          ru: "targetPort — порт пода, на который отправляется трафик"
+          en: "targetPort is the port of the pod that the traffic is sent to"
+        - uz: targetPort yozilmasa, u port bilan bir xil boʻladi
+          ru: Если targetPort не указан, он равен port
+          en: When targetPort is left out, it equals port
+        - uz: targetPort pod portining nomini ham koʻrsatishi mumkin
+          ru: targetPort может ссылаться и на имя порта пода
+          en: targetPort may also refer to the name of a port of the pod
+      code:
+        language: yaml
+        text: |-
+          # The Service refers to the pod's port by its name
+          apiVersion: v1
+          kind: Service
+          metadata:
+            name: web
+            namespace: store
+          spec:
+            selector:
+              app: web
+            ports:
+              - protocol: TCP
+                port: 80
+                targetPort: web-http
+          ---
+          # Fragment of the pod: the container's port carries that name
+          spec:
+            containers:
+              - name: web
+                ports:
+                  - containerPort: 3000
+                    name: web-http
+      links:
+        c-dns: ok
+        c-svc: ok
+        svc-eps: ok
+        svc-w1: ok
+        svc-w2: ok
+        svc-w3: ok
+      nodes:
+        svc: highlight
+    - id: problems
+      short:
+        uz: Xatolar
+        ru: Ошибки
+        en: What goes wrong
+      title:
+        uz: Trafik nega podga yetmaydi
+        ru: Почему трафик не доходит до пода
+        en: Why traffic does not reach a pod
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Service bor, lekin javob yoʻq yoki javob hamma poddan kelmayapti. Koʻp uchraydigan uchta sabab:"
+          - kind: ul
+            items:
+              - - text: "selector label'larga mos emas."
+                  bold: true
+                - " Rasmda web-3 podining label'i xato yozilgan, shuning uchun u EndpointSlice'ga tushmaydi. Hech bir pod mos kelmasa, Service'ning endpoint'lari umuman boʻlmaydi. Koʻpincha sabab — oddiy imlo xatosi."
+              - - text: "Pod tayyor emas."
+                  bold: true
+                - " EndpointSlice'dagi har bir endpoint'ning holat shartlari bor. "
+                - text: serving
+                  code: true
+                - " sharti endpoint javob berayotganini va Service trafigi uchun nishon boʻlishi kerakligini bildiradi; pod uchun u podning "
+                - text: Ready
+                  code: true
+                - " shartiga mos keladi. "
+                - text: ready
+                  code: true
+                - " esa mohiyatan «serving va terminating emas» degani. Rasmda web-2 tayyor emas, trafik esa tayyor endpoint'larga yoʻnaltiriladi."
+              - - text: "targetPort notoʻgʻri."
+                  bold: true
+                - " Service trafikni podning aynan shu portiga yuboradi. Ilova boshqa portda tinglasa, soʻrov ilovaga yetmaydi."
+        ru:
+          - kind: p
+            content:
+              - "Service есть, но ответа нет или отвечают не все поды. Три частые причины:"
+          - kind: ul
+            items:
+              - - text: "selector не совпадает с label."
+                  bold: true
+                - " На рисунке label пода web-3 написан с ошибкой, поэтому он не попадает в EndpointSlice. Если не подходит ни один под, у Service вообще нет endpoint'ов. Чаще всего причина — обычная опечатка."
+              - - text: "Под не готов."
+                  bold: true
+                - " У каждого endpoint в EndpointSlice есть условия состояния. Условие "
+                - text: serving
+                  code: true
+                - " означает, что endpoint отвечает и должен быть целью трафика Service; для пода оно соответствует условию "
+                - text: Ready
+                  code: true
+                - " пода. А "
+                - text: ready
+                  code: true
+                - " по сути означает «serving и не terminating». На рисунке web-2 не готов, а трафик направляется на готовые endpoint'ы."
+              - - text: "Неверный targetPort."
+                  bold: true
+                - " Service отправляет трафик именно на этот порт пода. Если приложение слушает другой порт, запрос до приложения не дойдёт."
+        en:
+          - kind: p
+            content:
+              - "The Service exists, but there is no answer, or not every pod answers. Three common causes:"
+          - kind: ul
+            items:
+              - - text: "The selector does not match the labels."
+                  bold: true
+                - " In the picture the label of the pod web-3 is misspelt, so it does not get into the EndpointSlice. If no pod matches, the Service has no endpoints at all. Most often the cause is a plain typo."
+              - - text: "The pod is not ready."
+                  bold: true
+                - " Every endpoint in an EndpointSlice has conditions. The "
+                - text: serving
+                  code: true
+                - " condition says that the endpoint is serving responses and should be a target for Service traffic; for a pod it maps to the "
+                - text: Ready
+                  code: true
+                - " condition of the pod. And "
+                - text: ready
+                  code: true
+                - " essentially means \"serving and not terminating\". In the picture web-2 is not ready, and traffic is routed to ready endpoints."
+              - - text: "The targetPort is wrong."
+                  bold: true
+                - " The Service sends the traffic to exactly this port of the pod. If the application listens on another port, the request does not reach the application."
+      description:
+        uz: "Rasmda Service'dan web-1 podiga boradigan yoʻl ochiq. Service'dan web-2 ga boradigan yoʻl bloklangan: pod tayyor emas. Service'dan web-3 ga boradigan yoʻl ham bloklangan: uning label'i selector'ga mos emas. web-2 va web-3 xira koʻrsatilgan, EndpointSlice ajratib koʻrsatilgan. client'dan kube-dns'ga, client'dan Service'ga va Service'dan EndpointSlice'ga boradigan yoʻllar ochiq."
+        ru: "На рисунке путь от Service к поду web-1 открыт. Путь от Service к web-2 заблокирован: под не готов. Путь от Service к web-3 тоже заблокирован: его label не совпадает с selector. web-2 и web-3 приглушены, EndpointSlice выделен. Пути от client к kube-dns, от client к Service и от Service к EndpointSlice открыты."
+        en: "In the picture the path from the Service to the pod web-1 is open. The path from the Service to web-2 is blocked: the pod is not ready. The path from the Service to web-3 is blocked as well: its label does not match the selector. web-2 and web-3 are dimmed and the EndpointSlice is highlighted. The paths from client to kube-dns, from client to the Service and from the Service to the EndpointSlice are open."
+      points:
+        - uz: "web-3: label selector'ga mos emas — roʻyxatda yoʻq"
+          ru: "web-3: label не совпадает с selector — в списке его нет"
+          en: "web-3: the label does not match the selector, so it is not on the list"
+        - uz: "web-2: pod Ready emas — unga trafik bormaydi"
+          ru: "web-2: под не Ready — трафик к нему не идёт"
+          en: "web-2: the pod is not Ready, so no traffic goes to it"
+        - uz: Hech bir pod mos kelmasa — endpoint'lar yoʻq
+          ru: Если не подходит ни один под — endpoint'ов нет
+          en: If no pod matches, there are no endpoints
+        - uz: targetPort ilova tinglaydigan port boʻlishi kerak
+          ru: targetPort должен быть портом, который слушает приложение
+          en: targetPort must be the port the application listens on
+      code:
+        language: bash
+        text: |-
+          kubectl get pods --show-labels --namespace store
+          kubectl get pods -l app=web --namespace store
+      links:
+        c-dns: ok
+        c-svc: ok
+        svc-eps: ok
+        svc-w1: ok
+        svc-w2: blocked
+        svc-w3: blocked
+      nodes:
+        eps: highlight
+        web-2: dim
+        web-3: dim
+    - id: check
+      short:
+        uz: Tekshirish
+        ru: Проверка
+        en: How to check
+      title:
+        uz: Tartib bilan tekshiramiz
+        ru: Проверяем по порядку
+        en: Checking in order
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Service ishlamasa, taxmin qilmang — zanjirni boshidan oxirigacha tekshiring:"
+          - kind: ol
+            items:
+              - - "Service mavjudmi? Uning "
+                - text: port
+                  code: true
+                - " va "
+                - text: targetPort
+                  code: true
+                - " qiymatlari toʻgʻrimi?"
+              - - "Nom topilyaptimi? Pod ichidan qisqa nomni, soʻng namespace bilan va toʻliq nomni sinab koʻring."
+              - - "Podlarning label'lari Service'ning "
+                - text: selector
+                  code: true
+                - "'iga mosmi?"
+              - - "EndpointSlice'da manzillar bormi? "
+                - text: ENDPOINTS
+                  code: true
+                - " ustunida "
+                - text: "<none>"
+                  code: true
+                - " turgan boʻlsa, Service'ning "
+                - text: spec.selector
+                  code: true
+                - " maydoni podlarning "
+                - text: metadata.labels
+                  code: true
+                - " qiymatlarini haqiqatan tanlayotganini tekshiring."
+          - kind: p
+            content:
+              - "Endi buni haqiqiy klasterda oʻzingiz qiling: ishlab turgan ilovani Service orqali oching."
+        ru:
+          - kind: p
+            content:
+              - "Если Service не работает, не гадайте — проверьте цепочку от начала до конца:"
+          - kind: ol
+            items:
+              - - "Существует ли Service? Верны ли его "
+                - text: port
+                  code: true
+                - " и "
+                - text: targetPort
+                  code: true
+                - "?"
+              - - "Находится ли имя? Изнутри пода попробуйте короткое имя, затем имя с namespace и полное имя."
+              - - "Совпадают ли label подов с "
+                - text: selector
+                  code: true
+                - " этого Service?"
+              - - "Есть ли адреса в EndpointSlice? Если в столбце "
+                - text: ENDPOINTS
+                  code: true
+                - " стоит "
+                - text: "<none>"
+                  code: true
+                - ", проверьте, что поле "
+                - text: spec.selector
+                  code: true
+                - " этого Service действительно выбирает значения "
+                - text: metadata.labels
+                  code: true
+                - " ваших подов."
+          - kind: p
+            content:
+              - "Теперь сделайте это сами в настоящем кластере: откройте работающее приложение через Service."
+        en:
+          - kind: p
+            content:
+              - "When a Service does not work, do not guess: check the chain from start to end."
+          - kind: ol
+            items:
+              - - "Does the Service exist? Are its "
+                - text: port
+                  code: true
+                - " and "
+                - text: targetPort
+                  code: true
+                - " correct?"
+              - - "Does the name resolve? From inside a pod try the short name, then the name with the namespace and the full name."
+              - - "Do the labels of the pods match the "
+                - text: selector
+                  code: true
+                - " of the Service?"
+              - - "Are there addresses in the EndpointSlice? If the "
+                - text: ENDPOINTS
+                  code: true
+                - " column shows "
+                - text: "<none>"
+                  code: true
+                - ", check that the "
+                - text: spec.selector
+                  code: true
+                - " field of the Service really selects the "
+                - text: metadata.labels
+                  code: true
+                - " values of your pods."
+          - kind: p
+            content:
+              - "Now do this yourself on a real cluster: expose a running application through a Service."
+      description:
+        uz: "Yakuniy rasm: xatolar tuzatilgan, barcha yoʻllar ochiq. client'dan kube-dns'ga DNS soʻrovi, client'dan web Service'iga 80-port, Service'dan EndpointSlice'ga «podlar roʻyxati» va Service'dan web-1, web-2, web-3 podlariga 3000-portdagi uchta yoʻl. Service va EndpointSlice ajratib koʻrsatilgan."
+        ru: "Итоговый рисунок: ошибки исправлены, все пути открыты. DNS-запрос от client к kube-dns, порт 80 от client к Service web, «список подов» от Service к EndpointSlice и три пути на порт 3000 от Service к подам web-1, web-2, web-3. Service и EndpointSlice выделены."
+        en: "The final picture: the mistakes are fixed and every path is open. The DNS query from client to kube-dns, port 80 from client to the Service web, the \"list of pods\" from the Service to the EndpointSlice, and the three paths on port 3000 from the Service to the pods web-1, web-2 and web-3. The Service and the EndpointSlice are highlighted."
+      points:
+        - uz: Service — oʻzgarmas nom va cluster IP
+          ru: Service — постоянные имя и cluster IP
+          en: A Service is a stable name and cluster IP
+        - uz: Service va podlarni faqat selector va label'lar bogʻlaydi
+          ru: Service и поды связывают только selector и label
+          en: Only the selector and the labels tie a Service to its pods
+        - uz: EndpointSlice — Service ortidagi podlar roʻyxati
+          ru: EndpointSlice — список подов за Service
+          en: The EndpointSlice is the list of pods behind the Service
+        - uz: "port — mijoz uchun, targetPort — pod uchun"
+          ru: "port — для клиента, targetPort — для пода"
+          en: "port is for the client, targetPort is for the pod"
+        - uz: Natija tekshiriladi, buyruqlar emas
+          ru: Проверяется результат, а не команды
+          en: The result is checked, not the commands
+      code:
+        language: bash
+        text: |-
+          kubectl get svc web --namespace store
+          kubectl get service web -o json --namespace store
+          kubectl get pods --show-labels --namespace store
+          kubectl get pods -l app=web --namespace store
+          kubectl get endpointslices -l kubernetes.io/service-name=web --namespace store
+      links:
+        c-dns: ok
+        c-svc: ok
+        svc-eps: ok
+        svc-w1: ok
+        svc-w2: ok
+        svc-w3: ok
+      nodes:
+        svc: highlight
+        eps: highlight

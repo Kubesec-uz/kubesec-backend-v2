@@ -1,0 +1,1035 @@
+# Visual lesson: RBAC, who can do what (step 21). A DRAFT in the format of
+# api/visual-lesson.schema.json, in Uzbek (the source), Russian and English. Nothing here is
+# published: an administrator imports the file as a draft and reviews it first.
+#
+# Every statement, YAML fragment and command was checked on 2026-12-24 against the pages in
+# `sources`. The names (namespaces shop and bank, ServiceAccount reporter) are the lesson's own
+# and differ from the labs'. The node "CRBinding" is a ClusterRoleBinding (the label is short).
+slug: rbac-who-can-do-what
+data:
+  title:
+    uz: "RBAC: kim nima qila oladi"
+    ru: "RBAC: кто что может делать"
+    en: "RBAC: who can do what"
+  summary:
+    uz: "ServiceAccount'ga huquqni qadamma-qadam beramiz: Role, RoleBinding, ClusterRole, xavfli ruxsatlar. Oxirida natijani kubectl auth can-i bilan tekshiramiz."
+    ru: "Шаг за шагом выдаём права ServiceAccount: Role, RoleBinding, ClusterRole, опасные разрешения. В конце проверяем результат командой kubectl auth can-i."
+    en: "Step by step we give rights to a ServiceAccount: Role, RoleBinding, ClusterRole, dangerous grants. At the end we check the result with kubectl auth can-i."
+  duration: 8
+  level: 2
+  goals:
+    - uz: Ruxsat berilmagan soʻrov nima uchun rad etiladi
+      ru: Почему запрос без разрешения отклоняется
+      en: Why a request with no grant is refused
+    - uz: Role va RoleBinding bitta namespace ichida qanday ishlaydi
+      ru: Как Role и RoleBinding работают внутри одного namespace
+      en: How Role and RoleBinding work inside one namespace
+    - uz: RoleBinding va ClusterRoleBinding farqi
+      ru: Чем отличаются RoleBinding и ClusterRoleBinding
+      en: The difference between RoleBinding and ClusterRoleBinding
+    - uz: Xavfli ruxsatlarni tanib olish
+      ru: Как распознать опасные разрешения
+      en: Recognising dangerous grants
+    - uz: Huquqni kubectl auth can-i bilan tekshirish
+      ru: Как проверить права командой kubectl auth can-i
+      en: Checking rights with kubectl auth can-i
+  sources:
+    - title: Using RBAC Authorization (Kubernetes documentation)
+      url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+    - title: Authorization (Kubernetes documentation)
+      url: https://kubernetes.io/docs/reference/access-authn-authz/authorization/
+    - title: Role Based Access Control Good Practices (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+    - title: Managing Service Accounts (Kubernetes documentation)
+      url: https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/
+  lastChecked: "2026-12-24"
+  toolVersions: []
+  labTemplate: sec-rbac-read-pods
+  scene:
+    grid:
+      cols: 12
+      rows: 6
+    groups:
+      - id: shop
+        kind: namespace
+        label:
+          uz: "ns: shop"
+          ru: "ns: shop"
+          en: "ns: shop"
+        x: 0
+        y: 0
+        w: 8
+        h: 4
+      - id: bank
+        kind: namespace
+        label:
+          uz: "ns: bank"
+          ru: "ns: bank"
+          en: "ns: bank"
+        x: 9
+        y: 0
+        w: 3
+        h: 4
+    nodes:
+      - id: reporter
+        kind: serviceaccount
+        label:
+          uz: reporter
+          ru: reporter
+          en: reporter
+        x: 1
+        y: 2
+        group: shop
+      - id: rb
+        kind: policy
+        label:
+          uz: RoleBinding
+          ru: RoleBinding
+          en: RoleBinding
+        x: 3
+        y: 0
+        group: shop
+      - id: role
+        kind: role
+        label:
+          uz: Role
+          ru: Role
+          en: Role
+        x: 5
+        y: 0
+        group: shop
+      - id: pods-shop
+        kind: pod
+        label:
+          uz: pods
+          ru: pods
+          en: pods
+        x: 7
+        y: 1
+        group: shop
+      - id: secrets-shop
+        kind: secret
+        label:
+          uz: secrets
+          ru: secrets
+          en: secrets
+        x: 7
+        y: 3
+        group: shop
+      - id: pods-bank
+        kind: pod
+        label:
+          uz: pods
+          ru: pods
+          en: pods
+        x: 10
+        y: 2
+        group: bank
+      - id: crb
+        kind: policy
+        label:
+          uz: CRBinding
+          ru: CRBinding
+          en: CRBinding
+        x: 3
+        y: 5
+      - id: cluster-role
+        kind: role
+        label:
+          uz: ClusterRole
+          ru: ClusterRole
+          en: ClusterRole
+        x: 5
+        y: 5
+    links:
+      - id: rb-subject
+        from: rb
+        to: reporter
+        label:
+          uz: subjects
+          ru: subjects
+          en: subjects
+      - id: rb-roleref
+        from: rb
+        to: role
+        label:
+          uz: roleRef
+          ru: roleRef
+          en: roleRef
+      - id: crb-subject
+        from: crb
+        to: reporter
+        label:
+          uz: subjects
+          ru: subjects
+          en: subjects
+      - id: crb-roleref
+        from: crb
+        to: cluster-role
+        label:
+          uz: roleRef
+          ru: roleRef
+          en: roleRef
+      - id: list-pods-shop
+        from: reporter
+        to: pods-shop
+        label:
+          uz: list pods
+          ru: list pods
+          en: list pods
+      - id: list-secrets-shop
+        from: reporter
+        to: secrets-shop
+        label:
+          uz: list secrets
+          ru: list secrets
+          en: list secrets
+      - id: list-pods-bank
+        from: reporter
+        to: pods-bank
+        label:
+          uz: list pods
+          ru: list pods
+          en: list pods
+  steps:
+    - id: no-rights
+      short:
+        uz: Ruxsat yoʻq
+        ru: Прав нет
+        en: No rights
+      title:
+        uz: Ruxsat berilmagan soʻrov rad etiladi
+        ru: Запрос без разрешения отклоняется
+        en: A request with no grant is refused
+      text:
+        uz:
+          - kind: p
+            content:
+              - "API serverga kelgan har bir soʻrov kimningdir nomidan keladi: foydalanuvchi, guruh yoki ServiceAccount. Avtorizatsiya soʻrovning bir nechta belgisiga qaraydi: kim soʻrayapti, qaysi verb ("
+              - text: get
+                code: true
+              - ", "
+              - text: list
+                code: true
+              - ", "
+              - text: create
+                code: true
+              - ", "
+              - text: delete
+                code: true
+              - " va boshqalar), qaysi resurs va qaysi namespace."
+          - kind: p
+            content:
+              - "Qoida oddiy: standart holatda ruxsat yoʻq. Soʻrovga hech bir avtorizatsiya moduli ruxsat bermasa, API server uni rad etadi va HTTP 403 (Forbidden) qaytaradi. RBAC'ning standart siyosatlari "
+              - text: kube-system
+                code: true
+              - " namespace'idan tashqaridagi ServiceAccount'larga hech qanday huquq bermaydi (API discovery rollari bergan huquqlardan tashqari)."
+          - kind: p
+            content:
+              - "ServiceAccount'ning foydalanuvchi nomi "
+              - text: "system:serviceaccount:"
+                code: true
+              - " bilan boshlanadi, undan keyin namespace va nom keladi. Bizning qahramonimiz — shop namespace'idagi reporter: "
+              - text: "system:serviceaccount:shop:reporter"
+                code: true
+              - "."
+        ru:
+          - kind: p
+            content:
+              - "Каждый запрос к API-серверу приходит от чьего-то имени: пользователя, группы или ServiceAccount. Авторизация смотрит на несколько признаков запроса: кто спрашивает, какой verb ("
+              - text: get
+                code: true
+              - ", "
+              - text: list
+                code: true
+              - ", "
+              - text: create
+                code: true
+              - ", "
+              - text: delete
+                code: true
+              - " и другие), какой ресурс и какой namespace."
+          - kind: p
+            content:
+              - "Правило простое: по умолчанию разрешения нет. Если запрос не разрешил ни один модуль авторизации, API-сервер отклоняет его и возвращает HTTP 403 (Forbidden). Стандартные политики RBAC не дают никаких прав ServiceAccount за пределами namespace "
+              - text: kube-system
+                code: true
+              - " (кроме прав, которые дают роли API discovery)."
+          - kind: p
+            content:
+              - "Имя пользователя у ServiceAccount начинается с "
+              - text: "system:serviceaccount:"
+                code: true
+              - ", затем идут namespace и имя. Наш герой — reporter из namespace shop: "
+              - text: "system:serviceaccount:shop:reporter"
+                code: true
+              - "."
+        en:
+          - kind: p
+            content:
+              - "Every request to the API server comes on behalf of someone: a user, a group or a ServiceAccount. Authorization looks at several attributes of the request: who asks, which verb ("
+              - text: get
+                code: true
+              - ", "
+              - text: list
+                code: true
+              - ", "
+              - text: create
+                code: true
+              - ", "
+              - text: delete
+                code: true
+              - " and others), which resource and which namespace."
+          - kind: p
+            content:
+              - "The rule is simple: by default there is no permission. If no authorization module allows a request, the API server refuses it and answers HTTP 403 (Forbidden). The default RBAC policies grant no permissions to ServiceAccounts outside the "
+              - text: kube-system
+                code: true
+              - " namespace (beyond the permissions given by the API discovery roles)."
+          - kind: p
+            content:
+              - "The user name of a ServiceAccount starts with "
+              - text: "system:serviceaccount:"
+                code: true
+              - ", followed by the namespace and the name. Our hero is reporter in the shop namespace: "
+              - text: "system:serviceaccount:shop:reporter"
+                code: true
+              - "."
+      description:
+        uz: "Rasmda shop namespace'ida reporter ServiceAccount'i hamda pods va secrets resurslari turibdi, yonida bank namespace'idagi pods. reporter'dan chiqqan uchta yoʻl ham bloklangan: shop'dagi podlar roʻyxati, shop'dagi Secret'lar roʻyxati va bank'dagi podlar roʻyxati. Role va binding obyektlari hali koʻrinmaydi."
+        ru: "На рисунке в namespace shop находятся ServiceAccount reporter и ресурсы pods и secrets, рядом — pods в namespace bank. Все три пути от reporter заблокированы: список подов в shop, список Secret в shop и список подов в bank. Объектов Role и binding пока не видно."
+        en: "The picture shows the reporter ServiceAccount and the resources pods and secrets in the shop namespace, and next to them pods in the bank namespace. All three paths from reporter are blocked: listing pods in shop, listing Secrets in shop and listing pods in bank. No Role or binding object is visible yet."
+      points:
+        - uz: "Subyekt: foydalanuvchi, guruh yoki ServiceAccount"
+          ru: "Субъект: пользователь, группа или ServiceAccount"
+          en: "A subject is a user, a group or a ServiceAccount"
+        - uz: Standart holatda ruxsat yoʻq → 403 Forbidden
+          ru: По умолчанию разрешения нет → 403 Forbidden
+          en: No permission by default → 403 Forbidden
+        - uz: reporter podlarni ham, Secret'larni ham koʻra olmaydi
+          ru: reporter не видит ни подов, ни Secret
+          en: reporter can see neither pods nor Secrets
+      code:
+        language: bash
+        text: |-
+          kubectl auth can-i list pods --namespace shop --as system:serviceaccount:shop:reporter
+      links:
+        list-pods-shop: blocked
+        list-secrets-shop: blocked
+        list-pods-bank: blocked
+      nodes:
+        rb: hidden
+        role: hidden
+        crb: hidden
+        cluster-role: hidden
+    - id: role
+      short:
+        uz: Role
+        ru: Role
+        en: Role
+      title:
+        uz: Role — ruxsatlar roʻyxati
+        ru: Role — список разрешений
+        en: A Role is a list of permissions
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Role qoidalar toʻplamidan iborat. Har bir qoida qaysi API guruhidagi ("
+              - text: apiGroups
+                code: true
+              - ") qaysi resurslar ("
+              - text: resources
+                code: true
+              - ") ustida qaysi verblarga ("
+              - text: verbs
+                code: true
+              - ") ruxsat berilishini aytadi. Ruxsatlar faqat qoʻshiladi: RBAC'da taqiqlovchi (deny) qoida yoʻq."
+          - kind: p
+            content:
+              - "Role har doim bitta namespace ichida ruxsat beradi, shuning uchun uni yaratishda namespace koʻrsatiladi. "
+              - text: 'apiGroups: [""]'
+                code: true
+              - " — core API guruhi; podlar shu guruhda."
+          - kind: p
+            content:
+              - "Lekin Role'ning oʻzida subyekt yoʻq: u kimga berilishini aytmaydi. Ruxsatni subyektga beradigan obyekt — binding; u keyingi qadamda. Hozircha reporter uchun hech narsa oʻzgarmadi."
+        ru:
+          - kind: p
+            content:
+              - "Role состоит из набора правил. Каждое правило говорит, в какой группе API ("
+              - text: apiGroups
+                code: true
+              - ") над какими ресурсами ("
+              - text: resources
+                code: true
+              - ") какие verb ("
+              - text: verbs
+                code: true
+              - ") разрешены. Разрешения только складываются: запрещающих (deny) правил в RBAC нет."
+          - kind: p
+            content:
+              - "Role всегда даёт разрешения внутри одного namespace, поэтому при создании указывают namespace. "
+              - text: 'apiGroups: [""]'
+                code: true
+              - " — это core-группа API; поды находятся в ней."
+          - kind: p
+            content:
+              - "Но в самой Role нет субъекта: она не говорит, кому выдана. Объект, который выдаёт разрешения субъекту, — binding; он на следующем шаге. Пока для reporter ничего не изменилось."
+        en:
+          - kind: p
+            content:
+              - "A Role is a set of rules. Each rule says which verbs ("
+              - text: verbs
+                code: true
+              - ") are allowed on which resources ("
+              - text: resources
+                code: true
+              - ") of which API group ("
+              - text: apiGroups
+                code: true
+              - "). Permissions are purely additive: RBAC has no deny rules."
+          - kind: p
+            content:
+              - "A Role always sets permissions within one namespace, so you name the namespace when you create it. "
+              - text: 'apiGroups: [""]'
+                code: true
+              - " is the core API group; pods are in it."
+          - kind: p
+            content:
+              - "But a Role holds no subject: it does not say who gets it. The object that grants the permissions to a subject is a binding, and it comes in the next step. So far nothing has changed for reporter."
+      description:
+        uz: "Rasmda shop namespace'ida Role paydo boʻldi va ajratib koʻrsatilgan. U hali hech kimga bogʻlanmagan. reporter'dan chiqqan uchta yoʻl hamon bloklangan: shop'dagi podlar roʻyxati, shop'dagi Secret'lar roʻyxati va bank'dagi podlar roʻyxati."
+        ru: "На рисунке в namespace shop появилась Role, она выделена. Она пока ни с кем не связана. Все три пути от reporter по-прежнему заблокированы: список подов в shop, список Secret в shop и список подов в bank."
+        en: "In the picture a Role has appeared in the shop namespace and is highlighted. It is not bound to anyone yet. All three paths from reporter are still blocked: listing pods in shop, listing Secrets in shop and listing pods in bank."
+      points:
+        - uz: "Qoida: apiGroups + resources + verbs"
+          ru: "Правило: apiGroups + resources + verbs"
+          en: "A rule: apiGroups + resources + verbs"
+        - uz: Ruxsatlar faqat qoʻshiladi, deny qoidasi yoʻq
+          ru: Разрешения только складываются, правил deny нет
+          en: Permissions only add up, there are no deny rules
+        - uz: Role bitta namespace'ga tegishli
+          ru: Role принадлежит одному namespace
+          en: A Role belongs to one namespace
+        - uz: Binding boʻlmasa, yoʻllar hali yopiq
+          ru: Без binding пути всё ещё закрыты
+          en: Without a binding the paths stay closed
+      code:
+        language: yaml
+        text: |-
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: Role
+          metadata:
+            namespace: shop
+            name: pod-reader
+          rules:
+          - apiGroups: [""] # "" indicates the core API group
+            resources: ["pods"]
+            verbs: ["get", "watch", "list"]
+      links:
+        list-pods-shop: blocked
+        list-secrets-shop: blocked
+        list-pods-bank: blocked
+      nodes:
+        role: highlight
+        rb: hidden
+        crb: hidden
+        cluster-role: hidden
+    - id: rolebinding
+      short:
+        uz: RoleBinding
+        ru: RoleBinding
+        en: RoleBinding
+      title:
+        uz: RoleBinding Role'ni subyektga beradi
+        ru: RoleBinding выдаёт Role субъекту
+        en: A RoleBinding grants the Role to a subject
+      text:
+        uz:
+          - kind: p
+            content:
+              - "RoleBinding ikki narsani bogʻlaydi: "
+              - text: subjects
+                code: true
+              - " — kimga (foydalanuvchilar, guruhlar yoki ServiceAccount'lar) va "
+              - text: roleRef
+                code: true
+              - " — qaysi rol. U ruxsatni faqat oʻz namespace'i ichida beradi."
+          - kind: p
+            content:
+              - "Endi reporter shop'dagi podlarni oʻqiy oladi ("
+              - text: get
+                code: true
+              - ", "
+              - text: list
+                code: true
+              - ", "
+              - text: watch
+                code: true
+              - "). Qolgani oʻzgarmadi:"
+          - kind: ul
+            items:
+              - - "Role'da "
+                - text: secrets
+                  code: true
+                - " resursi yoʻq — Secret'lar yopiq;"
+              - - "Role'da "
+                - text: delete
+                  code: true
+                - " verbi yoʻq — podni oʻchira olmaydi;"
+              - - "binding shop namespace'ida — bank yopiq."
+          - kind: p
+            content:
+              - "Binding yaratilgandan keyin uning "
+              - text: roleRef
+                code: true
+              - " qismini oʻzgartirib boʻlmaydi: boshqa rolga bogʻlash uchun binding'ni oʻchirib, yangisini yaratish kerak."
+        ru:
+          - kind: p
+            content:
+              - "RoleBinding связывает две вещи: "
+              - text: subjects
+                code: true
+              - " — кому (пользователи, группы или ServiceAccount) и "
+              - text: roleRef
+                code: true
+              - " — какую роль. Он даёт разрешения только внутри своего namespace."
+          - kind: p
+            content:
+              - "Теперь reporter может читать поды в shop ("
+              - text: get
+                code: true
+              - ", "
+              - text: list
+                code: true
+              - ", "
+              - text: watch
+                code: true
+              - "). Остальное не изменилось:"
+          - kind: ul
+            items:
+              - - "в Role нет ресурса "
+                - text: secrets
+                  code: true
+                - " — Secret закрыты;"
+              - - "в Role нет verb "
+                - text: delete
+                  code: true
+                - " — удалить под нельзя;"
+              - - "binding находится в namespace shop — bank закрыт."
+          - kind: p
+            content:
+              - "После создания binding его "
+              - text: roleRef
+                code: true
+              - " изменить нельзя: чтобы привязать другую роль, binding нужно удалить и создать новый."
+        en:
+          - kind: p
+            content:
+              - "A RoleBinding ties two things together: "
+              - text: subjects
+                code: true
+              - ", who gets it (users, groups or ServiceAccounts), and "
+              - text: roleRef
+                code: true
+              - ", which role. It grants the permissions only within its own namespace."
+          - kind: p
+            content:
+              - "Now reporter can read pods in shop ("
+              - text: get
+                code: true
+              - ", "
+              - text: list
+                code: true
+              - ", "
+              - text: watch
+                code: true
+              - "). Nothing else has changed:"
+          - kind: ul
+            items:
+              - - "the Role has no "
+                - text: secrets
+                  code: true
+                - " resource, so Secrets stay closed;"
+              - - "the Role has no "
+                - text: delete
+                  code: true
+                - " verb, so it cannot delete a pod;"
+              - - "the binding is in the shop namespace, so bank stays closed."
+          - kind: p
+            content:
+              - "After a binding is created its "
+              - text: roleRef
+                code: true
+              - " cannot be changed: to bind another role you delete the binding and create a new one."
+      description:
+        uz: "Rasmda shop namespace'ida RoleBinding paydo boʻldi va ajratib koʻrsatilgan. Undan ikkita yoʻl chiqadi: subjects — reporter'ga va roleRef — Role'ga. reporter'dan shop'dagi podlarga boradigan yoʻl ochildi. shop'dagi Secret'lar roʻyxati va bank'dagi podlar roʻyxati yoʻllari bloklangan."
+        ru: "На рисунке в namespace shop появился RoleBinding, он выделен. От него идут два пути: subjects — к reporter и roleRef — к Role. Путь от reporter к подам в shop открылся. Пути к списку Secret в shop и к списку подов в bank заблокированы."
+        en: "In the picture a RoleBinding has appeared in the shop namespace and is highlighted. Two paths leave it: subjects to reporter and roleRef to the Role. The path from reporter to the pods in shop is open now. The paths to listing Secrets in shop and to listing pods in bank are blocked."
+      points:
+        - uz: "subjects — kimga, roleRef — qaysi rol"
+          ru: "subjects — кому, roleRef — какую роль"
+          en: "subjects is who, roleRef is which role"
+        - uz: Ruxsat faqat binding'ning namespace'ida
+          ru: Разрешение только в namespace самого binding
+          en: The grant holds only in the binding's namespace
+        - uz: Roʻyxatda yoʻq verb va resurslar yopiq qoladi
+          ru: Verb и ресурсы, которых нет в списке, остаются закрыты
+          en: Verbs and resources that are not listed stay closed
+        - uz: roleRef oʻzgarmaydi — oʻchirib, qayta yarating
+          ru: roleRef не меняется — удалите и создайте заново
+          en: roleRef cannot change, so delete and create again
+      code:
+        language: yaml
+        text: |-
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: read-pods
+            namespace: shop
+          subjects:
+          - kind: ServiceAccount
+            name: reporter
+            namespace: shop
+          roleRef:
+            kind: Role
+            name: pod-reader
+            apiGroup: rbac.authorization.k8s.io
+      links:
+        rb-subject: ok
+        rb-roleref: ok
+        list-pods-shop: ok
+        list-secrets-shop: blocked
+        list-pods-bank: blocked
+      nodes:
+        rb: highlight
+        crb: hidden
+        cluster-role: hidden
+    - id: cluster-scope
+      short:
+        uz: Klaster boʻylab
+        ru: Весь кластер
+        en: Cluster-wide
+      title:
+        uz: "ClusterRole: bitta namespace'dami yoki butun klasterdami"
+        ru: "ClusterRole: в одном namespace или во всём кластере"
+        en: "ClusterRole: in one namespace or across the cluster"
+      text:
+        uz:
+          - kind: p
+            content:
+              - "ClusterRole — namespace'ga tegishli boʻlmagan rol. U nodes kabi klaster darajasidagi resurslarga ham, podlar kabi namespace'li resurslarga barcha namespace'larda ham ruxsat bera oladi. Ruxsat qayerda amal qilishini esa binding hal qiladi:"
+          - kind: ul
+            items:
+              - - text: RoleBinding
+                  bold: true
+                - " ClusterRole'ga ishora qilsa, ruxsat faqat shu RoleBinding'ning namespace'ida beriladi. Shunday qilib umumiy rolni bir marta yozib, bir nechta namespace'da qayta ishlatish mumkin."
+              - - text: ClusterRoleBinding
+                  bold: true
+                - " ruxsatni butun klasterda, barcha namespace'larda beradi."
+          - kind: p
+            content:
+              - "Rasmda ikkinchi variant koʻrsatilgan (CRBinding — ClusterRoleBinding): reporter endi bank'dagi podlarni ham koʻradi. Vazifa faqat shop haqida boʻlsa, bu ortiqcha huquq. Tavsiya: iloji boricha huquqni namespace darajasida, RoleBinding bilan bering."
+        ru:
+          - kind: p
+            content:
+              - "ClusterRole — роль, которая не принадлежит namespace. Она может давать разрешения и на ресурсы уровня кластера, такие как nodes, и на ресурсы в namespace, такие как поды, сразу во всех namespace. А где разрешение действует, решает binding:"
+          - kind: ul
+            items:
+              - - text: RoleBinding
+                  bold: true
+                - ", который ссылается на ClusterRole, даёт разрешения только в namespace этого RoleBinding. Так общую роль можно описать один раз и использовать в нескольких namespace."
+              - - text: ClusterRoleBinding
+                  bold: true
+                - " даёт разрешения во всём кластере, во всех namespace."
+          - kind: p
+            content:
+              - "На рисунке показан второй вариант (CRBinding — это ClusterRoleBinding): reporter теперь видит и поды в bank. Если задача касается только shop, это лишние права. Рекомендация: по возможности выдавайте права на уровне namespace, через RoleBinding."
+        en:
+          - kind: p
+            content:
+              - "A ClusterRole is a role that does not belong to a namespace. It can grant access to cluster-scoped resources such as nodes, and to namespaced resources such as pods across all namespaces. Where the grant holds is decided by the binding:"
+          - kind: ul
+            items:
+              - - text: RoleBinding
+                  bold: true
+                - " that refers to a ClusterRole grants the permissions only in that RoleBinding's namespace. This lets you define a common role once and reuse it in several namespaces."
+              - - text: ClusterRoleBinding
+                  bold: true
+                - " grants the permissions across the whole cluster, in all namespaces."
+          - kind: p
+            content:
+              - "The picture shows the second option (CRBinding is a ClusterRoleBinding): reporter now sees the pods in bank too. If the job is only about shop, that is more than it needs. The advice: where possible, assign permissions at the namespace level, with a RoleBinding."
+      description:
+        uz: "Rasmda namespace'lardan tashqarida ClusterRole va ClusterRoleBinding (CRBinding) paydo boʻldi, ikkalasi ajratib koʻrsatilgan; shop'dagi Role va RoleBinding xiralashgan. CRBinding'dan subjects yoʻli reporter'ga, roleRef yoʻli ClusterRole'ga boradi. reporter'dan shop'dagi podlarga yoʻl ochiq. bank'dagi podlarga yoʻl ham ochiq va xavfli deb belgilangan. shop'dagi Secret'lar roʻyxati bloklangan."
+        ru: "На рисунке вне namespace появились ClusterRole и ClusterRoleBinding (CRBinding), оба выделены; Role и RoleBinding в shop приглушены. От CRBinding путь subjects идёт к reporter, путь roleRef — к ClusterRole. Путь от reporter к подам в shop открыт. Путь к подам в bank тоже открыт и отмечен как опасный. Список Secret в shop заблокирован."
+        en: "In the picture a ClusterRole and a ClusterRoleBinding (CRBinding) have appeared outside the namespaces, both highlighted; the Role and the RoleBinding in shop are dimmed. From CRBinding the subjects path goes to reporter and the roleRef path to the ClusterRole. The path from reporter to the pods in shop is open. The path to the pods in bank is open too and is marked as dangerous. Listing Secrets in shop is blocked."
+      points:
+        - uz: ClusterRole namespace'ga tegishli emas
+          ru: ClusterRole не принадлежит namespace
+          en: A ClusterRole is not namespaced
+        - uz: "RoleBinding + ClusterRole: faqat bitta namespace"
+          ru: "RoleBinding + ClusterRole: только один namespace"
+          en: "RoleBinding + ClusterRole: one namespace only"
+        - uz: "ClusterRoleBinding: barcha namespace'lar"
+          ru: "ClusterRoleBinding: все namespace"
+          en: "ClusterRoleBinding: all namespaces"
+        - uz: Iloji boricha RoleBinding ishlating
+          ru: По возможности используйте RoleBinding
+          en: Use a RoleBinding where possible
+      code:
+        language: yaml
+        text: |-
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            # "namespace" omitted since ClusterRoles are not namespaced
+            name: pod-viewer
+          rules:
+          - apiGroups: [""]
+            resources: ["pods"]
+            verbs: ["get", "watch", "list"]
+          ---
+          # Option 1: a RoleBinding. The permissions hold only in the namespace "shop".
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: RoleBinding
+          metadata:
+            name: view-pods
+            namespace: shop
+          subjects:
+          - kind: ServiceAccount
+            name: reporter
+            namespace: shop
+          roleRef:
+            kind: ClusterRole
+            name: pod-viewer
+            apiGroup: rbac.authorization.k8s.io
+          ---
+          # Option 2: a ClusterRoleBinding. The permissions hold in every namespace.
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRoleBinding
+          metadata:
+            name: view-pods-global
+          subjects:
+          - kind: ServiceAccount
+            name: reporter
+            namespace: shop
+          roleRef:
+            kind: ClusterRole
+            name: pod-viewer
+            apiGroup: rbac.authorization.k8s.io
+      links:
+        crb-subject: ok
+        crb-roleref: ok
+        list-pods-shop: ok
+        list-secrets-shop: blocked
+        list-pods-bank: warning
+      nodes:
+        rb: dim
+        role: dim
+        crb: highlight
+        cluster-role: highlight
+    - id: dangerous
+      short:
+        uz: Xavfli ruxsatlar
+        ru: Опасные права
+        en: Risky grants
+      title:
+        uz: Tanib olish kerak boʻlgan xavfli ruxsatlar
+        ru: Опасные разрешения, которые нужно узнавать
+        en: Dangerous grants you should recognise
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Tasavvur qiling: ClusterRoleBinding bogʻlagan ClusterRole "
+              - text: "*"
+                code: true
+              - " bilan yozilgan. reporter endi barcha namespace'larda barcha resurslar ustida istalgan amalni bajara oladi, Secret'larni ham oʻqiydi. RBAC'ni tekshirganda quyidagilarni qidiring:"
+          - kind: ul
+            items:
+              - - text: "* (wildcard)"
+                  bold: true
+                - ": resurs va verblardagi "
+                - text: "*"
+                  code: true
+                - " hozir mavjud obyekt turlari bilan birga kelajakda qoʻshiladigan turlarga ham huquq beradi."
+              - - text: cluster-admin
+                  bold: true
+                - ": istalgan resurs ustida istalgan amal. ClusterRoleBinding orqali berilsa — klasterdagi va barcha namespace'lardagi har bir resurs ustidan toʻliq nazorat."
+              - - text: Secret'larni oʻqish
+                  bold: true
+                - ": "
+                - text: get
+                  code: true
+                - " bilan bir qatorda "
+                - text: list
+                  code: true
+                - " va "
+                - text: watch
+                  code: true
+                - " ham Secret mazmunini ochib beradi."
+              - - text: Pod yaratish
+                  bold: true
+                - " (yoki pod yaratadigan workload): shu namespace'dagi podga ulash mumkin boʻlgan Secret'larga va shu namespace'dagi istalgan ServiceAccount'ning API huquqlariga bilvosita yoʻl ochadi."
+              - - text: escalate
+                  code: true
+                - " va "
+                - text: bind
+                  code: true
+                - " verblari: RBAC'ning huquqni oshirishga qarshi himoyasini chetlab oʻtadi — oʻzida yoʻq huquqlarni rolga yozish yoki shunday rolga binding yaratish mumkin boʻladi."
+              - - text: impersonate
+                  code: true
+                - " verbi: boshqa foydalanuvchi nomidan ishlash va uning huquqlarini olish imkonini beradi."
+        ru:
+          - kind: p
+            content:
+              - "Представьте: ClusterRole, которую привязал ClusterRoleBinding, написана через "
+              - text: "*"
+                code: true
+              - ". Теперь reporter может выполнять любое действие над любыми ресурсами во всех namespace и читает в том числе Secret. Проверяя RBAC, ищите следующее:"
+          - kind: ul
+            items:
+              - - text: "* (wildcard)"
+                  bold: true
+                - ": "
+                - text: "*"
+                  code: true
+                - " в ресурсах и verb даёт права не только на существующие типы объектов, но и на типы, которые появятся в будущем."
+              - - text: cluster-admin
+                  bold: true
+                - ": любое действие над любым ресурсом. Если выдана через ClusterRoleBinding — полный контроль над каждым ресурсом в кластере и во всех namespace."
+              - - text: Чтение Secret
+                  bold: true
+                - ": наравне с "
+                - text: get
+                  code: true
+                - " содержимое Secret раскрывают также "
+                - text: list
+                  code: true
+                - " и "
+                - text: watch
+                  code: true
+                - "."
+              - - text: Создание подов
+                  bold: true
+                - " (или workload, создающих поды): косвенно открывает доступ к Secret, которые можно подключить к поду в этом namespace, и к правам в API любого ServiceAccount этого namespace."
+              - - "Verb "
+                - text: escalate
+                  code: true
+                - " и "
+                - text: bind
+                  code: true
+                - ": обходят защиту RBAC от повышения привилегий — становится можно записать в роль права, которых у вас нет, или создать binding на такую роль."
+              - - "Verb "
+                - text: impersonate
+                  code: true
+                - ": позволяет действовать от имени другого пользователя и получить его права."
+        en:
+          - kind: p
+            content:
+              - "Imagine that the ClusterRole bound by the ClusterRoleBinding is written with "
+              - text: "*"
+                code: true
+              - ". Now reporter can perform any action on all resources in all namespaces, and it reads Secrets too. When you review RBAC, look for these:"
+          - kind: ul
+            items:
+              - - text: "* (wildcard)"
+                  bold: true
+                - ": "
+                - text: "*"
+                  code: true
+                - " in resources and verbs gives rights not just to the object types that exist now but also to types added in the future."
+              - - text: cluster-admin
+                  bold: true
+                - ": any action on any resource. Granted through a ClusterRoleBinding it gives full control over every resource in the cluster and in all namespaces."
+              - - text: Reading Secrets
+                  bold: true
+                - ": besides "
+                - text: get
+                  code: true
+                - ", "
+                - text: list
+                  code: true
+                - " and "
+                - text: watch
+                  code: true
+                - " reveal the contents of Secrets as well."
+              - - text: Creating pods
+                  bold: true
+                - " (or workloads that create pods): it implicitly grants access to the Secrets that can be mounted in a pod of that namespace, and the API access of any ServiceAccount in that namespace."
+              - - "The "
+                - text: escalate
+                  code: true
+                - " and "
+                - text: bind
+                  code: true
+                - " verbs: they bypass RBAC's protection against privilege escalation, so one can write rights one does not have into a role, or create a binding to such a role."
+              - - "The "
+                - text: impersonate
+                  code: true
+                - " verb: it lets one act as another user and gain that user's rights."
+      description:
+        uz: "Rasmda ClusterRole va ClusterRoleBinding (CRBinding) ajratib koʻrsatilgan, shop'dagi Role va RoleBinding xiralashgan. CRBinding'dan subjects yoʻli reporter'ga, roleRef yoʻli ClusterRole'ga boradi. reporter'dan chiqqan uchta yoʻl ham ochiq va xavfli deb belgilangan: shop'dagi podlar roʻyxati, shop'dagi Secret'lar roʻyxati va bank'dagi podlar roʻyxati."
+        ru: "На рисунке выделены ClusterRole и ClusterRoleBinding (CRBinding), Role и RoleBinding в shop приглушены. От CRBinding путь subjects идёт к reporter, путь roleRef — к ClusterRole. Все три пути от reporter открыты и отмечены как опасные: список подов в shop, список Secret в shop и список подов в bank."
+        en: "In the picture the ClusterRole and the ClusterRoleBinding (CRBinding) are highlighted; the Role and the RoleBinding in shop are dimmed. From CRBinding the subjects path goes to reporter and the roleRef path to the ClusterRole. All three paths from reporter are open and marked as dangerous: listing pods in shop, listing Secrets in shop and listing pods in bank."
+      points:
+        - uz: "* kelajakdagi resurs turlariga ham huquq beradi"
+          ru: "* даёт права и на будущие типы ресурсов"
+          en: "* also covers resource types added in the future"
+        - uz: cluster-admin — faqat chindan kerak boʻlganda
+          ru: cluster-admin — только когда действительно нужно
+          en: cluster-admin only where specifically needed
+        - uz: secrets ustida list va watch ham mazmunni ochadi
+          ru: list и watch для secrets тоже раскрывают содержимое
+          en: list and watch on secrets reveal the contents too
+        - uz: Pod yaratish huquqi — Secret'larga bilvosita yoʻl
+          ru: Право создавать поды — косвенный путь к Secret
+          en: The right to create pods is an indirect path to Secrets
+        - uz: escalate, bind, impersonate — ehtiyotkorlik bilan
+          ru: escalate, bind, impersonate — с осторожностью
+          en: escalate, bind, impersonate need care
+      code:
+        language: yaml
+        text: |-
+          # DO NOT USE THIS ROLE, IT IS JUST AN EXAMPLE of a rule that is too wide
+          apiVersion: rbac.authorization.k8s.io/v1
+          kind: ClusterRole
+          metadata:
+            name: too-wide
+          rules:
+          - apiGroups: ["*"]
+            resources: ["*"]
+            verbs: ["*"]
+      links:
+        crb-subject: ok
+        crb-roleref: ok
+        list-pods-shop: warning
+        list-secrets-shop: warning
+        list-pods-bank: warning
+      nodes:
+        rb: dim
+        role: dim
+        crb: highlight
+        cluster-role: highlight
+    - id: check
+      short:
+        uz: Tekshirish
+        ru: Проверка
+        en: Check
+      title:
+        uz: Natijani kubectl auth can-i bilan tekshiramiz
+        ru: Проверяем результат командой kubectl auth can-i
+        en: We check the result with kubectl auth can-i
+      text:
+        uz:
+          - kind: p
+            content:
+              - text: kubectl auth can-i
+                code: true
+              - " API serverning avtorizatsiya qatlamidan soʻraydi: joriy foydalanuvchi shu amalni bajara oladimi. Buyruq qaysi avtorizatsiya rejimi ishlatilishidan qatʼi nazar ishlaydi; javobi — "
+              - text: "yes"
+                code: true
+              - " yoki "
+              - text: "no"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "Administrator "
+              - text: "--as"
+                code: true
+              - " bilan (user impersonation) boshqa subyekt nima qila olishini tekshiradi. ServiceAccount uchun toʻliq nom yoziladi: "
+              - text: "system:serviceaccount:shop:reporter"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "Biz ortiqcha ClusterRoleBinding'ni olib tashladik va eng kam huquqqa qaytdik: reporter faqat shop'dagi podlarni oʻqiydi. Ruxsat berilgan amalni ham, rad etilishi kerak boʻlgan amallarni ham tekshiring. Endi buni haqiqiy klasterda oʻzingiz qiling."
+        ru:
+          - kind: p
+            content:
+              - text: kubectl auth can-i
+                code: true
+              - " спрашивает у слоя авторизации API-сервера, может ли текущий пользователь выполнить действие. Команда работает при любом режиме авторизации; ответ — "
+              - text: "yes"
+                code: true
+              - " или "
+              - text: "no"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "С помощью "
+              - text: "--as"
+                code: true
+              - " (user impersonation) администратор проверяет, что может делать другой субъект. Для ServiceAccount пишут полное имя: "
+              - text: "system:serviceaccount:shop:reporter"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "Мы убрали лишний ClusterRoleBinding и вернулись к наименьшим привилегиям: reporter только читает поды в shop. Проверяйте и разрешённое действие, и те, что должны быть отклонены. Теперь сделайте это сами в настоящем кластере."
+        en:
+          - kind: p
+            content:
+              - text: kubectl auth can-i
+                code: true
+              - " asks the authorization layer of the API server whether the current user can perform an action. The command works regardless of the authorization mode in use; the answer is "
+              - text: "yes"
+                code: true
+              - " or "
+              - text: "no"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "With "
+              - text: "--as"
+                code: true
+              - " (user impersonation) an administrator checks what another subject can do. For a ServiceAccount you write the full name: "
+              - text: "system:serviceaccount:shop:reporter"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "We removed the unneeded ClusterRoleBinding and went back to least privilege: reporter only reads pods in shop. Check the allowed action and also the ones that must be refused. Now do this yourself on a real cluster."
+      description:
+        uz: "Yakuniy rasm: ClusterRole va ClusterRoleBinding yoʻq. shop namespace'ida RoleBinding va Role turibdi; RoleBinding'dan subjects yoʻli reporter'ga, roleRef yoʻli Role'ga boradi. reporter ajratib koʻrsatilgan. Undan shop'dagi podlarga boradigan yoʻl ochiq. shop'dagi Secret'lar roʻyxati va bank'dagi podlar roʻyxati yoʻllari bloklangan."
+        ru: "Итоговый рисунок: ClusterRole и ClusterRoleBinding нет. В namespace shop находятся RoleBinding и Role; от RoleBinding путь subjects идёт к reporter, путь roleRef — к Role. reporter выделен. Путь от него к подам в shop открыт. Пути к списку Secret в shop и к списку подов в bank заблокированы."
+        en: "The final picture: the ClusterRole and the ClusterRoleBinding are gone. The shop namespace holds the RoleBinding and the Role; from the RoleBinding the subjects path goes to reporter and the roleRef path to the Role. reporter is highlighted. The path from it to the pods in shop is open. The paths to listing Secrets in shop and to listing pods in bank are blocked."
+      points:
+        - uz: "kubectl auth can-i <verb> <resurs> --namespace <ns>"
+          ru: "kubectl auth can-i <verb> <ресурс> --namespace <ns>"
+          en: "kubectl auth can-i <verb> <resource> --namespace <ns>"
+        - uz: "--as system:serviceaccount:<namespace>:<nom>"
+          ru: "--as system:serviceaccount:<namespace>:<имя>"
+          en: "--as system:serviceaccount:<namespace>:<name>"
+        - uz: Ruxsat berilganini ham, rad etilganini ham tekshiring
+          ru: Проверяйте и разрешённое, и запрещённое
+          en: Check what is allowed and what is refused
+        - uz: Eng kam huquq tamoyili
+          ru: Принцип наименьших привилегий
+          en: The principle of least privilege
+      code:
+        language: bash
+        text: |-
+          kubectl auth can-i list pods --namespace shop --as system:serviceaccount:shop:reporter
+          # expected: yes
+          kubectl auth can-i list secrets --namespace shop --as system:serviceaccount:shop:reporter
+          # expected: no
+          kubectl auth can-i delete pods --namespace shop --as system:serviceaccount:shop:reporter
+          # expected: no
+          kubectl auth can-i list pods --namespace bank --as system:serviceaccount:shop:reporter
+          # expected: no
+      links:
+        rb-subject: ok
+        rb-roleref: ok
+        list-pods-shop: ok
+        list-secrets-shop: blocked
+        list-pods-bank: blocked
+      nodes:
+        reporter: highlight
+        crb: hidden
+        cluster-role: hidden

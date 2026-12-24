@@ -1,0 +1,1154 @@
+# Visual lesson: how Pod Security Admission works (step 21), in the format of
+# api/visual-lesson.schema.json, in Uzbek (the source), Russian and English.
+# It is a DRAFT file: nothing here is published. An administrator would import it
+# (POST /api/v1/admin/visual-lessons/import), which saves it as a draft.
+#
+# Every statement, YAML fragment and command was checked on 2026-12-24 against the pages in
+# `sources`. No Kubernetes version is stated and no command output is shown. The names (namespace
+# shop, pods node-agent, api, cart) are not the names of the labs.
+slug: pod-security-admission
+data:
+  title:
+    uz: Pod Security Admission qanday ishlaydi
+    ru: Как работает Pod Security Admission
+    en: How Pod Security Admission works
+  summary:
+    uz: "Namespace'ga qoʻyilgan label'lar qaysi podlar qabul qilinishini qanday hal qilishini qadamma-qadam koʻramiz: uch daraja, uch rejim va xavfsiz oʻtish tartibi."
+    ru: "Шаг за шагом смотрим, как метки на namespace решают, какие поды будут приняты: три уровня, три режима и безопасный порядок перехода."
+    en: "Step by step we see how the labels on a namespace decide which pods are admitted: three levels, three modes and a safe way to move to a stricter level."
+  duration: 8
+  level: 2
+  goals:
+    - uz: Pod Security label'i boʻlmagan namespace'da nima sodir boʻladi
+      ru: Что происходит в namespace без меток Pod Security
+      en: What happens in a namespace without Pod Security labels
+    - uz: "Uch daraja: Privileged, Baseline va Restricted"
+      ru: "Три уровня: Privileged, Baseline и Restricted"
+      en: "The three levels: Privileged, Baseline and Restricted"
+    - uz: "Uch rejim: enforce, audit va warn hamda ularning label'lari"
+      ru: "Три режима: enforce, audit и warn — и их метки"
+      en: "The three modes: enforce, audit and warn, and their labels"
+    - uz: Restricted darajasi poddan nimalarni talab qiladi
+      ru: Что уровень Restricted требует от пода
+      en: What the Restricted level requires of a pod
+    - uz: "Qatʼiyroq darajaga xavfsiz oʻtish: avval warn va audit, keyin enforce"
+      ru: "Безопасный переход на более строгий уровень: сначала warn и audit, потом enforce"
+      en: "Moving to a stricter level safely: warn and audit first, enforce after"
+  sources:
+    - title: Pod Security Admission (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+    - title: Pod Security Standards (Kubernetes documentation)
+      url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    - title: Enforce Pod Security Standards with Namespace Labels (Kubernetes documentation)
+      url: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/
+    - title: Enforce Pod Security Standards by Configuring the Built-in Admission Controller (Kubernetes documentation)
+      url: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+    - title: Configure a Security Context for a Pod or Container (Kubernetes documentation)
+      url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+  lastChecked: "2026-12-24"
+  toolVersions: []
+  labTemplate: pss-fix-privileged
+  scene:
+    grid:
+      cols: 12
+      rows: 7
+    groups:
+      - id: shop
+        kind: namespace
+        label:
+          uz: "ns: shop"
+          ru: "ns: shop"
+          en: "ns: shop"
+        x: 6
+        y: 0
+        w: 5
+        h: 7
+    nodes:
+      - id: dev
+        kind: user
+        label:
+          uz: Foydalanuvchi
+          ru: Пользователь
+          en: User
+        x: 0
+        y: 3
+      - id: psa
+        kind: policy
+        label:
+          uz: Pod Security
+          ru: Pod Security
+          en: Pod Security
+        x: 3
+        y: 3
+      - id: auditlog
+        kind: file
+        label:
+          uz: Audit log
+          ru: Audit log
+          en: Audit log
+        x: 3
+        y: 5
+      - id: node-agent
+        kind: pod
+        label:
+          uz: node-agent
+          ru: node-agent
+          en: node-agent
+        x: 8
+        y: 1
+        group: shop
+      - id: api
+        kind: pod
+        label:
+          uz: api
+          ru: api
+          en: api
+        x: 8
+        y: 3
+        group: shop
+      - id: cart
+        kind: pod
+        label:
+          uz: cart
+          ru: cart
+          en: cart
+        x: 8
+        y: 5
+        group: shop
+    links:
+      - id: req
+        from: dev
+        to: psa
+        label:
+          uz: kubectl apply
+          ru: kubectl apply
+          en: kubectl apply
+      - id: to-agent
+        from: psa
+        to: node-agent
+      - id: to-api
+        from: psa
+        to: api
+      - id: to-cart
+        from: psa
+        to: cart
+      - id: to-audit
+        from: psa
+        to: auditlog
+        label:
+          uz: audit
+          ru: audit
+          en: audit
+  steps:
+    - id: no-labels
+      short:
+        uz: Label yoʻq
+        ru: Без меток
+        en: No labels
+      title:
+        uz: Label boʻlmasa, hamma pod qabul qilinadi
+        ru: Без меток принимаются все поды
+        en: Without labels every pod is admitted
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Pod Security — Kubernetes'ga oʻrnatilgan admission controller: API serverga kelgan soʻrovni obyekt saqlanishidan oldin ushlab qoladigan kod. U Pod Security Standards'ni qoʻllaydi. Cheklovlar namespace darajasida, pod yaratilayotgan paytda qoʻllanadi; qaysi cheklov amal qilishini namespace'ning label'lari belgilaydi."
+          - kind: p
+            content:
+              - text: shop
+                code: true
+              - " namespace'ida Pod Security label'i yoʻq. Rejim label'i qoʻyilmagan boʻlsa, admission controller konfiguratsiyasidagi standart qiymatlar ishlaydi, u yerda esa standart daraja — "
+              - text: privileged
+                code: true
+              - ", yaʼni hech qanday cheklov yoʻq. Shuning uchun uchala pod ham qabul qilinadi, jumladan "
+              - text: "privileged: true"
+                code: true
+              - " bilan ishlaydigan node-agent ham."
+          - kind: p
+            content:
+              - "Klaster administratori shu konfiguratsiyada butun klaster uchun boshqa standart qiymatlarni belgilashi mumkin."
+        ru:
+          - kind: p
+            content:
+              - "Pod Security — встроенный в Kubernetes admission controller: код, который перехватывает запрос к API-серверу до того, как объект будет сохранён. Он применяет Pod Security Standards. Ограничения действуют на уровне namespace в момент создания пода; какое именно ограничение действует, определяют метки namespace."
+          - kind: p
+            content:
+              - "В namespace "
+              - text: shop
+                code: true
+              - " меток Pod Security нет. Если метка режима не задана, работают значения по умолчанию из конфигурации admission controller, а уровень по умолчанию там — "
+              - text: privileged
+                code: true
+              - ", то есть никаких ограничений. Поэтому принимаются все три пода, включая node-agent с "
+              - text: "privileged: true"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "Администратор кластера может задать в этой конфигурации другие значения по умолчанию для всего кластера."
+        en:
+          - kind: p
+            content:
+              - "Pod Security is an admission controller built into Kubernetes: a piece of code that intercepts a request to the API server before the object is saved. It enforces the Pod Security Standards. The restrictions are applied at the namespace level when pods are created; which restriction applies is decided by the labels of the namespace."
+          - kind: p
+            content:
+              - "The "
+              - text: shop
+                code: true
+              - " namespace has no Pod Security label. When the label of a mode is not set, the defaults of the admission controller's configuration apply, and the default level there is "
+              - text: privileged
+                code: true
+              - ", which means no restrictions at all. So all three pods are admitted, including node-agent, which runs with "
+              - text: "privileged: true"
+                code: true
+              - "."
+          - kind: p
+            content:
+              - "A cluster administrator can set other cluster-wide defaults in that configuration."
+      description:
+        uz: "Rasmda chapda foydalanuvchi, oʻrtada Pod Security admission controller, oʻngda shop namespace'i va undagi uchta pod turibdi: node-agent, api va cart. Foydalanuvchidan Pod Security'ga boradigan kubectl apply yoʻli ochiq. Pod Security'dan api va cart podlariga boradigan yoʻllar ochiq: ular qabul qilinadi. node-agent'ga boradigan yoʻl ham ochiq va xavfli deb belgilangan. Namespace atrofida devor yoʻq."
+        ru: "На рисунке слева пользователь, в центре admission controller Pod Security, справа namespace shop с тремя подами: node-agent, api и cart. Путь kubectl apply от пользователя к Pod Security открыт. Пути от Pod Security к подам api и cart открыты: они принимаются. Путь к node-agent тоже открыт и отмечен как опасный. Стены вокруг namespace нет."
+        en: "The picture shows a user on the left, the Pod Security admission controller in the middle and the shop namespace on the right with three pods: node-agent, api and cart. The kubectl apply path from the user to Pod Security is open. The paths from Pod Security to the api and cart pods are open: they are admitted. The path to node-agent is open too and is marked as dangerous. There is no wall around the namespace."
+      points:
+        - uz: "Rejim label'i yoʻq — konfiguratsiyadagi standart daraja ishlaydi: privileged"
+          ru: "Нет метки режима — действует уровень по умолчанию из конфигурации: privileged"
+          en: "No mode label, so the default level of the configuration applies: privileged"
+        - uz: "node-agent (privileged: true) ham qabul qilinadi"
+          ru: "node-agent (privileged: true) тоже принимается"
+          en: "node-agent (privileged: true) is admitted too"
+        - uz: Buyruq enforce label'i qoʻyilmagan namespace'larni koʻrsatadi
+          ru: Команда показывает namespace без метки enforce
+          en: The command lists the namespaces without an enforce label
+      code:
+        language: bash
+        text: kubectl get namespaces --selector='!pod-security.kubernetes.io/enforce'
+      links:
+        req: ok
+        to-agent: warning
+        to-api: ok
+        to-cart: ok
+      nodes:
+        auditlog: hidden
+    - id: levels
+      short:
+        uz: Darajalar
+        ru: Уровни
+        en: Levels
+      title:
+        uz: "Uch daraja: Privileged, Baseline, Restricted"
+        ru: "Три уровня: Privileged, Baseline, Restricted"
+        en: "Three levels: Privileged, Baseline, Restricted"
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Pod Security Standards uchta siyosatni belgilaydi. Ular ustma-ust quriladi va eng erkinidan eng qatʼiysigacha boradi:"
+          - kind: ul
+            items:
+              - - text: Privileged
+                  bold: true
+                - " — ataylab ochiq qoldirilgan, umuman cheklanmagan. Odatda ishonchli foydalanuvchilar boshqaradigan tizim va infratuzilma darajasidagi ish yuklamalari uchun. Bunday pod konteyner izolyatsiyasini chetlab oʻta oladi, masalan node'ning host tarmogʻiga kira oladi."
+              - - text: Baseline
+                  bold: true
+                - " — odatiy konteynerli ilovalar uchun oson qoʻllanadi va maʼlum privilege escalation yoʻllarini yopadi. Masalan, privileged konteynerlar, host namespace'laridan foydalanish ("
+                - text: hostNetwork
+                  code: true
+                - ", "
+                - text: hostPID
+                  code: true
+                - ", "
+                - text: hostIPC
+                  code: true
+                - ") va "
+                - text: hostPath
+                  code: true
+                - " volume'lar taqiqlanadi."
+              - - text: Restricted
+                  bold: true
+                - " — podlarni mustahkamlashning hozirgi eng yaxshi amaliyotlari, ayrim moslik evaziga. Xavfsizlik jihatidan muhim ilovalar va ishonch darajasi pastroq foydalanuvchilar uchun. Baseline'dagi hamma narsa va qoʻshimcha talablar."
+          - kind: p
+            content:
+              - "Rasmdagi podlar: node-agent "
+              - text: "privileged: true"
+                code: true
+              - " soʻraydi — u faqat Privileged darajasiga toʻgʻri keladi. api podida "
+              - text: securityContext
+                code: true
+              - " umuman yoʻq — u Baseline'ga mos, Restricted'ga esa mos emas. cart Restricted talablarini bajaradi."
+        ru:
+          - kind: p
+            content:
+              - "Pod Security Standards определяют три политики. Они накладываются одна на другую и идут от самой свободной к самой строгой:"
+          - kind: ul
+            items:
+              - - text: Privileged
+                  bold: true
+                - " — намеренно открытая, без каких-либо ограничений. Обычно для системных и инфраструктурных рабочих нагрузок, которыми управляют доверенные пользователи. Такой под может обойти изоляцию контейнера, например получить доступ к сети хоста узла."
+              - - text: Baseline
+                  bold: true
+                - " — легко применяется к обычным контейнерным приложениям и закрывает известные пути повышения привилегий. Например, запрещены привилегированные контейнеры, использование host namespace ("
+                - text: hostNetwork
+                  code: true
+                - ", "
+                - text: hostPID
+                  code: true
+                - ", "
+                - text: hostIPC
+                  code: true
+                - ") и тома "
+                - text: hostPath
+                  code: true
+                - "."
+              - - text: Restricted
+                  bold: true
+                - " — текущие лучшие практики усиления защиты подов, ценой некоторой совместимости. Для приложений, критичных с точки зрения безопасности, и для пользователей с меньшим уровнем доверия. Всё из Baseline и дополнительные требования."
+          - kind: p
+            content:
+              - "Поды на рисунке: node-agent запрашивает "
+              - text: "privileged: true"
+                code: true
+              - " — он подходит только под уровень Privileged. У пода api вообще нет "
+              - text: securityContext
+                code: true
+              - " — он соответствует Baseline, но не Restricted. cart выполняет требования Restricted."
+        en:
+          - kind: p
+            content:
+              - "The Pod Security Standards define three policies. They are cumulative and range from the most permissive to the most restrictive:"
+          - kind: ul
+            items:
+              - - text: Privileged
+                  bold: true
+                - " is purposely open and entirely unrestricted. It is typically for system- and infrastructure-level workloads managed by trusted users. Such a pod can bypass container isolation, for example it can have access to the node's host network."
+              - - text: Baseline
+                  bold: true
+                - " is easy to adopt for common containerized workloads and prevents known privilege escalations. For example, privileged containers, sharing the host namespaces ("
+                - text: hostNetwork
+                  code: true
+                - ", "
+                - text: hostPID
+                  code: true
+                - ", "
+                - text: hostIPC
+                  code: true
+                - ") and "
+                - text: hostPath
+                  code: true
+                - " volumes are disallowed."
+              - - text: Restricted
+                  bold: true
+                - " follows current Pod hardening best practices, at the expense of some compatibility. It is for security-critical applications and for lower-trust users. Everything from Baseline plus more requirements."
+          - kind: p
+            content:
+              - "The pods in the picture: node-agent asks for "
+              - text: "privileged: true"
+                code: true
+              - ", so it fits the Privileged level only. The api pod has no "
+              - text: securityContext
+                code: true
+              - " at all: it meets Baseline but not Restricted. cart meets the Restricted requirements."
+      description:
+        uz: "Rasm oldingi qadamdagidek: shop namespace'ida label yoʻq, atrofida devor yoʻq. Uchala pod ajratib koʻrsatilgan: node-agent Privileged darajasiga, api Baseline darajasiga, cart Restricted darajasiga misol. Foydalanuvchidan Pod Security'ga va undan api hamda cart podlariga boradigan yoʻllar ochiq. node-agent'ga boradigan yoʻl ochiq va xavfli deb belgilangan."
+        ru: "Рисунок тот же, что на прошлом шаге: у namespace shop нет меток и нет стены. Все три пода выделены: node-agent — пример уровня Privileged, api — уровня Baseline, cart — уровня Restricted. Пути от пользователя к Pod Security и от него к подам api и cart открыты. Путь к node-agent открыт и отмечен как опасный."
+        en: "The picture is the same as in the previous step: the shop namespace has no labels and no wall. All three pods are highlighted: node-agent is an example of the Privileged level, api of Baseline, cart of Restricted. The paths from the user to Pod Security and from it to the api and cart pods are open. The path to node-agent is open and marked as dangerous."
+      points:
+        - uz: "Privileged: cheklov yoʻq"
+          ru: "Privileged: ограничений нет"
+          en: "Privileged: no restrictions"
+        - uz: "Baseline: maʼlum privilege escalation yoʻllari yopiq"
+          ru: "Baseline: известные пути повышения привилегий закрыты"
+          en: "Baseline: known privilege escalations are prevented"
+        - uz: "Restricted: Baseline + podni mustahkamlash talablari"
+          ru: "Restricted: Baseline + требования по усилению защиты пода"
+          en: "Restricted: Baseline plus the pod hardening requirements"
+        - uz: "Baseline'da privileged maydoni: koʻrsatilmagan yoki false"
+          ru: "В Baseline поле privileged: не задано или false"
+          en: "Under Baseline the privileged field is unset or false"
+      code:
+        language: yaml
+        text: |-
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: node-agent
+            namespace: shop
+          spec:
+            containers:
+            - name: node-agent
+              image: busybox:1.28
+              command: [ "sh", "-c", "sleep 1h" ]
+              securityContext:
+                privileged: true
+      links:
+        req: ok
+        to-agent: warning
+        to-api: ok
+        to-cart: ok
+      nodes:
+        auditlog: hidden
+        node-agent: highlight
+        api: highlight
+        cart: highlight
+    - id: modes
+      short:
+        uz: Rejimlar
+        ru: Режимы
+        en: Modes
+      title:
+        uz: "Uch rejim: enforce, audit, warn"
+        ru: "Три режима: enforce, audit, warn"
+        en: "Three modes: enforce, audit, warn"
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Namespace'ga qoʻyilgan label talab buzilganda control plane nima qilishini belgilaydi:"
+          - kind: ul
+            items:
+              - - text: enforce
+                  code: true
+                - " — talabni buzgan pod rad etiladi."
+              - - text: audit
+                  code: true
+                - " — pod qabul qilinadi, lekin audit log'ga yoziladigan hodisaga audit annotation qoʻshiladi."
+              - - text: warn
+                  code: true
+                - " — pod qabul qilinadi, lekin foydalanuvchiga ogohlantirish koʻrsatiladi."
+          - kind: p
+            content:
+              - "Har bir rejim uchun ikkita label bor: "
+              - text: "pod-security.kubernetes.io/<MODE>: <LEVEL>"
+                code: true
+              - " darajani belgilaydi; ixtiyoriy "
+              - text: "pod-security.kubernetes.io/<MODE>-version: <VERSION>"
+                code: true
+              - " siyosatni Kubernetes'ning maʼlum minor versiyasi bilan chiqqan holatiga bogʻlaydi (qiymati — minor versiya yoki "
+              - text: latest
+                code: true
+              - "). Bitta namespace'da istalgan rejimlarni, hatto har xil darajalar bilan qoʻyish mumkin."
+          - kind: p
+            content:
+              - "Rasmda shop namespace'iga "
+              - text: audit=baseline
+                code: true
+              - " va "
+              - text: warn=baseline
+                code: true
+              - " qoʻyilgan, "
+              - text: enforce
+                code: true
+              - " esa yoʻq. node-agent hali ham qabul qilinadi, lekin endi ogohlantirish va audit annotation bilan."
+        ru:
+          - kind: p
+            content:
+              - "Метка на namespace определяет, что делает control plane при нарушении требований:"
+          - kind: ul
+            items:
+              - - text: enforce
+                  code: true
+                - " — под, нарушающий требования, отклоняется."
+              - - text: audit
+                  code: true
+                - " — под принимается, но к событию, которое записывается в audit log, добавляется audit annotation."
+              - - text: warn
+                  code: true
+                - " — под принимается, но пользователь видит предупреждение."
+          - kind: p
+            content:
+              - "Для каждого режима есть две метки: "
+              - text: "pod-security.kubernetes.io/<MODE>: <LEVEL>"
+                code: true
+              - " задаёт уровень; необязательная "
+              - text: "pod-security.kubernetes.io/<MODE>-version: <VERSION>"
+                code: true
+              - " привязывает политику к тому виду, в котором она вышла с определённой минорной версией Kubernetes (значение — минорная версия или "
+              - text: latest
+                code: true
+              - "). На одном namespace можно задать любые режимы, даже с разными уровнями."
+          - kind: p
+            content:
+              - "На рисунке у namespace shop заданы "
+              - text: audit=baseline
+                code: true
+              - " и "
+              - text: warn=baseline
+                code: true
+              - ", а "
+              - text: enforce
+                code: true
+              - " нет. node-agent по-прежнему принимается, но теперь с предупреждением и audit annotation."
+        en:
+          - kind: p
+            content:
+              - "The label on a namespace defines what the control plane does when a requirement is violated:"
+          - kind: ul
+            items:
+              - - text: enforce
+                  code: true
+                - " means a violating pod is rejected."
+              - - text: audit
+                  code: true
+                - " means the pod is allowed, but an audit annotation is added to the event recorded in the audit log."
+              - - text: warn
+                  code: true
+                - " means the pod is allowed, but the user gets a warning."
+          - kind: p
+            content:
+              - "Each mode has two labels: "
+              - text: "pod-security.kubernetes.io/<MODE>: <LEVEL>"
+                code: true
+              - " sets the level; the optional "
+              - text: "pod-security.kubernetes.io/<MODE>-version: <VERSION>"
+                code: true
+              - " pins the policy to the version that shipped with a given Kubernetes minor version (the value is a minor version or "
+              - text: latest
+                code: true
+              - "). One namespace can set any or all modes, even with different levels."
+          - kind: p
+            content:
+              - "In the picture the shop namespace has "
+              - text: audit=baseline
+                code: true
+              - " and "
+              - text: warn=baseline
+                code: true
+              - " and no "
+              - text: enforce
+                code: true
+              - ". node-agent is still admitted, but now with a warning and an audit annotation."
+      description:
+        uz: "Rasmda Pod Security ostida Audit log paydo boʻldi; Pod Security va Audit log ajratib koʻrsatilgan. shop namespace'ida audit va warn rejimlari baseline darajasida, enforce yoʻq, shuning uchun atrofida devor yoʻq. Foydalanuvchidan Pod Security'ga, undan api va cart podlariga boradigan yoʻllar ochiq. node-agent'ga boradigan yoʻl ogohlantirish bilan belgilangan: pod qabul qilinadi, lekin ogohlantirish bilan. Pod Security'dan Audit log'ga boradigan audit yoʻli ham ogohlantirish bilan belgilangan."
+        ru: "На рисунке под Pod Security появился Audit log; Pod Security и Audit log выделены. В namespace shop режимы audit и warn заданы на уровне baseline, enforce нет, поэтому стены нет. Пути от пользователя к Pod Security и от него к подам api и cart открыты. Путь к node-agent отмечен предупреждением: под принимается, но с предупреждением. Путь audit от Pod Security к Audit log тоже отмечен предупреждением."
+        en: "In the picture an Audit log has appeared under Pod Security; Pod Security and the Audit log are highlighted. The shop namespace has the audit and warn modes at the baseline level and no enforce, so there is no wall. The paths from the user to Pod Security and from it to the api and cart pods are open. The path to node-agent is marked with a warning: the pod is admitted, but with a warning. The audit path from Pod Security to the Audit log is marked with a warning too."
+      points:
+        - uz: "enforce: buzgan pod rad etiladi"
+          ru: "enforce: нарушающий под отклоняется"
+          en: "enforce: a violating pod is rejected"
+        - uz: "audit: ruxsat beriladi + audit annotation"
+          ru: "audit: разрешено + audit annotation"
+          en: "audit: allowed, plus an audit annotation"
+        - uz: "warn: ruxsat beriladi + foydalanuvchiga ogohlantirish"
+          ru: "warn: разрешено + предупреждение пользователю"
+          en: "warn: allowed, plus a warning to the user"
+        - uz: "MODE: enforce, audit yoki warn; LEVEL: privileged, baseline yoki restricted"
+          ru: "MODE: enforce, audit или warn; LEVEL: privileged, baseline или restricted"
+          en: "MODE: enforce, audit or warn; LEVEL: privileged, baseline or restricted"
+      code:
+        language: bash
+        text: |-
+          kubectl label --overwrite ns shop \
+            pod-security.kubernetes.io/audit=baseline \
+            pod-security.kubernetes.io/warn=baseline
+      links:
+        req: ok
+        to-agent: warning
+        to-api: ok
+        to-cart: ok
+        to-audit: warning
+      nodes:
+        psa: highlight
+        auditlog: highlight
+    - id: enforce-baseline
+      short:
+        uz: Baseline
+        ru: Baseline
+        en: Baseline
+      title:
+        uz: "enforce: baseline — privileged pod rad etiladi"
+        ru: "enforce: baseline — привилегированный под отклоняется"
+        en: "enforce: baseline rejects the privileged pod"
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Endi shop namespace'ida "
+              - text: "pod-security.kubernetes.io/enforce: baseline"
+                code: true
+              - " label'i bor. node-agent Baseline talabini buzadi (privileged konteyner), shuning uchun u rad etiladi. api va cart Baseline'ga mos — ular qabul qilinadi."
+          - kind: p
+            content:
+              - "Podlar koʻpincha bilvosita, Deployment yoki Job kabi workload obyekti orqali yaratiladi. "
+              - text: enforce
+                code: true
+              - " rejimi workload obyektining oʻziga qoʻllanmaydi, faqat undan hosil boʻladigan pod obyektlariga qoʻllanadi. "
+              - text: audit
+                code: true
+              - " va "
+              - text: warn
+                code: true
+              - " esa buzilishni ertaroq payqash uchun workload obyektlariga ham qoʻllanadi."
+          - kind: p
+            content:
+              - text: enforce
+                code: true
+              - " label'i (yoki uning versiyasi) qoʻshilganda yoki oʻzgartirilganda admission plagini namespace'dagi har bir podni yangi siyosat boʻyicha tekshiradi; buzilishlar foydalanuvchiga ogohlantirish sifatida qaytariladi."
+        ru:
+          - kind: p
+            content:
+              - "Теперь у namespace shop есть метка "
+              - text: "pod-security.kubernetes.io/enforce: baseline"
+                code: true
+              - ". node-agent нарушает требование Baseline (привилегированный контейнер), поэтому он отклоняется. api и cart соответствуют Baseline — они принимаются."
+          - kind: p
+            content:
+              - "Поды часто создаются косвенно, через workload-объект, такой как Deployment или Job. Режим "
+              - text: enforce
+                code: true
+              - " не применяется к самому workload-объекту, только к получающимся из него объектам подов. А "
+              - text: audit
+                code: true
+              - " и "
+              - text: warn
+                code: true
+              - " применяются и к workload-объектам, чтобы нарушение было замечено раньше."
+          - kind: p
+            content:
+              - "Когда метку "
+              - text: enforce
+                code: true
+              - " (или её версию) добавляют или меняют, admission-плагин проверяет каждый под в namespace по новой политике; нарушения возвращаются пользователю в виде предупреждений."
+        en:
+          - kind: p
+            content:
+              - "The shop namespace now carries the label "
+              - text: "pod-security.kubernetes.io/enforce: baseline"
+                code: true
+              - ". node-agent violates a Baseline requirement (a privileged container), so it is rejected. api and cart meet Baseline, so they are admitted."
+          - kind: p
+            content:
+              - "Pods are often created indirectly, through a workload object such as a Deployment or a Job. The "
+              - text: enforce
+                code: true
+              - " mode is not applied to the workload object itself, only to the resulting pod objects. "
+              - text: audit
+                code: true
+              - " and "
+              - text: warn
+                code: true
+              - " are applied to workload objects as well, to help catch violations early."
+          - kind: p
+            content:
+              - "When an "
+              - text: enforce
+                code: true
+              - " label (or its version) is added or changed, the admission plugin tests each pod in the namespace against the new policy; violations are returned to the user as warnings."
+      description:
+        uz: "Rasmda shop namespace'i atrofida siyosat devori paydo boʻldi: enforce rejimi baseline darajasida. Foydalanuvchidan Pod Security'ga boradigan yoʻl ochiq. Pod Security'dan node-agent'ga boradigan yoʻl bloklangan: pod rad etiladi; node-agent ajratib koʻrsatilgan. api va cart podlariga boradigan yoʻllar ochiq. Audit log xira koʻrsatilgan, unga boradigan yoʻl koʻrinmaydi."
+        ru: "На рисунке вокруг namespace shop появилась стена политики: режим enforce на уровне baseline. Путь от пользователя к Pod Security открыт. Путь от Pod Security к node-agent заблокирован: под отклоняется; node-agent выделен. Пути к подам api и cart открыты. Audit log приглушён, путь к нему не показан."
+        en: "In the picture a policy wall now stands around the shop namespace: the enforce mode is at the baseline level. The path from the user to Pod Security is open. The path from Pod Security to node-agent is blocked: the pod is rejected; node-agent is highlighted. The paths to the api and cart pods are open. The Audit log is dimmed and the path to it is not shown."
+      points:
+        - uz: "enforce: baseline — privileged konteynerli pod rad etiladi"
+          ru: "enforce: baseline — под с привилегированным контейнером отклоняется"
+          en: "enforce: baseline rejects a pod with a privileged container"
+        - uz: enforce faqat pod obyektlariga qoʻllanadi, Deployment'ning oʻziga emas
+          ru: enforce применяется только к объектам подов, не к самому Deployment
+          en: enforce is applied to pod objects only, not to the Deployment itself
+        - uz: audit va warn workload obyektlariga ham qoʻllanadi
+          ru: audit и warn применяются и к workload-объектам
+          en: audit and warn are applied to workload objects as well
+        - uz: "Label oʻzgarganda namespace'dagi podlar tekshiriladi, buzilishlar ogohlantirish boʻlib qaytadi"
+          ru: "При смене метки поды в namespace проверяются, нарушения возвращаются как предупреждения"
+          en: "When the label changes, the pods in the namespace are tested and violations come back as warnings"
+      code:
+        language: yaml
+        text: |-
+          apiVersion: v1
+          kind: Namespace
+          metadata:
+            name: shop
+            labels:
+              pod-security.kubernetes.io/enforce: baseline
+      links:
+        req: ok
+        to-agent: blocked
+        to-api: ok
+        to-cart: ok
+      nodes:
+        node-agent: highlight
+        auditlog: dim
+      walls:
+        - shop
+    - id: restricted
+      short:
+        uz: Restricted
+        ru: Restricted
+        en: Restricted
+      title:
+        uz: Restricted poddan nimani talab qiladi
+        ru: Что Restricted требует от пода
+        en: What Restricted requires of a pod
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Restricted — Baseline'dagi hamma narsa va yana bir nechta talab. Asosiylari:"
+          - kind: ul
+            items:
+              - - text: "allowPrivilegeEscalation: false"
+                  code: true
+                - " — har bir konteynerda."
+              - - text: "runAsNonRoot: true"
+                  code: true
+                - " — pod darajasida yoki har bir konteynerda; "
+                - text: runAsUser
+                  code: true
+                - " 0 boʻlmasligi kerak."
+              - - text: capabilities.drop
+                  code: true
+                - " roʻyxatida "
+                - text: ALL
+                  code: true
+                - " boʻlishi shart; qayta qoʻshish mumkin boʻlgan yagona capability — "
+                - text: NET_BIND_SERVICE
+                  code: true
+                - "."
+              - - text: seccompProfile.type
+                  code: true
+                - " aniq koʻrsatilishi kerak: "
+                - text: RuntimeDefault
+                  code: true
+                - " yoki "
+                - text: Localhost
+                  code: true
+                - ". "
+                - text: Unconfined
+                  code: true
+                - " ham, profilning yoʻqligi ham taqiqlangan."
+              - - "Volume turlari faqat: "
+                - text: "configMap, csi, downwardAPI, emptyDir, ephemeral, persistentVolumeClaim, projected, secret"
+                  code: true
+                - "."
+          - kind: p
+            content:
+              - "Talablar "
+              - text: containers
+                code: true
+              - ", "
+              - text: initContainers
+                code: true
+              - " va "
+              - text: ephemeralContainers
+                code: true
+              - " roʻyxatlaridagi barcha konteynerlarga tegishli: bittasi mos kelmasa, butun pod tekshiruvdan oʻtmaydi. Toʻliq jadval Pod Security Standards sahifasida."
+          - kind: p
+            content:
+              - "Rasmdagi cart podi shu talablarga mos; uning manifesti pastda. Konteyner darajasidagi "
+              - text: securityContext
+                code: true
+              - " sozlamalari ustma-ust tushgan joyda pod darajasidagi sozlamalardan ustun turadi."
+        ru:
+          - kind: p
+            content:
+              - "Restricted — это всё из Baseline и ещё несколько требований. Основные:"
+          - kind: ul
+            items:
+              - - text: "allowPrivilegeEscalation: false"
+                  code: true
+                - " — в каждом контейнере."
+              - - text: "runAsNonRoot: true"
+                  code: true
+                - " — на уровне пода или в каждом контейнере; "
+                - text: runAsUser
+                  code: true
+                - " не должен быть 0."
+              - - "В списке "
+                - text: capabilities.drop
+                  code: true
+                - " обязательно должно быть "
+                - text: ALL
+                  code: true
+                - "; единственная capability, которую можно добавить обратно, — "
+                - text: NET_BIND_SERVICE
+                  code: true
+                - "."
+              - - text: seccompProfile.type
+                  code: true
+                - " должен быть задан явно: "
+                - text: RuntimeDefault
+                  code: true
+                - " или "
+                - text: Localhost
+                  code: true
+                - ". Запрещены и "
+                - text: Unconfined
+                  code: true
+                - ", и отсутствие профиля."
+              - - "Типы томов только: "
+                - text: "configMap, csi, downwardAPI, emptyDir, ephemeral, persistentVolumeClaim, projected, secret"
+                  code: true
+                - "."
+          - kind: p
+            content:
+              - "Требования относятся ко всем контейнерам из списков "
+              - text: containers
+                code: true
+              - ", "
+              - text: initContainers
+                code: true
+              - " и "
+              - text: ephemeralContainers
+                code: true
+              - ": если не подходит хотя бы один, проверку не проходит весь под. Полная таблица — на странице Pod Security Standards."
+          - kind: p
+            content:
+              - "Под cart на рисунке соответствует этим требованиям; его манифест ниже. Настройки "
+              - text: securityContext
+                code: true
+              - " на уровне контейнера при пересечении имеют приоритет над настройками уровня пода."
+        en:
+          - kind: p
+            content:
+              - "Restricted is everything from Baseline plus several more requirements. The main ones:"
+          - kind: ul
+            items:
+              - - text: "allowPrivilegeEscalation: false"
+                  code: true
+                - " in every container."
+              - - text: "runAsNonRoot: true"
+                  code: true
+                - " at the pod level or in every container; "
+                - text: runAsUser
+                  code: true
+                - " must not be 0."
+              - - "The "
+                - text: capabilities.drop
+                  code: true
+                - " list must include "
+                - text: ALL
+                  code: true
+                - "; the only capability that may be added back is "
+                - text: NET_BIND_SERVICE
+                  code: true
+                - "."
+              - - text: seccompProfile.type
+                  code: true
+                - " must be set explicitly: "
+                - text: RuntimeDefault
+                  code: true
+                - " or "
+                - text: Localhost
+                  code: true
+                - ". Both "
+                - text: Unconfined
+                  code: true
+                - " and the absence of a profile are prohibited."
+              - - "Volume types only: "
+                - text: "configMap, csi, downwardAPI, emptyDir, ephemeral, persistentVolumeClaim, projected, secret"
+                  code: true
+                - "."
+          - kind: p
+            content:
+              - "The requirements cover all containers in the "
+              - text: containers
+                code: true
+              - ", "
+              - text: initContainers
+                code: true
+              - " and "
+              - text: ephemeralContainers
+                code: true
+              - " lists: if any one of them fails, the entire pod fails validation. The full table is on the Pod Security Standards page."
+          - kind: p
+            content:
+              - "The cart pod in the picture meets these requirements; its manifest is below. Container-level "
+              - text: securityContext
+                code: true
+              - " settings override the pod-level settings where they overlap."
+      description:
+        uz: "Rasm oldingi qadamdagidek: shop namespace'i atrofida enforce baseline devori turibdi. Endi cart podi ajratib koʻrsatilgan: u Restricted talablariga mos podga misol. Foydalanuvchidan Pod Security'ga, undan api va cart podlariga boradigan yoʻllar ochiq. node-agent'ga boradigan yoʻl bloklangan. Audit log xira koʻrsatilgan, unga boradigan yoʻl koʻrinmaydi."
+        ru: "Рисунок тот же, что на прошлом шаге: вокруг namespace shop стоит стена enforce baseline. Теперь выделен под cart: это пример пода, который соответствует требованиям Restricted. Пути от пользователя к Pod Security и от него к подам api и cart открыты. Путь к node-agent заблокирован. Audit log приглушён, путь к нему не показан."
+        en: "The picture is the same as in the previous step: the enforce baseline wall stands around the shop namespace. The cart pod is highlighted now: it is an example of a pod that meets the Restricted requirements. The paths from the user to Pod Security and from it to the api and cart pods are open. The path to node-agent is blocked. The Audit log is dimmed and the path to it is not shown."
+      points:
+        - uz: "allowPrivilegeEscalation: false"
+          ru: "allowPrivilegeEscalation: false"
+          en: "allowPrivilegeEscalation: false"
+        - uz: "runAsNonRoot: true, runAsUser 0 emas"
+          ru: "runAsNonRoot: true, runAsUser не 0"
+          en: "runAsNonRoot: true, runAsUser not 0"
+        - uz: "capabilities: drop ALL, qoʻshish mumkin boʻlgani faqat NET_BIND_SERVICE"
+          ru: "capabilities: drop ALL, добавить можно только NET_BIND_SERVICE"
+          en: "capabilities: drop ALL, only NET_BIND_SERVICE may be added"
+        - uz: "seccompProfile.type: RuntimeDefault yoki Localhost"
+          ru: "seccompProfile.type: RuntimeDefault или Localhost"
+          en: "seccompProfile.type: RuntimeDefault or Localhost"
+        - uz: Faqat ruxsat etilgan volume turlari
+          ru: Только разрешённые типы томов
+          en: Only the permitted volume types
+      code:
+        language: yaml
+        text: |-
+          apiVersion: v1
+          kind: Pod
+          metadata:
+            name: cart
+            namespace: shop
+          spec:
+            securityContext:
+              runAsNonRoot: true
+              runAsUser: 1000
+              seccompProfile:
+                type: RuntimeDefault
+            containers:
+            - name: cart
+              image: busybox:1.28
+              command: [ "sh", "-c", "sleep 1h" ]
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop: ["ALL"]
+      links:
+        req: ok
+        to-agent: blocked
+        to-api: ok
+        to-cart: ok
+      nodes:
+        cart: highlight
+        auditlog: dim
+      walls:
+        - shop
+    - id: rollout
+      short:
+        uz: warn va audit
+        ru: warn и audit
+        en: warn and audit
+      title:
+        uz: "Avval warn va audit, keyin enforce"
+        ru: "Сначала warn и audit, потом enforce"
+        en: "warn and audit first, enforce after"
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Qatʼiyroq darajani darhol "
+              - text: enforce
+                code: true
+              - " qilish shart emas. Avval uni "
+              - text: audit
+                code: true
+              - " va "
+              - text: warn
+                code: true
+              - " rejimlariga qoʻyamiz: "
+              - text: enforce
+                code: true
+              - " baseline'da qoladi, "
+              - text: audit
+                code: true
+              - " va "
+              - text: warn
+                code: true
+              - " esa biz xohlagan darajani — restricted'ni koʻrsatadi. Endi Restricted'ga mos kelmaydigan pod yaratilganda u qabul qilinadi, lekin foydalanuvchi ogohlantirish oladi va audit annotation qoʻshiladi."
+          - kind: p
+            content:
+              - "Ikkinchi buyruq "
+              - text: "--dry-run=server"
+                code: true
+              - " bilan ishlaydi: Pod Security tekshiruvlari dry run rejimida ham bajariladi va yangi siyosat mavjud podlarga qanday qarashini koʻrsatadi, siyosatning oʻzi esa oʻzgarmaydi."
+          - kind: p
+            content:
+              - "Rasmda: api Baseline'ga mos, Restricted'ga mos emas — u ogohlantirish bilan qabul qilinadi. cart toza oʻtadi. node-agent baseline "
+              - text: enforce
+                code: true
+              - " tufayli avvalgidek rad etiladi."
+        ru:
+          - kind: p
+            content:
+              - "Более строгий уровень не обязательно сразу ставить в "
+              - text: enforce
+                code: true
+              - ". Сначала задаём его в режимах "
+              - text: audit
+                code: true
+              - " и "
+              - text: warn
+                code: true
+              - ": "
+              - text: enforce
+                code: true
+              - " остаётся на baseline, а "
+              - text: audit
+                code: true
+              - " и "
+              - text: warn
+                code: true
+              - " указывают уровень, к которому мы идём, — restricted. Теперь при создании пода, который не соответствует Restricted, он принимается, но пользователь получает предупреждение и добавляется audit annotation."
+          - kind: p
+            content:
+              - "Вторая команда работает с "
+              - text: "--dry-run=server"
+                code: true
+              - ": проверки Pod Security выполняются и в режиме dry run и показывают, как новая политика отнеслась бы к существующим подам, а сама политика не меняется."
+          - kind: p
+            content:
+              - "На рисунке: api соответствует Baseline, но не Restricted — он принимается с предупреждением. cart проходит чисто. node-agent по-прежнему отклоняется из-за "
+              - text: enforce
+                code: true
+              - " на уровне baseline."
+        en:
+          - kind: p
+            content:
+              - "A stricter level does not have to go into "
+              - text: enforce
+                code: true
+              - " at once. First we set it in the "
+              - text: audit
+                code: true
+              - " and "
+              - text: warn
+                code: true
+              - " modes: "
+              - text: enforce
+                code: true
+              - " stays at baseline, while "
+              - text: audit
+                code: true
+              - " and "
+              - text: warn
+                code: true
+              - " name the level we want to reach, restricted. Now a created pod that does not meet Restricted is admitted, but the user gets a warning and an audit annotation is added."
+          - kind: p
+            content:
+              - "The second command runs with "
+              - text: "--dry-run=server"
+                code: true
+              - ": the Pod Security checks still run in dry run mode and show how the new policy would treat the existing pods, without actually updating the policy."
+          - kind: p
+            content:
+              - "In the picture: api meets Baseline but not Restricted, so it is admitted with a warning. cart passes cleanly. node-agent is still rejected because of "
+              - text: enforce
+                code: true
+              - " at the baseline level."
+      description:
+        uz: "Rasmda shop namespace'i atrofida enforce baseline devori turibdi; audit va warn rejimlari restricted darajasida. Foydalanuvchidan Pod Security'ga boradigan yoʻl ochiq. node-agent'ga boradigan yoʻl bloklangan. api'ga boradigan yoʻl ogohlantirish bilan belgilangan: pod qabul qilinadi, lekin ogohlantirish bilan; api ajratib koʻrsatilgan. cart'ga boradigan yoʻl ochiq. Pod Security'dan Audit log'ga boradigan audit yoʻli ogohlantirish bilan belgilangan, Audit log ajratib koʻrsatilgan."
+        ru: "На рисунке вокруг namespace shop стоит стена enforce baseline; режимы audit и warn заданы на уровне restricted. Путь от пользователя к Pod Security открыт. Путь к node-agent заблокирован. Путь к api отмечен предупреждением: под принимается, но с предупреждением; api выделен. Путь к cart открыт. Путь audit от Pod Security к Audit log отмечен предупреждением, Audit log выделен."
+        en: "In the picture the enforce baseline wall stands around the shop namespace; the audit and warn modes are at the restricted level. The path from the user to Pod Security is open. The path to node-agent is blocked. The path to api is marked with a warning: the pod is admitted, but with a warning; api is highlighted. The path to cart is open. The audit path from Pod Security to the Audit log is marked with a warning, and the Audit log is highlighted."
+      points:
+        - uz: "enforce: baseline qoladi; audit va warn: restricted"
+          ru: "enforce остаётся baseline; audit и warn: restricted"
+          en: "enforce stays at baseline; audit and warn: restricted"
+        - uz: "Restricted'ga mos kelmaydigan pod: qabul qilinadi + ogohlantirish + audit annotation"
+          ru: "Под, не соответствующий Restricted: принимается + предупреждение + audit annotation"
+          en: "A pod that does not meet Restricted: admitted, with a warning and an audit annotation"
+        - uz: "--dry-run=server: tekshiruv bajariladi, siyosat oʻzgarmaydi"
+          ru: "--dry-run=server: проверка выполняется, политика не меняется"
+          en: "--dry-run=server: the check runs, the policy does not change"
+      code:
+        language: bash
+        text: |-
+          kubectl label --overwrite ns shop \
+            pod-security.kubernetes.io/audit=restricted \
+            pod-security.kubernetes.io/warn=restricted
+
+          kubectl label --dry-run=server --overwrite ns shop \
+            pod-security.kubernetes.io/enforce=restricted
+      links:
+        req: ok
+        to-agent: blocked
+        to-api: warning
+        to-cart: ok
+        to-audit: warning
+      nodes:
+        api: highlight
+        auditlog: highlight
+      walls:
+        - shop
+    - id: enforce-restricted
+      short:
+        uz: Amaliyot
+        ru: Практика
+        en: Practice
+      title:
+        uz: "enforce: restricted — faqat mos podlar oʻtadi"
+        ru: "enforce: restricted — проходят только соответствующие поды"
+        en: "enforce: restricted admits only compliant pods"
+      text:
+        uz:
+          - kind: p
+            content:
+              - "Ogohlantirishlar koʻrib chiqilib, manifestlar tuzatilgach, "
+              - text: enforce
+                code: true
+              - " rejimini ham restricted darajasiga oʻtkazamiz. Endi shop namespace'ida faqat Restricted talablariga mos pod yaratiladi: cart qabul qilinadi, api va node-agent rad etiladi."
+          - kind: p
+            content:
+              - "Yodda tuting: "
+              - text: enforce
+                code: true
+              - " workload obyektining oʻziga emas, undan hosil boʻladigan podlarga qoʻllanadi. Shuning uchun Deployment'ning pod shabloni ham shu talablarga mos boʻlishi kerak."
+          - kind: p
+            content:
+              - "Endi buni haqiqiy klasterda oʻzingiz qiling: laboratoriyada namespace "
+              - text: enforce
+                code: true
+              - " rejimida turibdi va bitta pod rad etilyapti. Namespace himoyasini boʻshashtirmasdan, pod manifestini daraja talablariga moslang."
+        ru:
+          - kind: p
+            content:
+              - "Когда предупреждения разобраны, а манифесты исправлены, переводим и режим "
+              - text: enforce
+                code: true
+              - " на уровень restricted. Теперь в namespace shop создаётся только под, соответствующий требованиям Restricted: cart принимается, api и node-agent отклоняются."
+          - kind: p
+            content:
+              - "Помните: "
+              - text: enforce
+                code: true
+              - " применяется не к самому workload-объекту, а к получающимся из него подам. Поэтому шаблон пода в Deployment тоже должен соответствовать этим требованиям."
+          - kind: p
+            content:
+              - "Теперь сделайте это сами в настоящем кластере: в лабораторной работе namespace стоит в режиме "
+              - text: enforce
+                code: true
+              - ", и один под отклоняется. Не ослабляя защиту namespace, приведите манифест пода в соответствие с требованиями уровня."
+        en:
+          - kind: p
+            content:
+              - "Once the warnings have been looked at and the manifests fixed, we move the "
+              - text: enforce
+                code: true
+              - " mode to the restricted level too. Now only a pod that meets the Restricted requirements is created in the shop namespace: cart is admitted, api and node-agent are rejected."
+          - kind: p
+            content:
+              - "Remember: "
+              - text: enforce
+                code: true
+              - " is applied not to the workload object itself but to the pods that result from it. So the pod template of a Deployment has to meet these requirements too."
+          - kind: p
+            content:
+              - "Now do this yourself on a real cluster: in the lab a namespace is in "
+              - text: enforce
+                code: true
+              - " mode and one pod is being rejected. Without weakening the protection of the namespace, make the pod manifest meet the requirements of the level."
+      description:
+        uz: "Yakuniy rasm: shop namespace'i atrofida siyosat devori turibdi, enforce rejimi endi restricted darajasida. Foydalanuvchidan Pod Security'ga boradigan yoʻl ochiq. Pod Security'dan node-agent va api podlariga boradigan yoʻllar bloklangan: bu podlar rad etiladi. cart'ga boradigan yoʻl ochiq, cart ajratib koʻrsatilgan. Audit log xira koʻrsatilgan, unga boradigan yoʻl koʻrinmaydi."
+        ru: "Итоговый рисунок: вокруг namespace shop стоит стена политики, режим enforce теперь на уровне restricted. Путь от пользователя к Pod Security открыт. Пути от Pod Security к подам node-agent и api заблокированы: эти поды отклоняются. Путь к cart открыт, cart выделен. Audit log приглушён, путь к нему не показан."
+        en: "The final picture: a policy wall stands around the shop namespace, and the enforce mode is now at the restricted level. The path from the user to Pod Security is open. The paths from Pod Security to the node-agent and api pods are blocked: these pods are rejected. The path to cart is open, and cart is highlighted. The Audit log is dimmed and the path to it is not shown."
+      points:
+        - uz: Label yoʻq — standart daraja privileged
+          ru: Меток нет — уровень по умолчанию privileged
+          en: No labels means the default level, privileged
+        - uz: "Uch daraja: Privileged, Baseline, Restricted"
+          ru: "Три уровня: Privileged, Baseline, Restricted"
+          en: "Three levels: Privileged, Baseline, Restricted"
+        - uz: "Uch rejim: enforce rad etadi, audit yozadi, warn ogohlantiradi"
+          ru: "Три режима: enforce отклоняет, audit записывает, warn предупреждает"
+          en: "Three modes: enforce rejects, audit records, warn warns"
+        - uz: "Avval warn va audit, --dry-run=server, keyin enforce"
+          ru: "Сначала warn и audit, --dry-run=server, потом enforce"
+          en: "warn and audit first, --dry-run=server, then enforce"
+      code:
+        language: bash
+        text: |-
+          kubectl label --overwrite ns shop \
+            pod-security.kubernetes.io/enforce=restricted
+      links:
+        req: ok
+        to-agent: blocked
+        to-api: blocked
+        to-cart: ok
+      nodes:
+        cart: highlight
+        auditlog: dim
+      walls:
+        - shop
