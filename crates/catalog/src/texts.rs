@@ -336,4 +336,270 @@ platform::texts! {
         ru: "Ширина и высота изображения должны быть от 1 до {max} пикселей.",
         en: "The image must be 1 to {max} pixels wide and tall.",
     }
+
+    /// Field message (lesson and docs editing): a `tabs` block inside a tab.
+    content_nested_tabs() = "catalog.content-nested-tabs" {
+        uz: "Tab ichiga tablar qoʻyib boʻlmaydi.",
+        ru: "Вкладки нельзя вкладывать во вкладку.",
+        en: "Tabs cannot be put inside a tab.",
+    }
+    /// Field message (lesson and docs editing, `id` of a heading): not an anchor.
+    content_anchor_format() = "catalog.content-anchor-format" {
+        uz: "Langar kichik lotin harflari, raqamlar va chiziqchadan iborat boʻlishi, harf yoki raqam bilan boshlanishi kerak (koʻpi bilan 80 belgi).",
+        ru: "Якорь состоит из строчных латинских букв, цифр и дефисов, начинается с буквы или цифры (не более 80 символов).",
+        en: "An anchor is made of lowercase Latin letters, digits and hyphens, and starts with a letter or digit (at most 80 characters).",
+    }
+    /// Field message (lesson and docs editing, `id` of a heading): another heading of the text
+    /// has this anchor.
+    content_anchor_taken() = "catalog.content-anchor-taken" {
+        uz: "Bu langar matndagi boshqa sarlavhada bor.",
+        ru: "Такой якорь уже есть у другого заголовка этого текста.",
+        en: "Another heading of this text already has this anchor.",
+    }
+    /// Field message (lesson and docs editing, `language` of a code block): not one of the
+    /// languages a code block may name.
+    content_code_language() = "catalog.content-code-language" {
+        uz: "Bunday til yoʻq. Mumkin boʻlganlari: bash, sh, yaml, json, hcl, dockerfile, go, python, rust, sql, ini, toml, diff, text.",
+        ru: "Такого языка нет. Допустимые: bash, sh, yaml, json, hcl, dockerfile, go, python, rust, sql, ini, toml, diff, text.",
+        en: "There is no such language. Allowed: bash, sh, yaml, json, hcl, dockerfile, go, python, rust, sql, ini, toml, diff, text.",
+    }
+    /// Field message (lesson and docs editing, `tabs`): fewer than two tabs.
+    content_tabs_count() = "catalog.content-tabs-count" {
+        uz: "Kamida ikkita tab kerak.",
+        ru: "Нужно не меньше двух вкладок.",
+        en: "At least two tabs are needed.",
+    }
+    /// Field message (lesson and docs editing, `templateId` of a lab link): not a lab template
+    /// id.
+    content_template_format() = "catalog.content-template-format" {
+        uz: "Lab shabloni identifikatori kichik lotin harflari, raqamlar va chiziqchadan iborat boʻladi.",
+        ru: "Идентификатор шаблона лабораторной состоит из строчных латинских букв, цифр и дефисов.",
+        en: "A lab template id is made of lowercase Latin letters, digits and hyphens.",
+    }
+    /// Field message (lesson and docs editing, a `video` block): both `lectureId` and `url`, or
+    /// neither.
+    content_video_one_source() = "catalog.content-video-one-source" {
+        uz: "Videoga aynan bitta manba kerak: jonli dars yozuvi (lectureId) yoki havola (url).",
+        ru: "Видео нужен ровно один источник: запись живого урока (lectureId) или ссылка (url).",
+        en: "A video needs exactly one source: the recording of a live lesson (lectureId) or an address (url).",
+    }
+    /// Field message (lesson and docs editing, `url` of a `video` block): not an `https://`
+    /// address at a host the server allows.
+    content_video_host() = "catalog.content-video-host" {
+        uz: "Video manzili https:// bilan boshlanishi va ruxsat etilgan xostda boʻlishi kerak.",
+        ru: "Адрес видео должен начинаться с https:// и вести на разрешённый хост.",
+        en: "A video address must start with https:// and be at an allowed host.",
+    }
+    /// Field message (lesson and docs editing, a row of a table): the row has another number of
+    /// cells than the header's `cells`.
+    content_table_row(cells) = "catalog.content-table-row" {
+        uz: "Qatorda sarlavha qatoridagidek {cells} ta katak boʻlishi kerak.",
+        ru: "В строке должно быть столько же ячеек, сколько в заголовке: {cells}.",
+        en: "The row must have as many cells as the header: {cells}.",
+    }
+    /// Field message (lesson and docs editing, `blocks`): the text is larger than `max` KiB.
+    content_too_large(max) = "catalog.content-too-large" {
+        uz: "Matn juda katta: bloklar koʻpi bilan {max} KiB boʻlishi mumkin.",
+        ru: "Текст слишком большой: блоки могут занимать не более {max} КиБ.",
+        en: "The text is too large: the blocks can take at most {max} KiB.",
+    }
+    /// Problem detail (409 `stale-draft`, lesson and docs editing): someone else saved the draft
+    /// after the editor read it.
+    content_stale_draft() = "catalog.content-stale-draft" {
+        uz: "Qoralamani siz ochganingizdan keyin boshqa odam oʻzgartirgan. Sahifani yangilab, oʻzgarishlaringizni qayta kiriting.",
+        ru: "Черновик изменил другой человек после того, как вы его открыли. Обновите страницу и внесите свои изменения заново.",
+        en: "Someone else changed the draft after you opened it. Reload the page and make your changes again.",
+    }
+    /// Problem detail (409 `submitted`, lesson editing by a teacher): the draft waits for an
+    /// administrator and its author cannot change it.
+    content_submitted() = "catalog.content-submitted" {
+        uz: "Qoralama tekshiruvga yuborilgan. Administrator qaytarmaguncha uni oʻzgartirib boʻlmaydi.",
+        ru: "Черновик отправлен на проверку. Пока администратор его не вернёт, изменить его нельзя.",
+        en: "The draft is waiting for review. It cannot be changed until an administrator returns it.",
+    }
+    /// Problem detail (409 `not-submitted`, `POST …/return`): the draft was not sent for review.
+    content_not_submitted() = "catalog.content-not-submitted" {
+        uz: "Bu qoralama tekshiruvga yuborilmagan.",
+        ru: "Этот черновик не отправлен на проверку.",
+        en: "This draft has not been sent for review.",
+    }
+    /// Problem detail (422, lesson and docs editing): sending for review or publishing a text
+    /// lesson or a docs page without blocks.
+    content_empty() = "catalog.content-empty" {
+        uz: "Matnda hali bitta ham blok yoʻq.",
+        ru: "В тексте пока нет ни одного блока.",
+        en: "The text has no blocks yet.",
+    }
+    /// Field message (sending for review or publishing; `lessonId` of a `quiz` block): not a
+    /// quiz lesson of the same course.
+    content_quiz_not_found() = "catalog.content-quiz-not-found" {
+        uz: "Bu kursda bunday test darsi yoʻq.",
+        ru: "В этом курсе нет такого урока-теста.",
+        en: "This course has no such quiz lesson.",
+    }
+    /// Field message (sending for review or publishing; `templateId` of a `labLink` block, or a
+    /// related lab): no such lab template.
+    content_lab_not_found() = "catalog.content-lab-not-found" {
+        uz: "Bunday lab shabloni yoʻq.",
+        ru: "Такого шаблона лабораторной нет.",
+        en: "There is no such lab template.",
+    }
+    /// Field message (sending for review or publishing; `visualId` of a `visual` block): no such
+    /// visual lesson.
+    content_visual_not_found() = "catalog.content-visual-not-found" {
+        uz: "Bunday vizual dars yoʻq.",
+        ru: "Такого визуального урока нет.",
+        en: "There is no such visual lesson.",
+    }
+    /// Field message (sending for review or publishing; `lectureId` of a `video` block): no live
+    /// lesson with a recording has this id.
+    content_lecture_not_found() = "catalog.content-lecture-not-found" {
+        uz: "Yozuvi bor bunday jonli dars yoʻq.",
+        ru: "Живого урока с записью и таким идентификатором нет.",
+        en: "There is no live lesson with a recording and this id.",
+    }
+    /// Problem detail (409 `lesson-published`, `PATCH /api/v1/teach/content/lessons/{id}/meta`):
+    /// a teacher changes the metadata of a lesson learners already see.
+    content_meta_locked() = "catalog.content-meta-locked" {
+        uz: "Dars nashr qilingan: uning umumiy maʼlumotlarini endi faqat administrator oʻzgartiradi.",
+        ru: "Урок опубликован: его общие данные теперь меняет только администратор.",
+        en: "The lesson is published: only an administrator changes its shared data now.",
+    }
+    /// Field message (lesson metadata, `sources[].url`): not an `https://` address.
+    content_source_url() = "catalog.content-source-url" {
+        uz: "Manba manzili https:// bilan boshlanishi kerak.",
+        ru: "Адрес источника должен начинаться с https://.",
+        en: "A source address must start with https://.",
+    }
+    /// Field message (lesson metadata, `prerequisiteLessons`): not another lesson of the same
+    /// course.
+    content_prerequisite_unknown() = "catalog.content-prerequisite-unknown" {
+        uz: "Bu shu kursning boshqa darsi emas.",
+        ru: "Это не другой урок этого же курса.",
+        en: "This is not another lesson of the same course.",
+    }
+    /// Problem detail (422, `POST /api/v1/teach/content/courses/{courseId}/lessons`): a teacher
+    /// adds a lesson of a kind other than text or visual.
+    content_teacher_kind() = "catalog.content-teacher-kind" {
+        uz: "Oʻqituvchi faqat matnli yoki vizual dars qoʻsha oladi.",
+        ru: "Преподаватель может добавить только текстовый или визуальный урок.",
+        en: "A teacher can add a text or a visual lesson only.",
+    }
+    /// Problem detail (404, docs editing): no such section or page.
+    doc_node_not_found() = "catalog.doc-node-not-found" {
+        uz: "Hujjatlarda bunday boʻlim yoki sahifa yoʻq.",
+        ru: "В документации нет такого раздела или страницы.",
+        en: "The docs have no such section or page.",
+    }
+    /// Problem detail (422, docs editing): the parent of a section or page is not a section.
+    doc_parent_not_section() = "catalog.doc-parent-not-section" {
+        uz: "Faqat boʻlim ichiga boʻlim yoki sahifa qoʻyish mumkin.",
+        ru: "Раздел или страницу можно поместить только в раздел.",
+        en: "A section or page can be put into a section only.",
+    }
+    /// Problem detail (422, docs editing): the tree would get deeper than `max` levels.
+    doc_too_deep(max) = "catalog.doc-too-deep" {
+        uz: "Hujjatlar daraxti koʻpi bilan {max} darajali boʻladi.",
+        ru: "В дереве документации не больше {max} уровней.",
+        en: "The docs tree has at most {max} levels.",
+    }
+    /// Problem detail (422, docs editing): moving a section into itself or under one of its own
+    /// sections.
+    doc_move_into_itself() = "catalog.doc-move-into-itself" {
+        uz: "Boʻlimni oʻzining ichiga koʻchirib boʻlmaydi.",
+        ru: "Раздел нельзя переместить внутрь самого себя.",
+        en: "A section cannot be moved into itself.",
+    }
+    /// Problem detail (409 `not-empty`, `DELETE /api/v1/admin/content/docs/nodes/{id}`): the
+    /// section has sections or pages in it.
+    doc_node_not_empty() = "catalog.doc-node-not-empty" {
+        uz: "Boʻlim boʻsh emas. Avval ichidagilarni koʻchiring yoki oʻchiring.",
+        ru: "Раздел не пуст. Сначала переместите или удалите его содержимое.",
+        en: "The section is not empty. Move or delete what is in it first.",
+    }
+    /// Problem detail (409 `published`, `DELETE /api/v1/admin/content/docs/nodes/{id}`): the
+    /// page has been published, so its address must keep answering.
+    doc_node_published() = "catalog.doc-node-published" {
+        uz: "Sahifa nashr qilingan, uni oʻchirib boʻlmaydi.",
+        ru: "Страница опубликована, удалить её нельзя.",
+        en: "The page has been published and cannot be deleted.",
+    }
+    /// Problem detail (409 `slug-taken`, docs editing): another section or page of the same
+    /// section has this slug in this language.
+    doc_slug_taken() = "catalog.doc-slug-taken" {
+        uz: "Shu boʻlimda bunday slugli boshqa boʻlim yoki sahifa bor.",
+        ru: "В этом разделе уже есть раздел или страница с таким слагом.",
+        en: "This section already has a section or page with this slug.",
+    }
+    /// Problem detail (409 `path-taken`, publishing or moving a docs page): the address the page
+    /// would get is, or once was, another page's.
+    doc_path_taken(path) = "catalog.doc-path-taken" {
+        uz: "«{path}» manzili boshqa sahifaga tegishli (yoki ilgari tegishli boʻlgan).",
+        ru: "Адрес «{path}» принадлежит (или раньше принадлежал) другой странице.",
+        en: "The address “{path}” belongs (or once belonged) to another page.",
+    }
+    /// Problem detail (422, docs editing): a section on the way to a page has no Uzbek name yet,
+    /// so the page has no address; or a section is named in another language before Uzbek.
+    doc_section_unnamed() = "catalog.doc-section-unnamed" {
+        uz: "Avval boʻlimga oʻzbekcha nom va slug bering.",
+        ru: "Сначала дайте разделу узбекское название и слаг.",
+        en: "Give the section an Uzbek name and slug first.",
+    }
+    /// Field message (docs editing, `slug`): the Uzbek text of a page needs a slug and no Latin
+    /// letters or digits are in the title to make one from.
+    doc_slug_required() = "catalog.doc-slug-required" {
+        uz: "Slug kerak: sarlavhadan uni yasab boʻlmadi.",
+        ru: "Нужен слаг: составить его из заголовка не удалось.",
+        en: "A slug is needed: none could be made from the title.",
+    }
+    /// Problem detail (422, docs editing): a route for pages was called for a section, or one
+    /// for sections for a page.
+    doc_wrong_kind() = "catalog.doc-wrong-kind" {
+        uz: "Bu amal boʻlim uchun emas, sahifa uchun (yoki aksincha).",
+        ru: "Это действие предназначено для страницы, а не для раздела (или наоборот).",
+        en: "This action is for a page, not a section (or the other way round).",
+    }
+    /// Field message (Markdown import, `source`): the file does not start with a `---` front
+    /// matter block.
+    md_front_matter_missing() = "catalog.md-front-matter-missing" {
+        uz: "Fayl --- bilan ajratilgan front matter bilan boshlanishi kerak.",
+        ru: "Файл должен начинаться с блока front matter между строками ---.",
+        en: "The file must start with a front matter block between --- lines.",
+    }
+    /// Field message (Markdown import, `source`): the front matter is not YAML the importer can
+    /// read; `detail` is the parser's or the importer's reason, in English.
+    md_front_matter_invalid(detail) = "catalog.md-front-matter-invalid" {
+        uz: "Front matter oʻqilmadi: {detail}",
+        ru: "Не удалось прочитать front matter: {detail}",
+        en: "The front matter could not be read: {detail}",
+    }
+    /// Field message (Markdown import, `source`): line `line` has a directive (`::name{…}` or
+    /// `:::name`) the importer does not know.
+    md_unknown_directive(line, name) = "catalog.md-unknown-directive" {
+        uz: "{line}-qator: «{name}» direktivasi yoʻq.",
+        ru: "Строка {line}: директивы «{name}» нет.",
+        en: "Line {line}: there is no directive “{name}”.",
+    }
+    /// Field message (Markdown import, `source`): the block that starts at line `line` (a code
+    /// fence or `:::tabs`) is never closed.
+    md_unclosed(line) = "catalog.md-unclosed" {
+        uz: "{line}-qatorda boshlangan blok yopilmagan.",
+        ru: "Блок, начатый в строке {line}, не закрыт.",
+        en: "The block that starts at line {line} is not closed.",
+    }
+    /// Field message (Markdown import, `source`): line `line` cannot be read as the block it
+    /// starts (a directive without its id, a table row of another length, text before the first
+    /// `@tab`).
+    md_bad_line(line) = "catalog.md-bad-line" {
+        uz: "{line}-qatorni oʻqib boʻlmadi.",
+        ru: "Строку {line} не удалось прочитать.",
+        en: "Line {line} could not be read.",
+    }
+    /// Field message (Markdown import, `source`): the front matter names another kind, language
+    /// or item than the route.
+    md_other_target() = "catalog.md-other-target" {
+        uz: "Fayl boshqa tur, til yoki sahifa uchun yozilgan.",
+        ru: "Файл написан для другого вида, языка или страницы.",
+        en: "The file is written for another kind, language or page.",
+    }
 }

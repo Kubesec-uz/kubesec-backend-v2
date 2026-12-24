@@ -12,9 +12,10 @@ use crate::app::{
     CatalogQueries, CourseLab, CourseOutline, CourseSummary, LabContent, LessonBody, LessonOutline,
     ModuleOutline,
 };
+use crate::blocks::{PageBlock, legacy_blocks};
 use crate::domain::{
-    ArticleBlock, ArticleTag, ContentStatus, CourseTag, Cover, DocBlock, LabBody, LessonKind,
-    PathKind, TextLocale, level_from_db,
+    ArticleBlock, ArticleTag, ContentStatus, CourseTag, Cover, LabBody, LessonKind, PathKind,
+    TextLocale, level_from_db,
 };
 
 /// Rank used for courses without a featured rank, so they sort after featured ones.
@@ -91,21 +92,6 @@ pub(crate) struct PathRow {
 }
 
 #[derive(Debug, Clone)]
-pub(crate) struct DocIndexRow {
-    pub group_slug: String,
-    pub group_title: String,
-    pub slug: String,
-    pub label: String,
-}
-
-#[derive(Debug, Clone)]
-pub(crate) struct DocPageRow {
-    pub title: String,
-    pub lead: String,
-    pub blocks: Vec<DocBlock>,
-}
-
-#[derive(Debug, Clone)]
 pub(crate) struct ArticleRow {
     pub id: Uuid,
     pub slug: String,
@@ -142,7 +128,10 @@ impl PgCatalog {
                    c.cover, coalesce(tr.blurb, c.blurb) AS "blurb!", c.price_plan,
                    coalesce(tr.authors, c.authors) -> 0 ->> 'name' AS author,
                    (SELECT coalesce(sum(l.duration_seconds), 0) FROM catalog.lessons l
-                    WHERE l.course_id = c.id) AS "video_seconds!",
+                    WHERE l.course_id = c.id AND EXISTS (
+                       SELECT 1 FROM catalog.content_revisions r
+                       WHERE r.owner_kind = 'lesson' AND r.owner_id = l.id AND r.locale = 'uz'
+                         AND r.state = 'published')) AS "video_seconds!",
                    coalesce(c.featured_rank, $9) AS "rank!",
                    tr.course_id IS NOT NULL AS "translated!"
             FROM catalog.courses c
@@ -201,13 +190,17 @@ impl PgCatalog {
             .collect()
     }
 
-    /// A course with its outline and page texts. Each entity's texts are its reviewed
-    /// `locale` translation when there is one, else the Uzbek source (D-211).
+    /// A course with its outline and page texts. The course's and each module's texts are the
+    /// reviewed `locale` translation when there is one, else the Uzbek source (D-211); a lesson's
+    /// are its revision published in `locale`, else the Uzbek one (D-240). Only lessons whose
+    /// Uzbek revision is published are in it, unless `editing`: then every lesson is, an
+    /// unpublished one under the title of its Uzbek draft.
     async fn outline_where(
         &self,
         id: Option<Uuid>,
         slug: Option<&str>,
         locale: Locale,
+        editing: bool,
     ) -> anyhow::Result<Option<(CourseOutline, PageExtra)>> {
         let Some(c) = sqlx::query!(
             r#"
@@ -250,19 +243,26 @@ impl PgCatalog {
         .await?;
         let lessons = sqlx::query!(
             r#"
-            SELECT l.id, l.module_id, l.slug, l.kind, coalesce(t.title, l.title) AS "title!",
-                   CASE WHEN t.lesson_id IS NULL THEN l.short_title ELSE t.short_title END
-                     AS short_title,
+            SELECT l.id, l.module_id, l.slug, l.kind,
+                   coalesce(t.title, u.title, w.title, l.title) AS "title!",
+                   coalesce(t.meta, u.meta, w.meta) ->> 'shortTitle' AS short_title,
                    l.duration_seconds, l.question_count,
-                   t.lesson_id IS NOT NULL AS "translated!"
+                   t.id IS NOT NULL AS "translated!"
             FROM catalog.lessons l
-            LEFT JOIN catalog.lesson_translations t
-              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'
-            WHERE l.course_id = $1
+            LEFT JOIN catalog.content_revisions u ON u.owner_kind = 'lesson'
+              AND u.owner_id = l.id AND u.locale = 'uz' AND u.state = 'published'
+            LEFT JOIN catalog.content_revisions t ON t.owner_kind = 'lesson'
+              AND t.owner_id = l.id AND t.locale = $2 AND t.state = 'published'
+              AND $2 <> 'uz' AND u.id IS NOT NULL
+            LEFT JOIN catalog.content_revisions w ON w.owner_kind = 'lesson'
+              AND w.owner_id = l.id AND w.locale = 'uz' AND w.state IN ('draft', 'submitted')
+              AND $3
+            WHERE l.course_id = $1 AND (u.id IS NOT NULL OR $3)
             ORDER BY l.position, l.id
             "#,
             c.id,
             locale.as_str(),
+            editing,
         )
         .fetch_all(&self.pool)
         .await?;
@@ -326,7 +326,7 @@ impl PgCatalog {
         locale: Locale,
     ) -> anyhow::Result<Option<CoursePage>> {
         Ok(self
-            .outline_where(None, Some(slug), locale)
+            .outline_where(None, Some(slug), locale, false)
             .await?
             .map(|(outline, extra)| CoursePage {
                 outline,
@@ -367,50 +367,6 @@ impl PgCatalog {
                 })
             })
             .collect()
-    }
-
-    /// Published docs pages in reading order.
-    pub(crate) async fn docs_index(&self) -> anyhow::Result<Vec<DocIndexRow>> {
-        let rows = sqlx::query_as!(
-            DocIndexRow,
-            r#"
-            SELECT g.slug AS group_slug, g.title AS group_title, p.slug, p.label
-            FROM catalog.docs_pages p
-            JOIN catalog.doc_groups g ON g.id = p.group_id
-            WHERE p.status = 'published'
-            ORDER BY g.position, g.id, p.position, p.id
-            "#
-        )
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(rows)
-    }
-
-    pub(crate) async fn doc_page(
-        &self,
-        group: &str,
-        slug: &str,
-    ) -> anyhow::Result<Option<DocPageRow>> {
-        let row = sqlx::query!(
-            r#"
-            SELECT p.title, p.lead, p.blocks
-            FROM catalog.docs_pages p
-            JOIN catalog.doc_groups g ON g.id = p.group_id
-            WHERE g.slug = $1 AND p.slug = $2 AND p.status = 'published'
-            "#,
-            group,
-            slug,
-        )
-        .fetch_optional(&self.pool)
-        .await?;
-        row.map(|r| {
-            Ok(DocPageRow {
-                title: r.title,
-                lead: r.lead,
-                blocks: serde_json::from_value(r.blocks)?,
-            })
-        })
-        .transpose()
     }
 
     pub(crate) async fn article_cards(
@@ -526,7 +482,7 @@ impl CatalogQueries for PgCatalog {
         locale: Locale,
     ) -> anyhow::Result<Option<CourseOutline>> {
         Ok(self
-            .outline_where(None, Some(slug), locale)
+            .outline_where(None, Some(slug), locale, false)
             .await?
             .map(|(o, _)| o))
     }
@@ -537,7 +493,14 @@ impl CatalogQueries for PgCatalog {
         locale: Locale,
     ) -> anyhow::Result<Option<CourseOutline>> {
         Ok(self
-            .outline_where(Some(id), None, locale)
+            .outline_where(Some(id), None, locale, false)
+            .await?
+            .map(|(o, _)| o))
+    }
+
+    async fn course_for_editing(&self, id: Uuid) -> anyhow::Result<Option<CourseOutline>> {
+        Ok(self
+            .outline_where(Some(id), None, Locale::Uz, true)
             .await?
             .map(|(o, _)| o))
     }
@@ -552,7 +515,11 @@ impl CatalogQueries for PgCatalog {
             SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS "title!", c.level,
                    c.price_plan, c.status,
                    coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,
-                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!",
+                   (SELECT count(*) FROM catalog.lessons l
+                    WHERE l.course_id = c.id AND EXISTS (
+                       SELECT 1 FROM catalog.content_revisions r
+                       WHERE r.owner_kind = 'lesson' AND r.owner_id = l.id AND r.locale = 'uz'
+                         AND r.state = 'published')) AS "lessons!",
                    t.course_id IS NOT NULL AS "translated!"
             FROM catalog.courses c
             LEFT JOIN catalog.course_translations t
@@ -589,7 +556,11 @@ impl CatalogQueries for PgCatalog {
             SELECT c.id, c.slug, c.code, coalesce(t.title, c.title) AS "title!", c.level,
                    c.price_plan, c.status,
                    coalesce(t.authors, c.authors) -> 0 ->> 'name' AS author,
-                   (SELECT count(*) FROM catalog.lessons l WHERE l.course_id = c.id) AS "lessons!",
+                   (SELECT count(*) FROM catalog.lessons l
+                    WHERE l.course_id = c.id AND EXISTS (
+                       SELECT 1 FROM catalog.content_revisions r
+                       WHERE r.owner_kind = 'lesson' AND r.owner_id = l.id AND r.locale = 'uz'
+                         AND r.state = 'published')) AS "lessons!",
                    t.course_id IS NOT NULL AS "translated!"
             FROM catalog.courses c
             LEFT JOIN catalog.course_translations t
@@ -668,6 +639,9 @@ impl CatalogQueries for PgCatalog {
              LEFT JOIN catalog.course_translations t \
                ON t.course_id = c.id AND t.locale = $2 AND t.status = 'reviewed' \
              WHERE c.status = 'published' AND l.kind = 'lab' AND l.lab_template IS NOT NULL \
+               AND EXISTS (SELECT 1 FROM catalog.content_revisions r \
+                 WHERE r.owner_kind = 'lesson' AND r.owner_id = l.id AND r.locale = 'uz' \
+                   AND r.state = 'published') \
              ORDER BY coalesce(c.featured_rank, $1), c.id, l.position, l.id",
         )
         .bind(UNRANKED)
@@ -690,11 +664,13 @@ impl CatalogQueries for PgCatalog {
     async fn lesson_body_in(&self, lesson_id: Uuid, locale: Locale) -> anyhow::Result<LessonBody> {
         let row = sqlx::query!(
             r#"
-            SELECT l.kind, CASE WHEN t.lesson_id IS NULL THEN l.body ELSE t.body END AS body,
-                   t.lesson_id IS NOT NULL AS "translated!"
+            SELECT l.kind, coalesce(t.blocks, u.blocks) AS "blocks!",
+                   t.id IS NOT NULL AS "translated!"
             FROM catalog.lessons l
-            LEFT JOIN catalog.lesson_translations t
-              ON t.lesson_id = l.id AND t.locale = $2 AND t.status = 'reviewed'
+            JOIN catalog.content_revisions u ON u.owner_kind = 'lesson'
+              AND u.owner_id = l.id AND u.locale = 'uz' AND u.state = 'published'
+            LEFT JOIN catalog.content_revisions t ON t.owner_kind = 'lesson'
+              AND t.owner_id = l.id AND t.locale = $2 AND t.state = 'published' AND $2 <> 'uz'
             WHERE l.id = $1
             "#,
             lesson_id,
@@ -704,17 +680,10 @@ impl CatalogQueries for PgCatalog {
         .await?;
         let text = TextLocale::served(locale, row.as_ref().is_some_and(|r| r.translated));
         let blocks = match row {
-            Some(r) if r.kind == LessonKind::Text.as_str() => match r.body {
-                Some(body) => {
-                    let blocks = body.get("blocks").cloned().unwrap_or_default();
-                    if blocks.is_null() {
-                        Vec::new()
-                    } else {
-                        serde_json::from_value(blocks)?
-                    }
-                }
-                None => Vec::new(),
-            },
+            Some(r) if r.kind == LessonKind::Text.as_str() => {
+                let blocks: Vec<PageBlock> = serde_json::from_value(r.blocks)?;
+                legacy_blocks(&blocks)
+            }
             _ => Vec::new(),
         };
         Ok(LessonBody { blocks, text })
@@ -742,14 +711,14 @@ impl CatalogQueries for PgCatalog {
         Ok(found)
     }
 
-    async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool> {
+    async fn doc_key_visible(&self, key: &str) -> anyhow::Result<bool> {
         let found = sqlx::query_scalar!(
             r#"SELECT EXISTS (
-                SELECT 1 FROM catalog.docs_pages p
-                JOIN catalog.doc_groups g ON g.id = p.group_id
-                WHERE g.slug = $1 AND p.slug = $2 AND p.status = 'published') AS "found!""#,
-            group,
-            slug
+                SELECT 1 FROM catalog.doc_nodes n
+                JOIN catalog.content_revisions r ON r.owner_kind = 'doc' AND r.owner_id = n.id
+                  AND r.locale = 'uz' AND r.state = 'published'
+                WHERE n.comment_key = $1 AND n.kind = 'page') AS "found!""#,
+            key
         )
         .fetch_one(&self.pool)
         .await?;
@@ -761,6 +730,8 @@ impl CatalogQueries for PgCatalog {
             r#"SELECT EXISTS (
                 SELECT 1 FROM catalog.lessons l
                 JOIN catalog.courses c ON c.id = l.course_id
+                JOIN catalog.content_revisions r ON r.owner_kind = 'lesson'
+                  AND r.owner_id = l.id AND r.locale = 'uz' AND r.state = 'published'
                 WHERE l.id = $1 AND c.status = 'published') AS "found!""#,
             lesson_id
         )

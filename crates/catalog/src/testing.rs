@@ -183,9 +183,20 @@ pub async fn insert_course(pool: &PgPool, course: &NewCourse) -> CreatedCourse {
             lesson_ids.push(lesson_id);
         }
     }
+    migrate_legacy_content(pool).await;
     CreatedCourse {
         id,
         module_ids,
         lesson_ids,
     }
+}
+
+/// Copies what a test wrote the old way (`lessons.title` and `body`, `lesson_translations`,
+/// `doc_groups`, `docs_pages`) into the revisions readers get (D-240), as the migration did for
+/// the content that existed. It adds only what is missing; [`insert_course`] calls it.
+pub async fn migrate_legacy_content(pool: &PgPool) {
+    sqlx::query("SELECT catalog.migrate_legacy_content()")
+        .execute(pool)
+        .await
+        .expect("migrate legacy content");
 }

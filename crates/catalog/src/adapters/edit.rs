@@ -11,6 +11,7 @@ use sqlx::PgConnection;
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use super::content::Content;
 use super::db::PgCatalog;
 use crate::app::{
     Author, CourseDraft, CourseEditor, CoursePatch, LessonDraft, LessonPatch, ModuleOrder,
@@ -378,12 +379,16 @@ fn lesson_error(error: sqlx::Error) -> ApiError {
     }
 }
 
-/// Refuses to publish a course with nothing in it or with unfinished lessons.
+/// Refuses to publish a course with nothing in it or with unfinished lessons. The lessons are
+/// the ones learners would see: those whose Uzbek text is published (D-240).
 async fn check_publishable(conn: &mut PgConnection, course: Uuid) -> ApiResult<()> {
     let lessons = sqlx::query!(
         r#"
-        SELECT l.title, l.kind, l.duration_seconds, l.question_count, l.lab_template, l.body
+        SELECT u.title, l.kind, l.duration_seconds, l.question_count, l.lab_template, l.body,
+               jsonb_array_length(u.blocks) AS "blocks!"
         FROM catalog.lessons l JOIN catalog.modules m ON m.id = l.module_id
+        JOIN catalog.content_revisions u ON u.owner_kind = 'lesson' AND u.owner_id = l.id
+          AND u.locale = 'uz' AND u.state = 'published'
         WHERE l.course_id = $1
         ORDER BY m.position, l.position
         "#,
@@ -396,14 +401,19 @@ async fn check_publishable(conn: &mut PgConnection, course: Uuid) -> ApiResult<(
     }
     let mut unfinished: Vec<(String, Missing)> = Vec::new();
     for l in lessons {
-        let content = content_from(
-            &l.kind,
-            l.duration_seconds,
-            l.question_count,
-            l.lab_template,
-            l.body,
-        )?;
-        if let Some(missing) = content.missing() {
+        let missing = if l.kind == LessonKind::Text.as_str() {
+            (l.blocks == 0).then_some(Missing::Text)
+        } else {
+            content_from(
+                &l.kind,
+                l.duration_seconds,
+                l.question_count,
+                l.lab_template,
+                l.body,
+            )?
+            .missing()
+        };
+        if let Some(missing) = missing {
             unfinished.push((l.title, missing));
         }
     }
@@ -612,6 +622,11 @@ impl CourseEditor for PgCatalog {
         .execute(&mut *conn)
         .await
         .map_err(lesson_error)?;
+        let blocks = match &new.content {
+            LessonContent::Text { blocks } => Some(blocks.as_slice()),
+            _ => None,
+        };
+        Content::publish_legacy(conn, id, Some(&title), Some(short.as_deref()), blocks).await?;
         course.touch(conn).await?;
         Ok(id)
     }
@@ -674,6 +689,14 @@ impl CourseEditor for PgCatalog {
                 return Err(ApiError::Conflict(texts::lesson_kind_fixed()));
             }
         }
+        // This editor publishes at once, as it always did: its texts become the next published
+        // Uzbek revision (D-240).
+        let blocks = match &patch.content {
+            Some(LessonContent::Text { blocks }) => Some(blocks.as_slice()),
+            _ => None,
+        };
+        let short_title = patch.short_title.as_ref().map(|_| short.as_deref());
+        Content::publish_legacy(conn, id, title.as_deref(), short_title, blocks).await?;
         course.touch(conn).await
     }
 
@@ -751,7 +774,11 @@ fn is_permutation(existing: &[Uuid], named: &[Uuid]) -> bool {
 }
 
 /// `wanted`, or `wanted-2`, `wanted-3`, … if lessons of the course have it. The course is locked.
-async fn free_slug(conn: &mut PgConnection, course: Uuid, wanted: String) -> ApiResult<String> {
+pub(crate) async fn free_slug(
+    conn: &mut PgConnection,
+    course: Uuid,
+    wanted: String,
+) -> ApiResult<String> {
     let taken: HashSet<String> = sqlx::query_scalar!(
         "SELECT slug FROM catalog.lessons WHERE course_id = $1",
         course

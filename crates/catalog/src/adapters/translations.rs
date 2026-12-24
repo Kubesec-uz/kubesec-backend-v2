@@ -1,5 +1,6 @@
 //! The translation counters of courses, modules and lessons (D-214): how many of each have a
-//! Russian and an English text, and in which review state.
+//! Russian and an English text, and in which review state. A lesson's texts are revisions
+//! (D-240): a published one counts as reviewed, a working copy alone as a draft.
 
 use platform::vocab::decode;
 
@@ -31,13 +32,25 @@ impl PgCatalog {
             LEFT JOIN catalog.module_translations en ON en.module_id = m.id AND en.locale = 'en'
             UNION ALL
             SELECT 'lesson', count(*),
-                   count(*) FILTER (WHERE ru.status = 'draft'),
-                   count(*) FILTER (WHERE ru.status = 'reviewed'),
-                   count(*) FILTER (WHERE en.status = 'draft'),
-                   count(*) FILTER (WHERE en.status = 'reviewed')
+                   count(*) FILTER (WHERE ru.state = 'draft'),
+                   count(*) FILTER (WHERE ru.state = 'published'),
+                   count(*) FILTER (WHERE en.state = 'draft'),
+                   count(*) FILTER (WHERE en.state = 'published')
             FROM catalog.lessons l
-            LEFT JOIN catalog.lesson_translations ru ON ru.lesson_id = l.id AND ru.locale = 'ru'
-            LEFT JOIN catalog.lesson_translations en ON en.lesson_id = l.id AND en.locale = 'en'
+            LEFT JOIN LATERAL (
+                SELECT CASE WHEN bool_or(state = 'published') THEN 'published' ELSE 'draft' END
+                         AS state
+                FROM catalog.content_revisions
+                WHERE owner_kind = 'lesson' AND owner_id = l.id AND locale = 'ru'
+                  AND state <> 'superseded'
+                HAVING count(*) > 0) ru ON true
+            LEFT JOIN LATERAL (
+                SELECT CASE WHEN bool_or(state = 'published') THEN 'published' ELSE 'draft' END
+                         AS state
+                FROM catalog.content_revisions
+                WHERE owner_kind = 'lesson' AND owner_id = l.id AND locale = 'en'
+                  AND state <> 'superseded'
+                HAVING count(*) > 0) en ON true
             "#
         )
         .fetch_all(&self.pool)

@@ -6,7 +6,9 @@
 #![forbid(unsafe_code)]
 
 pub mod app;
+pub mod blocks;
 pub mod domain;
+pub mod markdown;
 pub mod pages;
 pub mod texts;
 
@@ -15,8 +17,14 @@ mod adapters;
 #[cfg(feature = "test-support")]
 pub mod testing;
 
+pub use adapters::content::Content;
 pub use adapters::db::PgCatalog;
+pub use adapters::docs::{
+    DOC_LEVELS_MAX, DocAlternates, DocHistoryEntry, DocNeighbour, DocPage, DocPageView,
+    DocSearchHit, DocTreeNode, SEARCHES_PER_WINDOW, docs_router,
+};
 pub use adapters::http::{CatalogState, router};
+pub use adapters::import::{ImportLine, ImportOutcome, ImportReport};
 pub use adapters::pages::{Pages, pages_router};
 
 /// Schema of this module.

@@ -10,7 +10,8 @@ use crate::app::{
     AdminArticleDetailRow, AdminArticleRow, AdminCourseRow, AdminLessonRow, CatalogAdmin,
     CourseTexts, TranslationKindCounts,
 };
-use crate::domain::{ContentStatus, effective_article_status};
+use crate::blocks::{PageBlock, legacy_blocks};
+use crate::domain::{ContentStatus, LessonContent, LessonKind, effective_article_status};
 
 #[async_trait::async_trait]
 impl CatalogAdmin for PgCatalog {
@@ -108,9 +109,16 @@ impl CatalogAdmin for PgCatalog {
     async fn admin_lesson(&self, id: Uuid) -> anyhow::Result<Option<AdminLessonRow>> {
         let row = sqlx::query!(
             r#"
-            SELECT id, course_id, module_id, slug, title, short_title, kind, duration_seconds,
-                   question_count, lab_template, body
-            FROM catalog.lessons WHERE id = $1
+            SELECT l.id, l.course_id, l.module_id, l.slug, coalesce(r.title, l.title) AS "title!",
+                   r.meta ->> 'shortTitle' AS short_title, l.kind, l.duration_seconds,
+                   l.question_count, l.lab_template, l.body, r.blocks AS "blocks?"
+            FROM catalog.lessons l
+            LEFT JOIN LATERAL (
+                SELECT title, meta, blocks FROM catalog.content_revisions
+                WHERE owner_kind = 'lesson' AND owner_id = l.id AND locale = 'uz'
+                  AND state <> 'superseded'
+                ORDER BY (state = 'published') DESC LIMIT 1) r ON true
+            WHERE l.id = $1
             "#,
             id
         )
@@ -124,13 +132,20 @@ impl CatalogAdmin for PgCatalog {
                 slug: r.slug,
                 title: r.title,
                 short_title: r.short_title,
-                content: content_from(
-                    &r.kind,
-                    r.duration_seconds,
-                    r.question_count,
-                    r.lab_template,
-                    r.body,
-                )?,
+                // A text lesson's blocks are its Uzbek revision's, as far as the blocks of this
+                // editor can say them (D-240).
+                content: match r.blocks {
+                    Some(blocks) if r.kind == LessonKind::Text.as_str() => LessonContent::Text {
+                        blocks: legacy_blocks(&serde_json::from_value::<Vec<PageBlock>>(blocks)?),
+                    },
+                    _ => content_from(
+                        &r.kind,
+                        r.duration_seconds,
+                        r.question_count,
+                        r.lab_template,
+                        r.body,
+                    )?,
+                },
             })
         })
         .transpose()

@@ -1,5 +1,6 @@
 //! What other modules may use: read models and the [`CatalogQueries`] trait.
 
+pub mod content;
 pub mod pages;
 
 use platform::error::ApiResult;
@@ -284,9 +285,21 @@ pub trait CatalogQueries: Send + Sync + 'static {
     async fn course_of_lesson(&self, lesson_id: Uuid) -> anyhow::Result<Option<Uuid>>;
     /// Whether an article with this slug is visible to readers (comment targets).
     async fn article_visible(&self, slug: &str) -> anyhow::Result<bool>;
-    /// Whether a docs page is published (comment targets).
-    async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool>;
-    /// Whether a lesson belongs to a published course (comment targets).
+    /// Whether the docs page with this comment key is published (comment targets): `group/slug`
+    /// for a page that existed before step 21, else the page's id.
+    async fn doc_key_visible(&self, key: &str) -> anyhow::Result<bool>;
+    /// Whether the docs page of step 19's address is published (comment targets).
+    async fn doc_visible(&self, group: &str, slug: &str) -> anyhow::Result<bool> {
+        self.doc_key_visible(&format!("{group}/{slug}")).await
+    }
+    /// A course by id with every lesson, also the ones learners do not see yet because their
+    /// Uzbek text is not published (Uzbek texts; an unpublished lesson under its draft's title).
+    /// The reads above leave those lessons out.
+    async fn course_for_editing(&self, id: Uuid) -> anyhow::Result<Option<CourseOutline>> {
+        self.course_by_id(id).await
+    }
+    /// Whether learners see a lesson: its course and its Uzbek text are published (comment
+    /// targets).
     async fn lesson_visible(&self, lesson_id: Uuid) -> anyhow::Result<bool>;
 }
 

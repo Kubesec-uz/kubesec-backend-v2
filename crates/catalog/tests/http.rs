@@ -4,8 +4,8 @@
 use axum::http::StatusCode;
 use catalog::app::CatalogQueries;
 use catalog::domain::{ContentStatus, LessonKind};
-use catalog::testing::{NewCourse, NewLesson, insert_course};
-use catalog::{CatalogState, PgCatalog};
+use catalog::testing::{NewCourse, NewLesson, insert_course, migrate_legacy_content};
+use catalog::{CatalogState, Content, PgCatalog};
 use platform::testing::{TestClient, TestDb, test_db};
 use platform::vocab::Plan;
 use serde_json::{Value, json};
@@ -13,8 +13,14 @@ use uuid::Uuid;
 
 async fn setup() -> (TestDb, TestClient) {
     let db = test_db(&[&catalog::MIGRATOR]).await;
+    let content = Content::new(
+        db.pool.clone(),
+        platform::testing::redis().await,
+        format!("test-{}", Uuid::now_v7().simple()),
+    );
     let (router, _) = catalog::router()
         .with_state(CatalogState::new(PgCatalog::new(db.pool.clone())))
+        .merge(catalog::docs_router().with_state(content))
         .split_for_parts();
     (db, TestClient::new(router))
 }
@@ -309,18 +315,40 @@ async fn docs_group_pages_and_link_neighbours_across_groups() {
         .unwrap();
     }
 
+    // What step 19 stored is read through the revisions of step 21 (D-240): the sidebar keeps
+    // the fields the web app reads, next to the tree.
+    migrate_legacy_content(&db.pool).await;
     let index = client.get("/api/v1/docs", None).await;
+    let old: Vec<Value> = index
+        .json
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| json!({"slug": g["slug"], "title": g["title"], "items": g["items"]}))
+        .collect();
     assert_eq!(
-        index.json,
+        json!(old),
         json!([
             {"slug": "basics", "title": "[GURUH]", "items": [{"slug": "one", "label": "one"}, {"slug": "two", "label": "two"}]},
             {"slug": "security", "title": "[GURUH]", "items": [{"slug": "three", "label": "three"}]}
         ])
     );
+    assert_eq!(index.json[0]["id"], json!(g1));
+    assert_eq!(index.json[0]["kind"], "section");
+    assert_eq!(index.json[0]["children"][1]["path"], "basics/two");
 
     let page = client.get("/api/v1/docs/basics/two", None).await;
     assert_eq!(page.status, StatusCode::OK);
     assert_eq!(page.json["blocks"], blocks);
+    assert_eq!(page.json["title"], "[SARLAVHA]");
+    assert_eq!(page.json["lead"], "[LID]");
+    assert_eq!(page.json["page"]["commentKey"], "basics/two");
+    assert_eq!(page.json["page"]["canonicalPath"], "basics/two");
+    assert_eq!(page.json["page"]["redirectTo"], Value::Null);
+    assert_eq!(
+        page.json["page"]["blocks"][0],
+        json!({"type": "heading", "level": 2, "text": "[S]", "id": "a"})
+    );
     assert_eq!(
         page.json["prev"],
         json!({"group": "basics", "slug": "one", "label": "one"})
@@ -459,5 +487,152 @@ async fn queries_for_other_modules() {
     assert_eq!(
         catalog.course_of_lesson(Uuid::now_v7()).await.unwrap(),
         None
+    );
+}
+
+/// What `0004_content.sql` does with the content of step 19 (D-240): the states are kept, the
+/// old addresses and comment keys too, and running it again adds nothing.
+#[tokio::test]
+async fn the_migration_keeps_states_addresses_and_comment_keys() {
+    use catalog::app::CatalogAdmin;
+    let (db, client) = setup().await;
+    let pool = &db.pool;
+    let course = insert_course(pool, &NewCourse::sample("course-a")).await;
+    for (lesson, locale, status) in [
+        (course.lesson_ids[1], "ru", "reviewed"),
+        (course.lesson_ids[1], "en", "draft"),
+        (course.lesson_ids[0], "ru", "draft"),
+    ] {
+        sqlx::query(
+            "INSERT INTO catalog.lesson_translations (lesson_id, locale, status, title, short_title, body) \
+             VALUES ($1, $2, $3, '[T]', '[Q]', $4)",
+        )
+        .bind(lesson)
+        .bind(locale)
+        .bind(status)
+        .bind(json!({"blocks": [{"type": "callout", "content": ["[C]"]}, {"type": "code", "text": "a\n  b"}]}))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let group = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO catalog.doc_groups (id, slug, title, position) VALUES ($1, 'g', '[G]', 1)",
+    )
+    .bind(group)
+    .execute(pool)
+    .await
+    .unwrap();
+    let (shown, hidden) = (Uuid::now_v7(), Uuid::now_v7());
+    for (id, slug, status) in [(shown, "p", "published"), (hidden, "d", "draft")] {
+        sqlx::query(
+            "INSERT INTO catalog.docs_pages (id, group_id, slug, label, title, lead, blocks, position, status) \
+             VALUES ($1, $2, $3, '[NOM]', '[S]', '[L]', '[]', 1, $4)",
+        )
+        .bind(id)
+        .bind(group)
+        .bind(slug)
+        .bind(status)
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+    let states = || async {
+        sqlx::query_as::<_, (String, String, String, i64)>(
+            "SELECT owner_kind, locale, state, count(*) FROM catalog.content_revisions \
+             GROUP BY 1, 2, 3 ORDER BY 1, 2, 3",
+        )
+        .fetch_all(pool)
+        .await
+        .unwrap()
+    };
+    migrate_legacy_content(pool).await;
+    let first = states().await;
+    let row = |kind: &str, locale: &str, state: &str, n: i64| {
+        (kind.to_owned(), locale.to_owned(), state.to_owned(), n)
+    };
+    assert_eq!(
+        first,
+        [
+            row("doc", "uz", "draft", 1),
+            row("doc", "uz", "published", 1),
+            row("lesson", "en", "draft", 1),
+            row("lesson", "ru", "draft", 1),
+            row("lesson", "ru", "published", 1),
+            row("lesson", "uz", "published", 4),
+        ]
+    );
+    migrate_legacy_content(pool).await;
+    assert_eq!(states().await, first);
+
+    // The page keeps its id, its address in every language and its comment key.
+    let paths: Vec<(String, String, Uuid)> = sqlx::query_as(
+        "SELECT locale, path, node_id FROM catalog.doc_paths WHERE current ORDER BY 1",
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        paths,
+        ["en", "ru", "uz"].map(|locale| (locale.to_owned(), "g/p".to_owned(), shown))
+    );
+    let catalog = PgCatalog::new(pool.clone());
+    assert!(catalog.doc_visible("g", "p").await.unwrap());
+    assert!(catalog.doc_key_visible("g/p").await.unwrap());
+    assert!(!catalog.doc_visible("g", "d").await.unwrap());
+    let page = client.get("/api/v1/docs/page?path=g/p", None).await;
+    assert_eq!(page.status, StatusCode::OK, "{}", page.json);
+    assert_eq!(page.json["commentKey"], "g/p");
+    assert_eq!(page.json["summary"], "[L]");
+    assert_eq!(
+        client.get("/api/v1/docs/g/d", None).await.status,
+        StatusCode::NOT_FOUND
+    );
+    // The reviewed translation is what a Russian reader gets, with its blocks converted.
+    let body = catalog
+        .lesson_body_in(course.lesson_ids[1], platform::i18n::Locale::Ru)
+        .await
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&body.blocks).unwrap(),
+        json!([{"type": "callout", "content": ["[C]"]}, {"type": "code", "text": "a\n  b"}])
+    );
+    let english = catalog
+        .lesson_body_in(course.lesson_ids[1], platform::i18n::Locale::En)
+        .await
+        .unwrap();
+    assert!(english.text.fallback);
+    let outline = catalog
+        .course_by_id_in(course.id, platform::i18n::Locale::Ru)
+        .await
+        .unwrap()
+        .unwrap();
+    let lessons: Vec<_> = outline.lessons().map(|(_, l)| l.clone()).collect();
+    assert_eq!(
+        (lessons[1].title.as_str(), lessons[1].short.as_deref()),
+        ("[T]", Some("[Q]"))
+    );
+    assert!(lessons[0].locale_fallback);
+    // The translation counters read the revisions.
+    let counts = catalog.translation_counts().await.unwrap();
+    let lessons = counts
+        .iter()
+        .find(|c| c.kind == catalog::domain::TranslatableKind::Lesson)
+        .unwrap();
+    assert_eq!(
+        (
+            lessons.total,
+            lessons.locales.ru.reviewed,
+            lessons.locales.ru.draft
+        ),
+        (4, 1, 1)
+    );
+    assert_eq!(
+        (
+            lessons.locales.en.reviewed,
+            lessons.locales.en.draft,
+            lessons.locales.en.missing
+        ),
+        (0, 1, 3)
     );
 }

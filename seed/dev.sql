@@ -145,4 +145,8 @@ INSERT INTO community.events (id, kind, title, description, starts_at, place) VA
     ('01940000-0000-7000-8000-00000000e003', 'workshop', '[TADBIR NOMI]', '[TAVSIF]', now() + interval '21 days', '[JOY]')
 ON CONFLICT (id) DO NOTHING;
 
+-- The lessons, lesson translations and docs pages above are written the way step 19 stored them;
+-- readers get them through the revisions of step 21 (D-240). Adds only what is missing.
+SELECT catalog.migrate_legacy_content();
+
 COMMIT;

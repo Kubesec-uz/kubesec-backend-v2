@@ -17,8 +17,7 @@ use uuid::Uuid;
 use super::db::{CardRow, CourseFilter, PgCatalog};
 use crate::app::{Author, ModuleOutline};
 use crate::domain::{
-    ArticleBlock, ArticleTag, CourseStats, CourseTag, Cover, DocBlock, LessonFacts, PathKind,
-    neighbours,
+    ArticleBlock, ArticleTag, CourseStats, CourseTag, Cover, LessonFacts, PathKind,
 };
 use crate::texts;
 
@@ -44,8 +43,6 @@ pub fn router() -> OpenApiRouter<CatalogState> {
         .routes(routes!(list_courses))
         .routes(routes!(get_course))
         .routes(routes!(list_paths))
-        .routes(routes!(list_docs))
-        .routes(routes!(get_doc))
         .routes(routes!(list_articles))
         .routes(routes!(get_article))
 }
@@ -363,17 +360,6 @@ pub struct DocItem {
     pub label: String,
 }
 
-/// A docs sidebar group.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct DocGroup {
-    /// Group slug.
-    pub slug: String,
-    /// Title.
-    pub title: String,
-    /// Pages in order.
-    pub items: Vec<DocItem>,
-}
-
 /// Link to a neighbouring docs page.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
 pub struct DocLink {
@@ -383,97 +369,6 @@ pub struct DocLink {
     pub slug: String,
     /// Label.
     pub label: String,
-}
-
-/// A docs page.
-#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
-pub struct DocPage {
-    /// Group slug.
-    pub group: String,
-    /// Page slug.
-    pub slug: String,
-    /// Title.
-    pub title: String,
-    /// Lead paragraph.
-    pub lead: String,
-    /// Content.
-    pub blocks: Vec<DocBlock>,
-    /// Previous page in reading order.
-    pub prev: Option<DocLink>,
-    /// Next page in reading order.
-    pub next: Option<DocLink>,
-}
-
-/// The docs sidebar: published pages by group.
-#[utoipa::path(
-    get, path = "/api/v1/docs", tag = "catalog",
-    responses((status = 200, description = "Docs groups", body = Vec<DocGroup>))
-)]
-async fn list_docs(State(state): State<CatalogState>) -> ApiResult<Json<Vec<DocGroup>>> {
-    let rows = state.db.docs_index().await?;
-    let mut groups: Vec<DocGroup> = Vec::new();
-    for row in rows {
-        let item = DocItem {
-            slug: row.slug,
-            label: row.label,
-        };
-        match groups.last_mut() {
-            Some(group) if group.slug == row.group_slug => group.items.push(item),
-            _ => groups.push(DocGroup {
-                slug: row.group_slug,
-                title: row.group_title,
-                items: vec![item],
-            }),
-        }
-    }
-    Ok(Json(groups))
-}
-
-/// A published docs page with its neighbours.
-#[utoipa::path(
-    get, path = "/api/v1/docs/{group}/{slug}", tag = "catalog",
-    params(
-        ("group" = String, Path, description = "Group slug"),
-        ("slug" = String, Path, description = "Page slug"),
-    ),
-    responses(
-        (status = 200, description = "The page", body = DocPage),
-        (status = 404, description = "No such published page", body = Problem, content_type = "application/problem+json"),
-    )
-)]
-async fn get_doc(
-    State(state): State<CatalogState>,
-    ApiPath((group, slug)): ApiPath<(String, String)>,
-) -> ApiResult<Json<DocPage>> {
-    let page = state
-        .db
-        .doc_page(&group, &slug)
-        .await?
-        .ok_or_else(|| ApiError::not_found(texts::docs_page_not_found()))?;
-    let index: Vec<DocLink> = state
-        .db
-        .docs_index()
-        .await?
-        .into_iter()
-        .map(|r| DocLink {
-            group: r.group_slug,
-            slug: r.slug,
-            label: r.label,
-        })
-        .collect();
-    let (prev, next) = index
-        .iter()
-        .position(|l| l.group == group && l.slug == slug)
-        .map_or((None, None), |i| neighbours(&index, i));
-    Ok(Json(DocPage {
-        group,
-        slug,
-        title: page.title,
-        lead: page.lead,
-        blocks: page.blocks,
-        prev,
-        next,
-    }))
 }
 
 /// Article card of the blog list.
