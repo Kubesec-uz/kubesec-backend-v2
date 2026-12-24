@@ -20,3 +20,4 @@ mod pages;
 mod payments;
 mod translations;
 mod users;
+mod visual;
