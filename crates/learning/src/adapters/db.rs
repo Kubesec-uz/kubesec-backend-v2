@@ -118,6 +118,37 @@ impl PgLearning {
     }
 
     /// Status of every lesson the user touched in a course.
+    /// The heading of a text lesson the reader was at last.
+    pub(crate) async fn anchor(&self, user: Uuid, lesson: Uuid) -> anyhow::Result<Option<String>> {
+        Ok(sqlx::query_scalar!(
+            "SELECT anchor FROM learning.lesson_anchors WHERE user_id = $1 AND lesson_id = $2",
+            user,
+            lesson
+        )
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    pub(crate) async fn set_anchor(
+        &self,
+        user: Uuid,
+        lesson: Uuid,
+        anchor: &str,
+    ) -> anyhow::Result<()> {
+        sqlx::query!(
+            "INSERT INTO learning.lesson_anchors (user_id, lesson_id, anchor)
+             VALUES ($1, $2, $3)
+             ON CONFLICT (user_id, lesson_id)
+             DO UPDATE SET anchor = EXCLUDED.anchor, updated_at = now()",
+            user,
+            lesson,
+            anchor
+        )
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
     pub(crate) async fn course_progress(
         &self,
         user: Uuid,

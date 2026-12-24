@@ -152,7 +152,8 @@ async fn setup() -> Ctx {
         Arc::new(plans.clone()),
         Arc::new(TwoCertificates),
         Arc::new(TokenSays),
-    );
+    )
+    .with_reader(Arc::new(content(&db.pool).await));
     let (router, _) = learning::router().with_state(state).split_for_parts();
     let client = TestClient::new(router.layer(platform::auth::layer(issuer.authenticator())));
     let user = Uuid::now_v7();
@@ -165,6 +166,15 @@ async fn setup() -> Ctx {
         user,
         token,
     }
+}
+
+/// The lessons' texts (step 21), as `core-api` wires them.
+async fn content(pool: &sqlx::PgPool) -> catalog::Content {
+    catalog::Content::new(
+        pool.clone(),
+        platform::testing::redis().await,
+        format!("t{}", Uuid::new_v4().simple()),
+    )
 }
 
 async fn course(ctx: &Ctx, course: NewCourse) -> CreatedCourse {
@@ -896,4 +906,204 @@ async fn lab_needs_a_confirmed_email() {
         ctx.get("/api/v1/courses/c1/labs/lab-01").await.status,
         StatusCode::OK
     );
+}
+
+/// Saves and publishes a lesson's text in one language, as an administrator does.
+async fn publish_text(ctx: &Ctx, lesson: Uuid, locale: platform::i18n::Locale, draft: Value) {
+    use catalog::app::content::{Actor as Author, ContentEditor, Owner};
+    let content = content(&ctx.db.pool).await;
+    let by = Author {
+        id: Uuid::now_v7(),
+        admin: true,
+    };
+    let draft = serde_json::from_value(draft).unwrap();
+    let mut tx = ctx.db.pool.begin().await.unwrap();
+    content
+        .save_draft(&mut tx, Owner::lesson(lesson), locale, &draft, by)
+        .await
+        .unwrap();
+    content
+        .publish(&mut tx, Owner::lesson(lesson), locale, by.id)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+}
+
+#[tokio::test]
+async fn lesson_view_answers_the_new_content_the_time_left_and_the_anchor() {
+    use catalog::app::content::{ContentEditor, LessonMetaPatch, NewTeacherLesson};
+    use platform::i18n::Locale;
+    let ctx = setup().await;
+    let c = course(&ctx, NewCourse::sample("c1")).await;
+    ctx.enroll("c1").await;
+    let (intro, reading) = (c.lesson_ids[0], c.lesson_ids[1]);
+    let view_uri = "/api/v1/me/learning/courses/c1/lessons/reading";
+
+    // The migrated lesson reads as before, and also as the new blocks.
+    let old = ctx.get(view_uri).await;
+    assert_eq!(old.status, StatusCode::OK, "{}", old.json);
+    assert_eq!(
+        old.json["blocks"],
+        json!([{"type": "h2", "id": "a", "text": "[SARLAVHA]"}, {"type": "p", "content": ["[MATN]"]}])
+    );
+    assert_eq!(
+        old.json["content"][0],
+        json!({"type": "heading", "level": 2, "text": "[SARLAVHA]", "id": "a"})
+    );
+    assert_eq!(old.json["locale"], "uz");
+    assert_eq!(old.json["level"], 1);
+    assert_eq!(old.json["goals"], json!([]));
+    assert_eq!(old.json["anchor"], Value::Null);
+
+    // 400 words with the heading and the table: two minutes of reading.
+    let words = vec!["soz"; 397].join(" ");
+    let blocks = json!([
+        {"type": "heading", "level": 2, "text": "Kirish", "id": "kirish"},
+        {"type": "richText", "nodes": [{"kind": "p", "content": [words]}]},
+        {"type": "table", "header": [["a"]], "rows": [[["b"]]]},
+    ]);
+    publish_text(
+        &ctx,
+        reading,
+        Locale::Uz,
+        json!({ "title": "[YANGI]", "summary": "[XULOSA]", "goals": ["[MAQSAD]"], "blocks": blocks }),
+    )
+    .await;
+    let content = content(&ctx.db.pool).await;
+    let patch: LessonMetaPatch = serde_json::from_value(json!({
+        "level": 3, "prerequisiteLessons": [intro], "lastChecked": "2026-12-23",
+        "sources": [{"title": "[MANBA]", "url": "https://kubernetes.io/docs/"}],
+        "toolVersions": [{"tool": "kubectl", "version": "1.36.8"}],
+    }))
+    .unwrap();
+    let mut tx = ctx.db.pool.begin().await.unwrap();
+    content
+        .update_lesson_meta(&mut tx, reading, &patch, true)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+
+    let view = ctx.get(view_uri).await;
+    assert_eq!(view.status, StatusCode::OK, "{}", view.json);
+    assert_eq!(view.json["lesson"]["title"], "[YANGI]");
+    assert_eq!(view.json["summary"], "[XULOSA]");
+    assert_eq!(view.json["goals"], json!(["[MAQSAD]"]));
+    assert_eq!(view.json["level"], 3);
+    assert_eq!(view.json["lastChecked"], "2026-12-23");
+    assert_eq!(
+        view.json["sources"][0]["url"],
+        "https://kubernetes.io/docs/"
+    );
+    assert_eq!(view.json["toolVersions"][0]["tool"], "kubectl");
+    assert_eq!(view.json["relatedLabs"], json!([]));
+    assert_eq!(view.json["content"].as_array().unwrap().len(), 3);
+    assert_eq!(view.json["content"][2]["type"], "table");
+    // The old blocks say it with the four types the web app of step 19 knows.
+    for block in view.json["blocks"].as_array().unwrap() {
+        let kind = block["type"].as_str().unwrap();
+        assert!(["h2", "p", "code", "callout"].contains(&kind), "{kind}");
+    }
+    assert_eq!(view.json["blocks"][0]["id"], "kirish");
+    let first = &view.json["prerequisites"][0];
+    assert_eq!(first["id"], intro.to_string());
+    assert_eq!(first["slug"], "intro");
+    assert_eq!(first["done"], false);
+
+    // The time left: every lesson that is not done; the text counts 200 words a minute.
+    let left = |page: &Value| page["remainingSeconds"].as_i64().unwrap();
+    let before = left(&ctx.get("/api/v1/me/learning/courses/c1").await.json);
+    ctx.complete(reading).await;
+    let after = left(&ctx.get("/api/v1/me/learning/courses/c1").await.json);
+    assert_eq!(before - after, 120);
+    ctx.complete(intro).await;
+    let done = ctx.get(view_uri).await;
+    assert_eq!(done.json["prerequisites"][0]["done"], true);
+    let video: i64 = sqlx::query_scalar(
+        "SELECT coalesce(duration_seconds, 0)::bigint FROM catalog.lessons WHERE id = $1",
+    )
+    .bind(intro)
+    .fetch_one(&ctx.db.pool)
+    .await
+    .unwrap();
+    let last = left(&ctx.get("/api/v1/me/learning/courses/c1").await.json);
+    assert_eq!(after - last, video);
+
+    // Where the reader stopped: a heading of the text.
+    let bad = ctx
+        .progress(
+            reading,
+            json!({"status": "started", "anchor": "Not An Anchor"}),
+        )
+        .await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    let kept = ctx
+        .progress(reading, json!({"status": "started", "anchor": "kirish"}))
+        .await;
+    assert_eq!(kept.status, StatusCode::OK, "{}", kept.json);
+    assert_eq!(kept.json["anchor"], "kirish");
+    assert_eq!(ctx.get(view_uri).await.json["anchor"], "kirish");
+    ctx.progress(
+        reading,
+        json!({"status": "started", "anchor": "no-such-heading"}),
+    )
+    .await;
+    assert_eq!(ctx.get(view_uri).await.json["anchor"], Value::Null);
+
+    // Another language: Uzbek until its text is published, then its own.
+    let russian = ctx.client.in_language("ru");
+    let fallback = russian.get(view_uri, Some(&ctx.token)).await;
+    assert_eq!(fallback.json["locale"], "uz");
+    assert_eq!(fallback.json["localeFallback"], true);
+    assert_eq!(fallback.json["lesson"]["localeFallback"], true);
+    publish_text(
+        &ctx,
+        reading,
+        Locale::Ru,
+        json!({ "title": "[RU]", "goals": ["[ЦЕЛЬ]"], "blocks": [
+            {"type": "richText", "nodes": [{"kind": "p", "content": ["[ТЕКСТ]"]}]}] }),
+    )
+    .await;
+    let own = russian.get(view_uri, Some(&ctx.token)).await;
+    assert_eq!(own.json["locale"], "ru");
+    assert_eq!(own.json["localeFallback"], false);
+    assert_eq!(own.json["lesson"]["title"], "[RU]");
+    assert_eq!(own.json["goals"], json!(["[ЦЕЛЬ]"]));
+    assert_eq!(own.json["content"].as_array().unwrap().len(), 1);
+    assert_eq!(ctx.get(view_uri).await.json["lesson"]["title"], "[YANGI]");
+
+    // A lesson a teacher added is not there for learners until it is published.
+    let new: NewTeacherLesson = serde_json::from_value(json!({
+        "moduleId": c.module_ids[0], "kind": "text", "title": "Yangi dars",
+    }))
+    .unwrap();
+    let mut tx = ctx.db.pool.begin().await.unwrap();
+    let added = content
+        .create_lesson(&mut tx, c.id, &new, Uuid::now_v7())
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    let page = ctx.get("/api/v1/me/learning/courses/c1").await;
+    assert_eq!(
+        page.json["modules"][0]["items"].as_array().unwrap().len(),
+        2
+    );
+    assert_eq!(page.json["progress"], 50);
+    let hidden = ctx
+        .get("/api/v1/me/learning/courses/c1/lessons/yangi-dars")
+        .await;
+    assert_eq!(hidden.status, StatusCode::NOT_FOUND);
+    let unknown = ctx.progress(added, json!({"status": "started"})).await;
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    publish_text(
+        &ctx,
+        added,
+        Locale::Uz,
+        json!({ "title": "Yangi dars", "blocks": [
+            {"type": "richText", "nodes": [{"kind": "p", "content": ["[MATN]"]}]}] }),
+    )
+    .await;
+    let shown = ctx
+        .get("/api/v1/me/learning/courses/c1/lessons/yangi-dars")
+        .await;
+    assert_eq!(shown.status, StatusCode::OK, "{}", shown.json);
 }

@@ -90,7 +90,11 @@ async fn doc(pool: &PgPool, group: &str, slug: &str, status: &str) {
     .bind(status)
     .execute(pool)
     .await
-    .unwrap();
+    .unwrap(); // Step 19 wrote these the old way; readers get them through the revisions (D-240).
+    sqlx::query("SELECT catalog.migrate_legacy_content()")
+        .execute(pool)
+        .await
+        .unwrap();
 }
 
 impl Ctx {

@@ -22,7 +22,9 @@ use utoipa_axum::router::OpenApiRouter;
 use utoipa_axum::routes;
 use uuid::Uuid;
 
+use catalog::app::content::{LessonReader, RelatedLab, Source, ToolVersion};
 use catalog::app::{CatalogQueries, CourseOutline, LabContent, LessonOutline};
+use catalog::blocks::{PageBlock, is_anchor, legacy_blocks};
 use catalog::domain::{DocBlock, LessonKind};
 
 use super::db::{EnrollmentRow, PgLearning, lesson_state};
@@ -41,6 +43,7 @@ pub struct LearningState {
     pub(crate) entitlements: Arc<dyn Entitlements>,
     pub(crate) certificates: Arc<dyn CertificateCounter>,
     pub(crate) email: Arc<dyn ConfirmedEmail>,
+    pub(crate) reader: Option<Arc<dyn LessonReader>>,
 }
 
 impl std::fmt::Debug for LearningState {
@@ -64,7 +67,16 @@ impl LearningState {
             entitlements,
             certificates,
             email,
+            reader: None,
         }
+    }
+
+    /// Adds the published texts of lessons (step 21). Without it a lesson page has no `content`
+    /// and the time left counts the lessons' own durations only.
+    #[must_use]
+    pub fn with_reader(mut self, reader: Arc<dyn LessonReader>) -> Self {
+        self.reader = Some(reader);
+        self
     }
 
     /// A published course, its texts for a reader of `locale` (D-211).
@@ -433,6 +445,9 @@ pub struct LearnCourse {
     pub locale: Locale,
     /// True when `locale` is not the language the request asked for.
     pub locale_fallback: bool,
+    /// Seconds the lessons that are not done take: a lesson's duration; a text lesson without
+    /// one counts 200 words a minute from its Uzbek text.
+    pub remaining_seconds: i64,
 }
 
 /// The caller's progress through an enrolled course.
@@ -455,7 +470,15 @@ async fn learn_course(
 ) -> ApiResult<Json<LearnCourse>> {
     let course = state.open_course(user.id, &slug, locale).await?;
     let progress = state.db.course_progress(user.id, course.id).await?;
+    let seconds = match &state.reader {
+        Some(reader) => reader.lesson_seconds(course.id).await?,
+        None => course
+            .lessons()
+            .filter_map(|(_, l)| Some((l.id, l.duration_seconds?)))
+            .collect(),
+    };
     let mut total_done = 0;
+    let mut remaining_seconds = 0_i64;
     let modules = course
         .modules
         .iter()
@@ -463,6 +486,12 @@ async fn learn_course(
             let items: Vec<LearnItem> = m.lessons.iter().map(|l| item(l, &progress)).collect();
             let done = items.iter().filter(|i| i.done).count();
             total_done += done;
+            remaining_seconds += items
+                .iter()
+                .filter(|i| !i.done)
+                .filter_map(|i| seconds.get(&i.id))
+                .map(|s| i64::from(*s))
+                .sum::<i64>();
             LearnModule {
                 id: m.id,
                 title: m.title.clone(),
@@ -482,6 +511,7 @@ async fn learn_course(
         modules,
         locale: course.text.locale,
         locale_fallback: course.text.fallback,
+        remaining_seconds,
     }))
 }
 
@@ -515,8 +545,59 @@ pub struct LessonView {
     pub position_seconds: i32,
     /// Signed video URL from the media service; `null` until it exists.
     pub playback: Option<String>,
-    /// Content of a text lesson, in the language of `lesson.locale`; empty for other kinds.
+    /// Content of a text lesson as the blocks of step 19 (`h2`, `p`, `code`, `callout`), in the
+    /// language of `lesson.locale`; empty for other kinds. What those blocks cannot say is left
+    /// out: `content` has everything.
     pub blocks: Vec<DocBlock>,
+    /// The lesson's blocks (step 21): the text of a text lesson, and for the other kinds the
+    /// optional text under the player or task. Headings carry their `id`.
+    pub content: Vec<PageBlock>,
+    /// Language of `content`, `summary` and `goals`.
+    pub locale: Locale,
+    /// True when `locale` is not the language the request asked for.
+    pub locale_fallback: bool,
+    /// Summary.
+    pub summary: String,
+    /// What the learner will be able to do.
+    pub goals: Vec<String>,
+    /// What the learner should know before, in words.
+    pub prerequisites_text: Vec<String>,
+    /// Level 1 to 3: the lesson's, else its course's.
+    pub level: u8,
+    /// The sources the lesson was checked against.
+    pub sources: Vec<Source>,
+    /// The labs that practise the lesson.
+    pub related_labs: Vec<RelatedLab>,
+    /// The day the lesson was last checked (`YYYY-MM-DD`).
+    pub last_checked: Option<String>,
+    /// The tools and versions it was checked with.
+    pub tool_versions: Vec<ToolVersion>,
+    /// The lessons to take first.
+    pub prerequisites: Vec<LessonPrerequisite>,
+    /// The heading the reader was at last time (`PUT /api/v1/lessons/{id}/progress`), when the
+    /// text still has it.
+    pub anchor: Option<String>,
+}
+
+/// A lesson to take first.
+#[derive(Debug, Clone, Serialize, Deserialize, ToSchema)]
+pub struct LessonPrerequisite {
+    /// Lesson id.
+    pub id: Uuid,
+    /// Slug.
+    pub slug: String,
+    /// Title.
+    pub title: String,
+    /// The caller has completed it.
+    pub done: bool,
+}
+
+fn has_anchor(blocks: &[PageBlock], anchor: &str) -> bool {
+    blocks.iter().any(|block| match block {
+        PageBlock::Heading { id, .. } => id.as_deref() == Some(anchor),
+        PageBlock::Tabs { tabs } => tabs.iter().any(|tab| has_anchor(&tab.blocks, anchor)),
+        _ => false,
+    })
 }
 
 /// One lesson of an enrolled course with its neighbours.
@@ -553,17 +634,25 @@ async fn lesson_view(
         .and_then(|i| flat.get(i))
         .map(|(_, l)| item(l, &progress));
     let next = flat.get(index + 1).map(|(_, l)| item(l, &progress));
-    // The blocks come from the same translation as the title, so `lesson.locale` covers both.
-    let blocks = if lesson.kind == LessonKind::Text {
-        state
-            .catalog
-            .lesson_body_in(lesson.id, locale)
-            .await?
-            .blocks
-    } else {
-        Vec::new()
+    let reading = match &state.reader {
+        Some(reader) => reader.reading(lesson.id, locale).await?,
+        None => None,
     };
-    Ok(Json(LessonView {
+    // The blocks come from the same revision as the title, so `lesson.locale` covers both.
+    let blocks = match &reading {
+        Some(reading) if lesson.kind == LessonKind::Text => legacy_blocks(&reading.blocks),
+        Some(_) => Vec::new(),
+        None if lesson.kind == LessonKind::Text => {
+            state
+                .catalog
+                .lesson_body_in(lesson.id, locale)
+                .await?
+                .blocks
+        }
+        None => Vec::new(),
+    };
+    let anchor = state.db.anchor(user.id, lesson.id).await?;
+    let mut view = LessonView {
         lesson: item(lesson, &progress),
         module: ModuleRef {
             id: module.id,
@@ -576,7 +665,45 @@ async fn lesson_view(
         position_seconds: progress.get(&lesson.id).map_or(0, |p| p.position_seconds),
         playback: None,
         blocks,
-    }))
+        content: Vec::new(),
+        locale: lesson.locale,
+        locale_fallback: lesson.locale_fallback,
+        summary: String::new(),
+        goals: Vec::new(),
+        prerequisites_text: Vec::new(),
+        level: course.level,
+        sources: Vec::new(),
+        related_labs: Vec::new(),
+        last_checked: None,
+        tool_versions: Vec::new(),
+        prerequisites: Vec::new(),
+        anchor: None,
+    };
+    if let Some(reading) = reading {
+        view.anchor = anchor.filter(|anchor| has_anchor(&reading.blocks, anchor));
+        view.content = reading.blocks;
+        view.locale = reading.locale;
+        view.locale_fallback = reading.locale_fallback;
+        view.summary = reading.summary;
+        view.goals = reading.goals;
+        view.prerequisites_text = reading.prerequisites_text;
+        view.level = reading.level;
+        view.sources = reading.sources;
+        view.related_labs = reading.related_labs;
+        view.last_checked = reading.last_checked;
+        view.tool_versions = reading.tool_versions;
+        view.prerequisites = reading
+            .prerequisites
+            .into_iter()
+            .map(|p| LessonPrerequisite {
+                done: lesson_state(&progress, p.id).0,
+                id: p.id,
+                slug: p.slug,
+                title: p.title,
+            })
+            .collect();
+    }
+    Ok(Json(view))
 }
 
 /// Body of `PUT /lessons/{id}/progress`.
@@ -589,6 +716,9 @@ pub struct ProgressRequest {
     pub seconds_watched: Option<i32>,
     /// Player position (0–86400).
     pub position_seconds: Option<i32>,
+    /// Text lessons: the `id` of the heading the reader is at, to come back to (lowercase Latin
+    /// words joined by hyphens, at most 80 characters).
+    pub anchor: Option<String>,
 }
 
 /// Progress of one lesson.
@@ -608,6 +738,9 @@ pub struct LessonProgress {
     /// The completion counts (points, course progress, certificate). Reports complete video and
     /// text lessons only; a quiz is verified by passing it, a lab by the lab checker.
     pub verified: bool,
+    /// The heading the reader is at; present when the request named one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<String>,
 }
 
 /// Records progress. The first verified completion emits `lesson.completed`; verifying the last
@@ -644,6 +777,13 @@ async fn put_progress(
             ));
         }
     }
+    if body.anchor.as_deref().is_some_and(|a| !is_anchor(a)) {
+        return Err(ApiError::field(
+            "anchor",
+            "format",
+            catalog::texts::content_anchor_format(),
+        ));
+    }
     let course_id = state
         .catalog
         .course_of_lesson(lesson_id)
@@ -675,7 +815,11 @@ async fn put_progress(
             },
         )
         .await?;
+    if let Some(anchor) = &body.anchor {
+        state.db.set_anchor(user.id, lesson_id, anchor).await?;
+    }
     Ok(Json(LessonProgress {
+        anchor: body.anchor,
         lesson_id,
         status: recorded.progress.status,
         seconds_watched: recorded.progress.seconds_watched,

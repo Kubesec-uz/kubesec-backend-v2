@@ -57,6 +57,9 @@ pub enum Target {
         /// Page slug.
         slug: String,
     },
+    /// A docs page made in step 21 or later, by its id (its comment key; a page that existed
+    /// before keeps `group/slug`, wherever it moves).
+    DocPage(Uuid),
     /// A forum thread.
     Thread(Uuid),
     /// A lesson of a published course (D-117).
@@ -64,11 +67,12 @@ pub enum Target {
 }
 
 impl Target {
-    /// Parses `article:{slug}`, `doc:{group}/{slug}`, `thread:{id}` or `lesson:{id}`.
+    /// Parses `article:{slug}`, `doc:{group}/{slug}`, `doc:{id}`, `thread:{id}` or `lesson:{id}`.
     pub fn parse(input: &str) -> Option<Self> {
         let (kind, rest) = input.split_once(':')?;
         match kind {
             "article" => is_slug(rest, 120).then(|| Target::Article(rest.to_owned())),
+            "doc" if !rest.contains('/') => Uuid::parse_str(rest).ok().map(Target::DocPage),
             "doc" => {
                 let (group, slug) = rest.split_once('/')?;
                 (is_slug(group, 80) && is_slug(slug, 120)).then(|| Target::Doc {
@@ -86,7 +90,7 @@ impl Target {
     pub fn kind(&self) -> &'static str {
         match self {
             Target::Article(_) => "article",
-            Target::Doc { .. } => "doc",
+            Target::Doc { .. } | Target::DocPage(_) => "doc",
             Target::Thread(_) => "thread",
             Target::Lesson(_) => "lesson",
         }
@@ -97,7 +101,9 @@ impl Target {
         match self {
             Target::Article(slug) => slug.clone(),
             Target::Doc { group, slug } => format!("{group}/{slug}"),
-            Target::Thread(id) | Target::Lesson(id) => id.hyphenated().to_string(),
+            Target::DocPage(id) | Target::Thread(id) | Target::Lesson(id) => {
+                id.hyphenated().to_string()
+            }
         }
     }
 }

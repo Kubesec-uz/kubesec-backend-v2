@@ -402,6 +402,13 @@ async fn create_comment(
             }
             None
         }
+        Target::DocPage(id) => {
+            let key = id.hyphenated().to_string();
+            if !state.catalog.doc_key_visible(&key).await? {
+                return Err(ApiError::not_found(texts::docs_page_not_found()));
+            }
+            None
+        }
         Target::Lesson(id) => {
             if !state.catalog.lesson_visible(*id).await? {
                 return Err(ApiError::not_found(texts::lesson_not_found()));
