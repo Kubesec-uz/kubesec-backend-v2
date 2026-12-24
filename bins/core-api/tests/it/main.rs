@@ -5,3 +5,4 @@
 mod e2e;
 mod i18n;
 mod openapi;
+mod teacher;

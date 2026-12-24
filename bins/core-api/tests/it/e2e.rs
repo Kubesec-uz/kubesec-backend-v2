@@ -11,14 +11,14 @@ use secrecy::SecretString;
 use serde_json::json;
 use uuid::Uuid;
 
-struct App {
-    db: TestDb,
-    issuer: TestIssuer,
-    client: TestClient,
+pub(crate) struct App {
+    pub(crate) db: TestDb,
+    pub(crate) issuer: TestIssuer,
+    pub(crate) client: TestClient,
     deps: Deps,
 }
 
-async fn app() -> App {
+pub(crate) async fn app() -> App {
     app_with(billing::config::BillingConfig::default()).await
 }
 
