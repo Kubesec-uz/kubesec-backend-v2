@@ -1,0 +1,39 @@
+# Course for the lab track `bash-scripting` (step 21, W5). Draft: nothing here is published.
+code: BASH-101
+status: draft
+level: 1
+track: bash-scripting
+title:
+  uz: "Bash skriptlari: noldan amaliy asboblargacha"
+  ru: "Скрипты на Bash: с нуля до рабочих инструментов"
+  en: "Bash scripting: from zero to working tools"
+summary:
+  uz: "Bash skriptini yozishni bosqichma-bosqich oʻrganasiz: argumentlar va chiqish kodlari, shartlar, stdin dan oʻqish, awk va jq bilan matn hamda JSON ni qayta ishlash, getopts, funksiyalar va pipeline. Har bir darsdan keyin mavzuni lab da mustahkamlaysiz."
+  ru: "Вы шаг за шагом научитесь писать скрипты на Bash: аргументы и коды завершения, условия, чтение stdin, обработка текста и JSON с помощью awk и jq, getopts, функции и pipeline. После каждого урока тема закрепляется в лабораторной."
+  en: "Learn to write Bash scripts step by step: arguments and exit codes, conditions, reading stdin, processing text and JSON with awk and jq, getopts, functions and pipelines. Each lesson is followed by a lab on the same topic."
+modules:
+  - position: 1
+    title:
+      uz: "Skript asoslari"
+      ru: "Основы скрипта"
+      en: "Script basics"
+    lessons:
+      - 01-birinchi-skript-argumentlar
+      - 02-shartlar-va-chiqish-kodlari
+  - position: 2
+    title:
+      uz: "Kirishni qayta ishlash"
+      ru: "Обработка входных данных"
+      en: "Processing input"
+    lessons:
+      - 03-stdin-read-awk
+      - 04-parametr-kengaytmalari-funksiyalar
+  - position: 3
+    title:
+      uz: "Skriptdan asbobga"
+      ru: "От скрипта к инструменту"
+      en: "From script to tool"
+    lessons:
+      - 05-getopts-argumentlarni-uzatish
+      - 06-jq-bilan-json
+      - 07-pipeline-hisobot

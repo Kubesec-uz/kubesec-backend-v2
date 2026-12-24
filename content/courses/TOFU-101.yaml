@@ -1,0 +1,39 @@
+# Course for the lab track `opentofu` (step 21, W5). Draft: nothing here is published.
+code: TOFU-101
+status: draft
+level: 2
+track: opentofu
+title:
+  uz: "OpenTofu: Kubernetes resurslarini kod bilan boshqarish"
+  ru: "OpenTofu: управление ресурсами Kubernetes через код"
+  en: "OpenTofu: managing Kubernetes resources as code"
+summary:
+  uz: "OpenTofu bilan ishlashni bosqichma-bosqich oʻrganasiz: init, plan va apply, oʻzgaruvchilar va for_each, random provayderi va Secret, Deployment bilan Service, holat (state), import va kubernetes backend, konfiguratsiyadan chetlanish (drift), modullar hamda xatolarni topish. Har bir dars OpenTofu lablariga tayyorlaydi."
+  ru: "Вы шаг за шагом освоите OpenTofu: init, plan и apply, переменные и for_each, провайдер random и Secret, Deployment с Service, состояние (state), import и backend kubernetes, дрейф конфигурации (drift), модули и поиск ошибок. Каждый урок готовит к лабораторным по OpenTofu."
+  en: "Learn OpenTofu step by step: init, plan and apply, variables and for_each, the random provider and Secrets, a Deployment with a Service, state, import and the kubernetes backend, drift, modules and finding errors. Each lesson prepares you for the OpenTofu labs."
+modules:
+  - position: 1
+    title:
+      uz: "Asoslar: konfiguratsiya, oʻzgaruvchilar, provayderlar"
+      ru: "Основы: конфигурация, переменные, провайдеры"
+      en: "Basics: configuration, variables, providers"
+    lessons:
+      - 01-birinchi-resurslar
+      - 02-ozgaruvchilar-va-for-each
+      - 03-random-parol-va-secret
+  - position: 2
+    title:
+      uz: "Ilova va holat (state)"
+      ru: "Приложение и состояние (state)"
+      en: "An application and its state"
+    lessons:
+      - 04-deployment-va-service
+      - 05-import-va-kubernetes-backend
+  - position: 3
+    title:
+      uz: "Chetlanish, modullar va xatolarni topish"
+      ru: "Дрейф, модули и поиск ошибок"
+      en: "Drift, modules and finding errors"
+    lessons:
+      - 06-drift-chetlanish
+      - 07-modullar-va-xatolarni-topish
