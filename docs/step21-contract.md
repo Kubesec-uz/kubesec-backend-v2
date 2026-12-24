@@ -252,7 +252,8 @@ number. A Markdown parser crate may be added to the workspace if `cargo deny` st
 
 `core-api content import <dir> [--dry-run]` reads a tree of such files (the layout of
 `content/` in this repo: `content/lessons/<course-code>/<nn>-<slug>.<locale>.md`,
-`content/courses/<course-code>.yaml` with the course and module titles per language,
+`content/courses/<course-code>.yaml` with the course and module titles and the course summary
+per language,
 `content/docs/...`) and saves every file as a **draft** working copy; it creates a missing
 course (status `draft`), module or lesson, never publishes, never overwrites a working copy
 that someone edited after the last import (reports it instead), and is safe to run twice.

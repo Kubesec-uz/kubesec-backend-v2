@@ -117,6 +117,9 @@ struct CourseFile {
     slug: Option<String>,
     level: Option<i16>,
     title: Names,
+    /// The lead of the course page, per language.
+    #[serde(default)]
+    summary: Names,
     #[serde(default)]
     modules: Vec<ModuleFile>,
 }
@@ -128,6 +131,16 @@ struct SectionFile {
     title: Names,
     #[serde(default)]
     slug: Names,
+}
+
+/// The course's summary in a language, trimmed; empty when the file has none.
+fn summary_of(summary: &Names, locale: Locale) -> &str {
+    let text = match locale {
+        Locale::Uz => &summary.uz,
+        Locale::Ru => &summary.ru,
+        Locale::En => &summary.en,
+    };
+    text.as_deref().map_or("", str::trim)
 }
 
 fn read_yaml<T: serde::de::DeserializeOwned>(path: &Path) -> anyhow::Result<T> {
@@ -381,11 +394,13 @@ impl Content {
         for (locale, title) in file.title.translations() {
             if let Some(title) = title.filter(|t| !t.trim().is_empty()) {
                 sqlx::query!(
-                    "INSERT INTO catalog.course_translations (course_id, locale, status, title)
-                     VALUES ($1, $2, 'draft', $3) ON CONFLICT DO NOTHING",
+                    "INSERT INTO catalog.course_translations
+                         (course_id, locale, status, title, summary)
+                     VALUES ($1, $2, 'draft', $3, $4) ON CONFLICT DO NOTHING",
                     course,
                     locale.as_str(),
-                    title.trim()
+                    title.trim(),
+                    summary_of(&file.summary, locale)
                 )
                 .execute(&mut *conn)
                 .await?;
@@ -452,15 +467,17 @@ impl Content {
             slug = slug_from(&format!("{slug}-{code}")).unwrap_or(slug);
         }
         let level = new.and_then(|(_, file)| file.level).unwrap_or(1);
+        let summary = new.map_or("", |(_, file)| summary_of(&file.summary, Locale::Uz));
         let id = Uuid::now_v7();
         sqlx::query!(
-            "INSERT INTO catalog.courses (id, slug, code, title, level, tag, status)
-             VALUES ($1, $2, $3, $4, $5, 'practical', 'draft')",
+            "INSERT INTO catalog.courses (id, slug, code, title, level, tag, status, summary)
+             VALUES ($1, $2, $3, $4, $5, 'practical', 'draft', $6)",
             id,
             slug,
             code,
             title,
-            level.clamp(1, 3)
+            level.clamp(1, 3),
+            summary
         )
         .execute(conn)
         .await?;

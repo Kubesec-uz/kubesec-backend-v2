@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.courses (id, slug, code, title, level, tag, status, summary)\n             VALUES ($1, $2, $3, $4, $5, 'practical', 'draft', $6)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text",
+        "Int2",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "64cf4eaa852a63faec83dcad70a142c4b57fd5ad5db78f8eb0b53698916eeafe"
+}

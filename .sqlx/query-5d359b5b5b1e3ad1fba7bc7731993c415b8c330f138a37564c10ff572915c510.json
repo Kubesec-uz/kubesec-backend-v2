@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO catalog.course_translations\n                         (course_id, locale, status, title, summary)\n                     VALUES ($1, $2, 'draft', $3, $4) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5d359b5b5b1e3ad1fba7bc7731993c415b8c330f138a37564c10ff572915c510"
+}

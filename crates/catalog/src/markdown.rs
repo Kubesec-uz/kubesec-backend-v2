@@ -1038,6 +1038,11 @@ fn word_at(piece: Option<&PageInline>, end: bool) -> bool {
     c.is_some_and(char::is_alphanumeric)
 }
 
+/// True for an italic piece that is neither bold nor a link: its marks are the outermost.
+fn plain_italic(piece: Option<&PageInline>) -> bool {
+    matches!(piece, Some(PageInline::Span(span)) if span.italic && !span.bold && span.href.is_none())
+}
+
 fn render_inline(pieces: &[PageInline], table: bool) -> String {
     let mut out = String::new();
     for (i, piece) in pieces.iter().enumerate() {
@@ -1069,17 +1074,27 @@ fn render_inline(pieces: &[PageInline], table: bool) -> String {
         } else {
             escape_text(&span.text, table)
         };
-        if span.italic {
+        if span.italic && plain_italic(Some(piece)) {
+            // Italic pieces that follow each other (`_so `code` on_`) share one pair of marks:
+            // `_so __`code`__ on_` would read as one italic with underscores in it.
+            let first = (0..=i)
+                .rev()
+                .take_while(|at| plain_italic(pieces.get(*at)))
+                .last()
+                .unwrap_or(i);
+            let last = (i..pieces.len())
+                .take_while(|at| plain_italic(pieces.get(*at)))
+                .last()
+                .unwrap_or(i);
+            let inside_word = word_at(first.checked_sub(1).and_then(|p| pieces.get(p)), true)
+                || word_at(pieces.get(last + 1), false);
+            let mark = if inside_word { "*" } else { "_" };
+            let open = if i == first { mark } else { "" };
+            let close = if i == last { mark } else { "" };
+            text = format!("{open}{text}{close}");
+        } else if span.italic {
             // Inside bold or a link the neighbours are `*` or brackets, never a letter.
-            let inside_word = !span.bold
-                && span.href.is_none()
-                && (word_at(i.checked_sub(1).and_then(|p| pieces.get(p)), true)
-                    || word_at(pieces.get(i + 1), false));
-            text = if inside_word {
-                format!("*{text}*")
-            } else {
-                format!("_{text}_")
-            };
+            text = format!("_{text}_");
         }
         if span.bold {
             text = format!("**{text}**");
@@ -1358,6 +1373,27 @@ mod tests {
         assert_eq!(render(&front, &after), text);
     }
 
+    /// Code inside an italic sentence: one pair of marks around the whole, as an author writes
+    /// it, and the same pieces when read back.
+    #[test]
+    fn italic_pieces_that_follow_each_other_share_their_marks() {
+        let source = "---\ntitle: \"T\"\n---\n_Chiqishdagi `AGE` qiymati boshqacha._\n";
+        let document = parse(source).unwrap_or_else(|problems| panic!("{problems:?}"));
+        let blocks = cleaned(&Value::Array(document.blocks));
+        assert_eq!(
+            json!(blocks),
+            json!([{"type": "richText", "nodes": [{"kind": "p", "content": [
+                {"text": "Chiqishdagi ", "italic": true},
+                {"text": "AGE", "italic": true, "code": true},
+                {"text": " qiymati boshqacha.", "italic": true}]}]}])
+        );
+        let front = FrontMatter {
+            title: "T".to_owned(),
+            ..FrontMatter::default()
+        };
+        assert_eq!(render(&front, &blocks), source);
+    }
+
     #[test]
     fn every_block_type_survives_the_round_trip() {
         let media = Uuid::now_v7();
@@ -1376,6 +1412,14 @@ mod tests {
                 {"kind": "ul", "items": [["bir"], [{"text": "ikki", "bold": true, "italic": true}]]},
                 {"kind": "ol", "items": [["birinchi"], ["ikkinchi"]]},
                 {"kind": "p", "content": ["snake_case, 2 * 3, [qavs], a|b, `tirnoq`, \\ va <b>HTML</b>"]}]},
+            {"type": "richText", "nodes": [
+                {"kind": "p", "content": [{"text": "Chiqishdagi ", "italic": true},
+                    {"text": "AGE", "italic": true, "code": true},
+                    {"text": " qiymati boshqacha boʻladi.", "italic": true}]},
+                {"kind": "p", "content": ["soʻz", {"text": "ich", "italic": true},
+                    {"text": "kod", "italic": true, "code": true}, " va ",
+                    {"text": "kod", "italic": true, "code": true},
+                    {"text": " oxirida", "italic": true}]}]},
             {"type": "richText", "nodes": [
                 {"kind": "p", "content": ["# sarlavha emas"]},
                 {"kind": "p", "content": ["- roʻyxat emas"]},

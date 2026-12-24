@@ -4716,6 +4716,10 @@ and `docs/<section>/…/<slug>.<locale>.md` (the file name is the page's Uzbek s
 - It writes drafts only. A missing course (status `draft`), module, lesson (kind `text`), docs
   section or page is created; names that exist are not changed. A module without a title is
   named `Modul N`, a section without one by its slug.
+- A course file has `code`, `slug`, `level`, `title` and `summary` (each `{uz, ru, en}`) and
+  `modules` (a list of `title`); any other key fails the file. The summary is the lead of the
+  course page and, like the titles, is written only when the course or its translation is
+  created (added when the first lesson drafts were imported: they came with course summaries).
 - Each draft keeps the SHA-256 of its file and the time of the import. A file with the same hash
   writes nothing. A working copy saved after the import, or waiting for review, is left alone and
   reported as `edited-since`.

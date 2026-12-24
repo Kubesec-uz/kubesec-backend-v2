@@ -912,7 +912,7 @@ async fn content_import_saves_drafts_once_and_never_overwrites_an_edited_copy() 
     write(
         &dir,
         "courses/KSB-101.yaml",
-        "code: KSB-101\ntitle: {uz: \"[KURS]\", ru: \"[КУРС]\"}\nmodules:\n  - title: {uz: \"[MODUL 1]\"}\n  - title: {uz: \"[MODUL 2]\", en: \"[MODULE 2]\"}\n",
+        "code: KSB-101\ntitle: {uz: \"[KURS]\", ru: \"[КУРС]\"}\nsummary: {uz: \"[KURS HAQIDA]\", ru: \"[О КУРСЕ]\", en: \"[ABOUT]\"}\nmodules:\n  - title: {uz: \"[MODUL 1]\"}\n  - title: {uz: \"[MODUL 2]\", en: \"[MODULE 2]\"}\n",
     );
     write(
         &dir,
@@ -999,6 +999,17 @@ async fn content_import_saves_drafts_once_and_never_overwrites_an_edited_copy() 
     );
     assert_eq!(
         count("SELECT count(*) FROM catalog.courses WHERE code = 'KSB-101' AND status = 'draft'")
+            .await,
+        1
+    );
+    // The course's summary is kept per language; a language without a title has no row.
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.courses WHERE code = 'KSB-101' AND summary = '[KURS HAQIDA]'")
+            .await,
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM catalog.course_translations WHERE locale = 'ru' AND summary = '[О КУРСЕ]'")
             .await,
         1
     );
