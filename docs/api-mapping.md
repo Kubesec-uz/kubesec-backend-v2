@@ -3,6 +3,12 @@
 Step 0 of the backend plan (BACKEND-ARCHITECTURE.md §8.1). Source: `Kubesec-uz/kubesec-frontend`
 at `05c923c` (`apps/web/lib/mock/*.ts`, `apps/admin/lib/mock/*.ts`, shared types in `packages/ui`).
 
+**Status (step 21).** This is the plan the first API was built from (steps 0 to 5), kept for
+its reasons. The contract is `api/openapi.json` (268 paths today); where this file and that one
+differ, that one is right. Rows that later steps made wrong are corrected in place and marked
+with the step; the routes of steps 20 and 21 are listed in
+[Added in steps 20 and 21](#added-in-steps-20-and-21).
+
 All paths are under `/api/v1`. "Me" endpoints need a Bearer token; `/admin/*` needs the realm role
 `kubesec-admin`. Times are RFC 3339 UTC strings, money is integer tiyin (`…Tiyin`), ids are UUIDv7
 strings. JSON field names are camelCase, like the mocks. Lists use cursor pagination:
@@ -56,16 +62,17 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `community.ts` → `communityEvents` | `GET /events?from=` | `{ id, kind: "meetup"\|"ctf"\|"workshop", title, description, startsAt, place }[]` | community | Upcoming only (default `from` = now), at most 50; no admin API yet |
 | `articles.ts` → `ArticleCard`, `Article` | `GET /articles?tag=&cursor=`, `GET /articles/{slug}` | `ArticleCard { slug, tag, title, excerpt, authorName, publishedAt }`; `Article = ArticleCard + { readMinutes, blocks: ArticleBlock[] }` | catalog | Blocks keep the mock union (`h2`/`p`/`code`) |
 | `articles.ts` → `Article.comments`; docs comment forms | `GET /comments?target=article:{slug}&cursor=&limit=`, `POST /comments` `{ target, text }` | `Page<Comment { id, authorName\|null, text, createdAt, hidden }>`, oldest first | community | Targets: `article:{slug}`, `doc:{group}/{slug}`, `thread:{id}`, `lesson:{id}` (D-117); 30 comments per user and hour; the caller's own hidden comments come with `hidden: true` |
-| `docs.ts` → `DocGroup[]` | `GET /docs` | `DocGroup { slug, title, items: { slug, label }[] }[]` | catalog | |
-| `docs.ts` → `DocPage`, `getDocNeighbours` | `GET /docs/{group}/{slug}` | `DocPage { group, slug, title, lead, blocks: DocBlock[], prev: DocLink\|null, next: DocLink\|null }` | catalog | Spec says `/docs/{path}`; path = `{group}/{slug}` |
+| `docs.ts` → `DocGroup[]` | `GET /docs` | The docs tree in the asked language; each node also has `slug`, `label` and, for a section, `items` (its pages as `{ slug, label }`) | catalog | Step 21: a tree of up to 4 levels instead of fixed groups (D-243, D-244). Also `GET /docs/page?path=`, `/docs/history?path=`, `/docs/search?q=` |
+| `docs.ts` → `DocPage`, `getDocNeighbours` | `GET /docs/{group}/{slug}` | `DocPage { group, slug, title, lead, blocks: DocBlock[], prev: DocLink\|null, next: DocLink\|null, page }` | catalog | Kept for the web app of step 19. Step 21: `page` holds the answer of `GET /docs/page` (new blocks, `locale`, `localeFallback`, per-language paths); new code reads that route (D-244) |
 | `ctf.ts` → `podium`, `boardRows`, `myCtfStats` | `GET /leaderboard?period=week\|month\|all&cursor=&limit=` | `{ items: { rank, userId, displayName\|null, kube, isMe }[], nextCursor, me: { rank\|null, kube }\|null }` | gamification | `flags`/`labs` columns → Q14; `displayName` is `null` for private profiles (D-35) |
-| `ctf.ts` → `activeCompetition`, `play.ts` → `playCtf` | — | — | ctf-service (Phase 3) | Not in Phase 1 |
-| `play.ts` → `PlayEnv[]` | `GET /playgrounds` | — | lab-orchestrator | Out of scope (lab templates) |
+| `ctf.ts` → `activeCompetition`, `play.ts` → `playCtf` | `GET /ctf/events`, `GET /ctf/events/{slug}` and the routes under it | see [ctf.md](ctf.md) | ctf | Step 20: a module of core-api, not a separate service (D-230 to D-237) |
+| `play.ts` → `PlayEnv[]` | `GET /labs/playgrounds` | see `api/openapi.json` | labs | Step 13 |
 | (added, step 15) `/play` "Topshiriqli lablar" | `GET /labs/catalogue` | `LabCatalogue { stats: { passed, total, inProgress, monthPoints, dailyMinutes, minutesLeftToday }, active: LabSession\|null, tracks: { track, passed, total, course: { slug, title }\|null, labs: { templateId, title, description, track, difficulty, environment, estimatedMinutes, points, plan, locked, status, sessionId\|null, tags }[] }[], upcoming: Track[] }` | labs (+ catalog, billing via ports) | D-191; a lab starts with `POST /labs/sessions { templateId }` (purpose `catalogue`); its first pass earns KUBE (`lab.passed`, D-192) |
 | `showcase.ts` → `pricingPlans`, `checkoutPeriods` | `GET /plans` | `Plan { code: "free"\|"pro"\|"team", name, features[], prices: { period: "monthly"\|"yearly", amountTiyin }[] }[]` | billing | Q15 (prices are `[NARX]`) |
 | Checkout form (decisions.md: no-op action today) | `POST /checkout` `{ plan, period, provider: "payme"\|"click" }` + `Idempotency-Key` | `{ orderId, amountTiyin, provider, redirectUrl }` | billing | Q16: Payme link follows the documented format; the Click link comes from a configured template (D-39) |
 | (implicit) | `GET /me/orders` | `{ id, plan, period, provider, amountTiyin, status, createdAt, paidAt }[]` | billing | settings `paymentsUrl` |
-| `home.ts`, `about.ts`, `contact.ts` | — | — | — | Static marketing content, stays in the frontend |
+| `home.ts`, `contact.ts` | — | — | — | Static marketing content, stays in the frontend |
+| `about.ts` | `GET /pages/about` | `{ slug, locale, localeFallback, title, description, blocks, publishedAt }` | catalog | Step 20: an editable page with revisions per language (D-227). The web route falls back to its message catalogue when the API has no page. The contact section under it is still static |
 | `home.ts` → `homeBoard` | `GET /leaderboard?period=all&limit=3` | as above | gamification | |
 
 ## Admin app (`apps/admin/lib/mock`)
@@ -91,7 +98,7 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `payments.ts` → `payments`, `paymentStats` | `GET /admin/payments?status=&cursor=`, `GET /admin/payments/stats` | `Page<{ id, userId, userName\|null, plan, period, provider: "payme"\|"click", amountTiyin, status: "pending"\|"paid"\|"cancelled"\|"refunded", createdAt }>`; stats `{ revenueTiyin, revenueTiyin30d, activeSubscriptions, cancelled, refunded }` | admin → billing | `method: "Uzcard"/"Humo"` → Q24; the design's `failed` is `cancelled` (D-44) |
 | (added) payment page, refund | `GET /admin/payments/{id}`, `POST /admin/payments/{id}/refund` `{ reason }` | `AdminPaymentDetail { payment: AdminPayment, userEmail\|null, paidAt\|null, cancelledAt\|null, refundedAt\|null, refundable, transactions: { id, providerTxnId, state, createdAt, performedAt, cancelledAt, cancelReason }[], refunds: { id, status: "requested"\|"done"\|"failed", reason, requestedBy, createdAt, finishedAt, failure }[] }` | admin → billing | Refunds only in sandbox mode, otherwise `409` (D-53) |
 | (added) "Eksport (CSV)" on users and payments | `POST /admin/exports` `{ kind: "payments", status? }` or `{ kind: "users", q?, plan?, status? }` → `202`, `GET /admin/exports`, `GET /admin/exports/{id}`, `GET /admin/exports/{id}/file` (text/csv) | `Export { id, spec, status: "queued"\|"running"\|"done"\|"failed", rows\|null, createdAt, finishedAt\|null, expiresAt }` | admin | Made by the worker; own exports only; deleted after 24 h (D-55) |
-| `labs.ts` → pools, templates, sessions | `GET /admin/labs` | — | lab-orchestrator | Out of scope; answers `501` with problem+json |
+| `labs.ts` → pools, templates, sessions | `GET /admin/labs` and the routes under it | see `api/openapi.json` | admin → labs | Step 13: built (it answered `501` before) |
 | `settings.ts` → `platformSettings`, `integrations`, `securityOptions` | `GET /admin/settings` | `{ name, supportEmail\|null, integrations: { key, enabled }[], security: { key, enabled }[] }` | admin | Read-only from config in Phase 1 (Q25). Integration keys: `payme`, `click`, `smtp`, `objectStorage`, `telegram`; security keys: `auditLog`, `ipAllowlist` (admin 2FA is Keycloak's, not reported) |
 | `settings.ts` → `roles` (member counts) | — | — | Keycloak | Q26 |
 | (spec §9) audit log | `GET /admin/audit?cursor=&limit=` | `Page<{ id, actorId, action, target, at, outcome: "pending"\|"done"\|"failed", details }>` | admin | Every admin mutation writes one row; `pending` and `failed` only occur for actions in Keycloak or at a payment provider (D-50) |
@@ -110,8 +117,8 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `GET /live/{id}/join`, `GET /live/{id}/recording` | live | `{ kind: "embed"\|"redirect", url }` while on air; `{ url\|null }` after the end. Replaces `/live/{id}/playback` of the spec |
 | `GET /live/providers`, `POST /live`, `PATCH /live/{id}`, `POST /live/{id}/start`, `/end`, `/cancel` | live | Realm role `teacher`, own lessons only. `{ title, startsAt, durationMin, provider }`; `provider` per lesson |
 | `GET /admin/live?from=&to=`, `POST /admin/live`, `GET/PATCH /admin/live/{id}`, `POST /admin/live/{id}/start`, `/end`, `/cancel`, `GET /admin/live/providers` | admin → live | The same for every teacher's lessons, with `teacherId`; audited |
-| `/live/{id}/questions`, `/live/{id}/studio`, `/webhooks/video/{provider}` | live | Not built: chat, questions and the providers come with their own spec |
-| `/classes/*` | classroom | Phase 1b: crate with `app` traits only |
+| `/live/{id}/chat`, `/live/{id}/questions`, `/live/{id}/studio` | live | Step 12: built, with the YouTube and BigBlueButton providers ([live.md](live.md)). There is no `/webhooks/video/{provider}`: BigBlueButton calls `/live/callbacks/bbb/recording-ready` |
+| `/classes/*`, `/me/classes` | classroom | Step 12: built. Step 21 added class and student progress, lab and quiz assignments, announcement edits (D-256, D-258) |
 
 ## Mismatches and questions
 
@@ -197,3 +204,25 @@ all now reflected above:
 - Not built in Phase 1 (answer 501): admin labs. Out of
   scope and absent: `/playgrounds`, CTF and classroom routes. The live routes came later (D-57).
 - Events without an HTTP surface: `thread.replied` (community → notifications).
+
+## Added in steps 20 and 21
+
+Not derived from mocks. The shapes are in `api/openapi.json`; the rules are in the linked files.
+
+| Routes | Module | Who | Notes |
+|---|---|---|---|
+| `GET /pages/{slug}` | catalog | anyone | The published page in the asked language, else Uzbek ([content-model.md](content-model.md)) |
+| `GET /media/{id}` | catalog | anyone | Bytes of an uploaded image (D-228) |
+| `/admin/pages…`, `POST /admin/media` | admin → catalog | administrators | Drafts, publish, history, restore; image upload |
+| `/ctf/events…` | ctf | signed-in users | Events, challenges, flags, scoreboard, SSE stream ([ctf.md](ctf.md)) |
+| `/admin/ctf/…` | admin → ctf | administrators | Challenges, events, monitor, YAML |
+| `/admin/content/…`, `GET`/`PUT /admin/courses/{id}/teachers` | admin → catalog | administrators | Lesson and docs revisions, the docs tree, the review list, course teachers |
+| `/admin/visual-lessons…` | admin → catalog | administrators | Visual lessons: drafts, review, publish, import, export |
+| `/teach/content…`, `/teach/visual-lessons…`, `POST /teach/media` | admin → catalog | role `teacher` | The same without publish and return, for the teacher's own courses and visual lessons |
+| `GET /teach/home` | admin → classroom, live, catalog | role `teacher` | Classes, lessons today, stuck students, drafts, overdue work (D-255, D-257) |
+| `GET`/`PUT /teach/profile`, `GET /teachers/{slug}`, `POST /admin/teachers/{userId}/hide` | admin → accounts | teacher; anyone; administrators | The teacher's public page (D-259) |
+| `GET /docs/page`, `/docs/history`, `/docs/search` | catalog | anyone | Docs by path, published revisions, full-text search (D-243, D-246) |
+| `GET /visual-lessons/{slug}` | catalog | anyone | Only when a public text shows it (D-254) |
+| `GET /me/learning/courses/{slug}/lessons/{lesson}/visual`, `…/visuals/{visualSlug}` | learning → catalog | the lesson's access rule | A visual lesson of a course (D-253, D-254) |
+| `PUT /lessons/{id}/progress` with `anchor` | learning | signed-in users | Reading position of a text lesson (D-245) |
+| `GET /classes/{id}/progress`, `GET /classes/{id}/students/{userId}/progress`, `PATCH /classes/{id}/announcements/{announcementId}` | classroom | the class's teachers and administrators; the author | D-256, D-258 |

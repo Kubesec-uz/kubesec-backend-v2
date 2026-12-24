@@ -12,7 +12,7 @@ describe it as a comma-separated list (`part=id,snippet,status`).
 | Call | Request | Quota | Page |
 | --- | --- | --- | --- |
 | `liveBroadcasts.insert` | `POST /liveBroadcasts?part=…`; required `snippet.title`, `snippet.scheduledStartTime`, `status.privacyStatus` | 1 | [insert](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/insert) |
-| `liveBroadcasts.update` | `PUT /liveBroadcasts?part=…`; body has `id`; part `snippet` requires `snippet.scheduledStartTime`; part `contentDetails` requires `monitorStream.enableMonitorStream` (the adapter never sends it) | 1 | [update](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/update) |
+| `liveBroadcasts.update` | `PUT /liveBroadcasts?part=…`; body has `id`; part `snippet` requires `snippet.scheduledStartTime`; part `contentDetails` requires `monitorStream.enableMonitorStream` (the adapter sends `false`, on insert and on update) | 1 | [update](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/update) |
 | `liveBroadcasts.bind` | `POST /liveBroadcasts/bind?id=&streamId=&part=`; empty body; one stream per broadcast | 1 | [bind](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/bind) |
 | `liveBroadcasts.transition` | `POST /liveBroadcasts/transition?id=&broadcastStatus=testing\|live\|complete&part=`; empty body; the bound stream must be `active` before `testing` or `live` | 1 | [transition](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/transition) |
 | `liveBroadcasts.list` | `GET /liveBroadcasts?id=…&part=…` (exactly one of `id`, `mine`, `broadcastStatus`) | 1 | [list](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/list) |
@@ -86,7 +86,8 @@ describe it as a comma-separated list (`part=id,snippet,status`).
   `Content-Type: application/x-www-form-urlencoded`; 200 = done, 400 = error. Revoking removes
   every scope granted to the project for that user, and "might take some time" to take effect.
 - API calls carry `Authorization: Bearer <access token>`.
-- DPoP is optional; PKCE is not described on this page (the adapter uses neither).
+- DPoP is optional and the adapter does not use it. PKCE is not described on this page; the
+  adapter sends an S256 challenge since D-219 (see the checklist below).
 - Refresh tokens stop working when ([overview](https://developers.google.com/identity/protocols/oauth2#expiration)):
   the user revokes access; unused for six months; more than 100 refresh tokens per account per
   client (the oldest is dropped silently); **a project whose consent screen is "External" and

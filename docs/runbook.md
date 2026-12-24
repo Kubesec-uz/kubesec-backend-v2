@@ -1,7 +1,9 @@
 # Runbook
 
 How to run, test and migrate kubesec-backend, how to handle parked events and e-mails, how to
-rotate keys, and how a new installation gets its first administrator. Commands run from the repository root. `make help` lists every target.
+rotate keys, how a new installation gets its first administrator, and what to do about the
+failures the project has met (section 10). Commands run from the repository root. `make help`
+lists every target.
 
 ## 1. Run locally
 
@@ -24,20 +26,34 @@ make dev                # infra + migrations + seed, then core-api and worker wi
 Smaller steps: `make up` (infrastructure only), `make migrate`, `make seed`, `make run-api`,
 `make run-worker`, `make down` (keeps volumes).
 
+`make migrate` (and so `make dev`) applies the modules in the Makefile's `MODULES` list, which
+lacks `labs` and `ctf`. Apply all 14 with core-api's own command:
+
+```sh
+set -a; . ./.env; set +a; cargo run -p core-api -- migrate
+```
+
 To run the two services as containers instead of with cargo:
 `docker compose --profile app up --build`. Compose overrides the host addresses from `.env` with the
 compose service names (database, Redis, MinIO, Mailpit, Keycloak JWKS).
 
-Both binaries have a `healthcheck` command. It asks the running process on the same host for
+All five binaries have a `healthcheck` command. It asks the running process on the same host for
 `/readyz` and exits with 1 when the answer is not 200. The images have no shell and no HTTP client,
 so container healthchecks use this command. The whole product (these services, web, admin, proxy)
 runs from the separate `kubesec-deploy` repository.
 
 Optional integrations stay off while their variables are empty:
 
-- **Payme / Click** — webhooks answer 503 and checkout refuses that provider.
+- **Payments** — off unless `KUBESEC_BILLING_ENABLED=true`: checkout and the provider webhooks
+  are then not routed and answer 404 (D-118). On, a provider without its keys answers 503 on its
+  webhook, and checkout refuses that provider.
 - **SMTP** (`KUBESEC_SMTP_URL`) — no e-mails; in-app notifications still work.
-- **S3** — certificates are not rendered.
+- **S3** (`KUBESEC_S3_BUCKET`) — certificates are not rendered; image uploads, `GET
+  /api/v1/media/{id}` and CTF attachments answer 503 `storage-off` (D-228, D-237).
+- **Keycloak Admin API** (`KUBESEC_KEYCLOAK_CLIENT_SECRET`) — user management in the admin app
+  answers 503.
+- **CTF** (`KUBESEC_CTF_FLAG_KEY`) — routes that need the key answer 503 `ctf-off`
+  ([ctf.md](ctf.md)).
 - **Live lessons** — YouTube is on when `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and
   `KUBESEC_SEALER_KEY` are set; BigBlueButton when `BBB_URL` and `BBB_SECRET` are set. A provider
   with empty settings is off and the UI hides it; half a pair stops the server at start-up (D-109).
@@ -53,9 +69,11 @@ make test              # unit + integration; testcontainers start PostgreSQL and
 make test-unit         # no containers
 make test-integration
 make test-keycloak     # needs `make up`: staff sign-in with a one-time code, real tokens, the Admin API
-                       # calls and core-api's admin routes without view-realm
+                       # calls, core-api's admin routes without view-realm, the first administrator
+make test-s3           # needs `make up`: the object store against MinIO
 make lint              # fmt --check, clippy -D warnings, scripts/check-boundaries.sh
 make deny audit
+make check             # lint, test, deny, audit: run it before every push (CI runs no tests, D-225)
 ```
 
 - **Test containers.** The test binaries of a run share one PostgreSQL and one Redis container
@@ -75,19 +93,22 @@ make deny audit
   per crate saves link time and disk. Run one module with, for example,
   `cargo test -p billing --test it payme::`.
 
-**Ignored tests.** Six tests are `#[ignore]`:
+**Ignored tests.** Tests marked `#[ignore]` need something the ordinary run does not have. The
+README's "Test" section lists each group with what it needs and its Makefile target: a live
+Keycloak (`make test-keycloak`), MinIO (`make test-s3`), the lab cluster or a lab host
+(`make test-labs`, `test-labs-kubevirt`, `test-labs-capacity`, `test-labs-catalogue`), and three
+billing tests that describe Payme and Click points to check against the providers. Those three
+fail on purpose until someone checks the points (D-37, D-38, D-39).
 
-- Three need a live Keycloak (`make test-keycloak`): a staff sign-in with a one-time code and real
-  tokens; every Admin API call of the identity client; core-api's admin routes and teacher list
-  against a Keycloak that gives the service account no `view-realm` (D-114).
-- Three describe Payme and Click points that must be checked against the providers. They fail on
-  purpose until someone checks those points (docs/decisions.md D-37, D-38, D-39).
-
-**Generated files that CI compares** (CI fails when one is stale):
+**Generated files.** A test fails when the first three are stale; a build fails when `.sqlx` is.
+CI does not run these tests (D-225), so `make check` is what catches a stale file.
 
 - `api/openapi.json` — `make openapi`.
 - `api/events/*.schema.json` — `make event-schemas`.
-- `.sqlx/` — `make sqlx-prepare`. Run it after any change to a `query!` macro.
+- `docs/i18n-review-ru.md`, `docs/i18n-review-en.md` — `make i18n-review`.
+- `.sqlx/` — `make sqlx-prepare`. Run it after any change to a `query!` macro. It runs
+  `make migrate` first, so the note in section 1 applies: for a query on a `labs` or `ctf` table,
+  run `core-api migrate` before it.
 
 ## 3. Migrations
 
@@ -104,20 +125,12 @@ cd crates/billing && sqlx migrate add <name>        # new migration for one modu
 After a new migration: run `make migrate`, then `make sqlx-prepare` if queries changed, then
 `make openapi` if the API changed. Commit the migration together with `.sqlx`.
 
-**Production.** Run `core-api migrate` as a pre-deploy Job, with the same image and environment as
-the API. It applies the pending migrations of every module in a fixed order:
-
-1. accounts
-2. catalog
-3. learning
-4. assessment
-5. gamification
-6. certificates
-7. billing
-8. community
-9. live
-10. notifications
-11. admin
+**Production.** `core-api serve` does not migrate. Run `core-api migrate` before the new API
+starts, with the same image and environment as the API (kubesec-deploy's compose files have a
+`migrate` service that runs it and exits). It applies the pending migrations of every module in
+a fixed order (`migrators()` in `bins/core-api/src/app.rs`): accounts, catalog, learning,
+assessment, gamification, certificates, billing, community, classroom, live, labs, ctf,
+notifications, admin.
 
 The rules:
 
@@ -130,10 +143,11 @@ The rules:
 
 ## 4. Outbox: parked events
 
-Modules publish events through `<schema>.outbox`. The schemas are accounts, learning, assessment,
-certificates, billing and community. The worker delivers each event to its consumers. A failed
-delivery is retried with backoff. After 10 failed attempts the event is **parked**: `failed_at` is
-set, and the error is in `last_error`.
+Modules publish events through `<schema>.outbox`. The worker polls the outbox of accounts,
+learning, assessment, certificates, billing, community, classroom, live, labs and ctf
+(`producer_schemas()` in `bins/worker/src/lib.rs`). It delivers each event to its consumers. A
+failed delivery is retried with backoff. After 10 failed attempts the event is **parked**:
+`failed_at` is set, and the error is in `last_error`.
 
 Find parked events (example for billing):
 
@@ -262,6 +276,18 @@ core-api. Requests signed with the old key get error `-1` ("SIGN CHECK FAILED!")
 E-mails that fail in between with a temporary error are retried. Rows marked failed by a
 permanent auth error can be requeued (section 5).
 
+### `KUBESEC_SEALER_KEY` and `KUBESEC_CTF_FLAG_KEY`
+
+Neither key can be rotated in place: the code reads one key and has no re-seal or re-hash job.
+
+- `KUBESEC_SEALER_KEY` seals the YouTube refresh token, the lessons' stream keys and the regex
+  flags of CTF challenges (D-100, D-230). A sealed text names the key it was sealed with, so
+  after a change the old texts are refused: connect the YouTube channel again in the admin app
+  and set the regex flags again.
+- `KUBESEC_CTF_FLAG_KEY` is the key of every stored flag hash and invite code (D-230). After a
+  change, set every static flag again, issue new invite codes, and start running instances
+  again (kubesec-deploy `docs/production.md`, "CTF, pages and uploaded files").
+
 ## 7. The first administrator
 
 A new installation has no administrator, and there is no default password. core-api creates the
@@ -366,3 +392,104 @@ a realm" (<https://www.keycloak.org/docs/latest/server_admin/index.html#admin-cl
 internationalization" with "User locale selection"
 (<https://www.keycloak.org/docs/latest/server_admin/index.html#_user_locale_selection>; source
 `topics/realms/proc-configuring-internationalization.adoc`).
+
+## 10. When something does not work
+
+Failures this project has met, each with where it was recorded. The stack's own failures
+(`make up` in kubesec-deploy) are in that repository's README, and a lab host's in its
+`docs/lab-host.md`, both under "When something does not work".
+
+### Containers: `permission denied` on `/var/run/docker.sock`
+
+- **Symptom.** `docker compose`, `make up` or the integration tests cannot reach a container
+  engine.
+- **Cause.** The Docker daemon refuses this user, or no Docker daemon runs (D-03).
+- **Fix.** Use rootless Podman through its Docker-compatible API: start Podman's socket
+  (`systemctl --user enable --now podman.socket`, kubesec-deploy README, "Docker or Podman") and
+  point `DOCKER_HOST` at it, or give the scripts `DOCKER=podman`. `scripts/test.sh`,
+  `make test-clean` and the testcontainers follow `DOCKER_HOST`. Podman's API has no BuildKit:
+  build images with `DOCKER_BUILDKIT=0` (kubesec-deploy's Makefile sets it for Podman).
+
+### Image builds: a download fails with a name-resolution error
+
+`[TEKSHIRISH]` The step 21 brief names "DNS in builds" as a failure the project has hit, but no
+decision, progress entry or deploy document records its symptom, cause or fix, so none is written
+here. What the files do say: the backend `Dockerfile` downloads crates, kubesec-deploy's
+`lab-images/k8s/Containerfile` downloads Alpine packages, kubectl and OpenTofu, and a build fails
+when one of those hosts cannot be reached. Whoever met the failure should record it here.
+
+### `make up` in kubesec-deploy builds images instead of pulling them
+
+- **Symptom.** An unchanged commit is compiled locally although CI published its image.
+- **Cause.** The pull failed: not logged in to `ghcr.io` (the packages are private), or CI has not
+  pushed that commit. `scripts/images.sh` then builds (D-196).
+- **Fix.** Log in once with a classic personal access token that has only `read:packages`, as
+  kubesec-deploy's README says ("Images from CI"). With Podman, pass
+  `--authfile ~/.config/containers/auth.json`: without it the login is kept under
+  `$XDG_RUNTIME_DIR` and is gone after a reboot. The production server pulls with its own
+  `docker login ghcr.io`, which Watchtower reads too (kubesec-deploy `docs/production.md`,
+  "Updates").
+
+### The disk fills up
+
+- **`target/`.** Cargo removes nothing itself; one `target/` here reached 203 GB (PROGRESS.md,
+  "Last interruption"). `du -sh target`, then `cargo clean` (everything) or
+  `cargo clean -p <package>`. A git worktree with its own `CARGO_TARGET_DIR` holds a second copy:
+  delete it with the worktree.
+- **Build cache mounts.** The Dockerfiles' `RUN --mount=type=cache` directories live outside the
+  images. Podman keeps them in `$TMPDIR/buildah-cache-<uid>` of the process that builds
+  (`/var/tmp` by default; measured, D-194). Delete that directory while no build runs, or use
+  `podman image prune --build-cache`; the next build starts cold. Docker keeps them in its
+  builder's storage.
+- **Images.** `scripts/images.sh` in kubesec-deploy keeps the three newest `src-<hash>` tags of
+  each image (D-195). Untagged build stages stay until `podman image prune` (or
+  `docker image prune`) removes them.
+
+### Lab sessions fail after the lab services ran for days: stale tokens
+
+- **Symptom.** The lab cluster's API server refuses the lab services' requests, and sessions
+  no longer start.
+- **Cause.** Outside the cluster the three lab services use ServiceAccount tokens that last
+  7 days (`LAB_TOKEN_HOURS`, D-170). Nothing renewed them: the laptop's timer is not installed,
+  or the machine was off for more than 7 days.
+- **Fix.** In kubesec-deploy: `make lab-tokens` (with `LAB_KUBECONFIG=` for a lab host) writes
+  new tokens, and running services read them within a minute without a restart.
+  `make lab-tokens-timer` renews them daily. In production the server's
+  `kubesec-lab-tokens.timer` does this; if the server was off for more than 7 days, run
+  `production/scripts/lab-connect.sh` again (kubesec-deploy `docs/production.md`, "The lab
+  host").
+
+### Every k8s lab fails while it starts: `ImagePullBackOff` on `toolbox`
+
+- **Symptom.** The session's `toolbox` pod reports "server gave HTTP response to HTTPS client".
+- **Cause.** The lab host's containerd has no `hosts.toml` for the lab images registry
+  (`10.96.100.101:5000`), so it tries HTTPS (D-226).
+- **Fix.** Add the file on the lab host as kubesec-deploy `docs/lab-host.md` says ("The registry
+  mirror"). It needs root there.
+
+### Linux labs or pods fail to start on the laptop: the inotify limit
+
+- **Symptom.** A systemd container does not start (`make test-labs-linux`), or pods fail with
+  "too many open files".
+- **Cause.** `fs.inotify.max_user_instances` is 128 on this machine and the kind node takes
+  most of it (D-147; PROGRESS.md, step 13).
+- **Fix.** Stop the lab cluster for that test, or raise the limit as kubesec-deploy's README
+  says ("Lab cluster").
+
+### Labs run on the fake driver although a lab host exists
+
+- **Symptom.** Sessions are marked simulated.
+- **Cause.** `make up` in kubesec-deploy had no `LAB_KUBECONFIG`, so `compose.lab.yaml` was not
+  added; or the lab host's address changed and the kubeconfigs name the old one (PROGRESS.md,
+  19d; D-220).
+- **Fix.** Set `LAB_KUBECONFIG` in kubesec-deploy's `.env` and run `make lab-cluster`, then
+  `make up`.
+
+### CI published no image
+
+- **Symptom.** The production server keeps running an old image.
+- **Cause.** Before D-225 the image job ran only after the test jobs, and they failed
+  (PROGRESS.md, "Production"). Today `ci.yml` builds on every push to `main` except pushes that
+  change only Markdown, `docs/`, `crates/*/tests/` or `tests.yml`.
+- **Fix.** Read the `image` job's log in GitHub Actions. Tests no longer gate it, so run
+  `make check` before the push.
