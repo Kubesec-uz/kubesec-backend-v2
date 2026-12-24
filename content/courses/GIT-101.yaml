@@ -1,6 +1,5 @@
 # GIT-101: lessons for the Git lab track (step 21, draft). Lessons: content/lessons/GIT-101/.
 code: GIT-101
-status: draft
 level: 1
 title:
   uz: "Git: tarixni boshqarish"
@@ -11,18 +10,15 @@ summary:
   ru: "От commit и push до веток, merge, rebase, revert, bisect и очистки истории: семь уроков, которые готовят к лабораторным по Git."
   en: "From commit and push to branches, merge, rebase, revert, bisect and cleaning history: seven lessons that prepare you for the Git labs."
 modules:
-  - position: 1
-    title:
+  - title:
       uz: "Asoslar: commit, shoxcha, tarix"
       ru: "Основы: commit, ветка, история"
       en: "Basics: commit, branch, history"
-  - position: 2
-    title:
+  - title:
       uz: "Shoxchalarni birlashtirish"
       ru: "Объединение веток"
       en: "Bringing branches together"
-  - position: 3
-    title:
+  - title:
       uz: "Xatolarni tuzatish va maxfiy maʼlumot"
       ru: "Исправление ошибок и секретные данные"
       en: "Fixing mistakes and leaked secrets"

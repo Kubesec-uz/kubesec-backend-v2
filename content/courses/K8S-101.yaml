@@ -1,8 +1,6 @@
 # Course for the lab track `k8s-basics` (step 21, W5). Draft: nothing here is published.
 code: K8S-101
-status: draft
 level: 1
-track: k8s-basics
 title:
   uz: "Kubernetes asoslari: poddan StatefulSetgacha"
   ru: "Основы Kubernetes: от пода до StatefulSet"
@@ -12,28 +10,15 @@ summary:
   ru: "Вы на практике научитесь работать с kubectl: логи и метки подов, масштабирование Deployment и откат обновления, Service и DNS кластера, ConfigMap, readiness probe, ResourceQuota, CronJob и StatefulSet. Каждый урок готовит к лабораторным по своей теме."
   en: "Learn to work with kubectl hands-on: Pod logs and labels, scaling a Deployment and rolling back an update, Services and cluster DNS, ConfigMaps, readiness probes, ResourceQuota, CronJobs and StatefulSets. Each lesson prepares you for the labs on its topic."
 modules:
-  - position: 1
-    title:
+  - title:
       uz: "Pod va Deployment"
       ru: "Pod и Deployment"
       en: "Pods and Deployments"
-    lessons:
-      - 01-pod-loglari-va-yorliqlar
-      - 02-deployment-kengaytirish-va-qaytarish
-  - position: 2
-    title:
+  - title:
       uz: "Tarmoq va sozlamalar"
       ru: "Сеть и настройки"
       en: "Networking and configuration"
-    lessons:
-      - 03-service-va-klaster-dns
-      - 04-configmap
-      - 05-readiness-probe-va-zanjirni-tekshirish
-  - position: 3
-    title:
+  - title:
       uz: "Resurslar va boshqa ish yuklari"
       ru: "Ресурсы и другие рабочие нагрузки"
       en: "Resources and other workloads"
-    lessons:
-      - 06-resourcequota-va-limitrange
-      - 07-cronjob-va-statefulset

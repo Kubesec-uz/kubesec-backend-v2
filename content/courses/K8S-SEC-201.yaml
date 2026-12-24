@@ -1,8 +1,6 @@
 # Course for the lab track `k8s-security` (step 21, W5). Draft: nothing here is published.
 code: K8S-SEC-201
-status: draft
 level: 2
-track: k8s-security
 title:
   uz: "Kubernetes xavfsizligi: Pod Security, NetworkPolicy, RBAC va Secret"
   ru: "Безопасность Kubernetes: Pod Security, NetworkPolicy, RBAC и Secret"
@@ -12,34 +10,19 @@ summary:
   ru: "Вы научитесь защищать кластер с четырёх сторон: требования Pod Security Standards к подам, ограничение сети с помощью NetworkPolicy, минимальные права через RBAC и хранение секретных значений в Secret. Семь уроков готовят к десяти лабораторным."
   en: "Learn to protect a cluster from four sides: Pod Security Standards for pods, limiting the network with NetworkPolicy, least privilege with RBAC, and keeping confidential values in Secrets. Seven lessons prepare you for ten labs."
 modules:
-  - position: 1
-    title:
+  - title:
       uz: "Pod Security"
       ru: "Pod Security"
       en: "Pod Security"
-    lessons:
-      - 01-pod-security-baseline
-      - 02-pod-security-restricted
-  - position: 2
-    title:
+  - title:
       uz: "Tarmoq siyosatlari"
       ru: "Сетевые политики"
       en: "Network policies"
-    lessons:
-      - 03-networkpolicy-default-deny
-      - 04-networkpolicy-ruxsat-qoidalari
-  - position: 3
-    title:
+  - title:
       uz: "RBAC: kim nima qila oladi"
       ru: "RBAC: кто что может делать"
       en: "RBAC: who can do what"
-    lessons:
-      - 05-rbac-role-rolebinding
-      - 06-rbac-audit
-  - position: 4
-    title:
+  - title:
       uz: "Maxfiy maʼlumotlar"
       ru: "Секретные данные"
       en: "Confidential data"
-    lessons:
-      - 07-secret-yaratish-va-kochirish
