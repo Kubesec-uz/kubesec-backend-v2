@@ -4914,3 +4914,14 @@ DECISION (2026-12-24, step 21, W4a) — A teacher's public page: `accounts.teach
   (one new method; no catalog migration).
 — Not tested here: the photo upload itself (the test inserts the media row: the test stack has
   no object storage); a role removed in Keycloak (the test sends a newer token without it).
+
+### D-260
+DECISION (2026-12-26, step 21, lead) — Saving a lesson or docs text without `baseUpdatedAt` means
+"there was no working copy when I opened it", as for visual lessons (D-250 on). Before, it meant
+"do not check": an editor opened on a text without a draft replaced, without a word, a draft that
+someone else had saved meanwhile. Found with two administrator sessions on the real stack.
+- A teacher who writes to a copy in review still gets 409 `submitted`; that is checked first.
+- Importing one text's file (`POST …/import`) still replaces the working copy: that is what it is
+  asked to do. `core-api content import` is unchanged (D-248: `edited-since`).
+— Rejected: an "overwrite" flag. The editors already overwrite on request by naming the newer copy.
+— Reverse: compare only when `base_updated_at` is present, in `save_draft`.

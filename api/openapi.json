@@ -28770,7 +28770,7 @@
               "string",
               "null"
             ],
-            "description": "`updatedAt` of the working copy this text was written from. When the working copy has\nbeen saved by someone since, the answer is 409 `stale-draft`. Absent: no check."
+            "description": "`updatedAt` of the working copy this text was written from; absent or `null` when there\nwas none. When the working copy is another one by now, or there is one where there was\nnone, the answer is 409 `stale-draft`."
           },
           "blocks": {
             "type": "array",

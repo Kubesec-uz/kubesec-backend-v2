@@ -64,8 +64,9 @@ stateDiagram-v2
   `superseded`. A trigger refuses every other change and every delete of a published or
   superseded row, whoever asks.
 - Restore copies an old revision into the working copy as a draft. Publishing stays its own step.
-- A save sends `baseUpdatedAt`; when someone else changed the working copy since, the answer is
-  409 `stale-draft` (D-242).
+- A save sends `baseUpdatedAt`, the `updatedAt` of the working copy the editor was opened on, or
+  nothing when there was none. When the working copy is another one by then, the answer is 409
+  `stale-draft` (D-242, D-260). Importing one text's file replaces the working copy.
 - Pages have no `submitted` state: only administrators edit them.
 - Every write commits together with its audit entry (`content.draft_save`, `content.submit`,
   `content.return`, `content.publish`, `content.restore`, `content.import` and others; `page.*`

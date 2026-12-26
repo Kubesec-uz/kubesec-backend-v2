@@ -1067,7 +1067,11 @@ async fn content_import_saves_drafts_once_and_never_overwrites_an_edited_copy() 
         id: Uuid::now_v7(),
         admin: true,
     };
-    let edited = serde_json::from_value(json!({ "title": "[QOʻLDA]", "blocks": [] })).unwrap();
+    let imported = editor.detail(Owner::lesson(id), Locale::Uz).await.unwrap();
+    let edited = serde_json::from_value(json!({
+        "title": "[QOʻLDA]", "blocks": [], "baseUpdatedAt": imported.working.unwrap().updated_at,
+    }))
+    .unwrap();
     let mut tx = pool.begin().await.unwrap();
     editor
         .save_draft(&mut tx, Owner::lesson(id), Locale::Uz, &edited, by)

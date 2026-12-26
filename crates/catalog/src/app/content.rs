@@ -124,8 +124,9 @@ pub struct ContentDraft {
     /// refused (422 with its JSON pointer); fields that only answers carry are ignored.
     #[schema(value_type = Vec<PageBlock>)]
     pub blocks: Vec<serde_json::Value>,
-    /// `updatedAt` of the working copy this text was written from. When the working copy has
-    /// been saved by someone since, the answer is 409 `stale-draft`. Absent: no check.
+    /// `updatedAt` of the working copy this text was written from; absent or `null` when there
+    /// was none. When the working copy is another one by now, or there is one where there was
+    /// none, the answer is 409 `stale-draft`.
     #[serde(default)]
     pub base_updated_at: Option<String>,
 }
@@ -604,8 +605,8 @@ pub trait ContentEditor: Send + Sync + 'static {
     async fn detail(&self, owner: Owner, locale: Locale) -> ApiResult<ContentDetail>;
     /// One revision (a working copy too); 404 when it is not one of the owner in the language.
     async fn revision(&self, owner: Owner, locale: Locale, id: Uuid) -> ApiResult<Revision>;
-    /// Checks `draft` and saves it as the working copy. 409 `stale-draft` when the copy changed
-    /// since `baseUpdatedAt`; 409 `submitted` when a teacher writes to a copy that waits for
+    /// Checks `draft` and saves it as the working copy. 409 `stale-draft` when the copy is
+    /// not the one `baseUpdatedAt` names (none, when it is absent); 409 `submitted` when a teacher writes to a copy that waits for
     /// review (an administrator's save leaves it submitted).
     async fn save_draft(
         &self,

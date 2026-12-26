@@ -908,14 +908,17 @@ async fn lab_needs_a_confirmed_email() {
     );
 }
 
-/// Saves and publishes a lesson's text in one language, as an administrator does.
-async fn publish_text(ctx: &Ctx, lesson: Uuid, locale: platform::i18n::Locale, draft: Value) {
+/// Saves and publishes a lesson's text in one language, as an administrator does: the save names
+/// the working copy the lesson has, if any.
+async fn publish_text(ctx: &Ctx, lesson: Uuid, locale: platform::i18n::Locale, mut draft: Value) {
     use catalog::app::content::{Actor as Author, ContentEditor, Owner};
     let content = content(&ctx.db.pool).await;
     let by = Author {
         id: Uuid::now_v7(),
         admin: true,
     };
+    let text = content.detail(Owner::lesson(lesson), locale).await.unwrap();
+    draft["baseUpdatedAt"] = json!(text.working.map(|working| working.updated_at));
     let draft = serde_json::from_value(draft).unwrap();
     let mut tx = ctx.db.pool.begin().await.unwrap();
     content

@@ -1165,15 +1165,15 @@ impl ContentEditor for Content {
         let texts = self.check_draft(owner, locale, draft)?;
         let locked = lock_owner(conn, owner).await?;
         let working = working_copy(conn, owner, locale).await?;
-        if let Some(base) = &draft.base_updated_at
-            && working.as_ref().map(|w| rfc3339(w.updated_at)).as_deref() != Some(base.as_str())
-        {
+        if working.as_ref().is_some_and(|w| w.state == "submitted") && !by.admin {
+            return Err(submitted());
+        }
+        // The editor names the working copy it was opened on, or none when there was none. A copy
+        // it does not name was written by someone else since.
+        if working.as_ref().map(|w| rfc3339(w.updated_at)) != draft.base_updated_at {
             return Err(
                 ApiError::Conflict(crate::texts::content_stale_draft()).with_code("stale-draft")
             );
-        }
-        if working.as_ref().is_some_and(|w| w.state == "submitted") && !by.admin {
-            return Err(submitted());
         }
         if let (OwnerKind::Doc, Some(slug)) = (owner.kind, &texts.slug) {
             docs::check_sibling_slug(conn, owner.id, locked.parent, locale, slug).await?;
@@ -1403,7 +1403,11 @@ impl ContentEditor for Content {
                 texts::md_other_target(),
             ));
         }
-        let draft = Self::draft_of(front, document.blocks.clone(), owner.kind);
+        let mut draft = Self::draft_of(front, document.blocks.clone(), owner.kind);
+        // A file is imported over whatever working copy there is.
+        draft.base_updated_at = working_copy(conn, owner, locale)
+            .await?
+            .map(|w| rfc3339(w.updated_at));
         let revision = self.save_draft(conn, owner, locale, &draft, by).await?;
         if owner.kind == OwnerKind::Lesson {
             let lesson = Owner::lesson(owner.id);

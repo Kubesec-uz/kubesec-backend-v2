@@ -643,6 +643,20 @@ async fn a_text_goes_from_draft_through_review_to_readers_and_back_from_history(
     assert_eq!(first.json["state"], "draft");
     assert_eq!(first.json["number"], Value::Null);
     let stamp = first.json["updatedAt"].as_str().unwrap().to_owned();
+    // The administrator's editor was opened before that first save: it names no working copy, and
+    // does not silently replace the teacher's.
+    for blind in [
+        save("[KOʻRMASDAN]", None),
+        json!({ "title": "[KOʻRMASDAN]", "blocks": [] }),
+    ] {
+        let refused = ctx
+            .admin(Method::PUT, &format!("{admin}/draft"), Some(blind))
+            .await;
+        assert_eq!(refused.status, StatusCode::CONFLICT, "{}", refused.json);
+        assert_eq!(refused.json["code"], "stale-draft");
+    }
+    let kept = ctx.admin(Method::GET, &admin, None).await;
+    assert_eq!(kept.json["working"]["title"], "[BIR]");
     let second = ctx
         .admin(
             Method::PUT,
@@ -928,12 +942,12 @@ async fn a_lesson_a_teacher_adds_is_a_draft_until_an_administrator_publishes_it(
         .teach(Method::POST, &format!("{teach}/submit"), None)
         .await;
     assert_eq!(empty.status, StatusCode::UNPROCESSABLE_ENTITY);
+    // The new lesson has a working copy already: the save names it, as the editor does.
+    let made = ctx.teach(Method::GET, &teach, None).await;
+    let mut text = draft(json!([para("matn")]));
+    text["baseUpdatedAt"] = made.json["working"]["updatedAt"].clone();
     let saved = ctx
-        .teach(
-            Method::PUT,
-            &format!("{teach}/draft"),
-            Some(draft(json!([para("matn")]))),
-        )
+        .teach(Method::PUT, &format!("{teach}/draft"), Some(text))
         .await;
     assert_eq!(saved.status, StatusCode::OK, "{}", saved.json);
     ctx.teach(Method::POST, &format!("{teach}/submit"), None)
