@@ -45,7 +45,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 19d. Lab host address: the VirtualBox VM on a host-only network (192.168.56.10), `LAB_KUBECONFIG` from `.env` | **done** on 2026-12-22 (deploy branch `wip/lab-env` fast-forwarded into `main`) | backend (this file, D-220); deploy `909e75f`, `cd813a0` |
 | P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-224); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891`, `2392a63`, `06df443`, `7ca50d1`, `22b181c` |
 | 20. Pricing notice, editable pages (About), the CTF engine | **done**, on `main` since 2026-12-23 | backend `b8d4fce`…`ba02604` (D-227…D-237); frontend `a09f6be`…`ae42588` (D-19.54…D-19.63); deploy `84474dc` (branch `wip/production`) |
-| 21. One content model (lessons, docs), visual lessons, teacher pages, lesson drafts, repository docs | **backend merged** on `main` (2026-12-24); frontend: the reading pages merged, the rest in progress at the time of writing (below) | backend `d2fb1f5`…`3b732d0`, (this file) (D-240…D-259); frontend `0dae3af`…`89e99fa` (D-19.69…D-19.73) |
+| 21. One content model (lessons, docs), visual lessons, teacher pages, lesson drafts, repository docs | **done** on local `main` in all three repositories (2026-12-26); the content is drafts that wait for the owner's review (below) | backend `d2fb1f5`…`61c2b21`, (this file) (D-240…D-260); frontend `0dae3af`…`0d8b8ac` (D-19.64…D-19.85); deploy `cdc1d6f`…`8fe6e3f` |
 
 ## Step 10 (done)
 
@@ -1089,13 +1089,13 @@ Contract: [docs/step20-contract.md](docs/step20-contract.md). Lead and workers i
   instances not reaching each other. Attachments were not run against a real S3 server (D-237).
 - Docs written in step 21: [docs/ctf.md](docs/ctf.md), [docs/content-model.md](docs/content-model.md).
 
-## Step 21: content model, visual lessons, teacher pages (2026-12-23 to 2026-12-24)
+## Step 21: content model, visual lessons, teacher pages (2026-12-23 to 2026-12-26)
 
 Plan and contract: [docs/step21-plan.md](docs/step21-plan.md),
 [docs/step21-contract.md](docs/step21-contract.md). Workers in worktrees under
 `.work/step21/`. Everything written in this step is saved as a draft; nothing new is published.
 
-Merged on backend `main` today:
+Merged on backend `main`:
 
 - **Content model** (W1a, D-240…D-249): one block module for pages, lessons and docs;
   `catalog.content_revisions` with the states draft, submitted, published, superseded; lesson
@@ -1112,18 +1112,30 @@ Merged on backend `main` today:
   announcement edits with their own audit table, the public teacher page with an
   administrator's take-down.
 - **Lesson drafts** (W5): 35 lessons for the five lab tracks in uz, ru and en
-  (`content/lessons/`, 105 files), five course files, one visual lesson
-  (`content/visual/network-policy.yaml`), and the writers' check logs with every
+  (`content/lessons/`, 105 files), five course files, four visual
+  lessons (`content/visual/`), and the writers' check logs with every
   `[TEKSHIRISH]` (`content/checks/`).
 - **Repository docs** (W6): README, `docs/architecture.md`, `content-model.md`, `ctf.md`,
   `live.md`, `i18n.md`, `security.md`, `backup-restore.md`, the runbook's known failures.
 
 Frontend:
 
-- Merged on frontend `main`: the reading pages of lessons and docs (W2, D-19.69…D-19.73).
-- **In progress at the time of writing**: the block editor and admin content screens (W1b,
-  D-19.64…D-19.68 reserved), the visual-lesson renderer and editor (W3b, D-19.74…D-19.78
-  reserved), the teacher pages (W4b, D-19.79…D-19.83 reserved).
+- **Reading pages** of lessons and docs (W2, D-19.69…D-19.73): the 760 px layout, the table of
+  contents, the docs tree, search and edit history.
+- **Editor and admin content screens** (W1b, D-19.64…D-19.68): `packages/content-editor`,
+  language tabs, status and history, the review queue, the docs tree, import and export.
+- **Visual lessons** (W3b, D-19.74…D-19.78, D-19.84): `packages/visual-lesson` draws and plays a
+  lesson; `packages/visual-editor` is the one editor that staff and teachers share.
+- **Teacher pages** (W4b, D-19.79…D-19.83, D-19.85): `/teach` with the teacher's lesson texts and
+  visual lessons, the class page's progress, the public page `/teachers/<slug>`.
+
+Verified on 2026-12-26 (backend `61c2b21`, frontend `0d8b8ac`): `make check` 697 passed, 27
+ignored, plus the MinIO, Keycloak and Mailpit tests (6); the frontend's fixture suite 1459
+passed; on the real stack `step21.spec.ts` 15 of 15 three times in a row and the whole stack
+suite 63 passed, 5 skipped (four need a real lab driver, one was then run on its own with the
+fake live provider off). The real stack found three bugs that the other suites had missed, all
+fixed: a draft saved without a base replaced someone else's (D-260), and the visual editor sent
+`null` for empty fields, which the API refuses (two places).
 
 Not done in this step, by the contract's own notes: the content migration on a copy of the
 production database (D-240); the search limit behind the production proxy (D-246); a lab session
