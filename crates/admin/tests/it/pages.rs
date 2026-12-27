@@ -59,7 +59,8 @@ async fn setup_with(storage: bool) -> Ctx {
         storage.then(|| store.clone() as Arc<dyn ObjectStore>),
     );
     let state = admin_state(&db.pool, None, None, FakeLiveProvider::all(), None)
-        .with_pages(Arc::new(pages.clone()));
+        .with_pages(Arc::new(pages.clone()))
+        .with_upload_limit(admin::UploadLimit::new(redis.clone(), prefix.clone()));
     let issuer = TestIssuer::default();
     let (admin_routes, _) = admin::router().with_state(state).split_for_parts();
     let (public_routes, _) = catalog::pages_router().with_state(pages).split_for_parts();

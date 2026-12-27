@@ -408,6 +408,10 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
                 Arc::new(accounts::PgTeacherProfiles::new(pool.clone())),
             )
             .with_ctf(Arc::new(ctf_state(deps)?))
+            .with_upload_limit(admin::UploadLimit::new(
+                deps.redis.clone(),
+                deps.config.redis_prefix.clone(),
+            ))
             .with_visuals(Arc::new(visuals(deps)?)),
     )
 }

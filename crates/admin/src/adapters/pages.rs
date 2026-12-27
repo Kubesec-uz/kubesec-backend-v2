@@ -22,6 +22,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::http::{AdminState, PROBLEM};
+use super::uploads::UploadSlot;
 
 /// The upload route takes bodies up to the largest image; every other route keeps the server's
 /// limit (`platform::http::HttpSettings::body_limits`).
@@ -280,12 +281,14 @@ pub(super) async fn restore_page_revision(
         (status = 413, description = "Larger than 2 MiB", body = Problem, content_type = PROBLEM),
         (status = 415, description = "Not a PNG, JPEG or WebP file, or `Content-Type` names another type than the file is", body = Problem, content_type = PROBLEM),
         (status = 422, description = "More than 4000 pixels a side, or no readable size", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "More than 30 uploads a minute or 300 an hour by this account, over all upload routes (`rate-limited`, with `Retry-After`)", body = Problem, content_type = PROBLEM),
         (status = 503, description = "No object storage (`storage-off`), or it does not answer", body = Problem, content_type = PROBLEM),
     )
 )]
 pub(super) async fn upload_media(
     State(state): State<AdminState>,
     AdminUser(admin): AdminUser,
+    _slot: UploadSlot,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<(StatusCode, Json<Media>)> {

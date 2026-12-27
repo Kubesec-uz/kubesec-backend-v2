@@ -18,5 +18,6 @@ pub(crate) mod teach_home;
 pub(crate) mod teach_visual;
 pub(crate) mod teacher_profile;
 pub(crate) mod translations;
+pub(crate) mod uploads;
 pub(crate) mod users;
 pub(crate) mod visual;

@@ -31,6 +31,7 @@ use uuid::Uuid;
 use super::content::{self, ImportRequest, lesson_not_found};
 use super::http::{AdminState, PROBLEM};
 use super::pages::store_upload;
+use super::uploads::UploadSlot;
 
 /// The realm role of teachers.
 const TEACHER_ROLE: &str = "teacher";
@@ -431,12 +432,14 @@ pub(super) async fn teacher_import(
         (status = 413, description = "Larger than 2 MiB", body = Problem, content_type = PROBLEM),
         (status = 415, description = "Not a PNG, JPEG or WebP file, or `Content-Type` names another type than the file is", body = Problem, content_type = PROBLEM),
         (status = 422, description = "More than 4000 pixels a side, or no readable size", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "More than 30 uploads a minute or 300 an hour by this account, over all upload routes (`rate-limited`, with `Retry-After`)", body = Problem, content_type = PROBLEM),
         (status = 503, description = "No object storage (`storage-off`), or it does not answer", body = Problem, content_type = PROBLEM),
     )
 )]
 pub(super) async fn teacher_upload_media(
     State(state): State<AdminState>,
     teacher: Teacher,
+    _slot: UploadSlot,
     headers: HeaderMap,
     body: Result<Bytes, BytesRejection>,
 ) -> ApiResult<(StatusCode, Json<Media>)> {

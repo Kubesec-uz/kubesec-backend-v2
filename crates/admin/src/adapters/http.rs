@@ -116,6 +116,8 @@ pub struct AdminState {
     /// `None` until wired (those routes then answer 503).
     pub(crate) teaching: Option<Arc<dyn classroom::app::TeacherQueries>>,
     pub(crate) teacher_profiles: Option<Arc<dyn accounts::app::TeacherProfiles>>,
+    /// The limit of the upload routes; without it they answer 500, never unlimited.
+    pub(crate) uploads: Option<super::uploads::UploadLimit>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -140,7 +142,15 @@ impl AdminState {
             visuals: None,
             teaching: None,
             teacher_profiles: None,
+            uploads: None,
         }
+    }
+
+    /// Adds the limit of the upload routes, which they need.
+    #[must_use]
+    pub fn with_upload_limit(mut self, uploads: super::uploads::UploadLimit) -> Self {
+        self.uploads = Some(uploads);
+        self
     }
 
     /// Adds the teacher's home page (`classroom::ClassroomState`) and the teachers' public

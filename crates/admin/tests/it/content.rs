@@ -85,11 +85,13 @@ async fn setup() -> Ctx {
         Some(store as Arc<dyn ObjectStore>),
     );
     let lecture = Uuid::now_v7();
+    let uploads = admin::UploadLimit::new(redis.clone(), prefix.clone());
     let content = catalog::Content::new(db.pool.clone(), redis, prefix)
         .with_refs(Arc::new(Links { lecture }))
         .with_video_hosts(vec!["player.example".to_owned()]);
     let state = admin_state(&db.pool, None, None, FakeLiveProvider::all(), None)
         .with_pages(Arc::new(pages))
+        .with_upload_limit(uploads)
         .with_content(Arc::new(content.clone()), Arc::new(content.clone()));
     let issuer = TestIssuer::default();
     let (admin_routes, _) = admin::router().with_state(state).split_for_parts();
@@ -622,6 +624,42 @@ async fn each_role_reaches_only_its_routes() {
     // Nothing was written by the refused calls.
     let actions: Vec<String> = ctx.audit().await.into_iter().map(|e| e.0).collect();
     assert_eq!(actions, ["course.teachers_set", "media.upload"]);
+}
+
+#[tokio::test]
+async fn uploads_are_limited_per_account_over_every_route_and_session() {
+    let ctx = setup().await;
+    let (admin, teach) = ("/api/v1/admin/media", "/api/v1/teach/media");
+    let both = Uuid::now_v7();
+    let limit = admin::UPLOADS_PER_MINUTE;
+    for n in 0..limit {
+        // Two routes, and a token of its own for each upload.
+        let (uri, roles) = if n % 2 == 0 {
+            (admin, [ADMIN_ROLE])
+        } else {
+            (teach, ["teacher"])
+        };
+        let stored = ctx.upload(uri, both, &roles).await;
+        assert_eq!(stored.status, StatusCode::CREATED, "{n}: {}", stored.json);
+        // A caller without the role is refused as such, and uses nothing up.
+        let refused = ctx.upload(uri, both, &["student"]).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{n}");
+    }
+    for (uri, role) in [(admin, ADMIN_ROLE), (teach, "teacher")] {
+        let over = ctx.upload(uri, both, &[role]).await;
+        assert_eq!(over.status, StatusCode::TOO_MANY_REQUESTS, "{uri}");
+        assert_eq!(over.json["code"], "rate-limited");
+        let wait = over.headers[header::RETRY_AFTER].to_str().unwrap();
+        assert!((1..=60).contains(&wait.parse::<u64>().unwrap()), "{wait}");
+    }
+    let other = ctx.upload(teach, ctx.teacher, &["teacher"]).await;
+    assert_eq!(other.status, StatusCode::CREATED, "another account");
+    let uploads = ctx
+        .audit()
+        .await
+        .into_iter()
+        .filter(|e| e.0 == "media.upload");
+    assert_eq!(uploads.count(), limit as usize + 1);
 }
 
 #[tokio::test]

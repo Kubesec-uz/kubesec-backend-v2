@@ -31,6 +31,7 @@ use utoipa_axum::routes;
 use uuid::Uuid;
 
 use super::http::{AdminState, PROBLEM};
+use super::uploads::UploadSlot;
 
 const SUBMISSIONS_PAGE: u32 = 50;
 
@@ -292,6 +293,7 @@ pub(crate) async fn set_ctf_challenge_hints(
         (status = 201, description = "Stored", body = AdminAttachment),
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 429, description = "More than 30 uploads a minute or 300 an hour by this account, over all upload routes (`rate-limited`, with `Retry-After`)", body = Problem, content_type = PROBLEM),
         (status = 503, description = "CTF is not set up on this server (`ctf-off`)", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such challenge", body = Problem, content_type = PROBLEM),
         (status = 413, description = "Larger than 20 MiB", body = Problem, content_type = PROBLEM),
@@ -301,6 +303,7 @@ pub(crate) async fn set_ctf_challenge_hints(
 pub(crate) async fn add_ctf_attachment(
     State(state): State<AdminState>,
     AdminUser(admin): AdminUser,
+    _slot: UploadSlot,
     ApiPath(id): ApiPath<Uuid>,
     ApiQuery(query): ApiQuery<AttachmentName>,
     bytes: Bytes,

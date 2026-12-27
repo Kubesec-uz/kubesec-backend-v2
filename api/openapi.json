@@ -3508,6 +3508,16 @@
               }
             }
           },
+          "429": {
+            "description": "More than 30 uploads a minute or 300 an hour by this account, over all upload routes (`rate-limited`, with `Retry-After`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
           "503": {
             "description": "CTF is not set up on this server (`ctf-off`)",
             "content": {
@@ -8531,6 +8541,16 @@
           },
           "422": {
             "description": "More than 4000 pixels a side, or no readable size",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 30 uploads a minute or 300 an hour by this account, over all upload routes (`rate-limited`, with `Retry-After`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -22257,6 +22277,16 @@
           },
           "422": {
             "description": "More than 4000 pixels a side, or no readable size",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "More than 30 uploads a minute or 300 an hour by this account, over all upload routes (`rate-limited`, with `Retry-After`)",
             "content": {
               "application/problem+json": {
                 "schema": {
