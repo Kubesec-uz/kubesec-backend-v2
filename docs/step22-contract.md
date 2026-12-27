@@ -1,0 +1,97 @@
+# Step 22: contract
+
+The brief is `STEP22.md`. Part 0 is done: step 21 is merged and reported (PROGRESS.md). This page
+fixes what the workers share. Decision numbers are given out in blocks; unused ones stay unused.
+
+| Worker | Part | Repositories | Branch | Decisions |
+|---|---|---|---|---|
+| A | 1.1, 1.3, 1.4, API headers and upload limits of 1.6 | backend, deploy | `wip/step-22-db` | D-261..269 |
+| B | 1.5 | backend, frontend | `wip/step-22-youtube` | D-270..276, D-19.86..88 |
+| C | 1.6: web and admin headers, audits, history scan | frontend, deploy | `wip/step-22-headers` | D-19.89..92 |
+
+The lead does 1.2, the Trivy scan of the built images, the merges and the real-stack run.
+Parts 2 and 3 get their sections here when part 1 is merged.
+
+## Facts at the start
+
+- PostgreSQL's `kubesec` role is `POSTGRES_USER`: the cluster's bootstrap superuser. Every service,
+  the migrations and the seed connect as it. `keycloak` is a separate role that owns its database.
+- `KUBESEC_LIVE_FAKE` already comes from `.env` in both compose files (true locally, false in
+  production); no doc describes a `compose.override.yaml`. A only checks this and adds a test.
+- `KUBESEC_CTF_FLAG_KEY` is empty in both `.env.example` files, `sync-env.sh` generates it, and the
+  code accepts only 32 bytes. Without it core-api starts and the flag routes answer 503.
+- Regex flags already use the `regex` crate with a size limit.
+- YouTube: a `public` lesson makes a `public` broadcast today (D-102). A cancelled lesson that was
+  never on air is deleted at YouTube (D-103).
+
+## A. Database roles, CTF key
+
+Roles, made by one idempotent script in kubesec-deploy that runs as the superuser before `migrate`
+on every `up`, on a new volume and on an existing one:
+
+| Role | Use | Rights |
+|---|---|---|
+| `kubesec` | administration only: this script, backups | the superuser PostgreSQL was started with; it cannot be demoted (bootstrap role) |
+| `kubesec_owner` | `migrate`, `seed` | LOGIN, no superuser/createdb/createrole; owns the product's schemas and everything in them |
+| `kubesec_api` | core-api | LOGIN; DML only, on the schemas it uses |
+| `kubesec_worker` | worker | the same, on the schemas it uses |
+| `kubesec_labs` | lab-orchestrator, lab-checker, terminal-gateway | the same, on the schemas they use |
+
+- "The schemas it uses" is measured from the code, not guessed. Split `kubesec_labs` per service if
+  their needs differ.
+- No app role may connect to `keycloak`, and `keycloak` may not connect to `kubesec` (REVOKE CONNECT
+  from PUBLIC on both).
+- Default privileges cover tables that later migrations create.
+- On an existing volume the script moves ownership from `kubesec` to `kubesec_owner` without losing
+  data (`REASSIGN OWNED` does not work for the bootstrap role).
+- Passwords: `KUBESEC_DB_OWNER_PASSWORD`, `KUBESEC_DB_API_PASSWORD`, `KUBESEC_DB_WORKER_PASSWORD`,
+  `KUBESEC_DB_LABS_PASSWORD`, `change-me` in both `.env.example` files; `sync-env.sh` generates them.
+- Tests: an app role cannot create a role, read the `keycloak` database, or drop a schema or table;
+  and every service still works under its role.
+
+CTF key:
+
+- `KUBESEC_ENV=production` (set in the production compose file; anything else or empty is
+  development). In production core-api refuses to start when the flag key is empty, a known
+  placeholder or shorter than 32 bytes. The error names the variable, never the value.
+- `scripts/ctf-key.sh`: makes the key on the server, writes it to the env file (mode 600), prints
+  nothing secret, never replaces an existing key without an explicit rotate argument.
+- Rotation: a stored hash names the key it was made with, and `KUBESEC_CTF_FLAG_KEYS_OLD` holds
+  earlier keys, which still verify. Hashes without a key id (made before this step) keep working.
+
+API: `X-Content-Type-Options`, `Referrer-Policy`, a CSP of `default-src 'none'; frame-ancestors
+'none'` on every core-api answer, unless a handler sets its own. A per-user limit on every upload
+route. Confirm by test that flag submission and live chat are limited.
+
+## B. YouTube privacy
+
+- `liveBroadcasts.insert` always sends `unlisted`, also for a `public` lesson (replaces D-102).
+  Updates never change it to `public`.
+- After the insert the privacy is read back from the API. The stream key is stored and handed out
+  only when it is `unlisted`; it is read again each time the studio asks for the key.
+- Each lesson has its own broadcast and its own non-reusable stream. The channel's default
+  broadcast or stream is refused.
+- After the end the video becomes `private`. The setting (admin Live page, stored in the database):
+  `private` (default) or `unlisted`. A cancelled lesson that never went on air is still deleted
+  (D-103); if deleting fails, it is made private.
+- The change runs in the worker with retries and backoff, writes to the audit log, and shows an
+  error in the admin app when it gives up, with a way to try again.
+- A private video does not play in our page: a lesson whose video is private must not offer a
+  recording that cannot be watched.
+- "Hide on YouTube": for administrators and for the lesson's own teacher, nobody else. When the
+  lesson is live the first call answers 409 with a code; the UI warns, and the second call confirms.
+- Studio and admin show the current privacy as read from the API, and say so when it cannot be read.
+- Tests use a stubbed YouTube. No call to Google.
+
+## C. Headers and audits
+
+- web and admin: CSP, HSTS (only over https), `X-Content-Type-Options`, `frame-ancestors`,
+  `Referrer-Policy`. The CSP must allow what the pages really use (YouTube player, BigBlueButton,
+  HLS, the terminal and chat sockets, signed certificate links), with hosts read at run time. No
+  `unsafe-eval` in production; `unsafe-inline` for scripts only with a measured reason.
+- `pnpm audit --prod`, `cargo audit`, `cargo deny`, Gitleaks over the full history of the three
+  repositories, Trivy on the third-party images of both compose files. Findings are fixed, or
+  listed with the fixed version and the reason. A secret found in history is reported by commit and
+  path, never printed.
+
+Limits on sign-up and password reset belong to the public proxy, so they come with part 2.
