@@ -43,7 +43,7 @@ all committed and reported in `docs/REPORT-overnight-2.md`) and the step added l
 | 19b. Step 19 follow-ups: LIVE in English, the leftover texts, refund refusal keys, the sign-in page language offered once | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `820ff82`, `f641ece`, `318db7a`, (this file); frontend `99cdeb6`, `d52f112`, `07f20c0`, `027f612`, `1cce141` |
 | 19c. YouTube OAuth on the local stack: redirect URI on localhost, sessionless callback with a sealed single-use state and PKCE | **done**, merged into `main` (fast-forward) on 2026-12-22 | backend `7a75430`, (this file); frontend `61185aa`, `a64c865`; deploy `115c70f` |
 | 19d. Lab host address: the VirtualBox VM on a host-only network (192.168.56.10), `LAB_KUBECONFIG` from `.env` | **done** on 2026-12-22 (deploy branch `wip/lab-env` fast-forwarded into `main`) | backend (this file, D-220); deploy `909e75f`, `cd813a0` |
-| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy branch `wip/production`, not merged | backend (this file, D-221…D-224); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891`, `2392a63`, `06df443`, `7ca50d1`, `22b181c` |
+| P. Production: one server (HAProxy, compose, Watchtower, random labels, wildcard certificate), the lab host through SSH tunnels, Gmail for e-mail | **running** on the server since 2026-12-22; waits for the owner (below); deploy `main`; step 22's way to deploy is not on the server yet | backend (this file, D-221…D-224); deploy `a767f89`, `5c8975a`, `2904fed`, `472c891`, `2392a63`, `06df443`, `7ca50d1`, `22b181c` |
 | 20. Pricing notice, editable pages (About), the CTF engine | **done**, on `main` since 2026-12-23 | backend `b8d4fce`…`ba02604` (D-227…D-237); frontend `a09f6be`…`ae42588` (D-19.54…D-19.63); deploy `84474dc` (branch `wip/production`) |
 | 21. One content model (lessons, docs), visual lessons, teacher pages, lesson drafts, repository docs | **done** on local `main` in all three repositories (2026-12-26); the content is drafts that wait for the owner's review (below) | backend `d2fb1f5`…`61c2b21`, (this file) (D-240…D-260); frontend `0dae3af`…`0d8b8ac` (D-19.64…D-19.85); deploy `cdc1d6f`…`8fe6e3f` |
 
@@ -981,6 +981,7 @@ repos, fast-forwarded into `main`.
 | 2. Caddy | `localhost:<port>` (and 127.0.0.1) serves only `/api/v1/youtube/oauth/callback` to core-api; every other path is a 302 to `kubesec.localhost:<port>` with the same path and query; `make check` covers both | deploy `115c70f` |
 | 3. Sessionless callback | `GET /api/v1/youtube/oauth/callback` replaces the admin page and the bearer `POST` (D-79). State `{admin, verifier, nonce, expires}` sealed with the platform sealer (AES-256-GCM, its own context); nonce in Redis, taken with `GETDEL`; 10 minutes; PKCE S256; the administrator must still be active and is audited as before. 303 to `<KUBESEC_ADMIN_URL>/live?youtube=connected|denied|expired|refused&reason=…|unavailable|failed`; the admin's live page explains each in uz/ru/en, once (D-219, frontend D-19.51) | backend `7a75430`; frontend `61185aa` |
 | 4. URI and tests | the address above; backend tests for a changed, foreign, over-long, resealed (late, unknown nonce, other admin) and replayed state, denial, refusals, a blocked admin, the redirect address rules and the PKCE pair; a stack test through the proxy (Google stubbed in the browser) | backend `7a75430`; frontend `a64c865` |
+| 22. Ready for production: security, deploying, backups, monitoring, the beta switch, feedback | **done**, on `main` since 2026-12-28; the server still runs the older files | backend `e1c24dd`…`532e610` (D-261…D-297); frontend …`954cb3a`… (D-19.86…D-19.99); deploy `8e53c40`…`58ee5a2` |
 
 - **Checks**: backend fmt, clippy, boundaries, 589 tests passed (26 ignored), OpenAPI and review
   files current; frontend lint, typecheck and unit tests (26 of 26 tasks), prettier, i18n:check
@@ -1032,7 +1033,8 @@ containers cannot reach the laptop's loopback (`Connection refused`, measured).
 
 ## Production (2026-12-22 to 2026-12-23)
 
-kubesec-deploy `production/` on branch `wip/production` ([docs/production.md](../kubesec-deploy/docs/production.md)).
+kubesec-deploy `production/` ([docs/deploy-production.md](../kubesec-deploy/docs/deploy-production.md));
+step 22 replaced Watchtower and the way to deploy.
 
 - **The server** (Hetzner, Ubuntu 24.04; D-221): HAProxy on 80/443, the rest in compose, Watchtower;
   the web app at kubesec.uz, every other service at a random 20-character label (only in the
@@ -1142,6 +1144,52 @@ production database (D-240); the search limit behind the production proxy (D-246
 through the real orchestrator for lab assignments (D-256). Found while writing the docs and not
 changed: the Makefile's `MODULES` lacks `labs` and `ctf`, so `make migrate` skips them
 (README, "Run locally").
+
+## Step 22: ready for production (2026-12-27 to 2026-12-28)
+
+Contract: [docs/step22-contract.md](docs/step22-contract.md). Eight workers in worktrees; all merged,
+nothing pushed. The production server was not touched. Decisions: D-261 to D-266, D-270 to D-297;
+frontend D-19.86 to D-19.99. kubesec-deploy's `wip/production` is part of its `main` now.
+
+- **Security.** Each service has a PostgreSQL role of its own (`postgres/roles.sh`, the job
+  `db-roles`); `KUBESEC_ENV=production` refuses a missing flag key and the fake live provider; the
+  flag key can be rotated (`scripts/ctf-key.sh`); a YouTube recording becomes private after the
+  lesson unless the lesson or the platform's setting says unlisted; a strict Content-Security-Policy
+  with nonces; limits per address in HAProxy and per account in Keycloak and core-api, with higher
+  numbers for partner networks (`haproxy/partners.lst`, on the server only).
+- **Deploying** (kubesec-deploy `docs/deploy-production.md`): a pair of pinned tags,
+  `production/scripts/deploy.sh`, `release.sh rollback`, `first-run.sh`, `scripts/smoke.sh`, memory
+  and CPU limits; no Watchtower, no mail catcher. `docs/release-checklist.md` has the steps.
+- **Backups and monitoring** (`docs/backup.md`, `docs/monitoring.md`): nightly restic snapshots, a
+  drill, a live restore, alerts by webhook or e-mail. Both are off until the owner sets a target and
+  a destination.
+- **Beta** (`docs/beta.md`): `scripts/beta.sh on|off|status`; invite codes in the admin app. Off by
+  default.
+- **Feedback**: the button on the web app's pages, the admin app's list; screenshots are private.
+
+Verified on the merged code: backend `make lint` and 765 tests (29 ignored); the frontend's
+`scripts/check.sh` and 1575 fixture tests; kubesec-deploy `make test` and `make haproxy-test`; the
+real stack in uz, ru and en 63 passed, 5 skipped (four need a real lab driver, one the YouTube
+client), plus the new `feedback.spec.ts`; no "permission denied" in any log. The smoke test passed on
+a local copy of the production compose file with the beta on (11) and off (8). Restore after deleting
+every volume: 55 s (5,005 accounts, 1,505 files). Trivy: no HIGH or CRITICAL in the eight product
+images. Gitleaks: clean over the whole history of the three repositories.
+
+Not verified: the real server, Docker in place of Podman, ghcr.io pulls, GitHub Actions, Google's
+answer to changing a finished broadcast, a real backup target, Telegram.
+
+Open:
+
+- **MinIO's image** is the last public build and has 34 CRITICAL findings; it is not reachable from
+  outside except for signed downloads. It needs a replacement.
+- PostgreSQL's official image has one CRITICAL (gosu, CVE-2025-68121) until upstream rebuilds it.
+- A stranger can keep an account locked by wrong passwords (D-278); a password reset does not open it.
+- `/uz/%E0%A4%A` (an undecodable path) answers 500, not 404, in the production image.
+- No AAAA records before the compose network has IPv6: HAProxy would see one address for everybody.
+- YouTube lessons that are public from before stay public until somebody hides them.
+- `scripts/test-beta.sh` runs in `make test` only, not in CI.
+- Russian and English texts of this step wait for a proofreader; the new screens have no design board.
+- The sign-in page may lose what is typed in its first moment (seen once by a script, cause unknown).
 
 ## Backlog: before production
 
