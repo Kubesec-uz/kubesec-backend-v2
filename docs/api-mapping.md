@@ -86,6 +86,7 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `users.ts` → `AdminUser` | `GET /admin/users?q=&plan=&status=&cursor=` | `Page<AdminUser { id, displayName, email\|null, plan, status: "active"\|"blocked"\|"invited", registeredAt }>` | admin → accounts, billing | `invited` until the first sign-in (Q19, D-50) |
 | (added) create and invite | `POST /admin/users` `{ email, firstName, lastName, roles[] }`, `POST /admin/users/{id}/invite` (send again) | `201 { id, inviteSent }`, `204` | admin → accounts → Keycloak | Roles: `teacher`, `content-editor`, `lab-operator`, `support`, `moderator`, `kubesec-admin`. `409` when the e-mail is taken, `503` without Keycloak |
 | (added) account page | `GET /admin/users/{id}` | `AdminUserDetail { …AdminUser, headline, city, invitedAt\|null, blockedAt\|null, blockedReason\|null, identity: { emailVerified, enabled, twoFactor, roles[], sessions[] }\|null, learning: { courses, coursesCompleted, labsCompleted }, payments: AdminPayment[] }` | admin → accounts, billing, learning, Keycloak | `identity` is `null` when Keycloak is off or down |
+| (added) invite codes | `GET /admin/invite-codes`, `POST /admin/invite-codes` `{ note, maxUses, expiresInDays }`, `GET /admin/invite-codes/{id}`, `POST /admin/invite-codes/{id}/revoke` | `Page<AdminInviteCode>`; `201 { code, invite }` (the code is shown once); `{ invite, accounts[] }`; `AdminInviteCode` | admin → accounts | The closed beta (D-291). Codes can be made while it is off |
 | (added) roles, reset link, sessions | `PUT /admin/users/{id}/roles` `{ roles[] }`, `POST /admin/users/{id}/reset-password`, `DELETE /admin/users/{id}/sessions` | `204` | admin → accounts → Keycloak | Audited (D-50) |
 | `users.ts` → block/unblock (implicit) | `POST /admin/users/{id}/block` `{ reason }`, `POST /admin/users/{id}/unblock` | `204` | admin → accounts | Audited; admins cannot block themselves |
 | `courses.ts` → `AdminCourse` | `GET /admin/courses?status=&cursor=` | `Page<AdminCourse { id, slug, title, code, level: 1\|2\|3, students, status: "draft"\|"review"\|"published", updatedAt }>` | admin → catalog, learning | Q20 (level strings) |
@@ -229,3 +230,11 @@ Not derived from mocks. The shapes are in `api/openapi.json`; the rules are in t
 | `GET /me/learning/courses/{slug}/lessons/{lesson}/visual`, `…/visuals/{visualSlug}` | learning → catalog | the lesson's access rule | A visual lesson of a course (D-253, D-254) |
 | `PUT /lessons/{id}/progress` with `anchor` | learning | signed-in users | Reading position of a text lesson (D-245) |
 | `GET /classes/{id}/progress`, `GET /classes/{id}/students/{userId}/progress`, `PATCH /classes/{id}/announcements/{announcementId}` | classroom | the class's teachers and administrators; the author | D-256, D-258 |
+
+## Added in step 22
+
+| Routes | Module | Who | Notes |
+|---|---|---|---|
+| `POST /sign-up` `{ code, name, email, locale? }` | accounts → Keycloak | anyone, while the closed beta is on | `202` with no body, also for an address that has an account; `422 invite-code-invalid` for every unusable code; `404 sign-up-off` without the beta (D-289) |
+
+While the beta is on, any authenticated route can answer `403 invite-only` (D-290).

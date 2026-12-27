@@ -29,6 +29,22 @@ no passwords.
 - **Confirmed e-mail.** Not needed to sign in (`verifyEmail` is false, D-60). Needed to start a
   lab, to start a CTF instance and to join an `everyone` CTF event.
 
+### The closed beta
+
+With `KUBESEC_BETA_INVITE_ONLY=true` new people come in only with an invite code or an
+administrator's invitation (D-289 to D-293). Two locks, each enough alone against an uninvited
+visitor:
+
+- The realm's own registration is closed (`registrationAllowed: false`); Keycloak itself refuses.
+  kubesec-deploy's `scripts/beta.sh` changes it, because core-api has no right to change the realm.
+- The account gate refuses a profile (403 `invite-only`) to an account that no code, administrator
+  or bootstrap made and that Keycloak created after the beta began.
+
+`POST /api/v1/sign-up` makes an ordinary learner's account: no role, no password; the e-mailed link
+confirms the address and sets the password. Its answers do not tell whether an address has an
+account, nor why a code is not accepted. Codes are stored as SHA-256 hashes of 79 random bits and
+shown once. Neither codes nor e-mail addresses are in the log or the audit entries.
+
 ## Roles
 
 Roles come from the token's `realm_access.roles`.
@@ -69,7 +85,8 @@ outcome (`pending`, `done`, `failed`).
   afterwards; a crash in between leaves `pending` (D-50).
 - **Who writes:** every changing admin route; the teacher routes (`details.as` is `teacher`);
   moderation; the first-administrator bootstrap and `core-api content import` (actor: the nil
-  UUID); what is done with a lesson's YouTube video, by its teacher, an administrator or, with the
+  UUID); a sign-up with an invite code (nil UUID; the entry names the code's id, D-293); what is
+  done with a lesson's YouTube video, by its teacher, an administrator or, with the
   nil UUID, the worker (D-272).
 - **Reading:** `GET /api/v1/admin/audit`, administrators only. Reads are not audited.
 - **Limits.** The code never updates a settled row or deletes one, but no trigger or grant stops
@@ -199,6 +216,9 @@ in HAProxy: kubesec-deploy `docs/deploy-production.md`. Keycloak also counts sig
 | Feedback, signed out | 10 an hour | visitor's address (IPv6: its /64), when the web app vouches for it | Redis |
 | The same, address not vouched for | 20 an hour | all such requests together | Redis |
 | Feedback, signed out | 60 an hour, 200 a day | everybody together | Redis |
+| Sign-ups with an invite code (D-292) | 300 in 15 minutes | visitor's address (IPv6: its /64), when the web app vouches for it | Redis |
+| The same, address not vouched for | 60 in 15 minutes | all such requests together | Redis |
+| The same | 1000 in 15 minutes | everybody together | Redis |
 | Lab checks | 6 a minute | session | PostgreSQL |
 | Terminal tickets | 10 a minute | user | Redis |
 
@@ -219,7 +239,7 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
 | `KUBESEC_CTF_FLAG_KEYS_OLD` | The flag keys before it, still accepted (D-264) | Nothing they made is valid |
 | `KUBESEC_KEYCLOAK_CLIENT_SECRET` | core-api's and the worker's Admin API client | User management answers 503 |
 | `KUBESEC_KC_ADMIN_CLIENT_SECRET`, `KUBESEC_KC_SERVICE_CLIENT_SECRET` | The secrets the realm import gives the two confidential clients | — |
-| `KUBESEC_WEB_SECRET` | The web app's word for a visitor's address (D-296). It opens nothing: who has it can only choose which address a request counts for | Signed-out visitors share the lower limit |
+| `KUBESEC_WEB_SECRET` | The web app's word for a visitor's address (D-292, D-296). It opens nothing: who has it can only choose which address a request counts for | Signed-out visitors share the lower limit |
 | `KUBESEC_S3_ACCESS_KEY`, `KUBESEC_S3_SECRET_KEY` | The bucket | Required once `KUBESEC_S3_BUCKET` is set |
 | `KUBESEC_PAYME_KEY`, `KUBESEC_CLICK_SECRET_KEY` | Authenticating the payment providers' calls | That provider is off |
 | `BBB_SECRET`, `YOUTUBE_CLIENT_SECRET` | The live providers | That provider is off |

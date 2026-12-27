@@ -5248,6 +5248,89 @@ is left out meanwhile.
 — Rejected: Prometheus, Alertmanager and Grafana. Nothing that was asked for needs them, and they would take
 memory from a single server and have to be kept up to date. What is missing without them is history: graphs
 over weeks.
+### D-289
+DECISION (2026-12-27, step 22, part 3) — Signing up during the closed beta. The web app's form calls
+the public `POST /api/v1/sign-up` with a code, a name, an e-mail address and a language. core-api
+checks the code and creates the Keycloak account as for an invited user: no password, no role. The
+e-mailed link confirms the address and sets the password.
+- **The answer does not tell whether an address has an account.** With a usable code it is 202 in
+  both cases; for a taken address nothing is sent and the code keeps its use. (Answering "bad code"
+  there would tell the holder of a good code exactly that.) The e-mail is sent after the answer, so
+  that the time it takes says nothing. The name is checked against the characters Keycloak refuses
+  before Keycloak is asked: it looks at the address first (measured on 26.8.4: a taken address with
+  a bad name is 409, a free one 400).
+- **One answer for every unusable code**: unknown, used up, expired, revoked: 422
+  `invite-code-invalid`.
+- **Nothing is lost half-way.** The work runs in a task of its own, so a closed page does not cut it
+  off. When Keycloak refuses or is down, the use is given back. An account that a crash left without
+  a profile and without any way to sign in (a password, a linked GitHub account) is taken up by the
+  next try with that address.
+- **An e-mail that never arrived:** "Forgot password" on the sign-in page sends a link to an account
+  without a password too. The page after the form always says so, and there is no "send again".
+— Rejected: Keycloak's registration form with a code field (a Java extension in Keycloak, and codes
+in a second place); telling a person that the address is taken.
+
+### D-290
+DECISION (2026-12-27, step 22, part 3) — The second lock. `KUBESEC_BETA_INVITE_ONLY` and the realm's
+`registrationAllowed` are two switches, and someone can open one in the Keycloak console. So while
+the beta is on, the account gate gives no profile to an account that nobody invited: 403
+`invite-only`.
+- Invited accounts have a profile from the start (a code, an administrator, the bootstrap). An
+  account without one gets it when its token has a staff role, which only an administrator can give,
+  or when Keycloak created it before the beta began.
+- "Began" is when core-api first started with the switch on (`accounts.invite_only`); a start with
+  the switch off forgets it. Someone who registered before that and never opened the app is let in.
+- When Keycloak does not say when the account was made, the answer is 503, not a profile.
+- The order in kubesec-deploy's `scripts/beta.sh` follows from this: on closes the realm first, then
+  restarts core-api; off restarts core-api first, then opens the realm. Nobody who could register is
+  refused.
+— Rejected: a list of the accounts that exist (Keycloak's own date says the same and cannot be out
+of date); core-api changing or watching the realm setting (it would need `manage-realm` or
+`view-realm`).
+
+### D-291
+DECISION (2026-12-27, step 22, part 3) — Invite codes. 16 characters without look-alikes (79 random
+bits), shown as `XXXX-XXXX-XXXX-XXXX` once; case, spaces and hyphens do not matter. Stored as plain
+SHA-256: that many random bits cannot be guessed from the hash, so no key is needed.
+- An administrator sets the uses (1–1000), the days (1–365) and a note, sees who came in, and
+  revokes. Revoking stops new sign-ups only; the accounts stay.
+- A use is taken in one conditional `UPDATE` before the account is created, so the last use goes to
+  one of many who try at once. It is given back when no account comes of it. A use that a crash left
+  `pending` is given back by the next sign-up with the code after ten minutes.
+- Codes can be made while the beta is off, to have them ready.
+- `core-api invite-code <uses> <days> <note>` makes one from the server's shell and prints it, with
+  the nil UUID as its maker. For kubesec-deploy's `scripts/smoke.sh --beta`: the test signs up as a
+  visitor does, and the second lock (D-290) needs no exception for it.
+— Rejected: codes bound to an address (an administrator's invitation does that already); editing a
+code (revoke and make another).
+
+### D-292
+DECISION (2026-12-27, step 22, part 3) — Limits of sign-up, in 15 minutes: 300 per visitor's
+address, 1000 in all. core-api sees the web app's address, not the visitor's, and its own route is
+public, so a header alone proves nothing. The web app vouches for the address with
+`KUBESEC_WEB_SECRET`; it takes the last `X-Forwarded-For` entry, the one our proxy wrote. Requests
+without the secret, whatever address they name, share one count of 60: a forged header gains nothing.
+- 300, because a class signs up behind one address. Guessing is hopeless at any of these rates (79
+  bits); the limits protect Keycloak, the database and the mail server.
+- Bad codes count like good ones. Fields that are wrong in form are not counted: nothing is looked
+  up for them.
+- The secret is optional. Without it everything works, with the limit of 60 for all.
+- The check of the proof is `platform::visitor`, the windows are `platform::limits`: other forms
+  for signed-out visitors use the same two.
+— Rejected: trusting `X-Forwarded-For` in core-api (whether its last entry is the visitor or the web
+app depends on the path the request took); an account lockout per code (one person could close a
+class's code).
+
+### D-293
+DECISION (2026-12-27, step 22, part 3) — The switch and the trail. `KUBESEC_BETA_INVITE_ONLY` is
+read at the start by core-api and the web app; off is the default and changes nothing: the route
+answers 404 and the gate is as before. A value other than `true` or `false` stops core-api's start.
+The settings page of the admin app shows it. It is not a setting in the database, because core-api
+cannot change the realm (D-290), and a button that changes one half would lie.
+- Audited: `invite.create`, `invite.revoke` (by the administrator); `user.sign_up` (nil UUID, with
+  the code's id; `failed` when the use was given back) and `user.invite` for its e-mail.
+- No code and no address is in the log or the audit log. Errors of the Keycloak client lost their
+  URL for this: the search for an address had it in the query.
 ### D-294
 DECISION (2026-12-27, step 22, part 3) — Feedback is a module of its own (`crates/feedback`) with a
 schema of its own, because rights are given per schema: in `community` or `admin` the worker could
