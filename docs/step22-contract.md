@@ -8,6 +8,7 @@ fixes what the workers share. Decision numbers are given out in blocks; unused o
 | A | 1.1, 1.3, 1.4, API headers and upload limits of 1.6 | backend, deploy | `wip/step-22-db` | D-261..269 |
 | B | 1.5 | backend, frontend | `wip/step-22-youtube` | D-270..276, D-19.86..88 |
 | C | 1.6: web and admin headers, audits, history scan | frontend, deploy | `wip/step-22-headers` | D-19.89..92 |
+| D | 1.6: limits at the public proxy; TLS and the proxy's part of 2.2 | deploy | `wip/step-22-edge` | D-277..279 (text to the lead) |
 
 The lead does 1.2, the Trivy scan of the built images, the merges and the real-stack run.
 Parts 2 and 3 get their sections here when part 1 is merged.
@@ -72,7 +73,8 @@ route. Confirm by test that flag submission and live chat are limited.
 - Each lesson has its own broadcast and its own non-reusable stream. The channel's default
   broadcast or stream is refused.
 - After the end the video becomes `private`. The setting (admin Live page, stored in the database):
-  `private` (default) or `unlisted`. A cancelled lesson that never went on air is still deleted
+  `private` (default) or `unlisted`. A lesson can have its own choice, which wins over the setting
+  (owner, 2026-12-27); its teacher sees clearly which one applies and what it means for learners. A cancelled lesson that never went on air is still deleted
   (D-103); if deleting fails, it is made private.
 - The change runs in the worker with retries and backoff, writes to the audit log, and shows an
   error in the admin app when it gives up, with a way to try again.
@@ -94,4 +96,17 @@ route. Confirm by test that flag submission and live chat are limited.
   listed with the fixed version and the reason. A secret found in history is reported by commit and
   path, never printed.
 
-Limits on sign-up and password reset belong to the public proxy, so they come with part 2.
+## D. The public proxy
+
+The owner's decisions of 2026-12-27: HAProxy stays (the brief's "Caddy" is withdrawn), Watchtower
+goes, a deploy names pinned tags, and the per-address limits are HAProxy's.
+
+- Stick tables per client address for sign-up, password reset, sign-in, flag submission and uploads.
+  Each limit's paths are taken from what a browser really sends (Keycloak's form posts, the web
+  app's Server Actions and route handlers), and each is low enough to matter and high enough for a
+  classroom behind one address. Refusals are 429 with `Retry-After`.
+- They come on top of the per-user limits in core-api and Keycloak's brute-force protection.
+- TLS: certbot issues and renews by itself with a reload hook; HTTP goes to HTTPS; HSTS has one
+  source and one value; Mozilla's intermediate profile. The docs say how to check the expiry.
+- The configuration is validated in CI with `haproxy -c`, in the image and digest that production
+  runs.
