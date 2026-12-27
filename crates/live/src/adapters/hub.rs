@@ -293,32 +293,7 @@ end
 return total
 ";
 
-/// Sliding windows: `KEYS[i]` allows `ARGV[2i+1]` entries per `ARGV[2i]` ms. Returns 0 and
-/// records `ARGV[1]` in every window, or the milliseconds until the fullest window has room.
-const LIMIT_SCRIPT: &str = r"
-local t = redis.call('TIME')
-local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-local wait = 0
-for i, key in ipairs(KEYS) do
-  local window = tonumber(ARGV[2 * i])
-  local limit = tonumber(ARGV[2 * i + 1])
-  redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
-  if redis.call('ZCARD', key) >= limit then
-    local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-    local left = tonumber(oldest[2]) + window - now
-    if left > wait then wait = left end
-  end
-end
-if wait > 0 then return wait end
-for i, key in ipairs(KEYS) do
-  redis.call('ZADD', key, now, ARGV[1])
-  redis.call('PEXPIRE', key, tonumber(ARGV[2 * i]))
-end
-return 0
-";
-
 static VIEWERS: LazyLock<redis::Script> = LazyLock::new(|| redis::Script::new(VIEWERS_SCRIPT));
-static LIMITS: LazyLock<redis::Script> = LazyLock::new(|| redis::Script::new(LIMIT_SCRIPT));
 
 impl ChatHub {
     /// A hub over Redis (`client` opens the pub/sub connection) and the schedule. Its background
@@ -463,15 +438,16 @@ impl ChatHub {
 
     /// `None` when the user may act now, else the milliseconds to wait.
     pub(crate) async fn limit(&self, limit: Limit, user: Uuid) -> anyhow::Result<Option<i64>> {
-        let mut call = LIMITS.prepare_invoke();
-        call.arg(Uuid::now_v7().to_string());
-        for (name, window, max) in limit.windows() {
-            call.key(self.inner.settings.key(&format!("rl:{name}:{user}")))
-                .arg(*window)
-                .arg(*max);
-        }
-        let wait: i64 = call.invoke_async(&mut self.inner.redis.clone()).await?;
-        Ok((wait > 0).then_some(wait))
+        let windows = limit
+            .windows()
+            .iter()
+            .map(|(name, millis, max)| platform::limits::Window {
+                key: self.inner.settings.key(&format!("rl:{name}:{user}")),
+                millis: *millis,
+                max: *max,
+            });
+        let wait = platform::limits::take(&self.inner.redis, windows).await?;
+        Ok(wait.map(|wait| i64::try_from(wait).unwrap_or(i64::MAX)))
     }
 
     /// Sends an event to the sockets of the lesson on every instance.
