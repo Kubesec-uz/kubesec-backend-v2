@@ -53,7 +53,7 @@ Optional integrations stay off while their variables are empty:
 - **Keycloak Admin API** (`KUBESEC_KEYCLOAK_CLIENT_SECRET`) — user management in the admin app
   answers 503.
 - **CTF** (`KUBESEC_CTF_FLAG_KEY`) — routes that need the key answer 503 `ctf-off`
-  ([ctf.md](ctf.md)).
+  ([ctf.md](ctf.md)). With `KUBESEC_ENV=production` core-api does not start without it (D-263).
 - **Live lessons** — YouTube is on when `YOUTUBE_CLIENT_ID`, `YOUTUBE_CLIENT_SECRET` and
   `KUBESEC_SEALER_KEY` are set; BigBlueButton when `BBB_URL` and `BBB_SECRET` are set. A provider
   with empty settings is off and the UI hides it; half a pair stops the server at start-up (D-109).
@@ -220,14 +220,19 @@ Locally, the value in `.env` only takes effect when the realm is first imported.
 already exists, run `make down`, remove the Keycloak container, and run `make up` again. Keycloak
 keeps no volume in compose, so the realm is imported again.
 
-### PostgreSQL password
+### PostgreSQL passwords
+
+In kubesec-deploy each service has its own role (security.md, "The database"). For one of them: change
+its `KUBESEC_DB_*_PASSWORD` in `.env`, then `docker compose up -d`; the job `db-roles` sets it in
+PostgreSQL and the service is recreated with it. The superuser `kubesec` and the role `keycloak` read
+theirs from `.env` only on a new volume:
 
 1. Set the new password with `ALTER ROLE ... PASSWORD`.
-2. Update `KUBESEC_DATABASE_URL`.
-3. Restart core-api, the worker and the migrate Job.
+2. Update `POSTGRES_PASSWORD` or `KEYCLOAK_DB_PASSWORD` in `.env`.
+3. `docker compose up -d`.
 
-Open connections stay valid until they close. For a rotation without downtime, create a second role
-with the same grants, switch the services to it, then drop the old role.
+Elsewhere: `ALTER ROLE`, then `KUBESEC_DATABASE_URL` of the service, then a restart. Open connections
+stay valid until they close.
 
 ### Redis password
 
@@ -276,17 +281,24 @@ core-api. Requests signed with the old key get error `-1` ("SIGN CHECK FAILED!")
 E-mails that fail in between with a temporary error are retried. Rows marked failed by a
 permanent auth error can be requeued (section 5).
 
-### `KUBESEC_SEALER_KEY` and `KUBESEC_CTF_FLAG_KEY`
+### `KUBESEC_CTF_FLAG_KEY`
 
-Neither key can be rotated in place: the code reads one key and has no re-seal or re-hash job.
+The key of every stored flag hash and invite code (D-230) and of the dynamic flags. In kubesec-deploy
+`sh scripts/ctf-key.sh rotate` makes the new key on the server and moves the one before it to
+`KUBESEC_CTF_FLAG_KEYS_OLD`; elsewhere do the same by hand. Then restart core-api.
 
-- `KUBESEC_SEALER_KEY` seals the YouTube refresh token, the lessons' stream keys and the regex
-  flags of CTF challenges (D-100, D-230). A sealed text names the key it was sealed with, so
-  after a change the old texts are refused: connect the YouTube channel again in the admin app
-  and set the regex flags again.
-- `KUBESEC_CTF_FLAG_KEY` is the key of every stored flag hash and invite code (D-230). After a
-  change, set every static flag again, issue new invite codes, and start running instances
-  again (kubesec-deploy `docs/production.md`, "CTF, pages and uploaded files").
+- What the keys in that list made stays valid: static flags, invite codes, the flags of running
+  instances (D-264). New hashes are made with the new key only.
+- After a leak, retire the old key: set every static flag again, issue new invite codes, wait until
+  the running instances have ended, empty `KUBESEC_CTF_FLAG_KEYS_OLD` and restart core-api
+  (kubesec-deploy `docs/production.md`, "CTF, pages and uploaded files").
+
+### `KUBESEC_SEALER_KEY`
+
+It cannot be rotated in place: the code reads one key and has no re-seal job. It seals the YouTube
+refresh token, the lessons' stream keys and the regex flags of CTF challenges (D-100, D-230). A
+sealed text names the key it was sealed with, so after a change the old texts are refused: connect
+the YouTube channel again in the admin app and set the regex flags again.
 
 ## 7. The first administrator
 

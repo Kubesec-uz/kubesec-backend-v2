@@ -71,8 +71,8 @@ outcome (`pending`, `done`, `failed`).
   moderation; the first-administrator bootstrap and `core-api content import` (actor: the nil
   UUID).
 - **Reading:** `GET /api/v1/admin/audit`, administrators only. Reads are not audited.
-- **Limits.** The code never updates a settled row or deletes one, but no trigger, grant or
-  separate database role stops someone with database access. There is no retention rule and no
+- **Limits.** The code never updates a settled row or deletes one, but no trigger or grant stops
+  someone with core-api's or the worker's database role. There is no retention rule and no
   export of the log.
 - Kept next to their data, not in the admin log: `classroom.announcement_audit` (D-258),
   `classroom.member_audit`, `live.moderation_log`. The CTF submission log is described in
@@ -139,22 +139,61 @@ lab service with only the rights it needs, the orchestrator's writes limited to 
 `lab-*` namespaces by an admission policy (D-136, D-158); tokens of 7 days renewed daily
 (D-170); a registry mirror so that sessions need no internet.
 
+## The database
+
+In kubesec-deploy, locally and in production, each service logs in to PostgreSQL with a role of its
+own (`postgres/roles.sh` there, D-261):
+
+| Role | Used by | Rights |
+|---|---|---|
+| `kubesec_owner` | `core-api migrate`, the local seed | Owns the 14 schemas and what is in them |
+| `kubesec_api` | core-api | SELECT, INSERT, UPDATE, DELETE in all 14 schemas |
+| `kubesec_worker` | worker | The same in 13; SELECT in `catalog` |
+| `kubesec_lab_orchestrator` | lab-orchestrator | SELECT, INSERT, UPDATE, DELETE in `labs` |
+| `kubesec_lab_checker` | lab-checker | The same in `labs` and `learning`; SELECT in `catalog` |
+| `kubesec_terminal_gateway` | terminal-gateway | SELECT in `labs` |
+
+- No role above is a superuser or may create roles or databases, and none can connect to Keycloak's
+  database; the role `keycloak` cannot connect to `kubesec`. The five service roles own nothing, so
+  they cannot create, change or drop a table, and they cannot read `_sqlx_migrations`.
+- The superuser `kubesec` is for the script, backups and people. The `compose.yaml` of this
+  repository, for development alone, still uses it for everything (D-262).
+- Within a schema a service role can read and change every row: the roles separate services, not
+  modules inside core-api.
+
 ## Rate limits
 
-There is no global or per-address limit on the API. These specific ones exist:
+### Limits per account
+
+These count per user, in every session, on every instance of core-api and from every address
+together. The numbers are constants in the code.
+
+| What | Limit | Window | Enforced in | Kept in |
+|---|---|---|---|---|
+| CTF flag submissions, all challenges, team events too (D-236) | 10 | 1 minute, sliding | `crates/ctf/src/adapters/limits.rs` | Redis |
+| CTF flag submissions to one challenge | 5 | 1 minute, sliding | the same | Redis |
+| Wrong CTF invite and team codes, together | 10 | 10 minutes from the first | the same | Redis |
+| Uploads: images by administrators and teachers, CTF attachments, together (D-265) | 30 and 300 | 1 minute and 1 hour, sliding | `crates/admin/src/adapters/uploads.rs` | Redis |
+| Live chat messages (D-92) | 1 and 10 | 1 second and 30 seconds, sliding | `crates/live/src/adapters/hub.rs` | Redis |
+| Live questions | 3 | 1 minute, sliding | the same | Redis |
+
+The first four answer 429 `rate-limited` with `Retry-After` in seconds; a try over the limit is not
+checked and not counted. The chat is a socket: it answers an error message `rate-limited` with
+`retryAfterMs`. Flag submissions and uploads are counted when they are made, right or wrong. The
+limit of an upload is checked after the caller's role and before the body is read.
+
+The limits of sign-in, and the limits per address with their higher values for partner networks, are
+in HAProxy: kubesec-deploy `docs/production.md`. Keycloak also counts sign-in failures (above).
+
+### Other limits
 
 | What | Limit | Per | Kept in |
 |---|---|---|---|
-| Sign-in failures | 10 | account | Keycloak |
 | Resending the confirmation e-mail | 1 a minute | user | PostgreSQL |
 | Quiz attempts | 10 an hour | user and quiz | PostgreSQL |
 | Forum threads; comments (D-43) | 5; 30 an hour | author | PostgreSQL |
 | Wrong class codes (D-82) | 10 in 10 minutes | user | Redis |
 | Docs search (D-246) | 30 a minute | address | Redis |
-| CTF flag submissions (D-236) | 10 a minute; 5 a minute | user; user and challenge | Redis |
-| CTF wrong invite and team codes | 10 in 10 minutes | user | Redis |
-| Live chat messages (D-92) | 1 a second and 10 in 30 seconds | user | Redis |
-| Live questions | 3 a minute | user | Redis |
 | Lab checks | 6 a minute | session | PostgreSQL |
 | Terminal tickets | 10 a minute | user | Redis |
 
@@ -171,7 +210,8 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
 |---|---|---|
 | `KUBESEC_DATABASE_URL`, `KUBESEC_REDIS_URL` | The stores | The service does not start |
 | `KUBESEC_SEALER_KEY` | Seals (AES-256-GCM, the context as associated data) the YouTube refresh token, the OAuth state, stream keys and CTF regex flags (D-100) | A configured YouTube stops the start; regex flags are refused |
-| `KUBESEC_CTF_FLAG_KEY` | Keyed hashes of CTF flags, submissions and invite codes (D-230) | 503 `ctf-off` on routes that need it |
+| `KUBESEC_CTF_FLAG_KEY` | Keyed hashes of CTF flags, submissions and invite codes (D-230) | 503 `ctf-off` on routes that need it; with `KUBESEC_ENV=production` core-api does not start (D-263) |
+| `KUBESEC_CTF_FLAG_KEYS_OLD` | The flag keys before it, still accepted (D-264) | Nothing they made is valid |
 | `KUBESEC_KEYCLOAK_CLIENT_SECRET` | core-api's and the worker's Admin API client | User management answers 503 |
 | `KUBESEC_KC_ADMIN_CLIENT_SECRET`, `KUBESEC_KC_SERVICE_CLIENT_SECRET` | The secrets the realm import gives the two confidential clients | — |
 | `KUBESEC_S3_ACCESS_KEY`, `KUBESEC_S3_SECRET_KEY` | The bucket | Required once `KUBESEC_S3_BUCKET` is set |
@@ -185,6 +225,9 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
 - kubesec-deploy's `scripts/sync-env.sh` generates the random values, prints names only and
   never changes a value that exists. In production it runs on the server, so the values exist
   only in the server's `.env`.
+- `KUBESEC_ENV=production` (kubesec-deploy's production `compose.yaml`) makes core-api refuse a flag
+  key that is empty, shorter than 32 bytes or an example: fewer than 16 different bytes, or bytes
+  that count up. The error names the variable, not the value (D-263).
 - Rotation: [runbook.md](runbook.md), section 6. `LocalSealer` keeps the sealer key in the
   environment; the Vault sealer it names is not built (D-100).
 
@@ -213,8 +256,10 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
   do not exist (D-118).
 - **Sockets.** The live chat and the lab terminal both need a single-use ticket and check the
   `Origin`.
-- core-api sets no general security headers (HSTS, frame options). In production the proxy adds
-  HSTS and terminates TLS (kubesec-deploy `production/haproxy/haproxy.cfg`).
+- **Headers.** Every answer of core-api has `X-Content-Type-Options: nosniff`, `Referrer-Policy:
+  no-referrer` and `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, errors and
+  panics too, unless its handler sets its own (`crates/platform/src/http.rs`, D-266). In production
+  the proxy adds HSTS and terminates TLS (kubesec-deploy `production/haproxy/haproxy.cfg`).
 
 ## Supply chain
 
@@ -234,7 +279,8 @@ Known gaps, so that nobody assumes them closed:
 - **No tests in CI** (D-225). A push that skips `make check` is caught by nothing.
 - **No backups** are made by anything in the repositories ([backup-restore.md](backup-restore.md)).
 - **The audit log** is protected by code only, and is never pruned.
-- **No general rate limit**, and no malware scan of uploads.
+- **No general rate limit** in the API (the proxy has some per address), and no malware scan of
+  uploads.
 - **Three roles do nothing** (`content-editor`, `lab-operator`, `support`).
 - **The sealer key is in the environment.** Someone who can read both the database and the
   server's environment can open the sealed secrets.

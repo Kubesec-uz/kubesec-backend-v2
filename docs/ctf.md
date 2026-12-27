@@ -31,20 +31,24 @@ Decisions D-230 to D-237. Learners reach a challenge only through an event.
 
 ## Flags
 
-Two keys, both from the environment, neither with a built-in default:
+The keys come from the environment, none with a built-in default:
 
 | Key | Used for |
 |---|---|
 | `KUBESEC_CTF_FLAG_KEY` (32 bytes, hex or base64) | The keyed hash (HMAC-SHA256) of static flags, submissions, dynamic flags and invite codes |
+| `KUBESEC_CTF_FLAG_KEYS_OLD` (such keys, comma-separated) | Keys before it: what they made is still accepted, nothing new is made with them |
 | `KUBESEC_SEALER_KEY` | Sealing regex flags (context `ctf-flag-regex:<challenge id>`) |
 
 | Flag kind | What is stored | How a submission is checked |
 |---|---|---|
-| `static` | The keyed hash of the flag, hex | The hash of what was typed equals the stored hash, compared in constant time |
-| `dynamic` | Nothing in plain in the ctf schema. The flag is `KUBESEC{<32 hex>}`, computed from the key, the challenge and the user. Its hash is recorded in `ctf.dynamic_flags` before the instance starts | Computed again and compared. In a team event a team mate's flag is also right |
+| `static` | The keyed hash of the flag: `<key id>:<hash>`, both hex | The hash of what was typed equals the stored hash, compared in constant time |
+| `dynamic` | Nothing in plain in the ctf schema. The flag is `KUBESEC{<32 hex>}`, computed from the key, the challenge and the user. Its hash is recorded in `ctf.dynamic_flags` before the instance starts | Computed again, under each configured key, and compared. In a team event a team mate's flag is also right |
 | `regex` | The pattern, sealed. At most 500 characters, matched against the whole text | The pattern is opened and matched |
 
-(`crates/ctf/src/flags.rs`, D-230.)
+(`crates/ctf/src/flags.rs`, D-230, D-264.)
+
+- The key id is 8 hex digits computed from the key. A hash from before the ids has none and is
+  compared under every configured key.
 
 - What is typed is trimmed by default and compared case-sensitively by default; a challenge can
   change both. A submission is 1 to 512 characters.
@@ -62,8 +66,10 @@ Two keys, both from the environment, neither with a built-in default:
   length only (D-236).
 - The plain dynamic flag of a live instance is in `labs.session_seeds`, like every lab seed,
   while the session's row lives: the orchestrator needs it to place it (D-231).
-- Changing `KUBESEC_CTF_FLAG_KEY` makes every stored hash and invite code useless
-  ([runbook.md](runbook.md), section 6).
+- With `KUBESEC_ENV=production` core-api does not start without a random flag key (D-263).
+- After a change of `KUBESEC_CTF_FLAG_KEY`, stored hashes, invite codes and the flags of running
+  instances stay valid while the earlier key is in `KUBESEC_CTF_FLAG_KEYS_OLD`, and are useless
+  without it ([runbook.md](runbook.md), section 6).
 
 ## Events
 

@@ -4956,3 +4956,76 @@ includeSubDomains` on every answer of every host, its own redirects and errors i
 what an app sends. — Every name under the domain is served there over TLS, and a forged
 `http://x.<domain>` could otherwise set cookies for the whole domain. No preload: leaving that list
 takes months. — HSTS in each app. Going back takes `max-age=0` for a year.
+### D-261
+DECISION (2026-12-27, step 22, worker A) — Each service logs in to PostgreSQL with a role of its
+own; no service uses the superuser `kubesec` any more. kubesec-deploy `postgres/roles.sh`, run by the
+compose job `db-roles` before `migrate` on every `up`, sets the roles on new and existing volumes;
+running it again changes nothing. The rights are what the code uses (docs/security.md, "The
+database").
+- `kubesec` stays a superuser: PostgreSQL does not let the role it was initialised with be anything
+  else. It is for the script, backups and people.
+- Three roles for the lab services in place of one `kubesec_labs`: lab-checker needs `learning` and
+  `catalog` (a passed lab completes its lesson), terminal-gateway only reads `labs`. So the passwords
+  are `KUBESEC_DB_{OWNER,API,WORKER,LAB_ORCHESTRATOR,LAB_CHECKER,TERMINAL_GATEWAY}_PASSWORD`.
+- On an existing volume the schemas and their tables, sequences, functions and types change owner one
+  by one (`REASSIGN OWNED` refuses the bootstrap superuser); no row is touched.
+- Default privileges of `kubesec_owner` cover the tables of later migrations. They would also open
+  `_sqlx_migrations`, so `core-api migrate` ends with taking every right but the owner's from those
+  tables.
+- `kubesec_owner` has CREATE on the database: sqlx begins with `CREATE SCHEMA IF NOT EXISTS`, which
+  asks for it even when the schema exists.
+- A new module adds its schema to `roles.sh`, deployed before the module's image. kubesec-deploy
+  `make test` compares the script with the migrations here.
+— Rejected: one role per module inside core-api. It is one process with one pool; the module
+  boundaries there are the code's (scripts/check-boundaries.sh).
+— Reverse: `KUBESEC_DATABASE_URL` with the superuser still works on such a database.
+
+### D-262
+DECISION (2026-12-27, step 22, worker A) — This repository's own `compose.yaml` keeps the superuser
+login. It is a developer's throwaway database on 127.0.0.1, used with sqlx-cli and test fixtures.
+The stack that people run, and `make dev`, are in kubesec-deploy and have the roles.
+
+### D-263
+DECISION (2026-12-27, step 22, worker A) — `KUBESEC_ENV=production` (kubesec-deploy's production
+compose file) makes core-api refuse to start when `KUBESEC_CTF_FLAG_KEY` is empty, not 32 bytes, or
+an example. An example is a key with fewer than 16 different byte values or whose bytes count up; a
+list of known placeholders would miss the next one, and 32 random bytes fail the rule less often
+than once in 10^14. The error names the variable, never the value. `core-api migrate` does not need
+the key. Anywhere else an empty key still means "CTF off" (503 `ctf-off`).
+
+### D-264
+DECISION (2026-12-27, step 22, worker A) — The flag key can be rotated. A stored hash is
+`<key id>:<hash>`; the id is the first 8 hex digits of HMAC(key, "key-id"). `KUBESEC_CTF_FLAG_KEYS_OLD`
+holds the earlier keys: what they made is still accepted, new hashes use the current key only.
+Hashes without an id (all from before this step) are compared under every configured key; no migration
+rewrites them, because the flags themselves are not stored. Comparisons stay constant-time and try
+every key.
+- Dynamic flags are computed, not stored, so one is right if any configured key makes it: an
+  environment that started before the rotation holds the old key's flag. When the old key leaves the
+  list, such an environment has to be started again.
+- Known limit: an environment started again after a rotation replaces the user's row in
+  `ctf.dynamic_flags`. If someone else then submits that user's flag from before the rotation, it is
+  counted as wrong but no longer reported as shared.
+- A hash imported from a challenge file with the id of a key that this server does not have is
+  accepted by the import, as a hash made with another server's key was before; no flag matches it.
+- After a leak the old key has to leave the list; the steps are in runbook.md section 6.
+
+### D-265
+DECISION (2026-12-27, step 22, worker A) — Uploads are limited per account: 30 a minute and 300 an
+hour, together over `POST /admin/media`, `POST /teach/media` and CTF attachments, across sessions,
+addresses and instances (Redis). A lesson has a dozen or two images, so filling one, even by dropping
+them all at once, stays below; at 2 MiB an image an account can store at most 600 MiB an hour. Over
+it: 429 `rate-limited` with `Retry-After`. The slot is taken after the role check and before the body
+is read; an upload that is then refused (type, size) also counts.
+- Constants, not settings: nobody has asked for other numbers, and a setting would need checks and a
+  place in two repositories.
+- Imports of texts, labs and challenges (JSON or YAML, at most 1 MiB, administrators and teachers)
+  are not counted: they are ordinary requests.
+- The sliding window that the CTF and the live chat each had is now one: `platform::limits`.
+
+### D-266
+DECISION (2026-12-27, step 22, worker A) — core-api and the other services built on
+`platform::http` put `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
+`Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on every answer, errors
+included; a handler's own value wins (media: `sandbox`). They serve JSON and files, no pages, so the
+strictest policy costs nothing. HSTS stays the proxy's.

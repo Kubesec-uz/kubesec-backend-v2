@@ -13,10 +13,10 @@ server):
 
 | What | Where | If it is lost |
 |---|---|---|
-| PostgreSQL, database `kubesec` | volume `postgres-data` | Everything the platform knows: profiles, content and its revisions, progress, points, orders, classes, labs, CTF, the audit log |
+| PostgreSQL, database `kubesec` (owned by the role `kubesec_owner`) | volume `postgres-data` | Everything the platform knows: profiles, content and its revisions, progress, points, orders, classes, labs, CTF, the audit log |
 | PostgreSQL, database `keycloak` (same server, role `keycloak`) | volume `postgres-data` | Every account, password hash, one-time-code secret, role, and the realm's settings (SMTP, languages) |
 | The bucket `kubesec-certificates` in MinIO | volume `minio-data` | Certificate PDFs (`certificates/`), uploaded images (`media/`), CTF attachments (`ctf/`). Their rows are in PostgreSQL |
-| `.env` | `/opt/kubesec/.env`, mode 600 | Every password and key. Two cannot be replaced: without `KUBESEC_SEALER_KEY` the sealed secrets cannot be opened, and without `KUBESEC_CTF_FLAG_KEY` no stored flag hash or invite code matches ([runbook.md](runbook.md), section 6). The random service labels are also only there |
+| `.env` | `/opt/kubesec/.env`, mode 600 | Every password and key. Two cannot be replaced: without `KUBESEC_SEALER_KEY` the sealed secrets cannot be opened, and without `KUBESEC_CTF_FLAG_KEY` (and `KUBESEC_CTF_FLAG_KEYS_OLD`, if it is set) no stored flag hash or invite code matches ([runbook.md](runbook.md), section 6). The random service labels are also only there |
 | `secrets/cloudflare.ini` | `/opt/kubesec/secrets/` | The DNS token for certificate renewal. The owner can make a new one |
 
 Does not need a backup:
@@ -77,12 +77,17 @@ the restore:
 
 ```sh
 docker compose stop core-api worker lab-orchestrator lab-checker terminal-gateway keycloak web admin
+docker compose up -d db-roles
 docker compose exec -T postgres pg_restore -U kubesec -d kubesec  --clean --if-exists < kubesec.dump
 docker compose exec -T postgres pg_restore -U kubesec -d keycloak --clean --if-exists < keycloak.dump
 docker compose up -d
 ```
 
 - `--clean --if-exists` drops each object before it recreates it.
+- Dumps and restores use the superuser `kubesec`, which no service does. `db-roles` creates the
+  roles that a dump names as owners and in its grants (D-261); without them `pg_restore` reports
+  errors. The last `docker compose up -d` runs it again and so also gives a dump from before the
+  roles to `kubesec_owner`.
 - On a new server PostgreSQL's first start creates the role and the empty database `keycloak`
   (`postgres/keycloak-database.sh`), so the restore has somewhere to go. The password of the
   role comes from `.env` (`KEYCLOAK_DB_PASSWORD`): restore `.env` first.
