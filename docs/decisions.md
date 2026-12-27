@@ -5248,3 +5248,47 @@ is left out meanwhile.
 — Rejected: Prometheus, Alertmanager and Grafana. Nothing that was asked for needs them, and they would take
 memory from a single server and have to be kept up to date. What is missing without them is history: graphs
 over weeks.
+### D-294
+DECISION (2026-12-27, step 22, part 3) — Feedback is a module of its own (`crates/feedback`) with a
+schema of its own, because rights are given per schema: in `community` or `admin` the worker could
+read what people wrote. kubesec-deploy's `postgres/roles.sh` gives `feedback` to `kubesec_api` alone;
+it has to be deployed before (or with) this core-api.
+- `POST /api/v1/feedback` is open to everybody. Signed in, the message keeps the account's id; the
+  name and e-mail are read from `accounts` when an administrator looks. Signed out, nothing about
+  the visitor is stored, no address either.
+- The screenshot comes in the same JSON request, in base64, so a message is one request and either
+  arrives whole or not at all. The route alone takes a body of about 2.7 MiB.
+- Reading, done, open again and delete are `/api/v1/admin/feedback…`, administrators only. The audit
+  log names the message by its id and never quotes it; neither does the log.
+— Rejected: multipart (a dependency for one route); an upload route of its own for visitors (images
+that belong to no message, to be cleaned up).
+
+### D-295
+DECISION (2026-12-27, step 22, part 3) — The page's address is kept as a path of our own site. The
+server drops the query string and the fragment itself, whatever the client sent, refuses an address
+of another origin (422), and writes `…` for what follows `/join/` and `/verify/`: a class's and a
+certificate's code are in the path. A database CHECK refuses `?` and `#`. What a person writes in the
+text cannot be cleaned; the dialog asks for no passwords and codes.
+
+### D-296
+DECISION (2026-12-27, step 22, part 3) — Limits: 10 an hour and 30 a day per account; signed out, 10 an
+hour per visitor's address and 60 an hour, 200 a day for all of them together. core-api sees the web
+app's address, so the web app vouches for the visitor's with `KUBESEC_WEB_SECRET`, as for sign-ups
+with a code (D-292: one mechanism, `platform::visitor`). Without the secret a named address counts
+for nothing: all such requests share 20 an hour, so a forged header gains nothing.
+- An address that is over its limit does not use up the common count.
+- The common count can be filled by somebody with many addresses. Then only signed-out visitors wait;
+  accounts have their own.
+
+### D-297
+DECISION (2026-12-27, step 22, part 3) — Screenshots are personal data. They lie in the existing private
+bucket under `feedback/<id>`, checked like every other image (D-228), and only the administrators'
+route answers with them. No signed link is made.
+- Sending: the row first, then the object, then the row is marked. If the storage fails, the sender
+  gets 503 and the row is taken back; if even that is unsure, the row stays with
+  `screenshot.available: false`, so that no object exists that nothing points to.
+- Deleting: the object first, then the row. If the storage fails, the answer is 503
+  `screenshot-not-deleted` and the message stays: the image is not lost silently, and the delete can
+  be repeated.
+— Rejected: a queue for deletions (nobody would see one that hangs); a second bucket (the first one is
+private already, and one more setting could be wrong).

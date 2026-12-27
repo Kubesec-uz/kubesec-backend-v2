@@ -107,11 +107,12 @@ another module's data only through that module's `app` traits (ports) or through
 | `labs` | Lab templates, sessions, check runs, the driver interface, the fake driver |
 | `ctf` | Challenges, events, teams, flags, scoring |
 | `notifications` | In-app notifications and the e-mail queue |
+| `feedback` | What people send with the web app's feedback button, with a private screenshot. Only core-api may read its schema (D-294) |
 | `admin` | The admin app's API over the other modules' ports, the audit log, CSV exports, and the teacher routes (`/api/v1/teach/...`) |
 | `platform` | No schema. Config, telemetry, database and Redis clients, token checks, errors, HTTP layers, outbox, object storage, the sealer, languages |
 | `lab-drivers` | No schema. The real drivers: virtual clusters (vcluster) and KubeVirt machines |
 
-`core-api migrate` runs the 14 migrators in a fixed order (`migrators()` in
+`core-api migrate` runs the 15 migrators in a fixed order (`migrators()` in
 `bins/core-api/src/app.rs`).
 
 ## HTTP
@@ -121,8 +122,9 @@ Set in `crates/platform/src/http.rs` and applied in `bins/core-api/src/app.rs`:
 - Errors are RFC 9457 problem documents (`application/problem+json`) with `type`, `title`,
   `status`, `code`, and `errors[]` for field errors. The text is in the request's language.
   Internal errors are logged and never sent (`crates/platform/src/error.rs`).
-- A request body is at most 1 MiB. Three routes take more: `POST /api/v1/admin/media` and
-  `POST /api/v1/teach/media` 2 MiB, CTF attachments 20 MiB.
+- A request body is at most 1 MiB. Four routes take more: `POST /api/v1/admin/media` and
+  `POST /api/v1/teach/media` 2 MiB, `POST /api/v1/feedback` 2 MiB of image in base64 (about 2.7 MiB),
+  CTF attachments 20 MiB.
 - A request gets 15 seconds, then 504.
 - CORS is on only when `KUBESEC_CORS_ALLOWED_ORIGINS` lists origins.
 - Every authenticated request passes the account gate: it creates the profile on the first
@@ -191,6 +193,7 @@ implementation and one in memory for tests.
 |---|---|---|
 | `certificates/<id>.pdf` | Certificate PDFs | A signed link to the bucket's public endpoint, valid 1 hour (`crates/certificates/src/adapters/storage.rs`) |
 | `media/<id>` | Images of pages, lessons, docs and teacher profiles | core-api serves the bytes: `GET /api/v1/media/{id}` (`crates/catalog/src/adapters/pages.rs`) |
+| `feedback/<id>` | Screenshots sent with feedback | core-api serves the bytes to administrators: `GET /api/v1/admin/feedback/{id}/screenshot` (`crates/admin/src/adapters/feedback.rs`) |
 | `ctf/<challenge>/<attachment>` | CTF attachments | core-api serves the bytes to participants (`crates/ctf/src/adapters/learner.rs`) |
 
 ## Events: the outbox

@@ -4,7 +4,7 @@ Step 0 of the backend plan (BACKEND-ARCHITECTURE.md §8.1). Source: `Kubesec-uz/
 at `05c923c` (`apps/web/lib/mock/*.ts`, `apps/admin/lib/mock/*.ts`, shared types in `packages/ui`).
 
 **Status (step 21).** This is the plan the first API was built from (steps 0 to 5), kept for
-its reasons. The contract is `api/openapi.json` (268 paths today); where this file and that one
+its reasons. The contract is `api/openapi.json` (280 paths today); where this file and that one
 differ, that one is right. Rows that later steps made wrong are corrected in place and marked
 with the step; the routes of steps 20 and 21 are listed in
 [Added in steps 20 and 21](#added-in-steps-20-and-21).
@@ -215,6 +215,8 @@ Not derived from mocks. The shapes are in `api/openapi.json`; the rules are in t
 | `GET /pages/{slug}` | catalog | anyone | The published page in the asked language, else Uzbek ([content-model.md](content-model.md)) |
 | `GET /media/{id}` | catalog | anyone | Bytes of an uploaded image (D-228) |
 | `/admin/pages…`, `POST /admin/media` | admin → catalog | administrators | Drafts, publish, history, restore; image upload |
+| `POST /feedback` | feedback | anyone | Step 22: a text, the page and an optional screenshot (base64); limits per account and visitor (D-294 to D-297) |
+| `/admin/feedback…` | admin → feedback | administrators | Step 22: list, one message, done or open again, delete, the screenshot's bytes |
 | `/ctf/events…` | ctf | signed-in users | Events, challenges, flags, scoreboard, SSE stream ([ctf.md](ctf.md)) |
 | `/admin/ctf/…` | admin → ctf | administrators | Challenges, events, monitor, YAML |
 | `/admin/content/…`, `GET`/`PUT /admin/courses/{id}/teachers` | admin → catalog | administrators | Lesson and docs revisions, the docs tree, the review list, course teachers |

@@ -147,9 +147,9 @@ own (`postgres/roles.sh` there, D-261):
 
 | Role | Used by | Rights |
 |---|---|---|
-| `kubesec_owner` | `core-api migrate`, the local seed | Owns the 14 schemas and what is in them |
-| `kubesec_api` | core-api | SELECT, INSERT, UPDATE, DELETE in all 14 schemas |
-| `kubesec_worker` | worker | The same in 13; SELECT in `catalog` |
+| `kubesec_owner` | `core-api migrate`, the local seed | Owns the 15 schemas and what is in them |
+| `kubesec_api` | core-api | SELECT, INSERT, UPDATE, DELETE in all 15 schemas |
+| `kubesec_worker` | worker | The same in 13; SELECT in `catalog`; nothing in `feedback` (D-294) |
 | `kubesec_lab_orchestrator` | lab-orchestrator | SELECT, INSERT, UPDATE, DELETE in `labs` |
 | `kubesec_lab_checker` | lab-checker | The same in `labs` and `learning`; SELECT in `catalog` |
 | `kubesec_terminal_gateway` | terminal-gateway | SELECT in `labs` |
@@ -195,6 +195,10 @@ in HAProxy: kubesec-deploy `docs/deploy-production.md`. Keycloak also counts sig
 | Forum threads; comments (D-43) | 5; 30 an hour | author | PostgreSQL |
 | Wrong class codes (D-82) | 10 in 10 minutes | user | Redis |
 | Docs search (D-246) | 30 a minute | address | Redis |
+| Feedback, signed in (D-296) | 10 an hour, 30 a day | account | Redis |
+| Feedback, signed out | 10 an hour | visitor's address (IPv6: its /64), when the web app vouches for it | Redis |
+| The same, address not vouched for | 20 an hour | all such requests together | Redis |
+| Feedback, signed out | 60 an hour, 200 a day | everybody together | Redis |
 | Lab checks | 6 a minute | session | PostgreSQL |
 | Terminal tickets | 10 a minute | user | Redis |
 
@@ -215,6 +219,7 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
 | `KUBESEC_CTF_FLAG_KEYS_OLD` | The flag keys before it, still accepted (D-264) | Nothing they made is valid |
 | `KUBESEC_KEYCLOAK_CLIENT_SECRET` | core-api's and the worker's Admin API client | User management answers 503 |
 | `KUBESEC_KC_ADMIN_CLIENT_SECRET`, `KUBESEC_KC_SERVICE_CLIENT_SECRET` | The secrets the realm import gives the two confidential clients | — |
+| `KUBESEC_WEB_SECRET` | The web app's word for a visitor's address (D-296). It opens nothing: who has it can only choose which address a request counts for | Signed-out visitors share the lower limit |
 | `KUBESEC_S3_ACCESS_KEY`, `KUBESEC_S3_SECRET_KEY` | The bucket | Required once `KUBESEC_S3_BUCKET` is set |
 | `KUBESEC_PAYME_KEY`, `KUBESEC_CLICK_SECRET_KEY` | Authenticating the payment providers' calls | That provider is off |
 | `BBB_SECRET`, `YOUTUBE_CLIENT_SECRET` | The live providers | That provider is off |
@@ -235,12 +240,18 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
 ## Uploads and served files
 
 - A request body is at most 1 MiB (`crates/platform/src/http.rs`); larger is 413. Exceptions,
-  listed in `bins/core-api/src/app.rs`: image uploads 2 MiB, CTF attachments 20 MiB.
+  listed in `bins/core-api/src/app.rs`: image uploads 2 MiB, feedback about 2.7 MiB (a 2 MiB
+  image in base64), CTF attachments 20 MiB.
 - **Images** (`POST /api/v1/admin/media`, `POST /api/v1/teach/media`): PNG, JPEG or WebP,
   decided from the file's first bytes, which must match the declared type (else 415); at most
   4000 pixels a side. SVG, GIF and HTML are refused. The picture is never decoded (D-228).
 - **Serving images** (`GET /api/v1/media/{id}`, public): the stored type,
   `X-Content-Type-Options: nosniff` and `Content-Security-Policy: default-src 'none'; sandbox`.
+- **Screenshots of feedback** (`POST /api/v1/feedback`): the same checks. Personal data, so private:
+  only `GET /api/v1/admin/feedback/{id}/screenshot` answers with it, to administrators, with the
+  stored type, `private, no-store`, `nosniff` and a sandboxing policy. The bucket refuses anonymous
+  requests, also through its public address (`crates/platform/tests/it/objects_live.rs`). Deleting a
+  message deletes the image first; if that fails, the message stays and says so (D-297).
 - **CTF attachments**: at most 20 per challenge; served only to participants of a started
   event, as `application/octet-stream` with `Content-Disposition: attachment`, `nosniff` and
   `private, no-store` (D-237).
