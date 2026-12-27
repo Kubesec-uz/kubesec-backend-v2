@@ -19,7 +19,7 @@ pub use adapters::limits::{
 };
 pub use adapters::state::{CtfPorts, CtfRedis, CtfState};
 pub use adapters::stream::channel as event_channel;
-pub use flags::FlagKey;
+pub use flags::{FlagKey, FlagKeys};
 
 /// Event schema of this module (`ctf.outbox`).
 pub const SCHEMA: platform::outbox::Schema = platform::outbox::Schema::new("ctf");

@@ -93,6 +93,12 @@ pub fn list(name: &str) -> Result<Vec<String>, ConfigError> {
         .unwrap_or_default())
 }
 
+/// Whether this is a production server: `KUBESEC_ENV=production` (kubesec-deploy's
+/// `production/compose.yaml`). Anything else, or nothing, is development.
+pub fn production() -> Result<bool, ConfigError> {
+    Ok(var("KUBESEC_ENV")?.is_some_and(|name| name.trim().eq_ignore_ascii_case("production")))
+}
+
 /// Log output format.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogFormat {

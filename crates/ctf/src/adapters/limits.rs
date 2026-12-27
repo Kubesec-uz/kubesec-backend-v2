@@ -1,9 +1,10 @@
 //! Rate limits and counters in Redis (step 20 contract, 3.4 and 3.6): a sliding window over the
-//! flag submissions (the live chat's script), and fixed windows that count wrong codes and wrong
+//! flag submissions, and fixed windows that count wrong codes and wrong
 //! flags.
 
 use std::sync::LazyLock;
 
+use platform::limits::Window;
 use redis::aio::ConnectionManager;
 use uuid::Uuid;
 
@@ -22,31 +23,6 @@ pub const WRONG_BURST: i64 = 15;
 /// Window of the wrong flags, in seconds.
 pub const WRONG_BURST_WINDOW_SECS: u64 = 300;
 
-/// Sliding windows: `KEYS[i]` allows `ARGV[2i+1]` entries per `ARGV[2i]` ms. Returns 0 and
-/// records `ARGV[1]` in every window, or the milliseconds until the fullest window has room
-/// (then nothing is recorded).
-const LIMIT_SCRIPT: &str = r"
-local t = redis.call('TIME')
-local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-local wait = 0
-for i, key in ipairs(KEYS) do
-  local window = tonumber(ARGV[2 * i])
-  local limit = tonumber(ARGV[2 * i + 1])
-  redis.call('ZREMRANGEBYSCORE', key, '-inf', now - window)
-  if redis.call('ZCARD', key) >= limit then
-    local oldest = redis.call('ZRANGE', key, 0, 0, 'WITHSCORES')
-    local left = tonumber(oldest[2]) + window - now
-    if left > wait then wait = left end
-  end
-end
-if wait > 0 then return wait end
-for i, key in ipairs(KEYS) do
-  redis.call('ZADD', key, now, ARGV[1])
-  redis.call('PEXPIRE', key, tonumber(ARGV[2 * i]))
-end
-return 0
-";
-
 /// Counts one more in a fixed window that starts with its first entry; returns the count.
 const COUNT_SCRIPT: &str = r"
 local n = redis.call('INCR', KEYS[1])
@@ -54,7 +30,6 @@ if n == 1 then redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1])) end
 return n
 ";
 
-static LIMITS: LazyLock<redis::Script> = LazyLock::new(|| redis::Script::new(LIMIT_SCRIPT));
 static COUNT: LazyLock<redis::Script> = LazyLock::new(|| redis::Script::new(COUNT_SCRIPT));
 
 /// The module's limits over Redis.
@@ -91,16 +66,22 @@ impl Limits {
         user: Uuid,
         challenge: Uuid,
     ) -> anyhow::Result<Option<u64>> {
-        let mut call = LIMITS.prepare_invoke();
-        call.arg(Uuid::now_v7().to_string())
-            .key(self.key(&format!("rl:submit:{user}")))
-            .arg(SUBMIT_WINDOW_MS)
-            .arg(SUBMITS_PER_MINUTE)
-            .key(self.key(&format!("rl:submit:{user}:{challenge}")))
-            .arg(SUBMIT_WINDOW_MS)
-            .arg(SUBMITS_PER_CHALLENGE);
-        let wait: i64 = call.invoke_async(&mut self.redis.clone()).await?;
-        Ok(u64::try_from(wait).ok().filter(|wait| *wait > 0))
+        let window = |name: String, max| Window {
+            key: self.key(&name),
+            millis: SUBMIT_WINDOW_MS,
+            max,
+        };
+        platform::limits::take(
+            &self.redis,
+            [
+                window(format!("rl:submit:{user}"), SUBMITS_PER_MINUTE),
+                window(
+                    format!("rl:submit:{user}:{challenge}"),
+                    SUBMITS_PER_CHALLENGE,
+                ),
+            ],
+        )
+        .await
     }
 
     /// Seconds a user who typed too many wrong codes still waits; `None` when they may try.

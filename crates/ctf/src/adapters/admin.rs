@@ -335,7 +335,7 @@ impl CtfState {
                 let required = || field("flag.value", "required", texts::flag_value_required());
                 match kind {
                     FlagKind::Static => {
-                        let key = self.key()?;
+                        let key = self.keys()?.current();
                         let value = typed.ok_or_else(required)?;
                         let normalised = flags::normalise(value, case_sensitive, trim);
                         let length = normalised.chars().count();
@@ -362,7 +362,7 @@ impl CtfState {
                         w.flag_regex_sealed = Some(sealed.0.into_bytes());
                     }
                     FlagKind::Dynamic => {
-                        self.key()?;
+                        self.keys()?;
                         if typed.is_some() {
                             return Err(field("flag.value", "unused", texts::flag_value_unused()));
                         }
@@ -857,7 +857,7 @@ impl CtfAdmin for CtfState {
                     ApiError::Unprocessable(texts::flag_missing()).with_code("ctf-flag-missing")
                 );
             }
-            self.key()?;
+            self.keys()?;
             self.check_shape(&mut ChallengeWrite::from(&row), true)
                 .await?;
         }
@@ -1263,7 +1263,7 @@ impl CtfAdmin for CtfState {
     ) -> ApiResult<AdminEvent> {
         let row = locked_event(conn, id).await?;
         if published {
-            self.key()?;
+            self.keys()?;
             let challenges = db::event_challenges(conn, id).await?;
             if challenges.is_empty() {
                 return Err(
@@ -1291,7 +1291,7 @@ impl CtfAdmin for CtfState {
     }
 
     async fn new_invite_code(&self, conn: &mut PgConnection, id: Uuid) -> ApiResult<InviteCode> {
-        let key = self.key()?;
+        let key = self.keys()?.current();
         locked_event(conn, id).await?;
         let code = flags::random_code(INVITE_CODE_LEN);
         db::set_invite_hash(conn, id, &key.invite_hash(id, &code)).await?;

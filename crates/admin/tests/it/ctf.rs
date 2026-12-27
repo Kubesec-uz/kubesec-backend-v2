@@ -58,27 +58,34 @@ struct Ctx {
 }
 
 struct Options {
-    key: bool,
+    keys: Option<ctf::FlagKeys>,
     sealer: bool,
     objects: bool,
+    /// Another instance's: its database and the prefix of its Redis keys.
+    beside: Option<(TestDb, String)>,
 }
 
 impl Default for Options {
     fn default() -> Self {
         Self {
-            key: true,
+            keys: Some(flag_key(7).into()),
             sealer: true,
             objects: true,
+            beside: None,
         }
     }
+}
+
+fn flag_key(byte: u8) -> ctf::FlagKey {
+    ctf::FlagKey::new(&[byte; 32])
 }
 
 async fn setup() -> Ctx {
     setup_with(Options::default()).await
 }
 
-async fn setup_with(options: Options) -> Ctx {
-    let db = test_db(&[
+async fn fresh_db() -> TestDb {
+    test_db(&[
         &accounts::MIGRATOR,
         &catalog::MIGRATOR,
         &learning::MIGRATOR,
@@ -92,11 +99,17 @@ async fn setup_with(options: Options) -> Ctx {
         &ctf::MIGRATOR,
         &admin::MIGRATOR,
     ])
-    .await;
+    .await
+}
+
+async fn setup_with(options: Options) -> Ctx {
+    let (db, prefix) = match options.beside {
+        Some(beside) => beside,
+        None => (fresh_db().await, format!("t{}", Uuid::new_v4().simple())),
+    };
     let pool = db.pool.clone();
     let redis = platform::testing::redis().await;
     let url = secrecy::SecretString::from(platform::testing::redis_url().await);
-    let prefix = format!("t{}", Uuid::new_v4().simple());
     let plan = Arc::new(PlanOf(Mutex::new(Plan::Pro)));
     let labs_state = labs::LabsState::new(
         labs::app::LabsConfig::default(),
@@ -117,7 +130,7 @@ async fn setup_with(options: Options) -> Ctx {
     let ctf_state = ctf::CtfState::new(
         pool.clone(),
         ctf::CtfRedis::open(&url, redis.clone(), prefix.clone()).unwrap(),
-        options.key.then(|| ctf::FlagKey::new(&[7; 32])),
+        options.keys,
         ctf::CtfPorts {
             profiles: Arc::new(accounts::PgAccounts::new(pool.clone())),
             classroom: Arc::new(classroom::PgClassroom::new(pool.clone())),
@@ -134,7 +147,8 @@ async fn setup_with(options: Options) -> Ctx {
         live::provider::LiveProviders::default(),
         None,
     )
-    .with_ctf(Arc::new(ctf_state.clone()));
+    .with_ctf(Arc::new(ctf_state.clone()))
+    .with_upload_limit(admin::UploadLimit::new(redis.clone(), prefix.clone()));
     let issuer = TestIssuer::default();
     let (admin_router, _) = admin::router().with_state(admin_state).split_for_parts();
     let (ctf_router, _) = ctf::router().with_state(ctf_state).split_for_parts();
@@ -174,11 +188,40 @@ fn static_challenge(slug: &str, flag: &str) -> Value {
     })
 }
 
+/// `<key id>:<hash>`, both hex.
+fn is_stored_hash(text: &str) -> bool {
+    text.split_once(':').is_some_and(|(id, hash)| {
+        (id.len(), hash.len()) == (8, 64)
+            && id
+                .bytes()
+                .chain(hash.bytes())
+                .all(|b| b.is_ascii_hexdigit())
+    })
+}
+
 fn code(response: &TestResponse) -> &str {
     response.json["code"].as_str().unwrap_or_default()
 }
 
 impl Ctx {
+    /// Another core-api over the same database and Redis, with its own flag keys.
+    async fn beside(&self, keys: ctf::FlagKeys) -> Ctx {
+        setup_with(Options {
+            keys: Some(keys),
+            beside: Some((self.db.clone(), self.prefix.clone())),
+            ..Options::default()
+        })
+        .await
+    }
+
+    /// The same account, signed in here.
+    fn signed_in(&self, who: &Player) -> Player {
+        Player {
+            id: who.id,
+            token: self.issuer.token(who.id, &["student"]),
+        }
+    }
+
     fn note(&self, response: &TestResponse) {
         // The YAML export is the one answer with a keyed hash or a sealed pattern, by the
         // contract (3.10, D-232); the YAML test reads it for plain flags itself.
@@ -727,7 +770,7 @@ async fn each_flag_kind_is_checked_by_its_rules() {
     .await
     .unwrap();
     assert_eq!(stored[0].1, 15);
-    assert!(stored[0].0.len() == 64 && stored[0].0.bytes().all(|b| b.is_ascii_hexdigit()));
+    assert!(is_stored_hash(&stored[0].0));
     let pattern: Vec<u8> =
         sqlx::query_scalar("SELECT flag_regex_sealed FROM ctf.challenges WHERE slug = 'pattern'")
             .fetch_one(&ctx.db.pool)
@@ -817,7 +860,7 @@ async fn flags_need_their_keys() {
     // Without the flag key nothing that touches a flag works, and nothing falls back to a
     // built-in key.
     let ctx = setup_with(Options {
-        key: false,
+        keys: None,
         ..Options::default()
     })
     .await;
@@ -919,6 +962,219 @@ async fn tries_over_the_limit_are_not_evaluated() {
     assert_eq!(monitor["recentSubmissions"][0]["correct"], false);
     assert_eq!(monitor["recentSubmissions"][0]["user"], "Aziza");
     ctx.assert_nothing_leaked(&["KUBESEC{a}", "KUBESEC{b}", "KUBESEC{c}", "KUBESEC{no}"])
+        .await;
+}
+
+fn retry_after(response: &TestResponse) -> u64 {
+    assert_eq!(
+        (response.status, code(response)),
+        (StatusCode::TOO_MANY_REQUESTS, "rate-limited"),
+        "{}",
+        response.json
+    );
+    let seconds = response.headers[header::RETRY_AFTER].to_str().unwrap();
+    seconds.parse().unwrap()
+}
+
+#[tokio::test]
+async fn the_try_limits_are_the_accounts_in_every_session_and_in_a_team() {
+    let ctx = setup().await;
+    let mut ids = Vec::new();
+    for slug in ["ses-a", "ses-b", "ses-c"] {
+        ids.push(ctx.challenge(static_challenge(slug, "KUBESEC{ses}")).await);
+    }
+    let (a, b, c) = (&ids[0], &ids[1], &ids[2]);
+    ctx.running(
+        "sessions",
+        json!({"mode": "teams", "maxTeamSize": 2}),
+        &[a, b, c],
+    )
+    .await;
+    // The same accounts signed in a second time, on another instance.
+    let there = ctx.beside(flag_key(7).into()).await;
+    let (one, mate) = (ctx.learner("Aziza").await, ctx.learner("Bobur").await);
+    let one_there = there.signed_in(&one);
+    for player in [&one, &mate] {
+        ctx.join(player, "sessions").await;
+    }
+    let teams = "/events/sessions/teams";
+    let made = ctx
+        .play(
+            &one,
+            Method::POST,
+            teams,
+            Some(json!({"name": "Burgutlar"})),
+        )
+        .await;
+    let join_code = made.json["me"]["team"]["joinCode"].clone();
+    let joined = ctx
+        .play(
+            &mate,
+            Method::POST,
+            &format!("{teams}/join"),
+            Some(json!({"code": join_code})),
+        )
+        .await;
+    assert_eq!(joined.status, StatusCode::OK, "{}", joined.json);
+
+    // Five for one challenge, wherever they come from.
+    for n in 0..5 {
+        let wrong = if n % 2 == 0 {
+            ctx.submit(&one, "sessions", a, "KUBESEC{no}").await
+        } else {
+            there.submit(&one_there, "sessions", a, "KUBESEC{no}").await
+        };
+        assert_eq!(wrong.json, json!({"correct": false}));
+    }
+    let here = ctx.submit(&one, "sessions", a, "KUBESEC{ses}").await;
+    assert!((1..=60).contains(&retry_after(&here)));
+    let elsewhere = there
+        .submit(&one_there, "sessions", a, "KUBESEC{ses}")
+        .await;
+    assert!((1..=60).contains(&retry_after(&elsewhere)));
+
+    // Ten over all challenges.
+    for n in 0..5 {
+        let wrong = if n % 2 == 0 {
+            there.submit(&one_there, "sessions", b, "KUBESEC{no}").await
+        } else {
+            ctx.submit(&one, "sessions", b, "KUBESEC{no}").await
+        };
+        assert_eq!(wrong.json, json!({"correct": false}));
+    }
+    let over = there
+        .submit(&one_there, "sessions", c, "KUBESEC{ses}")
+        .await;
+    assert!((1..=60).contains(&retry_after(&over)));
+    assert_eq!(ctx.count("SELECT count(*) FROM ctf.submissions").await, 10);
+
+    // The account is limited, not its team.
+    let right = ctx.submit(&mate, "sessions", a, "KUBESEC{ses}").await;
+    assert_eq!(right.json["correct"], true);
+}
+
+// --- rotation of the flag key (D-264) ----------------------------------------------------------
+
+#[tokio::test]
+async fn flags_and_codes_survive_a_rotation_of_the_key() {
+    let ctx = setup().await;
+    let named = ctx
+        .challenge(static_challenge("rot-named", "KUBESEC{named}"))
+        .await;
+    let legacy = ctx
+        .challenge(static_challenge("rot-legacy", "KUBESEC{legacy}"))
+        .await;
+    // As it was stored before a hash had its key's id.
+    sqlx::query(
+        "UPDATE ctf.challenges SET flag_hash = split_part(flag_hash, ':', 2) \
+         WHERE slug = 'rot-legacy'",
+    )
+    .execute(&ctx.db.pool)
+    .await
+    .unwrap();
+    lab_template(&ctx, "rot-box", "published", true).await;
+    let dynamic = ctx
+        .challenge(instance_challenge("rot-dynamic", "rot-box"))
+        .await;
+    let all = [named.as_str(), legacy.as_str(), dynamic.as_str()];
+    ctx.running("rotation", json!({}), &all).await;
+    let invite = ctx
+        .event("rot-invite", json!({"access": "invite"}), &[&named])
+        .await;
+    let shown = ctx
+        .ok(Method::POST, &format!("/events/{invite}/invite-code"), None)
+        .await;
+    ctx.ok(Method::POST, &format!("/events/{invite}/publish"), None)
+        .await;
+    let (one, two) = (ctx.learner("Aziza").await, ctx.learner("Bobur").await);
+    for player in [&one, &two] {
+        ctx.join(player, "rotation").await;
+        let started = ctx
+            .play(
+                player,
+                Method::POST,
+                &format!("/events/rotation/challenges/{dynamic}/instance"),
+                None,
+            )
+            .await;
+        assert_eq!(started.status, StatusCode::CREATED, "{}", started.json);
+    }
+    // The flag in the environment that was started before the rotation.
+    let issued: String = sqlx::query_scalar(
+        "SELECT d.seed->>'flag' FROM labs.session_seeds d \
+         JOIN labs.sessions s ON s.id = d.session_id WHERE s.user_id = $1",
+    )
+    .bind(one.id)
+    .fetch_one(&ctx.db.pool)
+    .await
+    .unwrap();
+
+    // Without the earlier key nothing it made counts.
+    let lost = ctx.beside(flag_key(8).into()).await;
+    let one_lost = lost.signed_in(&one);
+    for (challenge, flag) in [
+        (&named, "KUBESEC{named}"),
+        (&legacy, "KUBESEC{legacy}"),
+        (&dynamic, &issued),
+    ] {
+        let wrong = lost.submit(&one_lost, "rotation", challenge, flag).await;
+        assert_eq!(wrong.json, json!({"correct": false}), "{flag}");
+    }
+    let code_of = || Some(json!({"inviteCode": shown["inviteCode"]}));
+    let refused = lost
+        .play(
+            &one_lost,
+            Method::POST,
+            "/events/rot-invite/join",
+            code_of(),
+        )
+        .await;
+    assert_eq!(code(&refused), "ctf-invite-wrong");
+
+    // With it, everything does.
+    let rotated = ctx
+        .beside(ctf::FlagKeys::new(flag_key(8), vec![flag_key(7)]))
+        .await;
+    let (one, two) = (rotated.signed_in(&one), rotated.signed_in(&two));
+    // Another learner's flag of before the rotation is wrong, and recorded as shared.
+    let shared = rotated.submit(&two, "rotation", &dynamic, &issued).await;
+    assert_eq!(shared.json, json!({"correct": false}));
+    let owner: Uuid = sqlx::query_scalar(
+        "SELECT other_user_id FROM ctf.incidents WHERE kind = 'shared_flag' AND user_id = $1",
+    )
+    .bind(two.id)
+    .fetch_one(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_eq!(owner, one.id);
+    for (challenge, flag) in [
+        (&named, "KUBESEC{named}"),
+        (&legacy, "KUBESEC{legacy}"),
+        (&dynamic, &issued),
+    ] {
+        let right = rotated.submit(&one, "rotation", challenge, flag).await;
+        assert_eq!(right.json["correct"], true, "{flag}: {}", right.json);
+    }
+    let joined = rotated
+        .play(&one, Method::POST, "/events/rot-invite/join", code_of())
+        .await;
+    assert_eq!(joined.status, StatusCode::OK, "{}", joined.json);
+
+    // New hashes name the new key.
+    let new = rotated
+        .challenge(static_challenge("rot-new", "KUBESEC{new}"))
+        .await;
+    let prefixes: Vec<String> = sqlx::query_scalar(
+        "SELECT split_part(flag_hash, ':', 1) FROM ctf.challenges \
+         WHERE id = ANY($1) ORDER BY slug",
+    )
+    .bind([&named, &new].map(|id| Uuid::parse_str(id).unwrap()))
+    .fetch_all(&ctx.db.pool)
+    .await
+    .unwrap();
+    assert_ne!(prefixes[0], prefixes[1]);
+    rotated
+        .assert_nothing_leaked(&["KUBESEC{named}", "KUBESEC{legacy}", "KUBESEC{new}", &issued])
         .await;
 }
 
@@ -1520,7 +1776,7 @@ async fn class_and_invite_events_are_for_their_people() {
             .fetch_one(&ctx.db.pool)
             .await
             .unwrap();
-    assert!(stored.len() == 64 && stored != invite_code);
+    assert!(is_stored_hash(&stored) && stored != invite_code);
     assert!(
         ctx.audit()
             .await
@@ -2147,6 +2403,24 @@ async fn attachments_are_stored_downloaded_and_removed() {
     );
 }
 
+/// Every upload route counts for the account together: here a challenge's files.
+#[tokio::test]
+async fn attachments_use_up_the_accounts_uploads() {
+    let ctx = setup().await;
+    let challenge = ctx
+        .challenge(static_challenge("many", "KUBESEC{many}"))
+        .await;
+    for n in 0..admin::UPLOADS_PER_MINUTE {
+        // A challenge takes few files; a refused one was an upload all the same.
+        let answer = upload(&ctx, &challenge, &format!("{n}.txt"), b"x".to_vec()).await;
+        assert_ne!(answer.status, StatusCode::TOO_MANY_REQUESTS, "{n}");
+    }
+    let stored = ctx.objects.keys().len();
+    let over = upload(&ctx, &challenge, "over.txt", b"x".to_vec()).await;
+    assert!((1..=60).contains(&retry_after(&over)));
+    assert_eq!(ctx.objects.keys().len(), stored);
+}
+
 // --- instance challenges ----------------------------------------------------------------------
 
 async fn lab_template(ctx: &Ctx, id: &str, status: &str, with_flag: bool) {
@@ -2319,7 +2593,7 @@ async fn an_instance_challenge_is_a_lab_session_with_its_own_flag() {
     assert!(
         recorded
             .iter()
-            .all(|hash| hash.len() == 64 && !hash.contains("KUBESEC"))
+            .all(|hash| is_stored_hash(hash) && !hash.contains("KUBESEC"))
     );
 
     // Somebody else's flag is wrong, and an incident; one's own solves.

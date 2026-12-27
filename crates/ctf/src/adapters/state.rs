@@ -5,8 +5,6 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use accounts::app::AccountsQueries;
-use axum::http::{HeaderValue, header};
-use axum::response::{IntoResponse as _, Response};
 use classroom::app::ClassroomQueries;
 use labs::app::LabInstances;
 use learning::app::ConfirmedEmail;
@@ -31,7 +29,7 @@ use crate::app::{
     TeamView,
 };
 use crate::domain::{EventMode, EventState, RichNode};
-use crate::flags::FlagKey;
+use crate::flags::FlagKeys;
 use crate::texts;
 
 /// What the CTF routes need from other modules (wired in core-api).
@@ -96,16 +94,16 @@ impl std::fmt::Debug for CtfRedis {
 #[derive(Debug, Clone)]
 pub struct CtfState {
     pub(crate) pool: PgPool,
-    pub(crate) flags: Option<FlagKey>,
+    pub(crate) flags: Option<FlagKeys>,
     pub(crate) ports: CtfPorts,
     pub(crate) limits: Limits,
     pub(crate) nudges: EventNudges,
 }
 
 impl CtfState {
-    /// State over the storage, Redis, the flag key (`None`: the routes that need flags answer
+    /// State over the storage, Redis, the flag keys (`None`: the routes that need flags answer
     /// 503 `ctf-off`) and the other modules.
-    pub fn new(pool: PgPool, redis: CtfRedis, flags: Option<FlagKey>, ports: CtfPorts) -> Self {
+    pub fn new(pool: PgPool, redis: CtfRedis, flags: Option<FlagKeys>, ports: CtfPorts) -> Self {
         Self {
             pool,
             flags,
@@ -115,8 +113,8 @@ impl CtfState {
         }
     }
 
-    /// The flag key, or 503 `ctf-off`.
-    pub(crate) fn key(&self) -> ApiResult<&FlagKey> {
+    /// The flag keys, or 503 `ctf-off`.
+    pub(crate) fn keys(&self) -> ApiResult<&FlagKeys> {
         self.flags
             .as_ref()
             .ok_or_else(|| ApiError::Unavailable(texts::ctf_off()).with_code("ctf-off"))
@@ -157,15 +155,6 @@ pub(crate) fn name_of(names: &HashMap<Uuid, (String, bool)>, id: Uuid) -> String
     names
         .get(&id)
         .map_or_else(|| id.to_string(), |(name, _)| name.clone())
-}
-
-/// A 429 `rate-limited` that says when to try again.
-pub(crate) fn rate_limited(wait_seconds: u64) -> Response {
-    let mut response = ApiError::TooManyRequests.into_response();
-    response
-        .headers_mut()
-        .insert(header::RETRY_AFTER, HeaderValue::from(wait_seconds.max(1)));
-    response
 }
 
 pub(crate) fn event_not_found() -> ApiError {

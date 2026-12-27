@@ -15,6 +15,7 @@ use platform::auth::AuthUser;
 use platform::error::{ApiError, ApiResult, Problem};
 use platform::http::{ApiJson, ApiPath};
 use platform::i18n::{Locale, RequestLocale};
+use platform::limits::rate_limited;
 use platform::outbox::Actor;
 use platform::time_fmt::rfc3339;
 use secrecy::{ExposeSecret as _, SecretString};
@@ -27,7 +28,7 @@ use uuid::Uuid;
 use super::db::{self, ChallengeRow, EventRow, NewSubmission};
 use super::state::{
     BoardData, CtfState, DetailContext, Scene, challenge_not_found, event_title, hint_available_at,
-    hint_body, is_teams, nodes, parsed, rate_limited, state_of,
+    hint_body, is_teams, nodes, parsed, state_of,
 };
 use super::stream::Nudge;
 use crate::app::{
@@ -253,7 +254,7 @@ async fn join_ctf_event(
                 }
             }
             EventAccess::Invite => {
-                let key = state.key()?;
+                let keys = state.keys()?;
                 if let Some(wait) = state.limits.wrong_codes_wait(user.id).await? {
                     return Ok(rate_limited(wait));
                 }
@@ -265,12 +266,11 @@ async fn join_ctf_event(
                         platform::texts::length_between(1, 64),
                     ));
                 }
-                let typed = key.invite_hash(scene.event.id, code);
                 let right = scene
                     .event
                     .invite_code_hash
                     .as_deref()
-                    .is_some_and(|stored| flags::same_hash(stored, &typed));
+                    .is_some_and(|stored| keys.is_invite(stored, scene.event.id, code));
                 if !right {
                     state.limits.wrong_code(user.id).await?;
                     return Err(ApiError::Forbidden.with_code("ctf-invite-wrong"));
@@ -618,7 +618,7 @@ async fn start_ctf_instance(
     })?;
     let mut seeds = BTreeMap::new();
     if challenge.flag_kind == FlagKind::Dynamic.as_str() {
-        let key = state.key()?;
+        let key = state.keys()?.current();
         let flag = key.dynamic_flag(challenge.id, user.id);
         let stored = flags::normalise(
             flag.expose_secret(),
@@ -654,15 +654,15 @@ async fn is_right(
     challenge: &ChallengeRow,
     user: Uuid,
     typed: &str,
-    typed_hash: &str,
+    normalised: &str,
 ) -> ApiResult<bool> {
-    let key = state.key()?;
+    let keys = state.keys()?;
     let (case, trim) = (challenge.flag_case_sensitive, challenge.flag_trim);
     Ok(match parsed::<FlagKind>(&challenge.flag_kind)? {
         FlagKind::Static => challenge
             .flag_hash
             .as_deref()
-            .is_some_and(|stored| flags::same_hash(stored, typed_hash)),
+            .is_some_and(|stored| keys.is_static_flag(stored, challenge.id, normalised)),
         FlagKind::Dynamic => {
             let mut owners = vec![user];
             if let Some(team) = &scene.team {
@@ -670,13 +670,8 @@ async fn is_right(
             }
             let mut right = false;
             for owner in owners {
-                let flag = key.dynamic_flag(challenge.id, owner);
-                let expected = key.value_hash(
-                    challenge.id,
-                    &flags::normalise(flag.expose_secret(), case, trim),
-                );
                 // No early exit: every candidate is compared.
-                right |= flags::same_hash(&expected, typed_hash);
+                right |= keys.is_dynamic_flag(challenge.id, owner, normalised, case, trim);
             }
             right
         }
@@ -728,7 +723,7 @@ async fn submit_ctf_flag(
     ApiPath((slug, id)): ApiPath<(String, Uuid)>,
     ApiJson(body): ApiJson<SubmitFlag>,
 ) -> ApiResult<Response> {
-    let key = state.key()?;
+    let keys = state.keys()?;
     let typed = SecretString::from(body.flag);
     let mut conn = state.pool.acquire().await?;
     let scene = Scene::load(&mut conn, &slug, user.id).await?;
@@ -770,7 +765,7 @@ async fn submit_ctf_flag(
         challenge.flag_case_sensitive,
         challenge.flag_trim,
     );
-    let typed_hash = key.value_hash(challenge.id, &normalised);
+    let typed_hash = keys.current().value_hash(challenge.id, &normalised);
     let correct = is_right(
         &state,
         &mut conn,
@@ -778,7 +773,7 @@ async fn submit_ctf_flag(
         &challenge,
         user.id,
         typed.expose_secret(),
-        &typed_hash,
+        &normalised,
     )
     .await?;
     drop(conn);
@@ -798,7 +793,8 @@ async fn submit_ctf_flag(
         db::insert_submission(&mut tx, &submission).await?;
         // Another participant's dynamic flag: answered like any wrong flag, and recorded.
         if challenge.flag_kind == FlagKind::Dynamic.as_str() {
-            for owner in db::dynamic_flag_owners(&mut tx, id, &typed_hash).await? {
+            let forms = keys.stored_forms(challenge.id, &normalised);
+            for owner in db::dynamic_flag_owners(&mut tx, id, &forms).await? {
                 if owner != user.id {
                     db::insert_incident(
                         &mut tx,

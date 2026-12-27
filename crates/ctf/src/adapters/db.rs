@@ -1195,7 +1195,8 @@ pub(crate) async fn insert_unlock(
     Ok(done.rows_affected() == 1)
 }
 
-/// Stores the hash of the dynamic flag issued to a user (the same hash on every issue).
+/// Stores the hash of the dynamic flag issued to a user (the same hash on every
+/// issue under one key).
 pub(crate) async fn record_dynamic_flag(
     conn: &mut PgConnection,
     challenge: Uuid,
@@ -1214,17 +1215,17 @@ pub(crate) async fn record_dynamic_flag(
     Ok(())
 }
 
-/// The users whose issued dynamic flag of `challenge` has this hash.
+/// The users whose issued dynamic flag of `challenge` has one of these hashes.
 pub(crate) async fn dynamic_flag_owners(
     conn: &mut PgConnection,
     challenge: Uuid,
-    hash: &str,
+    hashes: &[String],
 ) -> sqlx::Result<Vec<Uuid>> {
     sqlx::query_scalar(
-        "SELECT user_id FROM ctf.dynamic_flags WHERE challenge_id = $1 AND flag_hash = $2",
+        "SELECT user_id FROM ctf.dynamic_flags WHERE challenge_id = $1 AND flag_hash = ANY($2)",
     )
     .bind(challenge)
-    .bind(hash)
+    .bind(hashes)
     .fetch_all(conn)
     .await
 }

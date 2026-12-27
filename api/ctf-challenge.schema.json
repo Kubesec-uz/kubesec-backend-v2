@@ -66,9 +66,9 @@
           "maxLength": 512
         },
         "hash": {
-          "description": "`static`: the keyed hash an export writes (64 hex digits).",
+          "description": "`static`: the keyed hash an export writes (the id of its key, `:` and 64 hex digits; without the id in older files).",
           "type": "string",
-          "pattern": "^[0-9a-f]{64}$"
+          "pattern": "^([0-9a-f]{8}:)?[0-9a-f]{64}$"
         },
         "sealed": {
           "description": "`regex`: the sealed pattern an export writes (base64).",
@@ -121,7 +121,7 @@
         "required": ["name", "sha256"],
         "properties": {
           "name": { "type": "string" },
-          "sha256": { "type": "string", "pattern": "^[0-9a-f]{64}$" }
+          "sha256": { "type": "string", "pattern": "^([0-9a-f]{8}:)?[0-9a-f]{64}$" }
         }
       }
     }

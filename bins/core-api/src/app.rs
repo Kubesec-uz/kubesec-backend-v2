@@ -282,7 +282,7 @@ fn ctf_state(deps: &Deps) -> anyhow::Result<ctf::CtfState> {
             deps.redis.clone(),
             deps.config.redis_prefix.clone(),
         )?,
-        ctf::FlagKey::from_env()?,
+        ctf::FlagKeys::from_env()?,
         ctf::CtfPorts {
             profiles: Arc::new(accounts.clone()),
             classroom: Arc::new(classroom::PgClassroom::new(deps.pool.clone())),
