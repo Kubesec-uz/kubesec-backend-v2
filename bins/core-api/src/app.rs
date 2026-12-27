@@ -34,6 +34,8 @@ pub struct Deps {
     pub support_email: Option<String>,
     /// Whether the worker has SMTP settings (shown on the admin settings page).
     pub smtp_configured: bool,
+    /// What the web app shows to vouch for a visitor's address (`KUBESEC_WEB_SECRET`).
+    pub web_secret: Option<secrecy::SecretString>,
 }
 
 impl std::fmt::Debug for Deps {
@@ -61,6 +63,7 @@ pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
         live::router().split_for_parts().1,
         labs::api_doc(),
         ctf::router().split_for_parts().1,
+        feedback::router().split_for_parts().1,
         admin::router().split_for_parts().1,
     ]
 }
@@ -161,6 +164,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             Arc::new(classroom_db),
         )?))
         .merge(ctf::router().with_state(ctf_state(deps)?))
+        .merge(feedback::router().with_state(feedback_state(deps)?))
         .merge(admin::router().with_state(admin_state(deps)?)))
 }
 
@@ -296,6 +300,50 @@ fn ctf_state(deps: &Deps) -> anyhow::Result<ctf::CtfState> {
     ))
 }
 
+/// Messages of the feedback button (step 22): their screenshots go to the bucket (without object
+/// storage a message with one answers 503 and the rest works).
+fn feedback(deps: &Deps) -> anyhow::Result<feedback::PgFeedback> {
+    let store = match &deps.config.s3 {
+        Some(s3) => Some(Arc::new(platform::objects::S3ObjectStore::new(s3)?)
+            as Arc<dyn platform::objects::ObjectStore>),
+        None => None,
+    };
+    Ok(feedback::PgFeedback::new(deps.pool.clone(), store))
+}
+
+fn feedback_state(deps: &Deps) -> anyhow::Result<feedback::FeedbackState> {
+    feedback::FeedbackState::new(
+        feedback(deps)?,
+        feedback::FeedbackLimits::new(
+            deps.redis.clone(),
+            deps.config.redis_prefix.clone(),
+            deps.web_secret.clone(),
+        ),
+        &deps.config.public_web_url,
+    )
+}
+
+/// Shortest `KUBESEC_WEB_SECRET` that counts.
+const WEB_SECRET_MIN: usize = 32;
+
+/// `KUBESEC_WEB_SECRET`. A short value (or a placeholder) is as good as none: anybody could guess
+/// it, and then name any address.
+pub fn web_secret() -> anyhow::Result<Option<secrecy::SecretString>> {
+    use secrecy::ExposeSecret as _;
+    let secret = platform::config::optional_secret("KUBESEC_WEB_SECRET")?;
+    if secret
+        .as_ref()
+        .is_some_and(|secret| secret.expose_secret().len() < WEB_SECRET_MIN)
+    {
+        tracing::warn!(
+            "KUBESEC_WEB_SECRET is shorter than {WEB_SECRET_MIN} characters and is not used: \
+             signed-out visitors share one limit"
+        );
+        return Ok(None);
+    }
+    Ok(secret)
+}
+
 /// Live lessons with their chat: a hub per instance over Redis (pub/sub, tickets, counts).
 fn live_state(
     deps: &Deps,
@@ -414,7 +462,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
                 deps.redis.clone(),
                 deps.config.redis_prefix.clone(),
             ))
-            .with_visuals(Arc::new(visuals(deps)?)),
+            .with_visuals(Arc::new(visuals(deps)?))
+            .with_feedback(Arc::new(feedback(deps)?)),
     )
 }
 
@@ -464,6 +513,7 @@ pub fn router(deps: &Deps) -> anyhow::Result<Router> {
             admin::MEDIA_BODY_LIMIT,
             admin::TEACH_MEDIA_BODY_LIMIT,
             admin::CTF_ATTACHMENT_BODY_LIMIT,
+            feedback::FEEDBACK_BODY_LIMIT,
         ],
         ..HttpSettings::default()
     };
@@ -514,6 +564,7 @@ pub fn migrators() -> Vec<(&'static str, &'static sqlx::migrate::Migrator)> {
         ("labs", &labs::MIGRATOR),
         ("ctf", &ctf::MIGRATOR),
         ("notifications", &notifications::MIGRATOR),
+        ("feedback", &feedback::MIGRATOR),
         ("admin", &admin::MIGRATOR),
     ]
 }

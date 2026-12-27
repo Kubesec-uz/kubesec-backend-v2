@@ -1,0 +1,3 @@
+[migrate]
+create-schemas = ["feedback"]
+table-name = "feedback._sqlx_migrations"

@@ -25,7 +25,7 @@ use crate::app::pages::{
     PageLocales, PageRevision, PageSummary, PublicPage, RevisionInfo, StoredImage,
 };
 use crate::pages::{
-    IMAGE_MAX_BYTES, IMAGE_MAX_SIDE, ImageKind, PageBlock, clean_page, media_url, with_media_urls,
+    CheckedImage, ImageKind, PageBlock, check_image, clean_page, media_url, with_media_urls,
 };
 use crate::texts;
 
@@ -509,33 +509,17 @@ impl PageEditor for Pages {
 
     async fn store_image(&self, declared: Option<&str>, bytes: Bytes) -> ApiResult<StoredImage> {
         let store = self.store.as_ref().ok_or_else(storage_off)?;
-        if bytes.len() > IMAGE_MAX_BYTES {
-            return Err(ApiError::PayloadTooLarge(texts::image_too_large(
-                IMAGE_MAX_BYTES,
-            )));
-        }
-        let wrong_type = || ApiError::UnsupportedMediaType(texts::image_type());
-        let kind = ImageKind::sniff(&bytes).ok_or_else(wrong_type)?;
-        let declared = declared
-            .and_then(|value| value.split(';').next())
-            .map(|value| value.trim().to_ascii_lowercase());
-        if declared.as_deref() != Some(kind.as_str()) {
-            return Err(wrong_type());
-        }
-        let side = |pixels: u32| {
-            i32::try_from(pixels)
-                .ok()
-                .filter(|_| (1..=IMAGE_MAX_SIDE).contains(&pixels))
-        };
-        let (width, height) = kind
-            .dimensions(&bytes)
-            .and_then(|(width, height)| Some((side(width)?, side(height)?)))
-            .ok_or_else(|| ApiError::Unprocessable(texts::image_dimensions(IMAGE_MAX_SIDE)))?;
+        let CheckedImage {
+            kind,
+            size_bytes,
+            width,
+            height,
+        } = check_image(declared, &bytes)?;
         let id = Uuid::now_v7();
         let image = StoredImage {
             id,
             kind,
-            size_bytes: i32::try_from(bytes.len()).map_err(anyhow::Error::from)?,
+            size_bytes,
             width,
             height,
             object_key: format!("{MEDIA_PREFIX}{id}"),

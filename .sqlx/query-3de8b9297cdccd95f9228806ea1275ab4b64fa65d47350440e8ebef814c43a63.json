@@ -1,0 +1,164 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n            SELECT id, user_id, body, page, image_type, image_bytes, image_width, image_height,\n                   image_stored, created_at, done_at, done_by\n            FROM feedback.messages\n            WHERE ($1::uuid IS NULL OR id < $1)\n              AND ($2::boolean IS NULL OR (done_at IS NOT NULL) = $2)\n              AND ($3::boolean IS NULL OR (user_id IS NOT NULL) = $3)\n              AND ($4::text IS NULL OR body ILIKE $4 OR page ILIKE $4)\n            ORDER BY id DESC\n            LIMIT $5\n            ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "user_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "user_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "body",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "body"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "page",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "page"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "image_type",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "image_type"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "image_bytes",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "image_bytes"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "image_width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "image_width"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "image_height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "image_height"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "image_stored",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "image_stored"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "done_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "done_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "done_by",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "feedback.messages",
+            "name": "done_by"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Bool",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "3de8b9297cdccd95f9228806ea1275ab4b64fa65d47350440e8ebef814c43a63"
+}

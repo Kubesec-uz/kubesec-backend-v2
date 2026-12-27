@@ -11,6 +11,7 @@ mod courses;
 mod ctf;
 mod exams;
 mod exports;
+mod feedback;
 mod lab_templates;
 mod labs;
 mod live_lessons;

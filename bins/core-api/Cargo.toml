@@ -17,6 +17,7 @@ catalog.workspace = true
 learning.workspace = true
 live.workspace = true
 ctf.workspace = true
+feedback.workspace = true
 labs.workspace = true
 classroom.workspace = true
 assessment.workspace = true
@@ -35,6 +36,7 @@ utoipa-axum.workspace = true
 serde_json.workspace = true
 anyhow.workspace = true
 tracing.workspace = true
+secrecy.workspace = true
 sqlx.workspace = true
 redis.workspace = true
 time.workspace = true
@@ -47,5 +49,4 @@ assessment = { workspace = true, features = ["test-support"] }
 base64.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["form"] }
-secrecy.workspace = true
 serde_json.workspace = true

@@ -38,3 +38,35 @@ async fn the_s3_store_puts_gets_replaces_and_deletes() {
     store.delete(&key).await.unwrap();
     assert_eq!(store.get(&key).await.unwrap(), None);
 }
+
+/// What is in the bucket is nobody's to read without a key: neither the file, nor the list of
+/// files, nor a file of their own (step 22, screenshots of the feedback button).
+#[tokio::test]
+#[ignore = "needs the compose MinIO and .env: make up && make test-s3"]
+async fn an_anonymous_request_gets_nothing_from_the_bucket() {
+    let config = S3Config::from_env()
+        .unwrap()
+        .expect("KUBESEC_S3_BUCKET is set");
+    let store = S3ObjectStore::new(&config).unwrap();
+    let key = format!("feedback/test-{}", Uuid::now_v7());
+    let png = Bytes::from_static(b"\x89PNG\r\n\x1a\n private");
+    store.put(&key, "image/png", png).await.unwrap();
+
+    let bucket = format!("{}/{}", config.endpoint, config.bucket);
+    let http = reqwest::Client::new();
+    let requests = [
+        http.get(format!("{bucket}/{key}")),
+        http.head(format!("{bucket}/{key}")),
+        http.get(format!("{bucket}?list-type=2&prefix=feedback/")),
+        http.put(format!("{bucket}/{key}")).body("mine"),
+        http.delete(format!("{bucket}/{key}")),
+    ];
+    for request in requests {
+        let answer = request.send().await.unwrap();
+        assert_eq!(answer.status(), 403, "{}", answer.url());
+        let body = answer.text().await.unwrap();
+        assert!(!body.contains("private"), "{body}");
+    }
+    assert!(store.get(&key).await.unwrap().is_some());
+    store.delete(&key).await.unwrap();
+}

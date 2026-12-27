@@ -37,6 +37,7 @@ admin = { path = "crates/admin" }
 classroom = { path = "crates/classroom" }
 labs = { path = "crates/labs" }
 ctf = { path = "crates/ctf" }
+feedback = { path = "crates/feedback" }
 lab-drivers = { path = "crates/lab-drivers" }
 
 # Runtime and HTTP
@@ -95,6 +96,7 @@ subtle = "2.6"
 rand = "0.10"
 hex = "0.4"
 secrecy = "0.10"
+url = "2"
 
 # Certificates: PDF rendering and object storage
 typst = "0.15.1"

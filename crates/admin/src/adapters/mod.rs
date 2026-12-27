@@ -5,6 +5,7 @@ pub(crate) mod ctf;
 pub(crate) mod db;
 pub(crate) mod exams;
 pub(crate) mod exports;
+pub(crate) mod feedback;
 pub(crate) mod http;
 pub(crate) mod labs;
 pub(crate) mod live;

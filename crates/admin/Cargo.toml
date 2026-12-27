@@ -20,6 +20,7 @@ certificates.workspace = true
 classroom.workspace = true
 community.workspace = true
 ctf.workspace = true
+feedback.workspace = true
 labs.workspace = true
 learning.workspace = true
 live.workspace = true

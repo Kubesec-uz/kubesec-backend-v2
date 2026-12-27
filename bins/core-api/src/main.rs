@@ -115,5 +115,6 @@ async fn deps_of(config: &Config) -> anyhow::Result<app::Deps> {
         labs: labs::app::LabsConfig::from_env()?,
         support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
         smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
+        web_secret: app::web_secret()?,
     })
 }

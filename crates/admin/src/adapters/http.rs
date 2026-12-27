@@ -37,9 +37,9 @@ use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
-    articles, content, courses, ctf, exams, exports, labs, live, live_youtube, moderation, pages,
-    payments, progress, teach, teach_home, teach_visual, teacher_profile, translations, users,
-    visual,
+    articles, content, courses, ctf, exams, exports, feedback, labs, live, live_youtube,
+    moderation, pages, payments, progress, teach, teach_home, teach_visual, teacher_profile,
+    translations, users, visual,
 };
 use crate::settings::AdminSettings;
 use crate::texts;
@@ -118,6 +118,8 @@ pub struct AdminState {
     pub(crate) teacher_profiles: Option<Arc<dyn accounts::app::TeacherProfiles>>,
     /// The limit of the upload routes; without it they answer 500, never unlimited.
     pub(crate) uploads: Option<super::uploads::UploadLimit>,
+    /// Messages of the feedback button (step 22); without it those routes answer 500.
+    pub(crate) feedback: Option<Arc<dyn ::feedback::app::FeedbackAdmin>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -143,6 +145,7 @@ impl AdminState {
             teaching: None,
             teacher_profiles: None,
             uploads: None,
+            feedback: None,
         }
     }
 
@@ -151,6 +154,20 @@ impl AdminState {
     pub fn with_upload_limit(mut self, uploads: super::uploads::UploadLimit) -> Self {
         self.uploads = Some(uploads);
         self
+    }
+
+    /// Adds the messages of the feedback button (`feedback::PgFeedback`).
+    #[must_use]
+    pub fn with_feedback(mut self, feedback: Arc<dyn ::feedback::app::FeedbackAdmin>) -> Self {
+        self.feedback = Some(feedback);
+        self
+    }
+
+    /// The messages of the feedback button.
+    pub(super) fn feedback(&self) -> ApiResult<&Arc<dyn ::feedback::app::FeedbackAdmin>> {
+        self.feedback
+            .as_ref()
+            .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("feedback is not wired")))
     }
 
     /// Adds the teacher's home page (`classroom::ClassroomState`) and the teachers' public
@@ -366,6 +383,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .merge(teacher_profile::router())
         .merge(ctf::router())
         .merge(visual::router())
+        .merge(feedback::router())
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";

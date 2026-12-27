@@ -2,7 +2,8 @@
 //! real PostgreSQL and Redis.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use axum::http::{Method, StatusCode};
+use axum::body::Body;
+use axum::http::{Method, Request, StatusCode, header};
 use catalog::testing::{NewCourse, insert_course};
 use core_api::app::{Deps, migrators, router};
 use platform::config::{Config, LogFormat};
@@ -58,6 +59,7 @@ async fn app_full(
         labs: labs::app::LabsConfig::default(),
         support_email: None,
         smtp_configured: false,
+        web_secret: None,
     };
     let client = TestClient::new(router(&deps).unwrap());
     App {
@@ -1122,4 +1124,47 @@ async fn content_import_saves_drafts_once_and_never_overwrites_an_edited_copy() 
     assert_eq!(line(&fourth, "network-policy.uz.md").outcome, Unchanged);
     assert_eq!(count(revisions).await, 4);
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The feedback button (step 22): the wired route takes the largest screenshot, which is larger
+/// than other bodies may be, and the messages are administrators' to read.
+#[tokio::test]
+async fn feedback_is_wired_with_its_body_limit() {
+    use base64::Engine as _;
+    let app = app().await;
+    let send = async |bytes: usize| {
+        let mut image =
+            b"\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR\x00\x00\x00\x0a\x00\x00\x00\x0a".to_vec();
+        image.resize(bytes, 0);
+        let data = base64::engine::general_purpose::STANDARD.encode(image);
+        let body = json!({
+            "text": "x", "page": "/uz",
+            "screenshot": {"contentType": "image/png", "data": data},
+        });
+        // With its length, as the web app sends it.
+        let body = body.to_string();
+        let request = Request::post("/api/v1/feedback")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::CONTENT_LENGTH, body.len());
+        app.client
+            .send(request.body(Body::from(body)).unwrap())
+            .await
+    };
+    let largest = 2 * 1024 * 1024;
+    // This server has no object storage: the image was read and found good.
+    assert_eq!(send(largest).await.json["code"], "storage-off");
+    let over = send(largest + 1).await;
+    assert_eq!(over.status, StatusCode::PAYLOAD_TOO_LARGE);
+    let far_over = send(largest * 2).await;
+    assert_eq!(far_over.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let body = json!({"text": "salom", "page": "http://localhost:3000/uz?x=1"});
+    let sent = app
+        .client
+        .json(Method::POST, "/api/v1/feedback", None, Some(body))
+        .await;
+    assert_eq!(sent.status, StatusCode::NO_CONTENT, "{}", sent.json);
+    let admin = app.issuer.token(Uuid::now_v7(), &["kubesec-admin"]);
+    let list = app.client.get("/api/v1/admin/feedback", Some(&admin)).await;
+    assert_eq!(list.json["items"][0]["page"], "/uz", "{}", list.json);
 }

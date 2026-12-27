@@ -43,6 +43,19 @@ platform::texts! {
         ru: "Пользователь не найден.",
         en: "User not found.",
     }
+    /// Problem detail (404, admin feedback routes).
+    feedback_not_found() = "admin.feedback-not-found" {
+        uz: "Fikr topilmadi.",
+        ru: "Отзыв не найден.",
+        en: "Feedback not found.",
+    }
+    /// Problem detail (404, `GET /api/v1/admin/feedback/{id}/screenshot`): the message has no
+    /// image, or it never arrived.
+    feedback_without_screenshot() = "admin.feedback-without-screenshot" {
+        uz: "Bu fikrda rasm yoʻq.",
+        ru: "К этому отзыву нет изображения.",
+        en: "This feedback has no image.",
+    }
     /// Problem detail (404, `POST /api/v1/admin/certificates/{id}/revoke`).
     certificate_not_found() = "admin.certificate-not-found" {
         uz: "Sertifikat topilmadi.",

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE feedback.messages\n             SET done_at = CASE WHEN $2 THEN coalesce(done_at, now()) END,\n                 done_by = CASE WHEN $2 THEN coalesce(done_by, $3) END\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Bool",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3e2a06ee7b843975d53acd7903e9d547c1ca1905d94bb67513537a51a87132cb"
+}

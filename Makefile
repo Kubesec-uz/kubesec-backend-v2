@@ -11,7 +11,7 @@ export DOCKER
 # Loads .env (git-ignored) into the environment of a recipe line.
 LOAD_ENV := set -a; [ -f .env ] && . ./.env; set +a;
 # In the order of `core-api migrate` (bins/core-api/src/app.rs, `migrators`).
-MODULES := accounts catalog learning assessment gamification certificates billing community classroom live labs ctf notifications admin
+MODULES := accounts catalog learning assessment gamification certificates billing community classroom live labs ctf notifications feedback admin
 INFRA := postgres redis minio keycloak mailpit
 
 .PHONY: help
