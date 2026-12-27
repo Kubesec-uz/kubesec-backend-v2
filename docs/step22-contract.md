@@ -170,3 +170,47 @@ outside service. `wip/production` was the branch that held `production/`; it was
 - Monitoring stays small: health endpoints, an uptime check, disk, CPU and memory, the rate of server
   errors, the certificate's expiry (`scripts/certs.sh check`) and the age of the backup. Alerts go to a
   destination that the owner sets (placeholder). An alert has been seen to arrive at a local stub.
+
+# Part 3: beta
+
+| Worker | Item | Repositories | Branch | Decisions |
+|---|---|---|---|---|
+| G | the invite-only switch and its codes | backend, frontend, deploy | `wip/step-22-beta` | D-289..293, D-19.93..95 |
+| H | the feedback button | backend, frontend | `wip/step-22-feedback` | D-294..297, D-19.96..98 |
+
+## G. Invite-only beta
+
+Accounts are made in one place today, Keycloak's registration form; the realm has no outside
+identity provider. A form of ours in front of it could be walked around, so while the beta is on:
+
+- Keycloak's own registration is closed (`registrationAllowed: false`), and the web app's
+  `/register` is a form of ours: invite code, name, e-mail, language. core-api checks the code and
+  creates the account as it does for an invited user (no password; the e-mail with the link confirms
+  the address and sets it).
+- As a second lock, core-api refuses to make a profile for a new account that no code, administrator
+  or bootstrap made while the beta is on. Accounts that exist when the beta starts keep working.
+- The switch is `KUBESEC_BETA_INVITE_ONLY` (core-api and web) and the realm setting. One script in
+  kubesec-deploy changes both, on the laptop and on the server, and says what it did. core-api gets no
+  new right in Keycloak for this.
+- Codes: administrators create them with a number of uses, an expiry and a note, see who used them,
+  and revoke them. A code is stored as a keyed or otherwise unguessable hash if that costs nothing in
+  use, and shown once; if it must stay readable for the administrator, a decision says why.
+- Uses are counted correctly under concurrent sign-ups, and a use is given back when creating the
+  account fails. A wrong, used-up, expired or revoked code gets one answer. The form does not tell
+  whether an address has an account. Tries are limited per address of the visitor and in total.
+- Everything in uz, ru and en, the e-mail's language included. Audited.
+
+## H. Feedback
+
+- A small button on the web app's pages opens a dialog: text, the page's address (shown, sent by
+  itself), an optional screenshot the person attaches. Signed-out visitors can send it too, within
+  tight limits.
+- The page's address is kept without its query string and fragment. No token, code or key is stored.
+- A screenshot is an image like the others (same size and type checks), but private: only
+  administrators can load it, through core-api. It never gets a public address.
+- Administrators see a list with filters, open one, mark it done or reopen it, and delete it with its
+  image. Texts are shown as plain text.
+- Limits per account, and for signed-out visitors per address and in total. HAProxy's upload limit
+  already counts the request.
+- The button does not cover what people work with (lab terminal, exam, the players) and is not on
+  those pages if it would.
