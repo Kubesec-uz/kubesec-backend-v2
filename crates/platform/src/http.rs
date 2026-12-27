@@ -386,6 +386,31 @@ async fn limit_body(
     next.run(request).await
 }
 
+/// The headers every answer has, also an error or a redirect, unless its handler set its own. The
+/// API answers JSON, files and event streams, never a page: nothing in an answer may load or run
+/// anything, and no page may frame it.
+const SECURITY_HEADERS: [(HeaderName, HeaderValue); 3] = [
+    (
+        header::X_CONTENT_TYPE_OPTIONS,
+        HeaderValue::from_static("nosniff"),
+    ),
+    (
+        header::REFERRER_POLICY,
+        HeaderValue::from_static("no-referrer"),
+    ),
+    (
+        header::CONTENT_SECURITY_POLICY,
+        HeaderValue::from_static("default-src 'none'; frame-ancestors 'none'"),
+    ),
+];
+
+async fn security_headers(mut response: Response) -> Response {
+    for (name, value) in SECURITY_HEADERS {
+        response.headers_mut().entry(name).or_insert(value);
+    }
+    response
+}
+
 /// Settings of the common middleware.
 #[derive(Debug, Clone)]
 pub struct HttpSettings {
@@ -412,8 +437,8 @@ impl Default for HttpSettings {
 
 /// Wraps a router with: sensitive-header redaction, request ids, tracing, timeout, panic catching,
 /// the body limit (one for every route, and [`HttpSettings::body_limits`] for the uploads),
-/// problems in the request's language ([`localize_problems`]), CORS, and a problem+json 404
-/// fallback.
+/// problems in the request's language ([`localize_problems`]), CORS, the security headers, and a
+/// problem+json 404 fallback.
 pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum::Router {
     let trace = TraceLayer::new_for_http().make_span_with(|request: &axum::http::Request<_>| {
         let request_id = request
@@ -472,7 +497,8 @@ pub fn with_common_layers(router: axum::Router, settings: &HttpSettings) -> axum
                 .max_age(Duration::from_secs(600)),
         );
     }
-    router
+    // Outermost: the answers of the other layers (a preflight, a timeout, a 413) have them too.
+    router.layer(axum::middleware::map_response(security_headers))
 }
 
 #[cfg(test)]
@@ -566,6 +592,74 @@ mod tests {
             post_bytes(&router, "/upload", 65).await,
             StatusCode::PAYLOAD_TOO_LARGE
         );
+    }
+
+    #[tokio::test]
+    async fn every_answer_has_the_security_headers() {
+        use tower::ServiceExt as _;
+        async fn own() -> impl IntoResponse {
+            ([(header::CONTENT_SECURITY_POLICY, "sandbox")], "own")
+        }
+        let router = axum::Router::new()
+            .route("/ok", axum::routing::post(|| async { "ok" }))
+            .route("/own", axum::routing::get(own))
+            .route(
+                "/slow",
+                axum::routing::get(|| async { tokio::time::sleep(Duration::from_secs(5)).await }),
+            )
+            .route(
+                "/panic",
+                axum::routing::get(|| async { panic!("a handler's mistake") }),
+            );
+        let settings = HttpSettings {
+            timeout: Duration::from_millis(50),
+            body_limit: 4,
+            cors_allowed_origins: vec!["https://web.test".to_owned()],
+            ..HttpSettings::default()
+        };
+        let router = with_common_layers(router, &settings);
+        let csp = "default-src 'none'; frame-ancestors 'none'";
+        for (method, path, body, status, policy) in [
+            (Method::POST, "/ok", "", StatusCode::OK, csp),
+            (Method::GET, "/own", "", StatusCode::OK, "sandbox"),
+            (Method::GET, "/nowhere", "", StatusCode::NOT_FOUND, csp),
+            (Method::GET, "/slow", "", StatusCode::GATEWAY_TIMEOUT, csp),
+            (
+                Method::POST,
+                "/ok",
+                "12345",
+                StatusCode::PAYLOAD_TOO_LARGE,
+                csp,
+            ),
+            (
+                Method::GET,
+                "/panic",
+                "",
+                StatusCode::INTERNAL_SERVER_ERROR,
+                csp,
+            ),
+            // A CORS preflight, which no handler sees.
+            (Method::OPTIONS, "/ok", "", StatusCode::OK, csp),
+        ] {
+            let request = Request::builder()
+                .method(method)
+                .uri(path)
+                .header(header::ORIGIN, "https://web.test")
+                .header(header::ACCESS_CONTROL_REQUEST_METHOD, "POST")
+                .header(header::CONTENT_LENGTH, body.len())
+                .body(axum::body::Body::from(body))
+                .expect("a request");
+            let Ok(answer) = router.clone().oneshot(request).await;
+            assert_eq!(answer.status(), status, "{path}");
+            let header = |name: HeaderName| {
+                let all: Vec<_> = answer.headers().get_all(name).iter().collect();
+                assert_eq!(all.len(), 1, "{path}");
+                all[0].to_str().unwrap_or_default().to_owned()
+            };
+            assert_eq!(header(header::X_CONTENT_TYPE_OPTIONS), "nosniff", "{path}");
+            assert_eq!(header(header::REFERRER_POLICY), "no-referrer", "{path}");
+            assert_eq!(header(header::CONTENT_SECURITY_POLICY), policy, "{path}");
+        }
     }
 
     #[tokio::test]
