@@ -11,8 +11,13 @@ pub mod texts;
 
 mod adapters;
 
-pub use adapters::db::{AccountGate, PgAccounts};
+pub use adapters::db::{AccountGate, InviteOnly, PgAccounts};
 pub use adapters::http::{AccountsState, router};
+pub use adapters::invites::record_invite_only;
+pub use adapters::sign_up::{
+    SIGN_UPS_PER_VISITOR, SIGN_UPS_TOTAL, SIGN_UPS_UNVOUCHED, SignUpLimits, SignUpState,
+    sign_up_router,
+};
 pub use adapters::teacher_profiles::PgTeacherProfiles;
 pub use adapters::verification::{
     EmailVerification, RESEND_AFTER_SECONDS, VerificationMail, VerifyEmailConsumer,

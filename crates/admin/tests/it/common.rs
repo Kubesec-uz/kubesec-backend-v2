@@ -30,6 +30,12 @@ pub struct FakeIdentity {
     pub mail_down: Mutex<bool>,
     /// The `locale` attribute of each account, as created or changed.
     pub locales: Mutex<HashMap<Uuid, accounts::domain::Locale>>,
+    /// When an account was made; the epoch for those not named here.
+    pub made: Mutex<HashMap<Uuid, time::OffsetDateTime>>,
+    /// Accounts with a password.
+    pub passwords: Mutex<Vec<Uuid>>,
+    /// The next account is refused with this reason.
+    pub refuse: Mutex<Option<String>>,
 }
 
 impl FakeIdentity {
@@ -65,6 +71,9 @@ fn outage() -> IdentityError {
 #[async_trait::async_trait]
 impl IdentityAdmin for FakeIdentity {
     async fn create(&self, new: &NewIdentity) -> Result<Uuid, IdentityError> {
+        if let Some(reason) = self.refuse.lock().unwrap().take() {
+            return Err(IdentityError::Rejected(reason));
+        }
         if self.find_by_email(&new.email).await?.is_some() {
             return Err(IdentityError::EmailTaken);
         }
@@ -83,6 +92,11 @@ impl IdentityAdmin for FakeIdentity {
             .map(|(id, _)| *id))
     }
 
+    async fn has_credentials(&self, id: Uuid) -> Result<bool, IdentityError> {
+        self.known(id)?;
+        Ok(self.passwords.lock().unwrap().contains(&id))
+    }
+
     async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError> {
         self.known(id)?;
         let now = time::OffsetDateTime::UNIX_EPOCH;
@@ -98,6 +112,7 @@ impl IdentityAdmin for FakeIdentity {
                 last_access_at: now,
                 clients: vec!["kubesec-web".to_owned()],
             }],
+            created_at: Some(self.made.lock().unwrap().get(&id).copied().unwrap_or(now)),
         })
     }
 
@@ -272,6 +287,7 @@ pub fn admin_state(
     let settings = AdminSettings::from_flags(None, true, false, true, false);
     AdminState::new(PgAdmin::new(pool.clone()), ports, settings)
         .with_lab_templates(Arc::new(labs::PgLabTemplates::new(pool.clone())))
+        .with_invites(Arc::new(accounts::PgAccounts::new(pool.clone())))
 }
 
 pub async fn setup() -> Ctx {

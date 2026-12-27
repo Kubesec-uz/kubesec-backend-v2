@@ -15,6 +15,7 @@ pub use adapters::ctf::CTF_ATTACHMENT_BODY_LIMIT;
 pub use adapters::db::{AuditRow, PgAdmin};
 pub use adapters::exports::Exporter;
 pub use adapters::http::{AdminPorts, AdminState, router};
+pub use adapters::invites::{CreateInviteCode, create_invite_code_as};
 pub use adapters::pages::MEDIA_BODY_LIMIT;
 pub use adapters::teach::TEACH_MEDIA_BODY_LIMIT;
 pub use adapters::uploads::{UPLOADS_PER_HOUR, UPLOADS_PER_MINUTE, UploadLimit};

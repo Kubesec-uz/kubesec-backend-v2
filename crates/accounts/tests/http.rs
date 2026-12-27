@@ -32,6 +32,10 @@ impl IdentityAdmin for FakeIdentity {
         unimplemented!("not used by these tests")
     }
 
+    async fn has_credentials(&self, _: Uuid) -> Result<bool, IdentityError> {
+        unimplemented!("not used by these tests")
+    }
+
     async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError> {
         Ok(Identity {
             id,
@@ -40,6 +44,7 @@ impl IdentityAdmin for FakeIdentity {
             two_factor: false,
             roles: Vec::new(),
             sessions: Vec::new(),
+            created_at: None,
         })
     }
 
@@ -110,7 +115,7 @@ async fn setup() -> Ctx {
     let store = PgAccounts::new(db.pool.clone());
     let auth = issuer
         .authenticator()
-        .with_gate(Arc::new(AccountGate(store.clone())));
+        .with_gate(Arc::new(AccountGate::new(store.clone(), None)));
     let identity = Arc::new(FakeIdentity::default());
     let verification = EmailVerification::new(
         store.clone(),

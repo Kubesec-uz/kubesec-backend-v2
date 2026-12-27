@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts.invite_codes SET revoked_at = now()\n             WHERE id = $1 AND revoked_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bec5aaab65bc6fc3a5e40c973d1d8c6a74f659574ae29208e5a90dd965a0cbe4"
+}

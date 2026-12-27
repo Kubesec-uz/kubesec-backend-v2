@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM accounts.invite_only",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "7e8e2d9d0f56252e3a54bf243441809f26442c464cb0ca05199ef3fc8484829b"
+}

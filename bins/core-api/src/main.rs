@@ -2,7 +2,8 @@
 //!
 //! Commands: `serve` (default), `migrate` (run all module migrations, for the pre-sync Job),
 //! `openapi` (print the OpenAPI document), `healthcheck` (exit 0 when the server of this container
-//! is ready), `content import <dir> [--dry-run]` (save a tree of Markdown files as drafts).
+//! is ready), `content import <dir> [--dry-run]` (save a tree of Markdown files as drafts),
+//! `invite-code <uses> <days> <note>` (make an invite code for the closed beta and print it).
 #![forbid(unsafe_code)]
 
 use std::process::ExitCode;
@@ -12,8 +13,8 @@ use core_api::{app, openapi};
 use platform::auth::{Authenticator, JwksVerifier};
 use platform::config::{AuthConfig, Config};
 
-const USAGE: &str =
-    "usage: core-api [serve | migrate | openapi | healthcheck | content import <dir> [--dry-run]]";
+const USAGE: &str = "usage: core-api [serve | migrate | openapi | healthcheck | \
+     content import <dir> [--dry-run] | invite-code <uses> <days> <note>]";
 
 #[tokio::main]
 async fn main() -> ExitCode {
@@ -63,6 +64,20 @@ async fn run() -> anyhow::Result<()> {
             );
             Ok(())
         }
+        "invite-code" => {
+            let args: Vec<String> = std::env::args().skip(2).collect();
+            let [uses, days, note] = args.as_slice() else {
+                anyhow::bail!("{USAGE}");
+            };
+            let config = Config::from_env("core-api")?;
+            let pool = platform::db::connect(&config.database_url, 1).await?;
+            // Only the code: scripts read it.
+            println!(
+                "{}",
+                app::invite_code(&pool, uses.parse()?, days.parse()?, note).await?
+            );
+            Ok(())
+        }
         "serve" => serve().await,
         "-h" | "--help" | "help" => {
             println!("{USAGE}");
@@ -75,7 +90,9 @@ async fn run() -> anyhow::Result<()> {
 async fn serve() -> anyhow::Result<()> {
     let config = Config::from_env("core-api")?;
     let _telemetry = platform::telemetry::init(&config)?;
-    let deps = deps_of(&config).await?;
+    let mut deps = deps_of(&config).await?;
+    let beta = platform::config::parse_or("KUBESEC_BETA_INVITE_ONLY", false)?;
+    app::start_invite_only(&mut deps, beta).await?;
     // The first administrator, if KUBESEC_BOOTSTRAP_ADMIN_EMAIL asks for one (admin D-116). A
     // wrong address stops the start; Keycloak may still be starting, so it runs alongside.
     if let Some(wanted) = admin::BootstrapAdmin::from_env()? {
@@ -115,6 +132,7 @@ async fn deps_of(config: &Config) -> anyhow::Result<app::Deps> {
         labs: labs::app::LabsConfig::from_env()?,
         support_email: platform::config::var("KUBESEC_SUPPORT_EMAIL")?,
         smtp_configured: platform::config::var("KUBESEC_SMTP_URL")?.is_some(),
+        invite_only_since: None,
         web_secret: app::web_secret()?,
     })
 }

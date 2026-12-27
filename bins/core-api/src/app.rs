@@ -34,6 +34,8 @@ pub struct Deps {
     pub support_email: Option<String>,
     /// Whether the worker has SMTP settings (shown on the admin settings page).
     pub smtp_configured: bool,
+    /// Since when sign-up is by invitation ([`start_invite_only`]); `None`: the closed beta is off.
+    pub invite_only_since: Option<time::OffsetDateTime>,
     /// What the web app shows to vouch for a visitor's address (`KUBESEC_WEB_SECRET`).
     pub web_secret: Option<secrecy::SecretString>,
 }
@@ -48,6 +50,7 @@ impl std::fmt::Debug for Deps {
 pub fn module_docs() -> Vec<utoipa::openapi::OpenApi> {
     vec![
         accounts::router().split_for_parts().1,
+        accounts::sign_up_router().split_for_parts().1,
         catalog::router().split_for_parts().1,
         catalog::pages_router().split_for_parts().1,
         catalog::docs_router().split_for_parts().1,
@@ -118,6 +121,7 @@ fn module_routes(deps: &Deps) -> anyhow::Result<OpenApiRouter> {
             accounts_db.clone(),
             verification,
         )))
+        .merge(accounts::sign_up_router().with_state(sign_up_state(deps)?))
         .merge(catalog::router().with_state(catalog::CatalogState::new(catalog_db)))
         .merge(catalog::pages_router().with_state(pages(deps)?))
         .merge(catalog::docs_router().with_state(content(deps)?))
@@ -372,6 +376,64 @@ fn identity(deps: &Deps) -> anyhow::Result<Option<Arc<dyn accounts::identity::Id
     })
 }
 
+/// Signing up with an invite code (the closed beta, D-289).
+fn sign_up_state(deps: &Deps) -> anyhow::Result<accounts::SignUpState> {
+    Ok(accounts::SignUpState::new(
+        accounts::PgAccounts::new(deps.pool.clone()),
+        identity(deps)?,
+        Arc::new(admin::PgAdmin::new(deps.pool.clone())),
+        accounts::SignUpLimits::new(
+            deps.redis.clone(),
+            deps.config.redis_prefix.clone(),
+            deps.web_secret.clone(),
+        ),
+        deps.invite_only_since.is_some(),
+    ))
+}
+
+/// Turns the closed beta on or off as `KUBESEC_BETA_INVITE_ONLY` says, when core-api starts to
+/// serve. On, it needs the database: a server that cannot tell since when the beta runs does not
+/// start. Off, a failure (migrations not run yet) is only logged.
+pub async fn start_invite_only(deps: &mut Deps, on: bool) -> anyhow::Result<()> {
+    match accounts::record_invite_only(&deps.pool, on).await {
+        Ok(since) => {
+            if let Some(since) = since {
+                tracing::info!(%since, "closed beta: sign-up is by invitation only");
+            }
+            deps.invite_only_since = since;
+            Ok(())
+        }
+        Err(error) if on => Err(error.context("closed beta: cannot record that it is on")),
+        Err(error) => {
+            tracing::error!(error = %format!("{error:#}"), "closed beta: cannot record that it is off");
+            Ok(())
+        }
+    }
+}
+
+/// Makes an invite code from the server's own shell (`core-api invite-code`, D-291); the audit
+/// entry names no person.
+pub async fn invite_code(
+    pool: &PgPool,
+    uses: i32,
+    days: i32,
+    note: &str,
+) -> anyhow::Result<String> {
+    let wanted = admin::CreateInviteCode {
+        note: note.to_owned(),
+        max_uses: uses,
+        expires_in_days: days,
+    };
+    let (_, code) = admin::create_invite_code_as(
+        &admin::PgAdmin::new(pool.clone()),
+        &accounts::PgAccounts::new(pool.clone()),
+        admin::bootstrap::SYSTEM_ACTOR,
+        &wanted,
+    )
+    .await?;
+    Ok(code)
+}
+
 /// The first administrator (admin module, D-116), over the Keycloak and accounts of the admin
 /// routes.
 pub fn bootstrap(deps: &Deps) -> anyhow::Result<admin::Bootstrap> {
@@ -446,7 +508,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         deps.billing.enabled && deps.billing.click.is_some(),
         deps.smtp_configured,
         deps.config.s3.is_some(),
-    );
+    )
+    .with_invite_only(deps.invite_only_since.is_some());
     Ok(
         admin::AdminState::new(admin::PgAdmin::new(pool.clone()), ports, settings)
             .with_youtube(deps.live.youtube_account().cloned())
@@ -463,7 +526,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
                 deps.config.redis_prefix.clone(),
             ))
             .with_visuals(Arc::new(visuals(deps)?))
-            .with_feedback(Arc::new(feedback(deps)?)),
+            .with_feedback(Arc::new(feedback(deps)?))
+            .with_invites(Arc::new(accounts::PgAccounts::new(pool.clone()))),
     )
 }
 
@@ -488,12 +552,16 @@ fn billing_routes(config: &billing::config::BillingConfig) -> OpenApiRouter<bill
 }
 
 /// The token verifier plus what every authenticated request passes through: the profile is
-/// created at the first request, blocked accounts are rejected.
-fn authenticator(deps: &Deps) -> Authenticator {
+/// created at the first request (during the closed beta, for those who may have one), blocked
+/// accounts are rejected.
+fn authenticator(deps: &Deps) -> anyhow::Result<Authenticator> {
     let accounts = accounts::PgAccounts::new(deps.pool.clone());
-    deps.auth
-        .clone()
-        .with_gate(Arc::new(accounts::AccountGate(accounts)))
+    let invite_only = match deps.invite_only_since {
+        Some(since) => Some(accounts::InviteOnly::new(since, identity(deps)?)),
+        None => None,
+    };
+    let gate = accounts::AccountGate::new(accounts, invite_only);
+    Ok(deps.auth.clone().with_gate(Arc::new(gate)))
 }
 
 /// The complete HTTP application.
@@ -506,7 +574,7 @@ pub fn router(deps: &Deps) -> anyhow::Result<Router> {
     let app = Router::new()
         .merge(health_router(checks))
         .merge(api)
-        .layer(platform::auth::layer(authenticator(deps)));
+        .layer(platform::auth::layer(authenticator(deps)?));
     let settings = HttpSettings {
         cors_allowed_origins: deps.config.cors_allowed_origins.clone(),
         body_limits: vec![

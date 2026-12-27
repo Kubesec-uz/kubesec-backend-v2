@@ -1,5 +1,7 @@
 //! PostgreSQL access to the `accounts` schema.
 
+use std::sync::Arc;
+
 use platform::auth::{AuthUser, UserGate};
 use platform::error::ApiError;
 use platform::outbox::{Actor, enqueue};
@@ -11,7 +13,8 @@ use uuid::Uuid;
 use crate::SCHEMA;
 use crate::app::{AccountsQueries, ProfileSummary, UserRegistered};
 use crate::domain::{AccountStatus, Locale, initial_display_name};
-use crate::identity::Role;
+use crate::identity::{IdentityAdmin, IdentityError, Role};
+use crate::texts;
 
 /// Accounts storage.
 #[derive(Debug, Clone)]
@@ -364,13 +367,71 @@ impl GateView {
     }
 }
 
+/// The closed beta as the gate enforces it: Keycloak's registration is closed, and should an
+/// account be made there all the same, it gets no profile here (D-290).
+#[derive(Clone)]
+pub struct InviteOnly {
+    since: OffsetDateTime,
+    identity: Option<Arc<dyn IdentityAdmin>>,
+}
+
+impl std::fmt::Debug for InviteOnly {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InviteOnly")
+            .field("since", &self.since)
+            .finish_non_exhaustive()
+    }
+}
+
+impl InviteOnly {
+    /// On since that moment ([`crate::record_invite_only`]); `identity` tells how old an account
+    /// is (`None`: nothing is known, so no account is let in).
+    pub fn new(since: OffsetDateTime, identity: Option<Arc<dyn IdentityAdmin>>) -> Self {
+        Self { since, identity }
+    }
+
+    /// Whether an account without a profile may have one. Everybody who was invited has a profile
+    /// already. The others are let in when the account is older than the beta, or has a staff
+    /// role, which only an administrator can have given.
+    async fn check(&self, user: &AuthUser) -> Result<(), ApiError> {
+        if !token_roles(user).is_empty() {
+            return Ok(());
+        }
+        let Some(identity) = &self.identity else {
+            return Err(ApiError::InviteOnly);
+        };
+        match identity.identity(user.id).await {
+            Ok(account) if account.created_at.is_some_and(|at| at < self.since) => Ok(()),
+            Ok(_) | Err(IdentityError::NotFound) => {
+                tracing::warn!(user = %user.id, "closed beta: refused an account nobody invited; is registration open in Keycloak?");
+                Err(ApiError::InviteOnly)
+            }
+            Err(error) => {
+                tracing::error!(error = %format!("{error:#}"), "closed beta: the identity provider cannot tell how old an account is");
+                Err(ApiError::Unavailable(texts::sign_up_unavailable()))
+            }
+        }
+    }
+}
+
 /// Runs for every authenticated request of every module (installed on the authenticator):
-/// creates the caller's profile at their first request, which emits `user.registered` once and
+/// creates the caller's profile at their first request (during the closed beta only for those who
+/// may have one, [`InviteOnly`]), which emits `user.registered` once and
 /// with it the "confirm your e-mail" message; accepts a pending invitation; keeps the stored
 /// e-mail and roles in step with the token; rejects blocked accounts. One primary-key read when
 /// there is nothing to do.
 #[derive(Debug, Clone)]
-pub struct AccountGate(pub PgAccounts);
+pub struct AccountGate {
+    db: PgAccounts,
+    invite_only: Option<InviteOnly>,
+}
+
+impl AccountGate {
+    /// The gate over the profiles; `invite_only` while the closed beta is on.
+    pub fn new(db: PgAccounts, invite_only: Option<InviteOnly>) -> Self {
+        Self { db, invite_only }
+    }
+}
 
 impl UserGate for AccountGate {
     fn admit<'a>(
@@ -379,9 +440,14 @@ impl UserGate for AccountGate {
         locale: Locale,
     ) -> futures::future::BoxFuture<'a, Result<(), ApiError>> {
         Box::pin(async move {
-            let view = self.0.gate_view(user.id).await?;
+            let view = self.db.gate_view(user.id).await?;
+            if view.is_none()
+                && let Some(beta) = &self.invite_only
+            {
+                beta.check(user).await?;
+            }
             if view.as_ref().is_none_or(|v| v.token_facts().behind(user)) {
-                self.0.ensure_profile(user, locale).await?;
+                self.db.ensure_profile(user, locale).await?;
             }
             if view.is_some_and(|v| v.blocked) {
                 Err(ApiError::AccountBlocked)

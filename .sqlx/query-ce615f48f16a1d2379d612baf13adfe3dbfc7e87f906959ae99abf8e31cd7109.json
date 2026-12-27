@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts.invite_uses SET state = 'returned'\n             WHERE code_id = $1 AND state = 'pending'\n               AND started_at < now() - make_interval(secs => $2::int)\n             RETURNING id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "accounts.invite_uses",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "ce615f48f16a1d2379d612baf13adfe3dbfc7e87f906959ae99abf8e31cd7109"
+}

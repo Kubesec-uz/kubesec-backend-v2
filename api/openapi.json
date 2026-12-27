@@ -6974,6 +6974,278 @@
         ]
       }
     },
+    "/api/v1/admin/invite-codes": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Invite codes, newest first.",
+        "operationId": "list_invite_codes",
+        "parameters": [
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page's `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of codes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminInviteCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid cursor",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Makes an invite code. The answer is the only place that ever shows it.",
+        "operationId": "create_invite_code",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateInviteCode"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Made",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedInviteCode"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid note, number of uses or days",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/invite-codes/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One invite code and the accounts that came in with it.",
+        "operationId": "invite_code_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invite code id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminInviteCodeDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/invite-codes/{id}/revoke": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Takes an invite code back: nobody signs up with it any more. Accounts made with it stay.",
+        "operationId": "revoke_invite_code",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Invite code id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such code, or revoked already",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/labs": {
       "get": {
         "tags": [
@@ -22410,6 +22682,81 @@
         }
       }
     },
+    "/api/v1/sign-up": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Signs up with an invite code, while the closed beta is on.",
+        "description": "Creates an ordinary learner's account without a password and e-mails a link that confirms the\naddress and sets one. The answer is the same when the address has an account already; then\nnothing is sent, and the code keeps its use. A wrong, used-up, expired or revoked code gets one\nanswer. Without the beta the route answers 404 and people register on the sign-in page.",
+        "operationId": "sign_up",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignUp"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Taken: if the address has no account yet, the e-mail is on its way"
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`sign-up-off`: the closed beta is off",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "`invite-code-invalid`, or invalid fields",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many tries; `Retry-After` says when to come back",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The identity provider is not configured or does not answer",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/teach/content": {
       "get": {
         "tags": [
@@ -26130,6 +26477,123 @@
             ],
             "format": "int32",
             "description": "Delay in minutes."
+          }
+        }
+      },
+      "AdminInviteCode": {
+        "type": "object",
+        "description": "An invite code, without the code itself: it was shown once, when it was made.",
+        "required": [
+          "id",
+          "note",
+          "status",
+          "maxUses",
+          "used",
+          "expiresAt",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "Creation (RFC 3339)."
+          },
+          "createdBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The administrator who made it; `null` when the account is unknown."
+          },
+          "expiresAt": {
+            "type": "string",
+            "description": "End of its life (RFC 3339)."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "maxUses": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Accounts it may make."
+          },
+          "note": {
+            "type": "string",
+            "description": "Whom it is for."
+          },
+          "revokedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was taken back (RFC 3339)."
+          },
+          "status": {
+            "$ref": "#/components/schemas/InviteCodeStatus",
+            "description": "What it is good for now."
+          },
+          "used": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Accounts it made."
+          }
+        }
+      },
+      "AdminInviteCodeDetail": {
+        "type": "object",
+        "description": "One invite code and who came in with it.",
+        "required": [
+          "invite",
+          "accounts"
+        ],
+        "properties": {
+          "accounts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminInviteUse"
+            },
+            "description": "The accounts, newest first (at most 1000, the most a code makes)."
+          },
+          "invite": {
+            "$ref": "#/components/schemas/AdminInviteCode",
+            "description": "The code's facts."
+          }
+        }
+      },
+      "AdminInviteUse": {
+        "type": "object",
+        "description": "An account that came in with a code.",
+        "required": [
+          "userId",
+          "displayName",
+          "status",
+          "at"
+        ],
+        "properties": {
+          "at": {
+            "type": "string",
+            "description": "When the person signed up (RFC 3339)."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail."
+          },
+          "status": {
+            "$ref": "#/components/schemas/AccountStatus",
+            "description": "`invited` until the first sign-in."
+          },
+          "userId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
           }
         }
       },
@@ -30993,6 +31457,36 @@
           "rust"
         ]
       },
+      "CreateInviteCode": {
+        "type": "object",
+        "description": "Body of `POST /admin/invite-codes`.",
+        "required": [
+          "note",
+          "maxUses",
+          "expiresInDays"
+        ],
+        "properties": {
+          "expiresInDays": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Days it lives (1–365).",
+            "maximum": 365,
+            "minimum": 1
+          },
+          "maxUses": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Accounts it may make (1–1000).",
+            "maximum": 1000,
+            "minimum": 1
+          },
+          "note": {
+            "type": "string",
+            "description": "Whom it is for (1–200 characters)."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateTeam": {
         "type": "object",
         "description": "Creates a team.",
@@ -31060,6 +31554,24 @@
             "type": "string",
             "format": "uuid",
             "description": "Id: of the section to name, or of the page whose draft to write."
+          }
+        }
+      },
+      "CreatedInviteCode": {
+        "type": "object",
+        "description": "A new invite code.",
+        "required": [
+          "code",
+          "invite"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The code, in groups of four. Only this answer has it: the server keeps its hash."
+          },
+          "invite": {
+            "$ref": "#/components/schemas/AdminInviteCode",
+            "description": "The rest."
           }
         }
       },
@@ -33192,6 +33704,16 @@
             "description": "The code."
           }
         }
+      },
+      "InviteCodeStatus": {
+        "type": "string",
+        "description": "What an invite code is good for now.",
+        "enum": [
+          "active",
+          "used_up",
+          "expired",
+          "revoked"
+        ]
       },
       "JoinCode": {
         "type": "object",
@@ -37967,6 +38489,86 @@
           }
         }
       },
+      "Page_AdminInviteCode": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An invite code, without the code itself: it was shown once, when it was made.",
+              "required": [
+                "id",
+                "note",
+                "status",
+                "maxUses",
+                "used",
+                "expiresAt",
+                "createdAt"
+              ],
+              "properties": {
+                "createdAt": {
+                  "type": "string",
+                  "description": "Creation (RFC 3339)."
+                },
+                "createdBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The administrator who made it; `null` when the account is unknown."
+                },
+                "expiresAt": {
+                  "type": "string",
+                  "description": "End of its life (RFC 3339)."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "maxUses": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Accounts it may make."
+                },
+                "note": {
+                  "type": "string",
+                  "description": "Whom it is for."
+                },
+                "revokedAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "When it was taken back (RFC 3339)."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/InviteCodeStatus",
+                  "description": "What it is good for now."
+                },
+                "used": {
+                  "type": "integer",
+                  "format": "int32",
+                  "description": "Accounts it made."
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
       "Page_AdminPayment": {
         "type": "object",
         "description": "One page of results.",
@@ -40814,6 +41416,41 @@
             "description": "Whether other users may see the profile."
           }
         }
+      },
+      "SignUp": {
+        "type": "object",
+        "description": "A sign-up with an invite code.",
+        "required": [
+          "code",
+          "name",
+          "email"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The invite code; spaces, hyphens and case do not matter."
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail; also the sign-in name."
+          },
+          "locale": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Locale",
+                "description": "The language of the e-mail, the sign-in pages and the new profile. Absent: the language of\nthis request (`Accept-Language`, else `uz`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string",
+            "description": "The person's name (1–80 characters)."
+          }
+        },
+        "additionalProperties": false
       },
       "Source": {
         "type": "object",

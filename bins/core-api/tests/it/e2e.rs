@@ -59,6 +59,7 @@ async fn app_full(
         labs: labs::app::LabsConfig::default(),
         support_email: None,
         smtp_configured: false,
+        invite_only_since: None,
         web_secret: None,
     };
     let client = TestClient::new(router(&deps).unwrap());
@@ -213,6 +214,10 @@ impl accounts::identity::IdentityAdmin for Mailbox {
         unimplemented!("not used here")
     }
 
+    async fn has_credentials(&self, _: Uuid) -> Result<bool, accounts::identity::IdentityError> {
+        unimplemented!("not used here")
+    }
+
     async fn identity(
         &self,
         id: Uuid,
@@ -224,6 +229,7 @@ impl accounts::identity::IdentityAdmin for Mailbox {
             two_factor: false,
             roles: Vec::new(),
             sessions: Vec::new(),
+            created_at: None,
         })
     }
 
@@ -874,6 +880,148 @@ async fn bootstrap_admin_against_keycloak() {
         let expected = [("admin.bootstrap", "done"), ("user.invite", "done")]
             .map(|(a, o)| (a.to_owned(), o.to_owned()));
         assert_eq!(outcomes, expected);
+    };
+    let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(checks)).await;
+    let deleted =
+        as_service_account(&keycloak, reqwest::Method::DELETE, &format!("/users/{id}")).await;
+    assert!(
+        deleted.is_success(),
+        "deleting the test user {id}: {deleted}"
+    );
+    if let Err(panic) = outcome {
+        std::panic::resume_unwind(panic);
+    }
+}
+
+/// `app` with the closed beta on, as `core-api serve` turns it on.
+async fn with_beta(app: &App) -> TestClient {
+    let mut deps = app.deps.clone();
+    core_api::app::start_invite_only(&mut deps, true)
+        .await
+        .unwrap();
+    assert!(deps.invite_only_since.is_some());
+    TestClient::new(router(&deps).unwrap())
+}
+
+/// The closed beta (D-289) as wired: on, the route is there, a new account is refused by every
+/// module, and the settings page says so; off, nothing is different from before.
+#[tokio::test]
+async fn the_beta_switch_reaches_every_module() {
+    let app = app().await;
+    let settled = app.issuer.token(Uuid::now_v7(), &["student"]);
+    let before = app.client.get("/api/v1/me", Some(&settled)).await;
+    assert_eq!(before.status, StatusCode::OK);
+    let beta = with_beta(&app).await;
+    let new = app.issuer.token(Uuid::now_v7(), &["student"]);
+    let admin = app.issuer.token(Uuid::now_v7(), &["kubesec-admin"]);
+    let sign_up = json!({"code": "X", "name": "Ali", "email": "ali@example.test"});
+    for (client, on) in [(&beta, true), (&app.client, false)] {
+        for uri in ["/api/v1/me/learning", "/api/v1/leaderboard", "/api/v1/me"] {
+            let answer = client.get(uri, Some(&settled)).await;
+            assert_eq!(answer.status, StatusCode::OK, "{uri}, beta {on}");
+            let answer = client.get(uri, Some(&new)).await;
+            if on {
+                assert_eq!(answer.status, StatusCode::FORBIDDEN, "{uri}");
+                assert_eq!(answer.json["code"], "invite-only", "{uri}");
+            } else {
+                assert_eq!(answer.status, StatusCode::OK, "{uri}");
+            }
+        }
+        let settings = client.get("/api/v1/admin/settings", Some(&admin)).await;
+        let toggles = settings.json["security"].as_array().unwrap();
+        assert!(toggles.contains(&json!({"key": "inviteOnly", "enabled": on})));
+        let answer = client
+            .json(Method::POST, "/api/v1/sign-up", None, Some(sign_up.clone()))
+            .await;
+        // On: this server has no Keycloak to make accounts in.
+        let expected = if on {
+            StatusCode::SERVICE_UNAVAILABLE
+        } else {
+            StatusCode::NOT_FOUND
+        };
+        assert_eq!(answer.status, expected);
+    }
+
+    // `core-api invite-code`: a code in groups of four, made by nobody in particular.
+    let code = core_api::app::invite_code(&app.db.pool, 1, 1, "smoke test")
+        .await
+        .unwrap();
+    assert_eq!(code.len(), 19, "XXXX-XXXX-XXXX-XXXX");
+    let codes = beta.get("/api/v1/admin/invite-codes", Some(&admin)).await;
+    assert_eq!(codes.json["items"][0]["note"], "smoke test");
+    assert_eq!(codes.json["items"][0]["createdBy"], json!(null));
+    assert!(!codes.json.to_string().contains(&code));
+    let refused = core_api::app::invite_code(&app.db.pool, 0, 1, "none").await;
+    assert!(refused.is_err());
+}
+
+/// Signing up with a code against the compose Keycloak and Mailpit: an account without a password
+/// or a role, one e-mail in the chosen language, and the same answer for the address again.
+#[tokio::test]
+#[ignore = "needs the compose Keycloak, Mailpit and .env: make up && make test-keycloak"]
+async fn sign_up_with_a_code_against_keycloak() {
+    let keycloak = accounts::identity::KeycloakConfig::from_env()
+        .unwrap()
+        .expect("KUBESEC_KEYCLOAK_CLIENT_SECRET in .env");
+    let app = app_full(Default::default(), Some(keycloak.clone())).await;
+    let beta = with_beta(&app).await;
+    let code = core_api::app::invite_code(&app.db.pool, 5, 1, "test")
+        .await
+        .unwrap();
+    let email = format!("beta-live-{}@example.test", Uuid::now_v7().simple());
+    let body = json!({
+        "code": code, "name": "Oʻgʻiloy Karimova", "email": email, "locale": "ru",
+    });
+    for _ in 0..2 {
+        let answer = beta
+            .json(Method::POST, "/api/v1/sign-up", None, Some(body.clone()))
+            .await;
+        assert_eq!(answer.status, StatusCode::ACCEPTED, "{}", answer.json);
+    }
+    let id: Uuid = sqlx::query_scalar("SELECT id FROM accounts.profiles WHERE email = $1")
+        .bind(&email)
+        .fetch_one(&app.db.pool)
+        .await
+        .unwrap();
+    let checks = async {
+        let user = service_account_json(&keycloak, &format!("/users/{id}")).await;
+        assert_eq!(user["firstName"], "Oʻgʻiloy");
+        assert_eq!(user["lastName"], "Karimova");
+        assert_eq!(user["emailVerified"], false);
+        assert_eq!(user["attributes"]["locale"], json!(["ru"]));
+        let credentials =
+            service_account_json(&keycloak, &format!("/users/{id}/credentials")).await;
+        assert_eq!(credentials, json!([]), "no password");
+        let roles =
+            service_account_json(&keycloak, &format!("/users/{id}/role-mappings/realm")).await;
+        let names: Vec<&str> = roles
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|role| role["name"].as_str())
+            .collect();
+        assert_eq!(names, ["default-roles-kubesec"]);
+
+        // The mail goes out after the answer; the second try sent none.
+        let mailpit = std::env::var("KUBESEC_MAILPIT_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:8025".to_owned());
+        let search = format!("{mailpit}/api/v1/search?query=to:{email}");
+        let mut found = 0;
+        for _ in 0..50 {
+            tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+            let mails: serde_json::Value =
+                reqwest::get(&search).await.unwrap().json().await.unwrap();
+            found = mails["messages"].as_array().map_or(0, Vec::len);
+            if found > 0 {
+                break;
+            }
+        }
+        assert_eq!(found, 1);
+        let used: i32 = sqlx::query_scalar("SELECT used FROM accounts.invite_codes")
+            .fetch_one(&app.db.pool)
+            .await
+            .unwrap();
+        assert_eq!(used, 1);
     };
     let outcome = futures::FutureExt::catch_unwind(std::panic::AssertUnwindSafe(checks)).await;
     let deleted =

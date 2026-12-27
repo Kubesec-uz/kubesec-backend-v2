@@ -28,6 +28,16 @@ pub struct AdminSettings {
 }
 
 impl AdminSettings {
+    /// Adds whether sign-up is by invitation (the closed beta, D-289).
+    #[must_use]
+    pub fn with_invite_only(mut self, on: bool) -> Self {
+        self.security.push(Toggle {
+            key: "inviteOnly".to_owned(),
+            enabled: on,
+        });
+        self
+    }
+
     /// Settings from what is configured.
     pub fn from_flags(
         support_email: Option<String>,

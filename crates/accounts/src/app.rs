@@ -6,7 +6,7 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{AccountStatus, Locale};
+use crate::domain::{AccountStatus, InviteCodeStatus, Locale};
 use crate::identity::Role;
 
 /// `user.registered`: a profile was created on the user's first API call. Carries only the id
@@ -237,4 +237,111 @@ pub trait TeacherProfiles: Send + Sync + 'static {
         user: Uuid,
         hidden: bool,
     ) -> anyhow::Result<bool>;
+}
+
+/// An invite code of the closed beta, without the code itself: only its hash is stored.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteCode {
+    /// Id (UUIDv7).
+    pub id: Uuid,
+    /// Whom it is for, in the administrator's words.
+    pub note: String,
+    /// Uses it allows.
+    pub max_uses: i32,
+    /// Uses taken, a sign-up that is under way included.
+    pub used: i32,
+    /// End of its life.
+    pub expires_at: OffsetDateTime,
+    /// The administrator who made it.
+    pub created_by: Uuid,
+    /// Creation.
+    pub created_at: OffsetDateTime,
+    /// When it was taken back.
+    pub revoked_at: Option<OffsetDateTime>,
+}
+
+impl InviteCode {
+    /// What the code is good for at `now`.
+    pub fn status(&self, now: OffsetDateTime) -> InviteCodeStatus {
+        if self.revoked_at.is_some() {
+            InviteCodeStatus::Revoked
+        } else if self.used >= self.max_uses {
+            InviteCodeStatus::UsedUp
+        } else if self.expires_at <= now {
+            InviteCodeStatus::Expired
+        } else {
+            InviteCodeStatus::Active
+        }
+    }
+}
+
+/// An invite code to make; already checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteCodeDraft {
+    /// Whom it is for.
+    pub note: String,
+    /// Uses it allows.
+    pub max_uses: i32,
+    /// Days it lives.
+    pub days: i32,
+}
+
+/// An account that came in with a code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InviteUse {
+    /// The account.
+    pub user_id: Uuid,
+    /// Its display name.
+    pub display_name: String,
+    /// Its e-mail.
+    pub email: Option<String>,
+    /// `invited` until the first sign-in.
+    pub status: AccountStatus,
+    /// When the person signed up.
+    pub at: OffsetDateTime,
+}
+
+/// The invite codes of the closed beta (admin module).
+#[async_trait::async_trait]
+pub trait InviteCodes: Send + Sync + 'static {
+    /// Makes a code and returns it with its text, which is stored nowhere. Runs in the caller's
+    /// transaction (the admin module commits it with its audit entry).
+    async fn create(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        by: Uuid,
+        draft: &InviteCodeDraft,
+    ) -> anyhow::Result<(InviteCode, String)>;
+    /// Codes, newest first, older than `before`.
+    async fn codes(&self, before: Option<Uuid>, fetch: i64) -> anyhow::Result<Vec<InviteCode>>;
+    /// One code.
+    async fn code(&self, id: Uuid) -> anyhow::Result<Option<InviteCode>>;
+    /// The accounts that came in with a code, newest first.
+    async fn uses(&self, code: Uuid) -> anyhow::Result<Vec<InviteUse>>;
+    /// Takes a code back; accounts made with it stay. `false` when there is no such code or it is
+    /// revoked already. Runs in the caller's transaction.
+    async fn revoke(&self, conn: &mut sqlx::PgConnection, id: Uuid) -> anyhow::Result<bool>;
+}
+
+/// The audit log as signing up with a code writes it (implemented by the admin module, which owns
+/// the log). The actor is the server itself.
+#[async_trait::async_trait]
+pub trait SignUpAudit: Send + Sync + 'static {
+    /// A sign-up with `code` begins: the `pending` entry `entry`, in the transaction that takes
+    /// the use.
+    async fn begin(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        entry: Uuid,
+        code: Uuid,
+    ) -> anyhow::Result<()>;
+    /// It ended: with the account `user`, or (`None`) with nothing made and the use given back.
+    async fn end(
+        &self,
+        conn: &mut sqlx::PgConnection,
+        entry: Uuid,
+        user: Option<Uuid>,
+    ) -> anyhow::Result<()>;
+    /// The e-mail with the link went out to the new account, or did not.
+    async fn mailed(&self, user: Uuid, sent: bool) -> anyhow::Result<()>;
 }

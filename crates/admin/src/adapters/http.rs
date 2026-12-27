@@ -37,7 +37,7 @@ use uuid::Uuid;
 
 use super::db::{AuditIntent, Outcome, PgAdmin};
 use super::{
-    articles, content, courses, ctf, exams, exports, feedback, labs, live, live_youtube,
+    articles, content, courses, ctf, exams, exports, feedback, invites, labs, live, live_youtube,
     moderation, pages, payments, progress, teach, teach_home, teach_visual, teacher_profile,
     translations, users, visual,
 };
@@ -120,6 +120,9 @@ pub struct AdminState {
     pub(crate) uploads: Option<super::uploads::UploadLimit>,
     /// Messages of the feedback button (step 22); without it those routes answer 500.
     pub(crate) feedback: Option<Arc<dyn ::feedback::app::FeedbackAdmin>>,
+    /// Invite codes of the closed beta (step 22); `None` until wired (those routes then answer
+    /// 500).
+    pub(crate) invites: Option<Arc<dyn accounts::app::InviteCodes>>,
 }
 
 impl std::fmt::Debug for AdminState {
@@ -146,6 +149,7 @@ impl AdminState {
             teacher_profiles: None,
             uploads: None,
             feedback: None,
+            invites: None,
         }
     }
 
@@ -168,6 +172,20 @@ impl AdminState {
         self.feedback
             .as_ref()
             .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("feedback is not wired")))
+    }
+
+    /// Adds the invite codes (`accounts::PgAccounts`).
+    #[must_use]
+    pub fn with_invites(mut self, invites: Arc<dyn accounts::app::InviteCodes>) -> Self {
+        self.invites = Some(invites);
+        self
+    }
+
+    /// The invite codes.
+    pub(super) fn invites(&self) -> ApiResult<&Arc<dyn accounts::app::InviteCodes>> {
+        self.invites
+            .as_ref()
+            .ok_or_else(|| ApiError::Internal(anyhow::anyhow!("the invite codes are not wired")))
     }
 
     /// Adds the teacher's home page (`classroom::ClassroomState`) and the teachers' public
@@ -384,6 +402,7 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .merge(ctf::router())
         .merge(visual::router())
         .merge(feedback::router())
+        .merge(invites::router())
 }
 
 pub(super) const PROBLEM: &str = "application/problem+json";

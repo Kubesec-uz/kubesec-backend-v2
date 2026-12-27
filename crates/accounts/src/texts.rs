@@ -66,4 +66,44 @@ platform::texts! {
         ru: "Сейчас не удаётся проверить, подтверждён ли email. Повторите попытку чуть позже.",
         en: "Whether your email address is confirmed cannot be checked right now. Try again in a moment.",
     }
+    /// Problem detail (422 `invite-code-invalid`, `POST /api/v1/sign-up`): the code is unknown,
+    /// used up, expired or revoked; the text does not say which.
+    invite_code_invalid() = "accounts.invite-code-invalid" {
+        uz: "Taklif kodi yaroqsiz: u xato yozilgan, muddati tugagan yoki allaqachon ishlatilgan boʻlishi mumkin.",
+        ru: "Код приглашения не подходит: возможно, в нём опечатка, срок истёк или он уже использован.",
+        en: "This invite code does not work: it may be mistyped, expired or already used.",
+    }
+    /// Problem detail (404 `sign-up-off`, `POST /api/v1/sign-up`): the closed beta is off, people
+    /// register on the sign-in page.
+    sign_up_by_code_off() = "accounts.sign-up-by-code-off" {
+        uz: "Hozir taklif kodi kerak emas: odatdagidek roʻyxatdan oʻting.",
+        ru: "Код приглашения сейчас не нужен: зарегистрируйтесь обычным способом.",
+        en: "No invite code is needed now: sign up the usual way.",
+    }
+    /// Problem detail (503, `POST /api/v1/sign-up`, and any request of a new account during the
+    /// closed beta): the sign-in service does not answer.
+    sign_up_unavailable() = "accounts.sign-up-unavailable" {
+        uz: "Hozir hisob ochib boʻlmadi. Birozdan keyin qayta urinib koʻring.",
+        ru: "Сейчас не удаётся создать аккаунт. Повторите попытку чуть позже.",
+        en: "An account cannot be created right now. Try again in a moment.",
+    }
+    /// Problem detail (422, `POST /api/v1/sign-up`): the sign-in service refused the name or the
+    /// email address.
+    sign_up_refused() = "accounts.sign-up-refused" {
+        uz: "Ism yoki email manzili qabul qilinmadi. Ularni tekshirib, qayta urinib koʻring.",
+        ru: "Имя или email не приняты. Проверьте их и попробуйте ещё раз.",
+        en: "The name or the email address was not accepted. Check them and try again.",
+    }
+    /// Field message (`POST /api/v1/sign-up`, `name`): a character a name cannot have.
+    name_invalid() = "accounts.name-invalid" {
+        uz: "Ismda maxsus belgilar boʻlmasligi kerak.",
+        ru: "В имени не должно быть специальных символов.",
+        en: "A name cannot contain special characters.",
+    }
+    /// Field message (`POST /api/v1/sign-up`, `email`): not an email address.
+    email_invalid() = "accounts.email-invalid" {
+        uz: "Bu email manzili emas.",
+        ru: "Это не email.",
+        en: "This is not an email address.",
+    }
 }

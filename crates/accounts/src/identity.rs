@@ -84,6 +84,8 @@ pub struct Identity {
     pub roles: Vec<Role>,
     /// Open sessions.
     pub sessions: Vec<IdentitySession>,
+    /// When the account was made.
+    pub created_at: Option<OffsetDateTime>,
 }
 
 /// A sign-in session.
@@ -123,6 +125,8 @@ pub trait IdentityAdmin: Send + Sync + 'static {
     async fn create(&self, new: &NewIdentity) -> Result<Uuid, IdentityError>;
     /// Id of the account with this e-mail.
     async fn find_by_email(&self, email: &str) -> Result<Option<Uuid>, IdentityError>;
+    /// Whether the account has a password or any other way to sign in.
+    async fn has_credentials(&self, id: Uuid) -> Result<bool, IdentityError>;
     /// The account with its roles and sessions.
     async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError>;
     /// Gives exactly these [`Role`]s; other roles are left alone.
@@ -210,6 +214,8 @@ struct UserRepresentation {
     enabled: bool,
     #[serde(default)]
     totp: bool,
+    /// Milliseconds since 1970.
+    created_timestamp: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -224,6 +230,12 @@ struct SessionRepresentation {
 
 fn unavailable(error: impl Into<anyhow::Error>) -> IdentityError {
     IdentityError::Unavailable(error.into())
+}
+
+/// A request that failed. Its address is left out: the search by e-mail has one in it, and errors
+/// are logged.
+fn unreachable(error: reqwest::Error) -> IdentityError {
+    unavailable(error.without_url())
 }
 
 fn from_millis(ms: i64) -> OffsetDateTime {
@@ -273,10 +285,10 @@ impl KeycloakAdmin {
             .send()
             .await
             .and_then(reqwest::Response::error_for_status)
-            .map_err(unavailable)?
+            .map_err(unreachable)?
             .json()
             .await
-            .map_err(unavailable)?;
+            .map_err(unreachable)?;
         let lifetime = Duration::from_secs(response.expires_in.saturating_sub(30));
         let token = SecretString::from(response.access_token);
         *cached = Some((token.clone(), Instant::now() + lifetime));
@@ -303,7 +315,7 @@ impl KeycloakAdmin {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await.map_err(unavailable)?;
+        let response = request.send().await.map_err(unreachable)?;
         let status = response.status();
         if status.is_success() {
             return Ok(response);
@@ -339,7 +351,7 @@ impl KeycloakAdmin {
             .await?
             .json()
             .await
-            .map_err(unavailable)
+            .map_err(unreachable)
     }
 }
 
@@ -374,6 +386,16 @@ impl IdentityAdmin for KeycloakAdmin {
         Ok(users.first().map(|u| u.id))
     }
 
+    async fn has_credentials(&self, id: Uuid) -> Result<bool, IdentityError> {
+        for list in ["credentials", "federated-identity"] {
+            let found: Vec<Value> = self.get(&format!("/users/{id}/{list}"), &[]).await?;
+            if !found.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
     async fn identity(&self, id: Uuid) -> Result<Identity, IdentityError> {
         let user: UserRepresentation = self.get(&format!("/users/{id}"), &[]).await?;
         let roles: Vec<Value> = self
@@ -396,6 +418,7 @@ impl IdentityAdmin for KeycloakAdmin {
                     clients: s.clients.into_values().collect(),
                 })
                 .collect(),
+            created_at: user.created_timestamp.map(from_millis),
         })
     }
 
@@ -569,11 +592,15 @@ mod tests {
                 "lastAccess": 1_765_843_260_000_i64, "clients": {"c1": "kubesec-web"},
             }]))
             .into_response(),
+            ("GET", p) if p.ends_with("/credentials") => {
+                axum::Json(json!([{"id": "c1", "type": "password"}])).into_response()
+            }
             ("GET", "/users/00000000-0000-0000-0000-000000000000") => {
                 StatusCode::NOT_FOUND.into_response()
             }
             ("GET", p) if p.starts_with("/users/") => axum::Json(json!({
                 "id": ID, "emailVerified": true, "enabled": true, "totp": true,
+                "createdTimestamp": 1_765_843_200_000_i64,
                 "username": "ali@example.test", "requiredActions": ["UPDATE_PASSWORD"],
                 "attributes": { "department": ["sales"], "locale": ["uz"] },
             }))
@@ -633,6 +660,8 @@ mod tests {
             identity.sessions[0].started_at.unix_timestamp(),
             1_765_843_200
         );
+        assert_eq!(identity.created_at.unwrap().unix_timestamp(), 1_765_843_200);
+        assert!(keycloak.has_credentials(id).await.unwrap());
         keycloak.send_link(id, LinkPurpose::Invite).await.unwrap();
         keycloak.end_sessions(id).await.unwrap();
 
@@ -759,6 +788,21 @@ mod tests {
             Err(IdentityError::Rejected(reason)) => assert_eq!(reason, "error-invalid-email"),
             other => panic!("{other:?}"),
         }
+        // An error is logged: the address searched for is not in it.
+        let mut config = keycloak.config.clone();
+        config.url = "http://127.0.0.1:1".to_owned();
+        let gone = KeycloakAdmin::new(config).unwrap();
+        *gone.token.lock().await = Some((
+            SecretString::from("t0ken"),
+            Instant::now() + Duration::from_secs(60),
+        ));
+        match gone.find_by_email("ali@example.test").await {
+            Err(IdentityError::Unavailable(cause)) => {
+                let logged = format!("{cause:#} {cause:?}");
+                assert!(!logged.contains("ali"), "{logged}");
+            }
+            other => panic!("{other:?}"),
+        }
         // A refused token is fetched again for the next call.
         let (keycloak, log) = serve(failing(StatusCode::UNAUTHORIZED, Value::Null)).await;
         for _ in 0..2 {
@@ -834,6 +878,10 @@ mod tests {
                 found.sort_by_key(|r| r.as_str() != roles[0].as_str());
                 assert_eq!(found, roles);
             }
+            // What the closed beta asks (D-289, D-290): no password yet, and made just now.
+            assert!(!keycloak.has_credentials(id).await.unwrap());
+            let made = keycloak.identity(id).await.unwrap().created_at.unwrap();
+            assert!((OffsetDateTime::now_utc() - made).abs() < time::Duration::minutes(5));
             keycloak.send_link(id, LinkPurpose::Invite).await.unwrap();
             keycloak.end_sessions(id).await.unwrap();
             keycloak.set_locale(id, Locale::En).await.unwrap();

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts.invite_codes SET used = used - $2 + 1\n             WHERE id = $1 AND revoked_at IS NULL AND expires_at > now() AND used - $2 < max_uses",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "563abb1c981192f1133c016aa6da543b351bc5aef0d22c150c01e5e4a6aa2172"
+}

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts.invite_uses SET state = 'done', user_id = $2\n             WHERE id = $1 AND state = 'pending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Uuid"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3ed1a1c5691f20ae5152d1b6d8890c1be82937986503f6b8c8e8ecef309249d2"
+}

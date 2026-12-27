@@ -30,6 +30,39 @@ impl AccountStatus {
     }
 }
 
+platform::string_enum! {
+    /// What an invite code is good for now.
+    pub enum InviteCodeStatus {
+        /// Somebody can sign up with it.
+        Active = "active",
+        /// Every use is taken.
+        UsedUp = "used_up",
+        /// Its time is over.
+        Expired = "expired",
+        /// An administrator took it back.
+        Revoked = "revoked",
+    }
+}
+
+/// Characters of an invite code: 79 random bits, so its plain hash cannot be guessed back.
+pub const INVITE_CODE_LEN: usize = 16;
+/// Most uses of one invite code.
+pub const INVITE_USES_MAX: i32 = 1000;
+/// Longest life of an invite code, in days.
+pub const INVITE_DAYS_MAX: i32 = 365;
+/// Longest note of an invite code.
+pub const INVITE_NOTE_MAX: usize = 200;
+
+/// Whether the identity provider takes `name` as a person's name. Keycloak 26.8 refuses exactly
+/// these ASCII characters in one (`person-name-prohibited-characters`, measured). They are
+/// refused here first, because Keycloak looks at the address before the name: its answer to a bad
+/// name would tell whether the address has an account.
+pub fn is_person_name(name: &str) -> bool {
+    !name
+        .chars()
+        .any(|c| r##"!"#$%&()*/;<=>?[\]^{|}~"##.contains(c))
+}
+
 /// Longest display name.
 pub const DISPLAY_NAME_MAX: usize = 80;
 /// Longest headline.

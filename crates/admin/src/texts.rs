@@ -56,6 +56,13 @@ platform::texts! {
         ru: "К этому отзыву нет изображения.",
         en: "This feedback has no image.",
     }
+    /// Problem detail (404, admin invite code routes): no code with this id, or it is revoked
+    /// already.
+    invite_code_not_found() = "admin.invite-code-not-found" {
+        uz: "Taklif kodi topilmadi yoki allaqachon bekor qilingan.",
+        ru: "Код приглашения не найден или уже отозван.",
+        en: "Invite code not found, or already revoked.",
+    }
     /// Problem detail (404, `POST /api/v1/admin/certificates/{id}/revoke`).
     certificate_not_found() = "admin.certificate-not-found" {
         uz: "Sertifikat topilmadi.",

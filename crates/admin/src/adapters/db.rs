@@ -225,6 +225,50 @@ impl ::live::app::LiveAudit for PgAdmin {
     }
 }
 
+/// Sign-ups with an invite code (the closed beta): the server's own entries. They name the code by
+/// its id and the account by its id, never the code or the address.
+#[async_trait::async_trait]
+impl accounts::app::SignUpAudit for PgAdmin {
+    async fn begin(&self, conn: &mut PgConnection, entry: Uuid, code: Uuid) -> anyhow::Result<()> {
+        sqlx::query!(
+            "INSERT INTO admin.audit_log (id, actor_id, action, target, details, outcome)
+             VALUES ($1, $2, 'user.sign_up', 'user:new', $3, 'pending')",
+            entry,
+            SYSTEM_ACTOR,
+            serde_json::json!({ "invite": code }),
+        )
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    async fn end(
+        &self,
+        conn: &mut PgConnection,
+        entry: Uuid,
+        user: Option<Uuid>,
+    ) -> anyhow::Result<()> {
+        let outcome = match user {
+            Some(_) => Outcome::Done,
+            None => Outcome::Failed,
+        };
+        settle(conn, entry, outcome, user.map(|id| format!("user:{id}"))).await
+    }
+
+    async fn mailed(&self, user: Uuid, sent: bool) -> anyhow::Result<()> {
+        let outcome = if sent { Outcome::Done } else { Outcome::Failed };
+        self.intent(
+            SYSTEM_ACTOR,
+            "user.invite",
+            format!("user:{user}"),
+            serde_json::json!({}),
+        )
+        .await?
+        .settle(outcome)
+        .await
+    }
+}
+
 impl PgAdmin {
     /// Waits until no other instance creates the first administrator, then holds the lock.
     pub(crate) async fn bootstrap_lock(&self) -> anyhow::Result<BootstrapLock> {

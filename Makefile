@@ -79,6 +79,7 @@ test-keycloak: .env ## Staff sign-in, real tokens, core-api's Admin API calls wi
 	@$(LOAD_ENV) $(CARGO) test -p accounts --lib real_keycloak -- --ignored
 	@$(LOAD_ENV) scripts/test.sh -p core-api --test it e2e::admin_routes_work_without_view_realm -- --ignored
 	@$(LOAD_ENV) scripts/test.sh -p core-api --test it e2e::bootstrap_admin_against_keycloak -- --ignored
+	@$(LOAD_ENV) scripts/test.sh -p core-api --test it e2e::sign_up_with_a_code_against_keycloak -- --ignored
 
 .PHONY: test-s3
 test-s3: .env ## The object store of uploaded images against MinIO (needs `make up`)
