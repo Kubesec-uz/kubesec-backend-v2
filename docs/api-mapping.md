@@ -117,6 +117,7 @@ strings. JSON field names are camelCase, like the mocks. Lists use cursor pagina
 | `GET /live/{id}/join`, `GET /live/{id}/recording` | live | `{ kind: "embed"\|"redirect", url }` while on air; `{ url\|null }` after the end. Replaces `/live/{id}/playback` of the spec |
 | `GET /live/providers`, `POST /live`, `PATCH /live/{id}`, `POST /live/{id}/start`, `/end`, `/cancel` | live | Realm role `teacher`, own lessons only. `{ title, startsAt, durationMin, provider }`; `provider` per lesson |
 | `GET /admin/live?from=&to=`, `POST /admin/live`, `GET/PATCH /admin/live/{id}`, `POST /admin/live/{id}/start`, `/end`, `/cancel`, `GET /admin/live/providers` | admin → live | The same for every teacher's lessons, with `teacherId`; audited |
+| `GET/PUT /live/{id}/video`, `POST /live/{id}/video/hide`, `GET /live/settings`; the same under `/admin/live`, with `PUT /admin/live/settings`, `POST /admin/live/{id}/video/retry`, `GET /admin/live/video-problems` | live, admin → live | The lesson's YouTube video after the lesson ([live.md](live.md), D-270 on): the lesson's own teacher and administrators |
 | `/live/{id}/chat`, `/live/{id}/questions`, `/live/{id}/studio` | live | Step 12: built, with the YouTube and BigBlueButton providers ([live.md](live.md)). There is no `/webhooks/video/{provider}`: BigBlueButton calls `/live/callbacks/bbb/recording-ready` |
 | `/classes/*`, `/me/classes` | classroom | Step 12: built. Step 21 added class and student progress, lab and quiz assignments, announcement edits (D-256, D-258) |
 
