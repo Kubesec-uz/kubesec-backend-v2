@@ -13,6 +13,8 @@ describe it as a comma-separated list (`part=id,snippet,status`).
 | --- | --- | --- | --- |
 | `liveBroadcasts.insert` | `POST /liveBroadcasts?part=…`; required `snippet.title`, `snippet.scheduledStartTime`, `status.privacyStatus` | 1 | [insert](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/insert) |
 | `liveBroadcasts.update` | `PUT /liveBroadcasts?part=…`; body has `id`; part `snippet` requires `snippet.scheduledStartTime`; part `contentDetails` requires `monitorStream.enableMonitorStream` (the adapter sends `false`, on insert and on update) | 1 | [update](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/update) |
+| `videos.list` | `GET /videos?id=…&part=id,status` | 1 | [videos.list](https://developers.google.com/youtube/v3/docs/videos/list) |
+| `videos.update` | `PUT /videos?part=id,status`; a field of the part that is left out is cleared or reset (`status.embeddable` and `status.publicStatsViewable` to `false`) | 50 | [videos.update](https://developers.google.com/youtube/v3/docs/videos/update) |
 | `liveBroadcasts.bind` | `POST /liveBroadcasts/bind?id=&streamId=&part=`; empty body; one stream per broadcast | 1 | [bind](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/bind) |
 | `liveBroadcasts.transition` | `POST /liveBroadcasts/transition?id=&broadcastStatus=testing\|live\|complete&part=`; empty body; the bound stream must be `active` before `testing` or `live` | 1 | [transition](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/transition) |
 | `liveBroadcasts.list` | `GET /liveBroadcasts?id=…&part=…` (exactly one of `id`, `mine`, `broadcastStatus`) | 1 | [list](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/list) |
@@ -23,9 +25,11 @@ describe it as a comma-separated list (`part=id,snippet,status`).
 | `channels.list` | `GET /channels?part=snippet&mine=true` (OAuth required for `mine`) | 1 | [channels.list](https://developers.google.com/youtube/v3/docs/channels/list) |
 
 - Quota: 10,000 units a day per Cloud project by default, reset at midnight Pacific Time; every
-  call above costs 1, invalid requests too ([quota](https://developers.google.com/youtube/v3/determine_quota_cost)).
-  One lesson costs about 10 units (insert, stream insert, bind, list, stream list, transition ×2,
-  status polls); joining costs nothing (the embed address is built locally).
+  call above except `videos.update` (50) costs 1, invalid requests too ([quota](https://developers.google.com/youtube/v3/determine_quota_cost)).
+  One lesson costs about 15 units (insert, read back, stream insert, bind, list, stream list,
+  transition ×2, status polls; after the lesson read, update, read back), and 1 more each time the
+  stream key or the video's privacy is asked for; joining costs nothing (the embed address is built
+  locally).
 - Scope: every call above accepts `https://www.googleapis.com/auth/youtube` (method pages,
   "Authorization scopes"). The adapter asks only for this one.
 - Broadcast resource ([liveBroadcasts](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts)):
@@ -35,6 +39,16 @@ describe it as a comma-separated list (`part=id,snippet,status`).
   - `status.privacyStatus`: `public`, `unlisted`, `private`. "A private broadcast is only visible
     to users who have been explicitly invited to watch it, while an unlisted broadcast is visible
     to anyone with a link" ([getting started](https://developers.google.com/youtube/v3/live/getting-started)).
+  - Changing the privacy later: "by modifying the broadcast resource or by setting the
+    `privacyStatus` field of the corresponding video resource". `liveBroadcasts.update` takes the
+    part `status` alone, and "Properties omitted from a specified writable part generally keep their
+    existing values" (update page, read 2026-12-27). No page says whether a `complete` broadcast can
+    still be updated; the errors page has 400 `MODIFICATION_NOT_ALLOWED` for a status that does not
+    allow the change. So the adapter tries `liveBroadcasts.update` first and, when it is refused,
+    `videos.update` with the video's other `status` fields sent back (D-272).
+  - `snippet.isDefaultBroadcast` belongs to the deprecated "Stream now" workflow; it cannot be set.
+    `liveStreams`' `snippet.isDefaultStream` is deprecated too: YouTube has made no default streams
+    since October 2020. The adapter refuses both (D-271).
   - `contentDetails.monitorStream.enableMonitorStream` (default true): when true the broadcast must
     go through `testing` before `live`; "When false, you can move directly to live".
   - `contentDetails.enableEmbed` (default true): "Enabling embedding requires live embedding
@@ -189,23 +203,31 @@ order and compare with "look for". Keep real ids, tokens and keys out of the rep
    `liveBroadcasts.insert`, `liveStreams.insert`, `liveBroadcasts.bind`. Look for: YouTube Studio
    shows an upcoming **unlisted** broadcast with the title and time; no `invalidEmbedSetting`
    (embedding needs eligibility) or `invalidLatencyPreferenceOptions` (`low` latency).
-   Plan one with access `public`: Studio shows it public.
+   Plan one with access `public`: Studio shows it **unlisted** too (D-270).
 4. **Plan with record off.** Look for: either accepted (`recordFromStart` false) or 409 with
    `disableRecordingNotAllowed` (the channel lacks the permission; D-101 keeps the refusal).
 5. **Change** the planned lesson's title, time or access. Look for: Studio shows the change
    (`liveBroadcasts.update`).
 6. **Stream key** in the studio page. Look for: an `rtmps://` server and a key; OBS connects with
-   them. Rotate it before air: the new key works, the old one no longer does.
+   them. Rotate it before air: the new key works, the old one no longer does. Set the broadcast to
+   public in YouTube Studio and ask for the key: 409 `video-not-unlisted`; save the lesson: the key
+   is there again.
 7. **Go on air before OBS streams.** Look for: 409 "start streaming from OBS". Then stream from
    OBS and go on air: `liveStreams.list` shows `active`, `transition` to `live`; the broadcast is
    `liveStarting`, then `live` within about a minute.
 8. **Watch** as a class member on `/live/<id>`. Look for: the embedded player
    (`https://www.youtube.com/embed/<id>`) plays the live picture.
 9. **End.** Look for: `transition` to `complete`; then `recordingStatus` `recorded` and the same
-   embed address plays the recording (`GET /api/v1/live/<id>/recording`).
+   embed address plays the recording (`GET /api/v1/live/<id>/recording`) of a lesson whose video
+   stays unlisted. With the default setting YouTube Studio shows the video **private** within a
+   minute. Note in core-api's or the worker's log and in Studio **which call did it**: does
+   `liveBroadcasts.update` work on a `complete` broadcast, or was `videos.update` needed? After
+   `videos.update` check that embedding is still allowed. Then choose "unlisted" in the studio: the
+   recording plays on our page again.
 10. **Cancel** another planned lesson. Look for: its broadcast and stream disappear from Studio.
+    **Hide** a lesson on air: does the embedded player stop at once, or only on a reload?
 11. **After an hour**, any call (e.g. status). Look for: a silent token refresh, no new consent.
-12. **Quota.** Cloud console → APIs → YouTube Data API v3 → Quotas: about 10 units per lesson.
+12. **Quota.** Cloud console → APIs → YouTube Data API v3 → Quotas: about 15 units per lesson, 50 more when `videos.update` is needed.
 13. **Errors.** On any refused call, note the JSON body: does it carry `error.errors[0].reason`?
 14. **Disconnect.** Look for: `POST /revoke` 200; the Google account's "Third-party apps" no longer
     lists the app; the row in `live.provider_accounts` is gone; audit `live.youtube_disconnect`.

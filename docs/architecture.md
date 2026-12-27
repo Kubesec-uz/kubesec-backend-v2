@@ -240,7 +240,7 @@ sequenceDiagram
 The worker's jobs (`bins/worker/src/lib.rs`): `leaderboard-rebuild` (every 600 s),
 `admin-export` (5 s), `admin-export-purge` (600 s), `class-deadlines` (300 s),
 `certificate-pdf-backfill` (300 s, with storage), `live-recording-poll` (300 s, with a live
-provider), `email-send` (15 s) and `email-purge` (3600 s), both with SMTP. A failed run is logged
+provider), `live-video-privacy` (15 s, with YouTube; [live.md](live.md)), `email-send` (15 s) and `email-purge` (3600 s), both with SMTP. A failed run is logged
 and the job runs again at its next interval.
 
 ## Labs

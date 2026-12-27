@@ -69,7 +69,8 @@ outcome (`pending`, `done`, `failed`).
   afterwards; a crash in between leaves `pending` (D-50).
 - **Who writes:** every changing admin route; the teacher routes (`details.as` is `teacher`);
   moderation; the first-administrator bootstrap and `core-api content import` (actor: the nil
-  UUID).
+  UUID); what is done with a lesson's YouTube video, by its teacher, an administrator or, with the
+  nil UUID, the worker (D-272).
 - **Reading:** `GET /api/v1/admin/audit`, administrators only. Reads are not audited.
 - **Limits.** The code never updates a settled row or deletes one, but no trigger or grant stops
   someone with core-api's or the worker's database role. There is no retention rule and no

@@ -921,6 +921,8 @@ deleted (there is no "new key" call). — The life-of-a-broadcast and resource p
 — Turn the monitor stream on and add a `testing` step to `start`; share one reusable stream.
 
 ### D-102
+(Replaced by D-270: every broadcast is `unlisted`, for `public` lessons too.)
+
 DECISION (overnight) — Access maps to YouTube privacy as `public` → `public`, `signed_in` and
 `class` → `unlisted`. `private` would hide the broadcast from everyone except Google accounts
 invited one by one, which our viewers are not; `unlisted` "is visible to anyone with a link"
@@ -5029,3 +5031,112 @@ DECISION (2026-12-27, step 22, worker A) — core-api and the other services bui
 `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'` on every answer, errors
 included; a handler's own value wins (media: `sandbox`). They serve JSON and files, no pages, so the
 strictest policy costs nothing. HSTS stays the proxy's.
+### D-270
+DECISION (2026-12-27, step 22, 1.5) — Every YouTube broadcast is `unlisted` before and during its
+lesson, for `public` lessons too. Replaces D-102. It is checked, not assumed:
+- `create` reads the new broadcast back (up to 3 times, 0.5 s apart, while YouTube does not list it
+  yet) before a stream is made. Another privacy, an unknown one or no answer: no key is stored, the
+  broadcast is deleted, and when that fails too it goes to the worker, which deletes it or makes it
+  private (D-272). The work runs in a task of its own, so a browser that leaves cannot stop it half
+  way. Two first requests at once: the second one's broadcast is removed again.
+- Each request for the stream key, and each new key, reads the privacy first: 409
+  `video-not-unlisted`, or the usual refusal when YouTube does not answer. This also covers lessons
+  planned before this change and changes made by hand in YouTube Studio.
+- Updating a planned lesson sends `unlisted` again. Going on air corrects a broadcast that is not
+  `unlisted` and reads it back; if it stays wrong, the lesson does not start.
+- `GET …/studio` still opens in that case. It shows the ingest address without the key.
+— Not covered: if the answer to `liveBroadcasts.insert` is lost on the way, we do not know the new
+broadcast's id. It stays on the channel, `unlisted` as asked, without a stream, until somebody
+deletes it.
+— Costs: one unit of quota and one call to YouTube for each request of the key.
+
+### D-271
+DECISION (2026-12-27, step 22, 1.5) — A lesson has its own broadcast and its own stream. The
+channel's default ones are refused: `snippet.isDefaultBroadcast`, `snippet.isDefaultStream`, and a
+stream that is not `isReusable: false`. Google says both defaults belong to the retired "Stream now"
+workflow, and that YouTube has made no default streams since October 2020
+([liveBroadcasts](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts),
+[liveStreams](https://developers.google.com/youtube/v3/live/docs/liveStreams), read 2026-12-27).
+We never ask for them; the check costs nothing, since the same answers are read anyway.
+
+### D-272
+DECISION (2026-12-27, step 22, 1.5) — After a lesson the worker sets its video's privacy.
+- Ending (or cancelling) a lesson writes the wish into `live.video_changes` in the same transaction;
+  one row per video, a newer wish replaces an older one (`revision`). The worker's job
+  `live-video-privacy` runs every 15 seconds where YouTube (or the fake) is configured.
+- Attempts: after a failure it waits 30 s, 2 min, 10 min, 30 min, 1 h, 3 h, 6 h, 12 h and 12 h, 10
+  attempts in about 34 hours: longer than a day, because a used-up quota comes back at midnight
+  Pacific Time. Then the change is `failed` and stays in the admin app's list until an administrator
+  tries again. Every kind of error is tried again, refusals too: a forgotten authorization is
+  repaired by connecting the channel again.
+- The call: `liveBroadcasts.update` with `part=id,status` (1 unit), which works on the broadcast we
+  know. Google's update page names no state in which it is allowed or not; the errors page lists 400
+  `MODIFICATION_NOT_ALLOWED`. When YouTube refuses, `videos.update` changes the same field on the
+  video (50 units), as the broadcast resource's page allows; it resets what its part leaves out, so
+  `embeddable`, `license`, `publicStatsViewable` and `selfDeclaredMadeForKids` are read and sent
+  back. Either way the privacy is read again, and only that counts. Pages (read 2026-12-27):
+  [liveBroadcasts.update](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts/update),
+  [liveBroadcasts](https://developers.google.com/youtube/v3/live/docs/liveBroadcasts),
+  [errors](https://developers.google.com/youtube/v3/live/docs/errors),
+  [videos.update](https://developers.google.com/youtube/v3/docs/videos/update),
+  [quota](https://developers.google.com/youtube/v3/determine_quota_cost).
+- One attempt at a time per video (`pg_try_advisory_xact_lock`), so an older wish cannot reach
+  YouTube after a newer one. The lock's transaction stays open during the calls to YouTube: one
+  database connection per change, at most one in the worker.
+- A cancelled lesson that was never on air is deleted (D-103) by the request, or by the worker when
+  YouTube failed; cancelling no longer fails because YouTube does. What cannot be deleted is made
+  private.
+- The outcome is audited as `live.video_privacy`, `done` or `failed`, by the server (nil user id).
+  The live module writes through a port (`live::app::LiveAudit`), which the admin module implements,
+  because the audit log belongs to the admin module. **The worker therefore inserts into
+  `admin.audit_log`.**
+— Rejected: doing it in the request that ends the lesson (a teacher would wait for YouTube, and a
+failure would have nobody to try again); an outbox event (its retries are not made for a day and a
+half, and nobody sees them).
+
+### D-273
+DECISION (2026-12-27, the owner; step 22, 1.5) — Private after the lesson is the default; the
+platform's setting and each lesson's own choice can say `unlisted`.
+- `live.settings.video_after` (admin app, Live page) and `live.lectures.video_after` (`NULL`: the
+  setting). The lesson wins. The setting counts at the moment the lesson ends; a later change of the
+  setting does not touch lessons that are over. A choice after the end changes the video at once.
+- A `private` video does not play on our page. Such a lesson offers no recording
+  (`recordingExpected: false`, `recordingUrl: null`, state `ended`), the recording poll leaves it
+  out, and a `video` block with this lesson has no address. When the video becomes `unlisted`, the
+  recording is asked for at once and the lesson is `recording_ready` again, for those whom its
+  access rule lets in.
+- Lessons that were over before this change keep their videos as they are: the migration records
+  `unlisted` as their own choice. A `public` lesson of that time is still **public** on YouTube.
+  The video card says so; "Hide" or a choice changes it.
+— Rejected: hiding every old video in the migration. Learners would lose recordings nobody decided
+about.
+
+### D-274
+DECISION (2026-12-27, step 22, 1.5) — "Hide on YouTube" wins over a lesson set to `unlisted`. It
+makes the video private now **and** writes `private` as the lesson's own choice. So the end of the
+lesson, the worker, a retry and a change of the setting all agree with it; only a person's later
+choice of `unlisted` (or of the setting, when that is `unlisted`) shows the video again.
+- On air: 409 `lesson-on-air` first, `confirmLive: true` then. The lesson goes on, but new viewers
+  get 409 on `join` and the stream key is refused. A choice of `unlisted` while the lesson is still
+  on air waits for its end.
+- If YouTube fails, our page stops offering the recording at once and the worker goes on.
+- Before the lesson there is nothing to hide (409): cancelling deletes the broadcast.
+— Rejected: a separate "hidden" flag next to the choice. Two values that can contradict each other
+would need a rule and a text for each combination.
+
+### D-275
+DECISION (2026-12-27, step 22, 1.5) — Who sees and does what. The video's privacy, the choice and
+"Hide" are for the lesson's own teacher (`/live/{id}/video…`) and administrators (there and
+`/admin/live/{id}/video…`); others get 403, signed out 401. A lesson's `videoAfterLesson` is `null`
+for everybody else; learners get only `recordingExpected`. The setting can be read by teachers
+(`GET /live/settings`) and changed by administrators. The provider's own words (`detail`) are for
+administrators: they can name the Google project. No key is in an audit entry, an error or a log.
+The privacy shown is read from YouTube at each request and never from our database, and says so when
+YouTube does not answer.
+
+### D-276
+DECISION (2026-12-27, step 22, 1.5) — The fake provider plays along: its videos have a privacy, it
+refuses the key of one that is not `unlisted`, forgets a session that was cancelled, and hides the
+recording of a private one. It lives in one process, and core-api and the worker each have their
+own; so for a fake video the answer takes the privacy of the last change from the database. Every
+such answer has `simulated: true`, which the apps show: nothing was changed at YouTube.
