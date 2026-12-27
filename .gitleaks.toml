@@ -1,0 +1,24 @@
+# Gitleaks: the default rules, and the two values of the history that are proven not to be secrets.
+#   gitleaks git --redact --log-opts="--all" .
+title = "kubesec-backend"
+
+[extend]
+useDefault = true
+
+# The key of the example handshake in RFC 6455 section 1.3, in the unit test of the WebSocket
+# upgrade to KubeVirt.
+[[allowlists]]
+description = "Sec-WebSocket-Key of RFC 6455"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^crates/lab-drivers/src/linux/kubevirt/tunnel\.rs$''']
+regexes = ['''^dGhlIHNhbXBsZSBub25jZQ==$''']
+
+# `--from-file=pass=<file name>` in a lab's wrong-answer command: a file name, no value.
+[[allowlists]]
+description = "kubectl --from-file argument of a lab test"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = ['''^bins/lab-checker/tests/catalogue/sec-secret-create\.yaml$''']
+regexTarget = "match"
+regexes = ['''--from-file=''']
