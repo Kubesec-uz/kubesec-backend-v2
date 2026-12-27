@@ -470,6 +470,25 @@ pub async fn migrate(pool: &PgPool) -> anyhow::Result<()> {
         tracing::info!(module = name, "running migrations");
         migrator.run(pool).await?;
     }
+    keep_migration_records(pool).await
+}
+
+/// Takes every right on the `_sqlx_migrations` tables from all roles but their owner. The default
+/// privileges that give the services' roles their rights on new tables (kubesec-deploy
+/// `postgres/roles.sh`, D-261) cover these too when sqlx creates them.
+async fn keep_migration_records(pool: &PgPool) -> anyhow::Result<()> {
+    let statements: Vec<String> = sqlx::query_scalar(
+        "SELECT DISTINCT format('REVOKE ALL ON %s FROM %I', c.oid::regclass, r.rolname)
+         FROM pg_class c, aclexplode(c.relacl) a JOIN pg_roles r ON r.oid = a.grantee
+         WHERE c.relname = '_sqlx_migrations' AND a.grantee <> c.relowner",
+    )
+    .fetch_all(pool)
+    .await?;
+    for statement in statements {
+        sqlx::query(sqlx::AssertSqlSafe(statement))
+            .execute(pool)
+            .await?;
+    }
     Ok(())
 }
 
