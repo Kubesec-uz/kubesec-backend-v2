@@ -21,6 +21,7 @@ pub mod telemetry;
 pub mod text;
 pub mod texts;
 pub mod time_fmt;
+pub mod visitor;
 pub mod vocab;
 
 #[cfg(feature = "test-support")]
