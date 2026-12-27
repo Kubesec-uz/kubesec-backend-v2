@@ -78,7 +78,8 @@ services:
       # Keycloak expects <realm>-realm.json in the import directory.
       - ./infra/keycloak/realm-kubesec.json:/opt/keycloak/data/import/kubesec-realm.json:ro,z
     healthcheck:
-      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q '\"UP\"' <&3"]
+      # The answer's status, not its text: while Keycloak starts it is 503 with one check "UP" in it.
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && head -n 1 <&3 | grep -q ' 200 '"]
       interval: 10s
       timeout: 5s
       retries: 30
