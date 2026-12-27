@@ -26,6 +26,12 @@ crate::texts! {
         ru: "Аккаунт заблокирован",
         en: "Account blocked",
     }
+    /// Problem title (403): the closed beta is on and the account came without an invitation.
+    title_invite_only() = "platform.title.invite-only" {
+        uz: "Kirish faqat taklif bilan",
+        ru: "Доступ только по приглашению",
+        en: "By invitation only",
+    }
     /// Problem title (403): the email address is not confirmed yet.
     title_email_unverified() = "platform.title.email-unverified" {
         uz: "Email tasdiqlanmagan",
@@ -116,6 +122,13 @@ crate::texts! {
         uz: "Bu hisob bloklangan. Qoʻllab-quvvatlash xizmatiga murojaat qiling.",
         ru: "Этот аккаунт заблокирован. Обратитесь в поддержку.",
         en: "This account is blocked. Contact support.",
+    }
+    /// Problem detail (403): any request of a new account that nobody invited, while the closed
+    /// beta is on.
+    invite_only() = "platform.invite-only" {
+        uz: "KubeSec yopiq beta sinovida. Bu hisob uchun taklif yoʻq: taklif kodi bilan roʻyxatdan oʻting.",
+        ru: "KubeSec в режиме закрытой беты. У этого аккаунта нет приглашения: зарегистрируйтесь с кодом приглашения.",
+        en: "KubeSec is in a closed beta. This account has no invitation: sign up with an invite code.",
     }
     /// Problem detail (403): something that needs a confirmed email address (labs).
     email_unverified() = "platform.email-unverified" {

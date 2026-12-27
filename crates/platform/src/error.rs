@@ -105,6 +105,9 @@ pub enum ApiError {
     /// 403: the account is blocked by an administrator.
     #[error("account blocked")]
     AccountBlocked,
+    /// 403: sign-up is by invitation, and nobody invited this new account.
+    #[error("the account has no invitation")]
+    InviteOnly,
     /// 403: the caller has to confirm the e-mail address first.
     #[error("e-mail not confirmed")]
     EmailUnverified,
@@ -199,7 +202,9 @@ impl ApiError {
             Self::Coded { inner, .. } => inner.status(),
             Self::BadRequest(_) => StatusCode::BAD_REQUEST,
             Self::Unauthorized => StatusCode::UNAUTHORIZED,
-            Self::Forbidden | Self::AccountBlocked | Self::EmailUnverified => StatusCode::FORBIDDEN,
+            Self::Forbidden | Self::AccountBlocked | Self::InviteOnly | Self::EmailUnverified => {
+                StatusCode::FORBIDDEN
+            }
             Self::NotFound(_) => StatusCode::NOT_FOUND,
             Self::Gone(_) => StatusCode::GONE,
             Self::Conflict(_) => StatusCode::CONFLICT,
@@ -222,6 +227,7 @@ impl ApiError {
             Self::Unauthorized => "unauthorized",
             Self::Forbidden => "forbidden",
             Self::AccountBlocked => "account-blocked",
+            Self::InviteOnly => "invite-only",
             Self::EmailUnverified => "email-unverified",
             Self::NotFound(_) => "not-found",
             Self::Gone(_) => "gone",
@@ -245,6 +251,7 @@ impl ApiError {
             Self::Unauthorized => texts::title_unauthorized(),
             Self::Forbidden => texts::title_forbidden(),
             Self::AccountBlocked => texts::title_account_blocked(),
+            Self::InviteOnly => texts::title_invite_only(),
             Self::EmailUnverified => texts::title_email_unverified(),
             Self::NotFound(_) => texts::title_not_found(),
             Self::Gone(_) => texts::title_gone(),
@@ -276,6 +283,7 @@ impl ApiError {
             | Self::Unavailable(d) => Some(d.clone()),
             Self::Validation(_) => Some(texts::fields_invalid()),
             Self::AccountBlocked => Some(texts::account_blocked()),
+            Self::InviteOnly => Some(texts::invite_only()),
             Self::EmailUnverified => Some(texts::email_unverified()),
             Self::Unauthorized | Self::Forbidden | Self::TooManyRequests | Self::Internal(_) => {
                 None

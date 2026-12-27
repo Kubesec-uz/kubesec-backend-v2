@@ -43,6 +43,7 @@ tracing-opentelemetry.workspace = true
 futures.workspace = true
 async-trait.workspace = true
 aws-lc-rs.workspace = true
+rand.workspace = true
 testcontainers = { workspace = true, optional = true }
 http-body-util.workspace = true
 object_store.workspace = true
@@ -50,5 +51,4 @@ object_store.workspace = true
 [dev-dependencies]
 platform = { path = ".", features = ["test-support"] }
 reqwest = { workspace = true, features = ["cookies", "form", "json", "query"] }
-rand.workspace = true
 sha2.workspace = true

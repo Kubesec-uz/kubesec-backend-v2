@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use aws_lc_rs::hmac;
 use base64::Engine as _;
+pub use platform::codes::{normalise_code, random_code};
 use platform::config::ConfigError;
 use secrecy::{ExposeSecret as _, SecretString};
 use subtle::ConstantTimeEq as _;
@@ -267,14 +268,6 @@ impl FlagKeys {
     }
 }
 
-/// An invite or team code as compared: without spaces and hyphens, upper case.
-pub fn normalise_code(code: &str) -> String {
-    code.chars()
-        .filter(|c| !c.is_whitespace() && *c != '-')
-        .flat_map(char::to_uppercase)
-        .collect()
-}
-
 /// A flag as hashed and compared: trimmed when `trim`, lower case when not `case_sensitive`.
 pub fn normalise(flag: &str, case_sensitive: bool, trim: bool) -> String {
     let flag = if trim { flag.trim() } else { flag };
@@ -306,14 +299,6 @@ pub fn compile_regex(pattern: &str, case_sensitive: bool) -> Result<regex::Regex
             regex::Error::CompiledTooBig(_) => "the pattern is too large".to_owned(),
             other => other.to_string(),
         })
-}
-
-/// A new code of `length` characters from an alphabet without look-alikes (no 0, O, 1, I, L).
-pub fn random_code(length: usize) -> String {
-    const ALPHABET: &[u8] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    (0..length)
-        .map(|_| char::from(ALPHABET[rand::random_range(0..ALPHABET.len())]))
-        .collect()
 }
 
 #[cfg(test)]
