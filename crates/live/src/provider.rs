@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 use secrecy::SecretString;
 
-use crate::domain::{LiveAccess, LiveProviderKind};
+use crate::domain::{LiveAccess, LiveProviderKind, VideoPrivacy};
 use crate::providers::bbb::{BbbCallbacks, BbbConfig, BbbProvider};
 use crate::providers::youtube::{YoutubeAccount, YoutubeConfig};
 
@@ -25,8 +25,8 @@ pub struct SessionRequest {
     pub duration_min: i32,
     /// Description shown to viewers, if any.
     pub description: Option<String>,
-    /// Who may watch on our page. YouTube cannot enforce it on its own site: a provider that
-    /// cannot keep a `class` lesson private there must say so in its documentation.
+    /// Who may watch on our page. YouTube cannot enforce it on its own site: every broadcast is
+    /// `unlisted` there, whatever this says (D-270).
     pub access: LiveAccess,
     /// Whether the provider should record.
     pub record: bool,
@@ -41,6 +41,15 @@ pub struct Ingest {
     pub backup_server_url: Option<String>,
     /// The stream key. Secret: never logged, stored only sealed.
     pub stream_key: SecretString,
+}
+
+/// [`Ingest`] without its key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IngestAddress {
+    /// Server address, e.g. an `rtmps://` URL.
+    pub server_url: String,
+    /// Backup server address, if the provider has one.
+    pub backup_server_url: Option<String>,
 }
 
 impl std::fmt::Debug for Ingest {
@@ -102,6 +111,10 @@ pub enum LiveProviderError {
     /// The provider refused the request.
     #[error("the video provider refused the request: {0}")]
     Rejected(String),
+    /// The video is not `unlisted`, so its stream key is not handed out; what it is, when the
+    /// provider said something we know.
+    #[error("the video is {} at the provider, not unlisted", .0.map_or("of unknown privacy", |privacy| privacy.as_str()))]
+    NotUnlisted(Option<VideoPrivacy>),
     /// The provider is unreachable or misconfigured. The call may have had an effect.
     #[error("the video provider is unavailable")]
     Unavailable(#[source] anyhow::Error),
@@ -113,6 +126,9 @@ impl From<LiveProviderError> for ApiError {
             LiveProviderError::NotFound => Self::Conflict(crate::texts::provider_session_unknown()),
             LiveProviderError::Rejected(reason) => {
                 Self::Conflict(crate::texts::provider_refused(reason))
+            }
+            LiveProviderError::NotUnlisted(_) => {
+                Self::Conflict(crate::texts::video_not_unlisted()).with_code("video-not-unlisted")
             }
             LiveProviderError::Unavailable(cause) => {
                 tracing::error!(error = %format!("{cause:#}"), "a video provider call failed");
@@ -165,8 +181,17 @@ pub trait LiveProvider: Send + Sync + 'static {
     fn personal_join(&self) -> bool {
         false
     }
-    /// Where the teacher sends the stream; `None` for a provider without a stream (BigBlueButton
-    /// runs in the browser). Default: `None`.
+    /// Where the teacher sends the stream, without the key: from what we stored, no question to
+    /// the provider. `None` for a provider without a stream. Default: `None`.
+    async fn ingest_address(
+        &self,
+        _session: &str,
+    ) -> Result<Option<IngestAddress>, LiveProviderError> {
+        Ok(None)
+    }
+    /// Where the teacher sends the stream, with the key; `None` for a provider without a stream
+    /// (BigBlueButton runs in the browser). A provider whose videos have a privacy reads it first
+    /// and refuses with [`LiveProviderError::NotUnlisted`]. Default: `None`.
     async fn ingest(&self, _session: &str) -> Result<Option<Ingest>, LiveProviderError> {
         Ok(None)
     }
@@ -174,6 +199,26 @@ pub trait LiveProvider: Send + Sync + 'static {
     /// Default: `None`.
     async fn rotate_ingest(&self, _session: &str) -> Result<Option<Ingest>, LiveProviderError> {
         Ok(None)
+    }
+    /// Who can see the session's video at the provider, asked there now; `None` for a provider
+    /// whose videos have no such thing (BigBlueButton). Default: `None`.
+    async fn privacy(&self, _session: &str) -> Result<Option<VideoPrivacy>, LiveProviderError> {
+        Ok(None)
+    }
+    /// Changes who can see the video and reads it back; an error when the video then still has
+    /// another privacy. Default: refused.
+    async fn set_privacy(
+        &self,
+        _session: &str,
+        _privacy: VideoPrivacy,
+    ) -> Result<(), LiveProviderError> {
+        Err(LiveProviderError::Rejected(
+            "this video provider has no video privacy".to_owned(),
+        ))
+    }
+    /// Whether the video is only played at (the development fake): its privacy is made up.
+    fn simulated(&self) -> bool {
+        false
     }
 }
 

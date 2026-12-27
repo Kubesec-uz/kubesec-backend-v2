@@ -1,8 +1,11 @@
 //! Live lessons of every teacher. The live module owns them; their video is at a provider.
 
 use ::live::LiveProviderOption;
-use ::live::app::{Lecture, LectureDraft, LecturePatch, Period};
-use ::live::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
+use ::live::app::{
+    HideVideo, Lecture, LectureDraft, LecturePatch, LiveSettings, LiveVideo, LiveVideoAfter,
+    LiveVideoChoice, LiveVideoProblem, Period,
+};
+use ::live::domain::{LectureState, LiveAccess, LiveProviderKind, Transition, VideoAfterLesson};
 use axum::Json;
 use axum::extract::State;
 use axum::http::StatusCode;
@@ -55,6 +58,8 @@ pub struct AdminLiveLesson {
     pub peak_viewers: Option<i32>,
     /// The recording (state `recording_ready`).
     pub recording_url: Option<String>,
+    /// What the YouTube video becomes after the lesson; `null` for other providers.
+    pub video_after_lesson: Option<LiveVideoAfter>,
 }
 
 /// A new live lesson for a teacher.
@@ -95,6 +100,9 @@ pub struct AdminLiveLessonDraft {
     /// Questions need the teacher's approval (default `true`).
     #[serde(default = "yes")]
     pub moderate_questions: bool,
+    /// What the YouTube video becomes after the lesson; absent or `null`: the setting.
+    #[serde(default)]
+    pub video_after_lesson: Option<VideoAfterLesson>,
 }
 
 fn signed_in() -> LiveAccess {
@@ -125,9 +133,13 @@ async fn shown(state: &AdminState, lectures: Vec<Lecture>) -> ApiResult<Vec<Admi
     let names = state.names(&teachers).await?;
     let classes: Vec<Uuid> = lectures.iter().filter_map(|l| l.class_id).collect();
     let class_names = state.ports.live.class_names(&classes).await?;
+    let default_after = state.ports.live.settings().await?.video_after_lesson;
     Ok(lectures
         .into_iter()
         .map(|l| AdminLiveLesson {
+            video_after_lesson: l
+                .has_video_privacy()
+                .then(|| LiveVideoAfter::new(l.video_after, default_after)),
             id: l.id,
             title: l.title,
             teacher_name: names.get(&l.teacher_id).cloned(),
@@ -275,6 +287,7 @@ pub(super) async fn create_live(
         record: body.record,
         chat: body.chat,
         moderate_questions: body.moderate_questions,
+        video_after_lesson: body.video_after_lesson,
     };
     let mut change = state.db.change(admin.id).await?;
     let live = &state.ports.live;
@@ -462,4 +475,165 @@ pub(super) async fn live_stats(
         recordings: i32::try_from(totals.recordings).unwrap_or(i32::MAX),
         recording_minutes: totals.recording_minutes,
     }))
+}
+
+/// The settings of every live lesson.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live/settings", tag = "admin", operation_id = "admin_live_settings",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The settings", body = LiveSettings),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn live_settings(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<LiveSettings>> {
+    state.ports.live.settings().await.map(Json)
+}
+
+/// Changes the settings of every live lesson. Lessons that are over keep their video as it is.
+#[utoipa::path(
+    put, path = "/api/v1/admin/live/settings", tag = "admin",
+    operation_id = "admin_change_live_settings",
+    security(("bearer" = [])),
+    request_body = LiveSettings,
+    responses(
+        (status = 200, description = "Changed", body = LiveSettings),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Not a setting", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn change_live_settings(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiJson(body): ApiJson<LiveSettings>,
+) -> ApiResult<Json<LiveSettings>> {
+    let mut change = state.db.change(admin.id).await?;
+    state.ports.live.set_settings(change.conn(), body).await?;
+    change
+        .commit("live.settings", "live:settings".to_owned(), json!(body))
+        .await?;
+    Ok(Json(body))
+}
+
+/// Videos whose privacy could not be changed (yet) at YouTube, the given-up ones first.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live/video-problems", tag = "admin",
+    operation_id = "admin_live_video_problems",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "Problems; empty when every video is as it should be", body = Vec<LiveVideoProblem>),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn live_video_problems(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+) -> ApiResult<Json<Vec<LiveVideoProblem>>> {
+    state.ports.live.video_problems().await.map(Json)
+}
+
+/// The lesson's video at YouTube: its privacy as YouTube says it now, what it becomes after the
+/// lesson, and the last change.
+#[utoipa::path(
+    get, path = "/api/v1/admin/live/{id}/video", tag = "admin", operation_id = "admin_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "The video; `problem` when its privacy could not be read", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn live_video(
+    State(state): State<AdminState>,
+    _admin: AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<LiveVideo>> {
+    state.ports.live.video(id).await.map(Json)
+}
+
+/// Chooses what the lesson's video becomes after the lesson. When the lesson is over, the video is
+/// changed now; if YouTube fails, the worker goes on trying.
+#[utoipa::path(
+    put, path = "/api/v1/admin/live/{id}/video", tag = "admin",
+    operation_id = "admin_choose_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    request_body = LiveVideoChoice,
+    responses(
+        (status = 200, description = "Chosen; `change` says whether the video follows already", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Not a YouTube lesson, or a cancelled one", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Not a choice", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn choose_live_video(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<LiveVideoChoice>,
+) -> ApiResult<Json<LiveVideo>> {
+    let live = &state.ports.live;
+    live.choose_video(admin.id, id, body.after_lesson)
+        .await
+        .map(Json)
+}
+
+/// "Hide on YouTube": makes the lesson's video private now and keeps it private after the lesson.
+/// On air the first call answers 409 `lesson-on-air`; `confirmLive` hides it.
+#[utoipa::path(
+    post, path = "/api/v1/admin/live/{id}/video/hide", tag = "admin",
+    operation_id = "admin_hide_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    request_body = HideVideo,
+    responses(
+        (status = 200, description = "Hidden, or being hidden: `change` says which", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "On air and not confirmed (`lesson-on-air`); not a YouTube lesson; not started, or cancelled", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn hide_live_video(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<HideVideo>,
+) -> ApiResult<Json<LiveVideo>> {
+    let live = &state.ports.live;
+    live.hide_video(admin.id, id, body.confirm_live)
+        .await
+        .map(Json)
+}
+
+/// Tries a change of the lesson's video that failed again: now, then as often as the first time.
+#[utoipa::path(
+    post, path = "/api/v1/admin/live/{id}/video/retry", tag = "admin",
+    operation_id = "admin_retry_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "Tried; `change` says how it went", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Nothing failed", body = Problem, content_type = PROBLEM),
+    )
+)]
+pub(super) async fn retry_live_video(
+    State(state): State<AdminState>,
+    AdminUser(admin): AdminUser,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<LiveVideo>> {
+    state.ports.live.retry_video(admin.id, id).await.map(Json)
 }

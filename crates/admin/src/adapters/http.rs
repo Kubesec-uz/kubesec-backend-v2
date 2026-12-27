@@ -319,6 +319,11 @@ pub fn router() -> OpenApiRouter<AdminState> {
         .routes(routes!(live::list_live, live::create_live))
         .routes(routes!(live::live_providers))
         .routes(routes!(live::live_stats))
+        .routes(routes!(live::live_settings, live::change_live_settings))
+        .routes(routes!(live::live_video_problems))
+        .routes(routes!(live::live_video, live::choose_live_video))
+        .routes(routes!(live::hide_live_video))
+        .routes(routes!(live::retry_live_video))
         .routes(routes!(
             live_youtube::youtube_channel,
             live_youtube::youtube_disconnect

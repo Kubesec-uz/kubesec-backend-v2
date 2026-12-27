@@ -62,6 +62,62 @@ platform::string_enum! {
     }
 }
 
+platform::string_enum! {
+    /// Who can see a lesson's video at its provider (YouTube's privacy status).
+    pub enum VideoPrivacy {
+        /// Everyone; the video is listed and found by search.
+        Public = "public",
+        /// Everyone who has the link.
+        Unlisted = "unlisted",
+        /// Only the channel. It does not play on our page either.
+        Private = "private",
+    }
+}
+
+platform::string_enum! {
+    /// What a lesson's YouTube video becomes when the lesson is over.
+    pub enum VideoAfterLesson {
+        /// Nobody can watch the recording, on KubeSec either.
+        Private = "private",
+        /// The recording can be watched on KubeSec, and on YouTube by anyone who has the link.
+        Unlisted = "unlisted",
+    }
+}
+
+impl From<VideoAfterLesson> for VideoPrivacy {
+    fn from(after: VideoAfterLesson) -> Self {
+        match after {
+            VideoAfterLesson::Private => Self::Private,
+            VideoAfterLesson::Unlisted => Self::Unlisted,
+        }
+    }
+}
+
+platform::string_enum! {
+    /// Where the last change of a video stands.
+    pub enum VideoChangeState {
+        /// Not made yet; the worker tries (again) at `nextAttemptAt`.
+        Pending = "pending",
+        /// Made, and read back from the provider.
+        Done = "done",
+        /// Given up after the last attempt; an administrator can try again.
+        Failed = "failed",
+    }
+}
+
+platform::string_enum! {
+    /// Why a video's privacy could not be read or changed.
+    pub enum VideoProblem {
+        /// The provider did not answer.
+        Unavailable = "unavailable",
+        /// The provider refused (no channel connected, no permission, quota used up, …), or
+        /// took the change and kept the old privacy.
+        Refused = "refused",
+        /// The connected channel has no such video: deleted, or it belongs to another channel.
+        NotFound = "not_found",
+    }
+}
+
 /// A step from one state to the next. Each one also has to happen at the provider.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Transition {

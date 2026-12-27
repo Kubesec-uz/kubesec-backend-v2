@@ -9,9 +9,11 @@
 //!   lesson) and its own stream, binds them and stores the stream key sealed in
 //!   `live.stream_keys`. Monitor stream off, so going on air is one transition to `live`;
 //!   ending is the transition to `complete` (or deleting a broadcast that never went on air).
-//! - Viewers watch the embedded player on our page. YouTube itself cannot enforce our `class` or
-//!   `signed_in` rule: such broadcasts are `unlisted`, which anyone with the link can watch
-//!   (docs/decisions.md D-102).
+//! - Every broadcast is `unlisted`, whatever the lesson's access rule (docs/decisions.md D-270):
+//!   it is asked for on every insert and update, read back before the stream key is stored, and
+//!   read again each time the key is handed out. YouTube cannot enforce our `class` or `signed_in`
+//!   rule: anyone with the link can watch an `unlisted` broadcast there.
+//! - After the lesson the worker sets the video's privacy ([`YoutubeProvider::set_privacy`]).
 //!
 //! Facts and links: `docs/providers-notes.md`.
 
@@ -33,10 +35,11 @@ use time::OffsetDateTime;
 use uuid::Uuid;
 
 use super::{http_client, plain_id, truncate, unavailable};
-use crate::domain::LiveAccess;
+use crate::adapters::video::queue_leftover;
+use crate::domain::{LiveProviderKind, VideoPrivacy};
 use crate::provider::{
-    Ingest, Join, JoinKind, LiveProvider, LiveProviderError, Participant, SessionRequest,
-    SessionStatus,
+    Ingest, IngestAddress, Join, JoinKind, LiveProvider, LiveProviderError, Participant,
+    SessionRequest, SessionStatus,
 };
 
 /// The one scope asked for: every call used here accepts it.
@@ -386,7 +389,7 @@ impl Shared {
             .api(
                 Method::GET,
                 "/liveBroadcasts",
-                &[("id", id), ("part", "id,status,contentDetails")],
+                &[("id", id), ("part", "id,snippet,status,contentDetails")],
                 None,
             )
             .await?;
@@ -420,7 +423,130 @@ impl Shared {
                 Some(&body),
             )
             .await?;
-        parse(stream)
+        let stream: Stream = parse(stream)?;
+        if stream.snippet.is_default_stream || stream.content_details.is_reusable == Some(true) {
+            return Err(LiveProviderError::Rejected(
+                "YouTube gave the channel's default or a reusable stream; a lesson needs its own"
+                    .to_owned(),
+            ));
+        }
+        Ok(stream)
+    }
+
+    /// The broadcast just made, as YouTube shows it to others: read again, because the answer to
+    /// the insert only repeats what was asked. A new broadcast may take a moment to be listed.
+    async fn read_back(&self, id: &str) -> Result<Broadcast, LiveProviderError> {
+        for _ in 1..READ_BACK_ATTEMPTS {
+            match self.broadcast(id).await {
+                Err(LiveProviderError::NotFound) => tokio::time::sleep(READ_BACK_PAUSE).await,
+                other => return other,
+            }
+        }
+        self.broadcast(id).await
+    }
+
+    /// Sets only `status.privacyStatus` of the broadcast; a part that is not named stays as it
+    /// is. YouTube may refuse to change a broadcast in some states (`MODIFICATION_NOT_ALLOWED`):
+    /// then the same field is changed on its video.
+    async fn put_privacy(&self, id: &str, privacy: VideoPrivacy) -> Result<(), LiveProviderError> {
+        let body = json!({ "id": id, "status": { "privacyStatus": privacy.as_str() } });
+        let refused = match self
+            .api(
+                Method::PUT,
+                "/liveBroadcasts",
+                &[("part", "id,status")],
+                Some(&body),
+            )
+            .await
+        {
+            Ok(_) => return Ok(()),
+            Err(LiveProviderError::Rejected(reason)) => reason,
+            Err(error) => return Err(error),
+        };
+        self.put_video_privacy(id, privacy)
+            .await
+            .map_err(|error| match error {
+                LiveProviderError::Rejected(video) => {
+                    LiveProviderError::Rejected(format!("{refused}; {video}"))
+                }
+                other => other,
+            })
+    }
+
+    /// `videos.update` clears what its `status` part leaves out (embedding among it), so the
+    /// current values are read and sent back. 51 quota units instead of 1.
+    async fn put_video_privacy(
+        &self,
+        id: &str,
+        privacy: VideoPrivacy,
+    ) -> Result<(), LiveProviderError> {
+        let list = self
+            .api(
+                Method::GET,
+                "/videos",
+                &[("id", id), ("part", "id,status")],
+                None,
+            )
+            .await?;
+        let video: Value = first_item(list)?;
+        let mut status = serde_json::Map::new();
+        for field in [
+            "embeddable",
+            "license",
+            "publicStatsViewable",
+            "selfDeclaredMadeForKids",
+        ] {
+            if let Some(value) = video.pointer(&format!("/status/{field}")) {
+                status.insert(field.to_owned(), value.clone());
+            }
+        }
+        status.insert("privacyStatus".to_owned(), json!(privacy.as_str()));
+        self.api(
+            Method::PUT,
+            "/videos",
+            &[("part", "id,status")],
+            Some(&json!({ "id": id, "status": status })),
+        )
+        .await?;
+        Ok(())
+    }
+
+    /// Brings the video to `privacy` and proves it by reading it again.
+    async fn change_privacy(
+        &self,
+        id: &str,
+        privacy: VideoPrivacy,
+    ) -> Result<(), LiveProviderError> {
+        if self.broadcast(id).await?.privacy() == Some(privacy) {
+            return Ok(());
+        }
+        self.put_privacy(id, privacy).await?;
+        let now = self.broadcast(id).await?.status.privacy_status;
+        if now == privacy.as_str() {
+            return Ok(());
+        }
+        Err(LiveProviderError::Rejected(format!(
+            "YouTube took the change to {privacy}, but the video is still {now:?}"
+        )))
+    }
+
+    /// Removes a broadcast that could not be finished, so that nothing of it stays on the
+    /// channel. What cannot be deleted now is left to the worker, which deletes it or makes it
+    /// private, and tells the administrators when it cannot.
+    async fn discard(&self, lecture: Uuid, broadcast: &str, stream: Option<&str>) {
+        if let Err(error) = self.delete("/liveBroadcasts", broadcast).await {
+            tracing::warn!(%error, %lecture, broadcast, "an unfinished YouTube broadcast was not deleted: the worker will");
+            if let Err(error) =
+                queue_leftover(&self.pool, LiveProviderKind::Youtube, broadcast, lecture).await
+            {
+                tracing::error!(error = %format!("{error:#}"), %lecture, broadcast, "an unfinished YouTube broadcast stays on the channel: delete it in YouTube Studio");
+            }
+        }
+        if let Some(stream) = stream
+            && let Err(error) = self.delete("/liveStreams", stream).await
+        {
+            tracing::warn!(%error, %lecture, "the stream of an unfinished YouTube broadcast was not deleted");
+        }
     }
 
     async fn bind(&self, broadcast: &str, stream: &str) -> Result<(), LiveProviderError> {
@@ -495,6 +621,10 @@ impl Shared {
     }
 }
 
+/// Reads of a broadcast that was just made, and the pause between them.
+const READ_BACK_ATTEMPTS: usize = 3;
+const READ_BACK_PAUSE: Duration = Duration::from_millis(500);
+
 struct StoredStream {
     lecture: Uuid,
     stream_id: String,
@@ -552,14 +682,45 @@ struct List<T> {
 struct Broadcast {
     id: String,
     #[serde(default)]
+    snippet: BroadcastSnippet,
+    #[serde(default)]
     status: BroadcastStatus,
     #[serde(default, rename = "contentDetails")]
     content_details: BroadcastDetails,
 }
 
+impl Broadcast {
+    /// Its privacy; `None` for a value we do not know.
+    fn privacy(&self) -> Option<VideoPrivacy> {
+        self.status.privacy_status.parse().ok()
+    }
+
+    /// Whether the stream key may go to a teacher: the lesson's own broadcast, and `unlisted`.
+    fn check_own(&self) -> Result<(), LiveProviderError> {
+        if self.snippet.is_default_broadcast {
+            return Err(LiveProviderError::Rejected(
+                "this is the channel's default broadcast; a lesson needs its own".to_owned(),
+            ));
+        }
+        match self.privacy() {
+            Some(VideoPrivacy::Unlisted) => Ok(()),
+            other => Err(LiveProviderError::NotUnlisted(other)),
+        }
+    }
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct BroadcastSnippet {
+    #[serde(default)]
+    is_default_broadcast: bool,
+}
+
 #[derive(Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
 struct BroadcastStatus {
+    #[serde(default)]
+    privacy_status: String,
     #[serde(default)]
     life_cycle_status: String,
     #[serde(default)]
@@ -576,9 +737,26 @@ struct BroadcastDetails {
 struct Stream {
     id: String,
     #[serde(default)]
+    snippet: StreamSnippet,
+    #[serde(default, rename = "contentDetails")]
+    content_details: StreamDetails,
+    #[serde(default)]
     cdn: Cdn,
     #[serde(default)]
     status: StreamStatus,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StreamSnippet {
+    #[serde(default)]
+    is_default_stream: bool,
+}
+
+#[derive(Deserialize, Default)]
+#[serde(rename_all = "camelCase")]
+struct StreamDetails {
+    is_reusable: Option<bool>,
 }
 
 #[derive(Deserialize, Default)]
@@ -626,14 +804,9 @@ impl Stream {
     }
 }
 
-/// Broadcast privacy for our access rule (D-102): `unlisted` is visible to anyone with the link,
-/// `private` only to invited Google accounts, which our viewers are not.
-fn privacy(access: LiveAccess) -> &'static str {
-    match access {
-        LiveAccess::Public => "public",
-        LiveAccess::SignedIn | LiveAccess::Class => "unlisted",
-    }
-}
+/// Every broadcast, before and during its lesson (D-270): `unlisted` is visible to anyone with the
+/// link, `private` only to invited Google accounts, which our viewers are not.
+const BROADCAST_PRIVACY: VideoPrivacy = VideoPrivacy::Unlisted;
 
 /// The broadcast's snippet: YouTube refuses a start time in the past, so a lesson planned for now
 /// is scheduled a minute ahead.
@@ -676,6 +849,92 @@ impl std::fmt::Debug for YoutubeProvider {
     }
 }
 
+impl YoutubeProvider {
+    /// Makes the lesson's broadcast and stream. When a step fails, or the broadcast is not what
+    /// was asked for, it is removed again and no key is stored.
+    async fn make(&self, request: &SessionRequest) -> Result<String, LiveProviderError> {
+        let shared = &self.shared;
+        let body = json!({
+            "snippet": snippet(request),
+            "status": {
+                "privacyStatus": BROADCAST_PRIVACY.as_str(),
+                "selfDeclaredMadeForKids": false,
+            },
+            "contentDetails": content_details(request.record),
+        });
+        let broadcast: Broadcast = parse(
+            shared
+                .api(
+                    Method::POST,
+                    "/liveBroadcasts",
+                    &[("part", "id,snippet,status,contentDetails")],
+                    Some(&body),
+                )
+                .await?,
+        )?;
+        let lecture = request.lecture;
+        let mut stream = None;
+        match self.finish(lecture, &broadcast.id, &mut stream).await {
+            Ok(session) => {
+                if session == broadcast.id {
+                    tracing::info!(%lecture, broadcast = %broadcast.id, "YouTube broadcast created");
+                } else {
+                    // Two requests at once: the other one was first.
+                    shared
+                        .discard(lecture, &broadcast.id, stream.as_deref())
+                        .await;
+                }
+                Ok(session)
+            }
+            Err(error) => {
+                shared
+                    .discard(lecture, &broadcast.id, stream.as_deref())
+                    .await;
+                Err(error)
+            }
+        }
+    }
+
+    /// Checks the new broadcast, gives it a stream and stores the sealed key. Returns the
+    /// lesson's session: another one when a request at the same time stored its own first.
+    /// `made` names the stream as soon as there is one.
+    async fn finish(
+        &self,
+        lecture: Uuid,
+        broadcast: &str,
+        made: &mut Option<String>,
+    ) -> Result<String, LiveProviderError> {
+        let shared = &self.shared;
+        shared.read_back(broadcast).await?.check_own()?;
+        let stream = shared.insert_stream(lecture).await?;
+        *made = Some(stream.id.clone());
+        shared.bind(broadcast, &stream.id).await?;
+        let (server_url, backup_server_url, key) = stream.ingest()?;
+        let sealed = shared
+            .sealer
+            .seal(&key, &stream_context(lecture))
+            .await
+            .map_err(unavailable)?;
+        sqlx::query_scalar(
+            "INSERT INTO live.stream_keys
+               (lecture_id, provider, provider_session_id, provider_stream_id, server_url,
+                backup_server_url, stream_key_sealed)
+             VALUES ($1, 'youtube', $2, $3, $4, $5, $6)
+             ON CONFLICT (lecture_id) DO UPDATE SET lecture_id = excluded.lecture_id
+             RETURNING provider_session_id",
+        )
+        .bind(lecture)
+        .bind(broadcast)
+        .bind(&stream.id)
+        .bind(&server_url)
+        .bind(&backup_server_url)
+        .bind(&sealed.0)
+        .fetch_one(&shared.pool)
+        .await
+        .map_err(unavailable)
+    }
+}
+
 #[async_trait::async_trait]
 impl LiveProvider for YoutubeProvider {
     async fn create(&self, request: &SessionRequest) -> Result<String, LiveProviderError> {
@@ -690,46 +949,12 @@ impl LiveProvider for YoutubeProvider {
         if let Some(session) = existing {
             return Ok(session);
         }
-        let body = json!({
-            "snippet": snippet(request),
-            "status": { "privacyStatus": privacy(request.access), "selfDeclaredMadeForKids": false },
-            "contentDetails": content_details(request.record),
-        });
-        let broadcast: Broadcast = parse(
-            shared
-                .api(
-                    Method::POST,
-                    "/liveBroadcasts",
-                    &[("part", "id,snippet,status,contentDetails")],
-                    Some(&body),
-                )
-                .await?,
-        )?;
-        let stream = shared.insert_stream(request.lecture).await?;
-        shared.bind(&broadcast.id, &stream.id).await?;
-        let (server_url, backup_server_url, key) = stream.ingest()?;
-        let sealed = shared
-            .sealer
-            .seal(&key, &stream_context(request.lecture))
+        // A task of its own: a browser that leaves drops the request, and a broadcast that YouTube
+        // has made must be finished or removed all the same.
+        let (provider, request) = (self.clone(), request.clone());
+        tokio::spawn(async move { provider.make(&request).await })
             .await
-            .map_err(unavailable)?;
-        sqlx::query(
-            "INSERT INTO live.stream_keys
-               (lecture_id, provider, provider_session_id, provider_stream_id, server_url,
-                backup_server_url, stream_key_sealed)
-             VALUES ($1, 'youtube', $2, $3, $4, $5, $6)",
-        )
-        .bind(request.lecture)
-        .bind(&broadcast.id)
-        .bind(&stream.id)
-        .bind(&server_url)
-        .bind(&backup_server_url)
-        .bind(&sealed.0)
-        .execute(&shared.pool)
-        .await
-        .map_err(unavailable)?;
-        tracing::info!(lecture = %request.lecture, broadcast = %broadcast.id, "YouTube broadcast created");
-        Ok(broadcast.id)
+            .map_err(unavailable)?
     }
 
     async fn update(
@@ -743,7 +968,7 @@ impl LiveProvider for YoutubeProvider {
         let body = json!({
             "id": session,
             "snippet": snippet(request),
-            "status": { "privacyStatus": privacy(request.access) },
+            "status": { "privacyStatus": BROADCAST_PRIVACY.as_str() },
             "contentDetails": content_details(request.record),
         });
         self.shared
@@ -768,6 +993,13 @@ impl LiveProvider for YoutubeProvider {
                 ));
             }
             _ => {}
+        }
+        // A broadcast made before D-270, or changed in YouTube Studio: never on air as it is.
+        if let Err(error) = broadcast.check_own() {
+            let LiveProviderError::NotUnlisted(_) = error else {
+                return Err(error);
+            };
+            shared.change_privacy(session, BROADCAST_PRIVACY).await?;
         }
         let stream_id = match broadcast.content_details.bound_stream_id {
             Some(id) => id,
@@ -826,12 +1058,26 @@ impl LiveProvider for YoutubeProvider {
     async fn recording(&self, session: &str) -> Result<Option<String>, LiveProviderError> {
         let broadcast = self.shared.broadcast(session).await?;
         let done = broadcast.status.life_cycle_status == "complete"
-            && broadcast.status.recording_status == "recorded";
+            && broadcast.status.recording_status == "recorded"
+            // A private video does not play on our page.
+            && broadcast.privacy() != Some(VideoPrivacy::Private);
         Ok(done.then(|| format!("{EMBED}{}", broadcast.id)))
+    }
+
+    async fn ingest_address(
+        &self,
+        session: &str,
+    ) -> Result<Option<IngestAddress>, LiveProviderError> {
+        let stored = self.shared.stored_stream(session).await?;
+        Ok(Some(IngestAddress {
+            server_url: stored.server_url,
+            backup_server_url: stored.backup_server_url,
+        }))
     }
 
     async fn ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
         let stored = self.shared.stored_stream(session).await?;
+        self.shared.broadcast(session).await?.check_own()?;
         Ok(Some(self.shared.open_ingest(&stored).await?))
     }
 
@@ -847,6 +1093,7 @@ impl LiveProvider for YoutubeProvider {
                 "the stream key can be replaced only before the lesson goes on air".to_owned(),
             ));
         }
+        broadcast.check_own()?;
         let stream = shared.insert_stream(stored.lecture).await?;
         shared.bind(session, &stream.id).await?;
         let (server_url, backup_server_url, key) = stream.ingest()?;
@@ -879,6 +1126,24 @@ impl LiveProvider for YoutubeProvider {
             backup_server_url,
             stream_key: key,
         }))
+    }
+
+    async fn privacy(&self, session: &str) -> Result<Option<VideoPrivacy>, LiveProviderError> {
+        let broadcast = self.shared.broadcast(session).await?;
+        broadcast.privacy().map(Some).ok_or_else(|| {
+            LiveProviderError::Rejected(format!(
+                "YouTube says a privacy we do not know: {:?}",
+                broadcast.status.privacy_status
+            ))
+        })
+    }
+
+    async fn set_privacy(
+        &self,
+        session: &str,
+        privacy: VideoPrivacy,
+    ) -> Result<(), LiveProviderError> {
+        self.shared.change_privacy(session, privacy).await
     }
 }
 

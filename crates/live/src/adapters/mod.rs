@@ -5,3 +5,4 @@ pub(crate) mod http;
 pub(crate) mod hub;
 pub(crate) mod providers;
 pub(crate) mod socket;
+pub(crate) mod video;

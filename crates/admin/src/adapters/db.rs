@@ -4,6 +4,8 @@ use sqlx::{PgConnection, PgPool, Postgres, Transaction};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+use crate::bootstrap::SYSTEM_ACTOR;
+
 /// One audit entry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AuditRow {
@@ -193,6 +195,32 @@ impl BootstrapLock {
     /// Releases the lock.
     pub(crate) async fn release(self) -> anyhow::Result<()> {
         self.0.commit().await?;
+        Ok(())
+    }
+}
+
+/// The live module's entries: what teachers and administrators do with a lesson's video, and what
+/// the worker made of it (the server itself: [`SYSTEM_ACTOR`]).
+#[async_trait::async_trait]
+impl ::live::app::LiveAudit for PgAdmin {
+    async fn write(
+        &self,
+        conn: &mut PgConnection,
+        entry: &::live::app::AuditEntry,
+    ) -> anyhow::Result<()> {
+        let outcome = if entry.failed { "failed" } else { "done" };
+        sqlx::query(
+            "INSERT INTO admin.audit_log (id, actor_id, action, target, details, outcome)
+             VALUES ($1, $2, $3, $4, $5, $6)",
+        )
+        .bind(Uuid::now_v7())
+        .bind(entry.actor.unwrap_or(SYSTEM_ACTOR))
+        .bind(entry.action)
+        .bind(format!("live:{}", entry.lecture))
+        .bind(&entry.details)
+        .bind(outcome)
+        .execute(conn)
+        .await?;
         Ok(())
     }
 }

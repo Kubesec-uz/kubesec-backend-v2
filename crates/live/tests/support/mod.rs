@@ -11,9 +11,11 @@ use axum::http::{HeaderValue, Method, StatusCode};
 use classroom::app::{ClassRef, ClassroomQueries};
 use classroom::domain::MemberRole;
 use futures::{SinkExt, StreamExt};
+use live::app::{AuditEntry, LiveAudit};
 use live::domain::LiveProviderKind;
 use live::fake::FakeLiveProvider;
 use live::provider::LiveProviders;
+use live::providers::video::VideoChanges;
 use live::{ChatHub, ChatSettings, LiveState, PgLive};
 use platform::testing::{TestClient, TestDb, TestIssuer, TestResponse, test_db};
 use serde_json::{Value, json};
@@ -97,11 +99,41 @@ impl ClassroomQueries for FakeClassroom {
     }
 }
 
+/// The audit log in memory. It is written on the change's transaction, so an entry of a change
+/// that was rolled back would show here: the tests look at both.
+#[derive(Debug, Default)]
+pub struct FakeAudit(pub Mutex<Vec<AuditEntry>>);
+
+impl FakeAudit {
+    /// The entries' actions with their actors and whether they were given up.
+    pub fn actions(&self) -> Vec<(&'static str, Option<Uuid>, bool)> {
+        let entries = self.0.lock().unwrap();
+        entries
+            .iter()
+            .map(|e| (e.action, e.actor, e.failed))
+            .collect()
+    }
+}
+
+#[async_trait::async_trait]
+impl LiveAudit for FakeAudit {
+    async fn write(
+        &self,
+        _conn: &mut sqlx::PgConnection,
+        entry: &AuditEntry,
+    ) -> anyhow::Result<()> {
+        self.0.lock().unwrap().push(entry.clone());
+        Ok(())
+    }
+}
+
 pub struct Ctx {
     pub db: TestDb,
     pub issuer: TestIssuer,
     pub client: TestClient,
     pub live: PgLive,
+    pub audit: Arc<FakeAudit>,
+    pub worker: VideoChanges,
     pub state: LiveState,
     pub youtube: Arc<FakeLiveProvider>,
     pub bbb: Arc<FakeLiveProvider>,
@@ -137,7 +169,9 @@ pub async fn setup_with(
     ticket_ttl: Duration,
 ) -> Ctx {
     let db = test_db(&[&accounts::MIGRATOR, &live::MIGRATOR]).await;
-    let live = PgLive::new(db.pool.clone(), providers);
+    let audit = Arc::new(FakeAudit::default());
+    let worker = VideoChanges::new(db.pool.clone(), providers.clone(), audit.clone());
+    let live = PgLive::new(db.pool.clone(), providers).with_audit(audit.clone());
     let classroom = Arc::new(FakeClassroom::default());
     let prefix = format!("t{}", Uuid::now_v7().simple());
     let settings = settings(&prefix, ticket_ttl);
@@ -152,6 +186,8 @@ pub async fn setup_with(
         issuer,
         client,
         live,
+        audit,
+        worker,
         state,
         youtube,
         bbb,

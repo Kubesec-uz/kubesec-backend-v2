@@ -1,0 +1,14 @@
+{
+  "kind": "youtube#video",
+  "etag": "fake-etag",
+  "id": "fakeBroadcast01",
+  "status": {
+    "uploadStatus": "processed",
+    "privacyStatus": "private",
+    "license": "youtube",
+    "embeddable": true,
+    "publicStatsViewable": false,
+    "madeForKids": false,
+    "selfDeclaredMadeForKids": false
+  }
+}

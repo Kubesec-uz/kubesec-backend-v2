@@ -1,0 +1,13 @@
+{
+  "error": {
+    "code": 400,
+    "message": "The broadcast's status or settings do not allow this change.",
+    "errors": [
+      {
+        "message": "The broadcast's status or settings do not allow this change.",
+        "domain": "youtube.liveBroadcast",
+        "reason": "MODIFICATION_NOT_ALLOWED"
+      }
+    ]
+  }
+}

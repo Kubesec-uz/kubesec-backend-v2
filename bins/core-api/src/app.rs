@@ -302,7 +302,8 @@ fn live_state(
     accounts: Arc<dyn accounts::app::AccountsQueries>,
     classroom: Arc<dyn classroom::app::ClassroomQueries>,
 ) -> anyhow::Result<live::LiveState> {
-    let db = live::PgLive::new(deps.pool.clone(), deps.live.clone());
+    let db = live::PgLive::new(deps.pool.clone(), deps.live.clone())
+        .with_audit(Arc::new(admin::PgAdmin::new(deps.pool.clone())));
     let chat = live::ChatHub::open(
         &deps.config.redis_url,
         deps.redis.clone(),
@@ -386,7 +387,8 @@ fn admin_state(deps: &Deps) -> anyhow::Result<admin::AdminState> {
         classroom: Arc::new(classroom::PgClassroom::new(pool.clone())),
         live: Arc::new(
             live::PgLive::new(pool.clone(), deps.live.clone())
-                .with_classroom(Arc::new(classroom::PgClassroom::new(pool.clone()))),
+                .with_classroom(Arc::new(classroom::PgClassroom::new(pool.clone())))
+                .with_audit(Arc::new(admin::PgAdmin::new(pool.clone()))),
         ),
         labs: Arc::new(labs_state(deps)?),
     };

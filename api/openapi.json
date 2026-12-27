@@ -7856,6 +7856,116 @@
         ]
       }
     },
+    "/api/v1/admin/live/settings": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The settings of every live lesson.",
+        "operationId": "admin_live_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Changes the settings of every live lesson. Lessons that are over keep their video as it is.",
+        "operationId": "admin_change_live_settings",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveSettings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a setting",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/live/stats": {
       "get": {
         "tags": [
@@ -7870,6 +7980,55 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminLiveStats"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/video-problems": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Videos whose privacy could not be changed (yet) at YouTube, the given-up ones first.",
+        "operationId": "admin_live_video_problems",
+        "responses": {
+          "200": {
+            "description": "Problems; empty when every video is as it should be",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LiveVideoProblem"
+                  }
                 }
               }
             }
@@ -8453,6 +8612,336 @@
           },
           "503": {
             "description": "The provider is not available; try again",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}/video": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The lesson's video at YouTube: its privacy as YouTube says it now, what it becomes after the\nlesson, and the last change.",
+        "operationId": "admin_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The video; `problem` when its privacy could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Chooses what the lesson's video becomes after the lesson. When the lesson is over, the video is\nchanged now; if YouTube fails, the worker goes on trying.",
+        "operationId": "admin_choose_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveVideoChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Chosen; `change` says whether the video follows already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a YouTube lesson, or a cancelled one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a choice",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}/video/hide": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "\"Hide on YouTube\": makes the lesson's video private now and keeps it private after the lesson.\nOn air the first call answers 409 `lesson-on-air`; `confirmLive` hides it.",
+        "operationId": "admin_hide_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HideVideo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Hidden, or being hidden: `change` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "On air and not confirmed (`lesson-on-air`); not a YouTube lesson; not started, or cancelled",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/live/{id}/video/retry": {
+      "post": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Tries a change of the lesson's video that failed again: now, then as often as the first time.",
+        "operationId": "admin_retry_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tried; `change` says how it went",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Nothing failed",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17836,6 +18325,52 @@
         ]
       }
     },
+    "/api/v1/live/settings": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The settings that a teacher sees while planning a lesson.",
+        "operationId": "get_live_settings",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveSettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a teacher",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/live/{id}": {
       "get": {
         "tags": [
@@ -19370,7 +19905,7 @@
         "tags": [
           "live"
         ],
-        "summary": "Reveals the stream key: the assigned teacher only, from 30 minutes before the start until the\nlesson ends. Answered with `Cache-Control: no-store`.",
+        "summary": "Reveals the stream key: the assigned teacher only, from 30 minutes before the start until the\nlesson ends. A YouTube video's privacy is read first: the key is given only while the video is\nunlisted. Answered with `Cache-Control: no-store`.",
         "operationId": "reveal_live_stream_key",
         "parameters": [
           {
@@ -19426,7 +19961,7 @@
             }
           },
           "409": {
-            "description": "Too early, ended, or a provider without a stream",
+            "description": "Too early, ended, a provider without a stream, or a video that is not unlisted at YouTube (`video-not-unlisted`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19514,7 +20049,7 @@
             }
           },
           "409": {
-            "description": "Too early, on air, ended, or a provider without a stream",
+            "description": "Too early, on air, ended, a provider without a stream, or a video that is not unlisted at YouTube (`video-not-unlisted`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19603,6 +20138,258 @@
           },
           "503": {
             "description": "The provider is not available",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/video": {
+      "get": {
+        "tags": [
+          "live"
+        ],
+        "summary": "The lesson's video at YouTube: its privacy as YouTube says it now, what it becomes after the\nlesson, and the last change (the lesson's teacher and administrators).",
+        "operationId": "get_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The video; `problem` when its privacy could not be read",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not its teacher or an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "live"
+        ],
+        "summary": "Chooses what the lesson's video becomes after the lesson (its teacher and administrators). When\nthe lesson is over, the video is changed now; if YouTube fails, the worker goes on trying.",
+        "operationId": "choose_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LiveVideoChoice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Chosen; `change` says whether the video follows already",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not its teacher or an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a YouTube lesson, or a cancelled one",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not a choice",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/live/{id}/video/hide": {
+      "post": {
+        "tags": [
+          "live"
+        ],
+        "summary": "\"Hide on YouTube\": makes the lesson's video private now and keeps it private after the lesson\n(its teacher and administrators). Its recording is no longer offered. On air this takes the\npicture from the viewers, so the first call answers 409 `lesson-on-air`; `confirmLive` hides it.",
+        "operationId": "hide_live_video",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Live lesson id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HideVideo"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Hidden, or being hidden: `change` says which",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LiveVideo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not its teacher or an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such lesson",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "On air and not confirmed (`lesson-on-air`); not a YouTube lesson; not started, or cancelled",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -25054,6 +25841,17 @@
           "title": {
             "type": "string",
             "description": "Title."
+          },
+          "videoAfterLesson": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveVideoAfter",
+                "description": "What the YouTube video becomes after the lesson; `null` for other providers."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -25131,6 +25929,17 @@
           "title": {
             "type": "string",
             "description": "Title (1–200 characters)."
+          },
+          "videoAfterLesson": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoAfterLesson",
+                "description": "What the YouTube video becomes after the lesson; absent or `null`: the setting."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -31383,6 +32192,17 @@
         },
         "additionalProperties": false
       },
+      "HideVideo": {
+        "type": "object",
+        "description": "Hiding a video.",
+        "properties": {
+          "confirmLive": {
+            "type": "boolean",
+            "description": "The caller knows that the lesson is on air and that its viewers lose the picture."
+          }
+        },
+        "additionalProperties": false
+      },
       "HintBody": {
         "type": "object",
         "description": "An unlocked hint.",
@@ -32850,6 +33670,17 @@
           "title": {
             "type": "string",
             "description": "Title (1–200 characters)."
+          },
+          "videoAfterLesson": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoAfterLesson",
+                "description": "What the YouTube video becomes after the lesson; absent or `null`: the setting."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -32948,6 +33779,17 @@
               "null"
             ],
             "description": "Title (1–200 characters)."
+          },
+          "videoAfterLesson": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoAfterLesson",
+                "description": "What the YouTube video becomes after the lesson; `null`: the setting. After the start it\nis changed with `PUT …/video`."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "additionalProperties": false
@@ -33600,6 +34442,7 @@
           "record",
           "chat",
           "moderateQuestions",
+          "recordingExpected",
           "viewer"
         ],
         "properties": {
@@ -33674,6 +34517,10 @@
             "type": "boolean",
             "description": "Whether it is recorded."
           },
+          "recordingExpected": {
+            "type": "boolean",
+            "description": "Whether the recording can be watched here, now or once it is ready. `false`: the lesson is\nnot recorded, or its recording is not shared."
+          },
           "recordingUrl": {
             "type": [
               "string",
@@ -33706,6 +34553,17 @@
           "title": {
             "type": "string",
             "description": "Title."
+          },
+          "videoAfterLesson": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveVideoAfter",
+                "description": "What the YouTube video becomes after the lesson; `null` for everybody but the lesson's\nteacher and administrators, and for other providers."
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "viewer": {
             "$ref": "#/components/schemas/LiveViewer",
@@ -33759,6 +34617,20 @@
             "description": "Its address; `null` while the provider has none."
           }
         }
+      },
+      "LiveSettings": {
+        "type": "object",
+        "description": "Settings of every live lesson.",
+        "required": [
+          "videoAfterLesson"
+        ],
+        "properties": {
+          "videoAfterLesson": {
+            "$ref": "#/components/schemas/VideoAfterLesson",
+            "description": "What a YouTube lesson's video becomes when the lesson is over, unless the lesson has its\nown choice. `private` until an administrator changes it."
+          }
+        },
+        "additionalProperties": false
       },
       "LiveStats": {
         "type": "object",
@@ -33824,6 +34696,204 @@
           "stats": {
             "$ref": "#/components/schemas/LiveStats",
             "description": "Numbers."
+          }
+        }
+      },
+      "LiveVideo": {
+        "type": "object",
+        "description": "A lesson's video at its provider, for the lesson's teacher and administrators.",
+        "required": [
+          "simulated",
+          "afterLesson",
+          "canHide"
+        ],
+        "properties": {
+          "afterLesson": {
+            "$ref": "#/components/schemas/LiveVideoAfter",
+            "description": "What the video becomes after the lesson."
+          },
+          "canHide": {
+            "type": "boolean",
+            "description": "Whether the video can be hidden now."
+          },
+          "change": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LiveVideoChange",
+                "description": "The last change; `null` when none was needed yet."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's words about `problem`, in English (administrators only, else `null`)."
+          },
+          "privacy": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoPrivacy",
+                "description": "Who can see the video, as the provider said just now; `null` when there is no video (yet),\nor when it could not be read (`problem`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoProblem",
+                "description": "Why the privacy could not be read; `null` when it was, or there is no video."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "simulated": {
+            "type": "boolean",
+            "description": "Whether the privacy is made up: a development server without a real provider."
+          }
+        }
+      },
+      "LiveVideoAfter": {
+        "type": "object",
+        "description": "What a lesson's video becomes when the lesson is over, and why.",
+        "required": [
+          "default",
+          "effective"
+        ],
+        "properties": {
+          "choice": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoAfterLesson",
+                "description": "The lesson's own choice; `null`: the lesson follows the setting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "default": {
+            "$ref": "#/components/schemas/VideoAfterLesson",
+            "description": "The setting of the platform (administrators)."
+          },
+          "effective": {
+            "$ref": "#/components/schemas/VideoAfterLesson",
+            "description": "Which one applies: the choice, else the setting."
+          }
+        }
+      },
+      "LiveVideoChange": {
+        "type": "object",
+        "description": "The last change of a video's privacy at the provider: wanted, made or given up.",
+        "required": [
+          "target",
+          "state",
+          "attempts",
+          "removed",
+          "updatedAt"
+        ],
+        "properties": {
+          "attempts": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How often the provider was asked."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The provider's words, in English (administrators only, else `null`)."
+          },
+          "nextAttemptAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When the worker tries again (RFC 3339); `null` when nothing is left to do."
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoProblem",
+                "description": "Why the last attempt failed; `null` when it did not."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "Whether the video was deleted instead (a cancelled lesson that never went on air)."
+          },
+          "state": {
+            "$ref": "#/components/schemas/VideoChangeState",
+            "description": "Where the change stands."
+          },
+          "target": {
+            "$ref": "#/components/schemas/VideoAfterLesson",
+            "description": "The privacy the video should have."
+          },
+          "updatedAt": {
+            "type": "string",
+            "description": "When this last changed (RFC 3339)."
+          }
+        }
+      },
+      "LiveVideoChoice": {
+        "type": "object",
+        "description": "What a lesson's video becomes when the lesson is over.",
+        "required": [
+          "afterLesson"
+        ],
+        "properties": {
+          "afterLesson": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/VideoAfterLesson",
+                "description": "`null`: the lesson follows the setting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "LiveVideoProblem": {
+        "type": "object",
+        "description": "A video whose privacy could not be changed (yet).",
+        "required": [
+          "lessonId",
+          "change"
+        ],
+        "properties": {
+          "change": {
+            "$ref": "#/components/schemas/LiveVideoChange",
+            "description": "The change that failed."
+          },
+          "lessonId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The lesson."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Its title; `null` when the lesson is gone."
           }
         }
       },
@@ -41248,6 +42318,41 @@
             "description": "`false` when the certificate was revoked."
           }
         }
+      },
+      "VideoAfterLesson": {
+        "type": "string",
+        "description": "What a lesson's YouTube video becomes when the lesson is over.",
+        "enum": [
+          "private",
+          "unlisted"
+        ]
+      },
+      "VideoChangeState": {
+        "type": "string",
+        "description": "Where the last change of a video stands.",
+        "enum": [
+          "pending",
+          "done",
+          "failed"
+        ]
+      },
+      "VideoPrivacy": {
+        "type": "string",
+        "description": "Who can see a lesson's video at its provider (YouTube's privacy status).",
+        "enum": [
+          "public",
+          "unlisted",
+          "private"
+        ]
+      },
+      "VideoProblem": {
+        "type": "string",
+        "description": "Why a video's privacy could not be read or changed.",
+        "enum": [
+          "unavailable",
+          "refused",
+          "not_found"
+        ]
       },
       "VisualCheck": {
         "type": "object",

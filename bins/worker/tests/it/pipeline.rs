@@ -395,3 +395,47 @@ async fn a_lesson_on_air_reaches_the_holders_of_its_reminders() {
     assert_eq!(relay.poll_once().await.unwrap().published, 1);
     assert_eq!(kinds(&db.pool, user).await, ["live_starting"]);
 }
+
+#[tokio::test]
+async fn the_video_job_runs_where_there_is_youtube() {
+    let db = database().await;
+    let mut deps = worker::Deps {
+        pool: db.pool.clone(),
+        redis: redis().await,
+        public_web_url: "http://localhost:3000".to_owned(),
+        redis_prefix: format!("t{}", Uuid::now_v7().simple()),
+        pdf_store: None,
+        mailer: None,
+        identity: None,
+        live: Default::default(),
+    };
+    let find = |deps: &worker::Deps| {
+        worker::jobs(deps)
+            .unwrap()
+            .into_iter()
+            .find(|job| job.name == "live-video-privacy")
+    };
+    assert!(find(&deps).is_none());
+    deps.live = live::fake::FakeLiveProvider::all();
+    let lecture = Uuid::now_v7();
+    sqlx::query(
+        "INSERT INTO live.video_changes (provider, provider_session_id, lecture_id, reason, target)
+         VALUES ('youtube', $1, $2, 'ended', 'private')",
+    )
+    .bind(format!("fake-youtube-{lecture}"))
+    .bind(lecture)
+    .execute(&db.pool)
+    .await
+    .unwrap();
+    (find(&deps).unwrap().run)().await.unwrap();
+    let state: String = sqlx::query_scalar("SELECT state FROM live.video_changes")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(state, "done");
+    let audited: String = sqlx::query_scalar("SELECT action FROM admin.audit_log")
+        .fetch_one(&db.pool)
+        .await
+        .unwrap();
+    assert_eq!(audited, "live.video_privacy");
+}

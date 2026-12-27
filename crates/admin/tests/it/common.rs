@@ -263,7 +263,10 @@ pub fn admin_state(
         certificates: Arc::new(certificates::PgCertificates::new(pool.clone())),
         community: Arc::new(community::PgCommunity::new(pool.clone())),
         classroom: Arc::new(classroom::PgClassroom::new(pool.clone())),
-        live: Arc::new(live::PgLive::new(pool.clone(), providers)),
+        live: Arc::new(
+            live::PgLive::new(pool.clone(), providers)
+                .with_audit(Arc::new(PgAdmin::new(pool.clone()))),
+        ),
         labs: labs.unwrap_or_else(|| Arc::new(NoLabs)),
     };
     let settings = AdminSettings::from_flags(None, true, false, true, false);
@@ -272,11 +275,19 @@ pub fn admin_state(
 }
 
 pub async fn setup() -> Ctx {
-    setup_with_youtube(|_| None).await
+    setup_with(LiveProviders::default(), |_| None).await
 }
 
 /// [`setup`] with the platform's YouTube channel, which `youtube` builds over the test database.
 pub async fn setup_with_youtube(youtube: impl FnOnce(&PgPool) -> Option<YoutubeAccount>) -> Ctx {
+    setup_with(LiveProviders::default(), youtube).await
+}
+
+/// [`setup`] on a server that also has `providers`, and the channel of [`setup_with_youtube`].
+pub async fn setup_with(
+    providers: LiveProviders,
+    youtube: impl FnOnce(&PgPool) -> Option<YoutubeAccount>,
+) -> Ctx {
     let db = test_db(&[
         &accounts::MIGRATOR,
         &catalog::MIGRATOR,
@@ -294,7 +305,7 @@ pub async fn setup_with_youtube(youtube: impl FnOnce(&PgPool) -> Option<YoutubeA
     let identity = Arc::new(FakeIdentity::default());
     let refunds = Arc::new(FakeRefunds::default());
     let bbb = Arc::new(FakeLiveProvider::new(LiveProviderKind::Bbb));
-    let providers = LiveProviders::default().with(LiveProviderKind::Bbb, bbb.clone());
+    let providers = providers.with(LiveProviderKind::Bbb, bbb.clone());
     let (issuer, client) = app_with_live(
         &db.pool,
         Some(identity.clone()),

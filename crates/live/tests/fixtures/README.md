@@ -15,6 +15,9 @@ from a real account; every id, token and key in them is fake. Sources: `docs/pro
   (`liveBroadcast`, `liveStream`, `channel`, and the list responses with `items`) filled with fake
   values; one file per state the tests need (`lifeCycleStatus`, `recordingStatus`,
   `streamStatus`). `channels-none.json` is a list without `items`.
+- `videos.json`, `video.json`: the documented `video` resource with its `status` part.
+  `error-modification-not-allowed.json`: the Data API's documented error body with the reason that
+  the Live Streaming API's error page lists for `liveBroadcasts.update`.
 
 ## `bbb/`
 

@@ -26,8 +26,13 @@ use uuid::Uuid;
 
 use super::db::{PgLive, ScheduleFilter};
 use super::hub::{BusEvent, ChatHub, JoinTicket};
-use crate::app::{Lecture, LectureDraft, LecturePatch, LiveAdmin, Period};
-use crate::domain::{JoinDenial, LectureState, LiveAccess, LiveProviderKind, Transition};
+use crate::app::{
+    HideVideo, Lecture, LectureDraft, LecturePatch, LiveAdmin, LiveSettings, LiveVideo,
+    LiveVideoAfter, LiveVideoChoice, Period,
+};
+use crate::domain::{
+    JoinDenial, LectureState, LiveAccess, LiveProviderKind, Transition, VideoAfterLesson,
+};
 use crate::provider::{Ingest, JoinKind, Participant};
 use crate::texts;
 
@@ -211,6 +216,7 @@ impl LiveState {
         let classes: Vec<Uuid> = lectures.iter().filter_map(|l| l.class_id).collect();
         let class_names = self.db.names_of_classes(&classes).await?;
         let ids: Vec<Uuid> = lectures.iter().map(|l| l.id).collect();
+        let default_after = self.db.default_after().await?;
         let reminders = match &caller.user {
             Some(user) => self.db.reminders(user.id, &ids).await?,
             None => HashSet::new(),
@@ -233,7 +239,11 @@ impl LiveState {
             let insider =
                 caller.admin || teacher || lecture.class_id.is_some_and(|c| members.contains(&c));
             let denial = lecture.access.denial(user.is_some(), insider);
+            let after = LiveVideoAfter::new(lecture.video_after, default_after);
             shown.push(LiveLesson {
+                recording_expected: recording_expected(&lecture, after.effective),
+                video_after_lesson: (lecture.has_video_privacy() && (caller.admin || teacher))
+                    .then_some(after),
                 id: lecture.id,
                 title: lecture.title,
                 teacher_name: names.get(&lecture.teacher_id).cloned(),
@@ -283,6 +293,19 @@ impl LiveState {
         }
         Ok(lecture)
     }
+}
+
+/// Whether learners can watch a recording of the lesson, now or later.
+fn recording_expected(lecture: &Lecture, after: VideoAfterLesson) -> bool {
+    lecture.record
+        && match lecture.state {
+            LectureState::Scheduled | LectureState::Live => {
+                !lecture.has_video_privacy() || after == VideoAfterLesson::Unlisted
+            }
+            LectureState::Ended => !lecture.video_hidden,
+            LectureState::RecordingReady => true,
+            LectureState::Cancelled => false,
+        }
 }
 
 fn is_admin(parts: &Parts, user: &AuthUser) -> bool {
@@ -381,6 +404,9 @@ pub fn router() -> OpenApiRouter<LiveState> {
         .routes(routes!(stream_key))
         .routes(routes!(rotate_stream_key))
         .routes(routes!(attendance))
+        .routes(routes!(settings))
+        .routes(routes!(video, choose_video))
+        .routes(routes!(hide_video))
         .merge(super::chat::router())
         .merge(super::providers::router())
 }
@@ -429,6 +455,12 @@ pub struct LiveLesson {
     pub viewers: Option<i32>,
     /// The recording (state `recording_ready`); watch it on our page, never link it elsewhere.
     pub recording_url: Option<String>,
+    /// Whether the recording can be watched here, now or once it is ready. `false`: the lesson is
+    /// not recorded, or its recording is not shared.
+    pub recording_expected: bool,
+    /// What the YouTube video becomes after the lesson; `null` for everybody but the lesson's
+    /// teacher and administrators, and for other providers.
+    pub video_after_lesson: Option<LiveVideoAfter>,
     /// What the caller may do.
     pub viewer: LiveViewer,
 }
@@ -577,6 +609,9 @@ async fn join(
     let (LectureState::Live, Some(session)) = (lecture.state, &lecture.provider_session_id) else {
         return Err(ApiError::Conflict(texts::not_on_air()));
     };
+    if lecture.video_hidden {
+        return Err(ApiError::Conflict(texts::video_not_available()));
+    }
     let participant = match &caller.user {
         Some(user) => Participant {
             user: user.id,
@@ -745,7 +780,7 @@ async fn recording(
     state.check_watch(&lecture, &caller.caller()).await?;
     let url = match (lecture.state, &lecture.provider_session_id) {
         (LectureState::RecordingReady, _) => lecture.recording_url,
-        (LectureState::Ended, Some(session)) if lecture.record => {
+        (LectureState::Ended, Some(session)) if lecture.record && !lecture.video_hidden => {
             state
                 .db
                 .provider(lecture.provider)?
@@ -1070,7 +1105,7 @@ async fn studio(
         (LectureState::Scheduled | LectureState::Live, _) => {
             let session = state.db.session(&lecture).await?;
             let provider = state.db.provider(lecture.provider)?;
-            provider.ingest(&session).await?
+            provider.ingest_address(&session).await?
         }
         _ => None,
     };
@@ -1184,7 +1219,8 @@ impl std::fmt::Debug for StreamKey {
 }
 
 /// Reveals the stream key: the assigned teacher only, from 30 minutes before the start until the
-/// lesson ends. Answered with `Cache-Control: no-store`.
+/// lesson ends. A YouTube video's privacy is read first: the key is given only while the video is
+/// unlisted. Answered with `Cache-Control: no-store`.
 #[utoipa::path(
     post, path = "/api/v1/live/{id}/stream-key", tag = "live", operation_id = "reveal_live_stream_key",
     security(("bearer" = [])),
@@ -1194,7 +1230,7 @@ impl std::fmt::Debug for StreamKey {
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not the assigned teacher", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "Too early, ended, or a provider without a stream", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Too early, ended, a provider without a stream, or a video that is not unlisted at YouTube (`video-not-unlisted`)", body = Problem, content_type = PROBLEM),
         (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
     )
 )]
@@ -1216,7 +1252,7 @@ async fn stream_key(
         (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
         (status = 403, description = "Not the assigned teacher", body = Problem, content_type = PROBLEM),
         (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
-        (status = 409, description = "Too early, on air, ended, or a provider without a stream", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Too early, on air, ended, a provider without a stream, or a video that is not unlisted at YouTube (`video-not-unlisted`)", body = Problem, content_type = PROBLEM),
         (status = 503, description = "The provider is not available", body = Problem, content_type = PROBLEM),
     )
 )]
@@ -1294,4 +1330,117 @@ async fn attendance(
         lessons,
         average_percent,
     }))
+}
+
+// ---------------------------------------------------------------------------------------------
+// The video at YouTube (step 22, D-270 on).
+
+/// The settings that a teacher sees while planning a lesson.
+#[utoipa::path(
+    get, path = "/api/v1/live/settings", tag = "live", operation_id = "get_live_settings",
+    security(("bearer" = [])),
+    responses(
+        (status = 200, description = "The settings", body = LiveSettings),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not a teacher", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn settings(
+    State(state): State<LiveState>,
+    _teacher: Teacher,
+) -> ApiResult<Json<LiveSettings>> {
+    state.db.settings().await.map(Json)
+}
+
+/// The video for this caller: the provider's own words are for administrators.
+fn seen_by(caller: &Signed, mut video: LiveVideo) -> Json<LiveVideo> {
+    if !caller.admin {
+        video.detail = None;
+        if let Some(change) = &mut video.change {
+            change.detail = None;
+        }
+    }
+    Json(video)
+}
+
+/// The lesson's video at YouTube: its privacy as YouTube says it now, what it becomes after the
+/// lesson, and the last change (the lesson's teacher and administrators).
+#[utoipa::path(
+    get, path = "/api/v1/live/{id}/video", tag = "live", operation_id = "get_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    responses(
+        (status = 200, description = "The video; `problem` when its privacy could not be read", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not its teacher or an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn video(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+) -> ApiResult<Json<LiveVideo>> {
+    state.moderated(id, &caller).await?;
+    Ok(seen_by(&caller, state.db.video(id).await?))
+}
+
+/// Chooses what the lesson's video becomes after the lesson (its teacher and administrators). When
+/// the lesson is over, the video is changed now; if YouTube fails, the worker goes on trying.
+#[utoipa::path(
+    put, path = "/api/v1/live/{id}/video", tag = "live", operation_id = "choose_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    request_body = LiveVideoChoice,
+    responses(
+        (status = 200, description = "Chosen; `change` says whether the video follows already", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not its teacher or an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "Not a YouTube lesson, or a cancelled one", body = Problem, content_type = PROBLEM),
+        (status = 422, description = "Not a choice", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn choose_video(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<LiveVideoChoice>,
+) -> ApiResult<Json<LiveVideo>> {
+    state.moderated(id, &caller).await?;
+    let video = state
+        .db
+        .choose_video(caller.user.id, id, body.after_lesson)
+        .await?;
+    Ok(seen_by(&caller, video))
+}
+
+/// "Hide on YouTube": makes the lesson's video private now and keeps it private after the lesson
+/// (its teacher and administrators). Its recording is no longer offered. On air this takes the
+/// picture from the viewers, so the first call answers 409 `lesson-on-air`; `confirmLive` hides it.
+#[utoipa::path(
+    post, path = "/api/v1/live/{id}/video/hide", tag = "live", operation_id = "hide_live_video",
+    security(("bearer" = [])),
+    params(("id" = Uuid, Path, description = "Live lesson id")),
+    request_body = HideVideo,
+    responses(
+        (status = 200, description = "Hidden, or being hidden: `change` says which", body = LiveVideo),
+        (status = 401, description = "No or invalid token", body = Problem, content_type = PROBLEM),
+        (status = 403, description = "Not its teacher or an administrator", body = Problem, content_type = PROBLEM),
+        (status = 404, description = "No such lesson", body = Problem, content_type = PROBLEM),
+        (status = 409, description = "On air and not confirmed (`lesson-on-air`); not a YouTube lesson; not started, or cancelled", body = Problem, content_type = PROBLEM),
+    )
+)]
+async fn hide_video(
+    State(state): State<LiveState>,
+    caller: Signed,
+    ApiPath(id): ApiPath<Uuid>,
+    ApiJson(body): ApiJson<HideVideo>,
+) -> ApiResult<Json<LiveVideo>> {
+    state.moderated(id, &caller).await?;
+    let video = state
+        .db
+        .hide_video(caller.user.id, id, body.confirm_live)
+        .await?;
+    Ok(seen_by(&caller, video))
 }

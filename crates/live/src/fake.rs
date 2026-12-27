@@ -1,15 +1,17 @@
 //! A provider without any video, for tests and development. It keeps its sessions in memory, makes
-//! no network calls, and its addresses lead nowhere (`.invalid`, RFC 2606).
+//! no network calls, and its addresses lead nowhere (`.invalid`, RFC 2606). The privacy of its
+//! "YouTube" videos is kept in memory too, per process, and says that it is simulated.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use crate::domain::LiveProviderKind;
+use crate::domain::{LiveProviderKind, VideoPrivacy};
 use secrecy::SecretString;
 
 use crate::provider::{
-    Ingest, Join, JoinKind, LiveProvider, LiveProviderError, LiveProviders, Participant,
-    SessionRequest, SessionStatus,
+    Ingest, IngestAddress, Join, JoinKind, LiveProvider, LiveProviderError, LiveProviders,
+    Participant, SessionRequest, SessionStatus,
 };
 
 /// Where the fake's streams go: nowhere (`.invalid`).
@@ -23,6 +25,9 @@ pub struct FakeLiveProvider {
     kind: LiveProviderKind,
     sessions: Mutex<HashMap<String, SessionStatus>>,
     keys: Mutex<HashMap<String, String>>,
+    privacy: Mutex<HashMap<String, VideoPrivacy>>,
+    removed: Mutex<HashSet<String>>,
+    videos_down: AtomicBool,
     calls: Mutex<Vec<&'static str>>,
     next_error: Mutex<Option<LiveProviderError>>,
 }
@@ -34,6 +39,9 @@ impl FakeLiveProvider {
             kind,
             sessions: Mutex::default(),
             keys: Mutex::default(),
+            privacy: Mutex::default(),
+            removed: Mutex::default(),
+            videos_down: AtomicBool::new(false),
             calls: Mutex::default(),
             next_error: Mutex::default(),
         }
@@ -46,6 +54,48 @@ impl FakeLiveProvider {
             .fold(LiveProviders::default(), |providers, kind| {
                 providers.with(*kind, Arc::new(Self::new(*kind)))
             })
+    }
+
+    /// The video's privacy becomes `privacy` behind our back, as if changed at YouTube.
+    pub fn changed_elsewhere(&self, session: &str, privacy: VideoPrivacy) {
+        lock(&self.privacy).insert(session.to_owned(), privacy);
+    }
+
+    /// While `down`, everything about videos (their privacy, ending and deleting them) fails as if
+    /// the provider did not answer.
+    pub fn videos_down(&self, down: bool) {
+        self.videos_down.store(down, Ordering::SeqCst);
+    }
+
+    fn videos_up(&self) -> Result<(), LiveProviderError> {
+        if self.videos_down.load(Ordering::SeqCst) {
+            let outage = std::io::Error::other("the fake is down");
+            return Err(LiveProviderError::Unavailable(outage.into()));
+        }
+        Ok(())
+    }
+
+    /// A session's privacy: `unlisted` until changed, as every broadcast is made.
+    fn video(&self, session: &str) -> Result<VideoPrivacy, LiveProviderError> {
+        self.videos_up()?;
+        self.find(session)?;
+        if lock(&self.removed).contains(session) {
+            return Err(LiveProviderError::NotFound);
+        }
+        Ok(lock(&self.privacy)
+            .get(session)
+            .copied()
+            .unwrap_or(VideoPrivacy::Unlisted))
+    }
+
+    /// The stream key only of an unlisted video, as the real provider does.
+    fn check_unlisted(&self, session: &str) -> Result<(), LiveProviderError> {
+        match (self.kind, self.video(session)?) {
+            (LiveProviderKind::Youtube, VideoPrivacy::Unlisted) | (LiveProviderKind::Bbb, _) => {
+                Ok(())
+            }
+            (LiveProviderKind::Youtube, other) => Err(LiveProviderError::NotUnlisted(Some(other))),
+        }
     }
 
     /// Makes the next call fail, without any effect.
@@ -137,6 +187,12 @@ impl LiveProvider for FakeLiveProvider {
 
     async fn end(&self, session: &str) -> Result<(), LiveProviderError> {
         self.call("end")?;
+        self.videos_up()?;
+        // A session that never went on air is deleted, as at YouTube (D-103). One that is not in
+        // memory (made before a restart, or by the other process) may have been on air.
+        if lock(&self.sessions).get(session) == Some(&SessionStatus::Created) {
+            lock(&self.removed).insert(session.to_owned());
+        }
         self.set(session, SessionStatus::Ended)
     }
 
@@ -174,8 +230,14 @@ impl LiveProvider for FakeLiveProvider {
 
     async fn recording(&self, session: &str) -> Result<Option<String>, LiveProviderError> {
         self.call("recording")?;
-        let ended = self.find(session)? == SessionStatus::Ended;
-        Ok(ended.then(|| format!("https://live.invalid/recording/{session}")))
+        self.find(session)?;
+        // Asked only about lessons that have ended; the worker's fake has not seen them.
+        let over = !matches!(
+            lock(&self.sessions).get(session),
+            Some(SessionStatus::Created | SessionStatus::Live)
+        );
+        let watchable = over && self.video(session)? != VideoPrivacy::Private;
+        Ok(watchable.then(|| format!("https://live.invalid/recording/{session}")))
     }
 
     async fn update(
@@ -184,16 +246,56 @@ impl LiveProvider for FakeLiveProvider {
         _request: &SessionRequest,
     ) -> Result<(), LiveProviderError> {
         self.call("update")?;
-        self.find(session).map(|_| ())
+        self.find(session)?;
+        lock(&self.privacy).insert(session.to_owned(), VideoPrivacy::Unlisted);
+        Ok(())
+    }
+
+    async fn ingest_address(
+        &self,
+        session: &str,
+    ) -> Result<Option<IngestAddress>, LiveProviderError> {
+        self.find(session)?;
+        Ok(
+            (self.kind == LiveProviderKind::Youtube).then(|| IngestAddress {
+                server_url: FAKE_INGEST.to_owned(),
+                backup_server_url: Some(FAKE_BACKUP_INGEST.to_owned()),
+            }),
+        )
     }
 
     async fn ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
         self.call("ingest")?;
+        self.check_unlisted(session)?;
         self.stream(session, false)
     }
 
     async fn rotate_ingest(&self, session: &str) -> Result<Option<Ingest>, LiveProviderError> {
         self.call("rotate_ingest")?;
+        self.check_unlisted(session)?;
         self.stream(session, true)
+    }
+
+    async fn privacy(&self, session: &str) -> Result<Option<VideoPrivacy>, LiveProviderError> {
+        if self.kind != LiveProviderKind::Youtube {
+            return Ok(None);
+        }
+        self.call("privacy")?;
+        self.video(session).map(Some)
+    }
+
+    async fn set_privacy(
+        &self,
+        session: &str,
+        privacy: VideoPrivacy,
+    ) -> Result<(), LiveProviderError> {
+        self.call("set_privacy")?;
+        self.video(session)?;
+        lock(&self.privacy).insert(session.to_owned(), privacy);
+        Ok(())
+    }
+
+    fn simulated(&self) -> bool {
+        true
     }
 }

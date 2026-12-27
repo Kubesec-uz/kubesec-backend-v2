@@ -11,7 +11,7 @@ use axum::body::Body;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use live::domain::{LiveAccess, LiveProviderKind};
+use live::domain::{LiveAccess, LiveProviderKind, VideoPrivacy};
 use live::provider::{
     JoinKind, LiveProvider, LiveProviderError, LiveProviders, Participant, SessionRequest,
     SessionStatus,
@@ -111,6 +111,13 @@ impl Mock {
             "application/json"
         };
         self.push(key, (status, content_type, fixture(file)));
+    }
+
+    /// Like [`Mock::on`], with `from` replaced by `to` in the fixture.
+    fn on_with(&self, key: &str, file: &str, from: &str, to: &str) {
+        let body = fixture(file);
+        assert!(body.contains(from), "{file} has no {from}");
+        self.push(key, (200, "application/json", body.replace(from, to)));
     }
 
     fn on_empty(&self, key: &str, status: u16) {
@@ -265,6 +272,11 @@ fn script_create(mock: &Mock) {
         "youtube/broadcast-insert.json",
     );
     mock.on(
+        &format!("GET {API}/liveBroadcasts"),
+        200,
+        "youtube/broadcasts-ready.json",
+    );
+    mock.on(
         &format!("POST {API}/liveStreams"),
         200,
         "youtube/stream-insert.json",
@@ -292,6 +304,7 @@ async fn youtube_create_makes_a_bound_broadcast_and_seals_the_stream_key() {
         [
             "POST /token",
             "POST /youtube/v3/liveBroadcasts",
+            "GET /youtube/v3/liveBroadcasts",
             "POST /youtube/v3/liveStreams",
             "POST /youtube/v3/liveBroadcasts/bind",
         ]
@@ -386,7 +399,7 @@ async fn youtube_refresh_token_is_stored_sealed() {
 }
 
 #[tokio::test]
-async fn youtube_update_maps_access_to_privacy() {
+async fn youtube_update_keeps_every_lesson_unlisted() {
     let yt = connected().await;
     yt.mock.on(
         "PUT /youtube/v3/liveBroadcasts",
@@ -410,10 +423,425 @@ async fn youtube_update_maps_access_to_privacy() {
     let puts = yt.mock.calls("PUT /youtube/v3/liveBroadcasts");
     let public = puts[0].json();
     assert_eq!(public["id"], "fakeBroadcast01");
-    assert_eq!(public["status"]["privacyStatus"], "public");
+    assert_eq!(public["status"]["privacyStatus"], "unlisted");
     assert_eq!(public["contentDetails"]["recordFromStart"], false);
     assert!(public["snippet"]["scheduledStartTime"].is_string());
     assert_eq!(puts[1].json()["status"]["privacyStatus"], "unlisted");
+}
+
+const LIST: &str = "GET /youtube/v3/liveBroadcasts";
+const PUT: &str = "PUT /youtube/v3/liveBroadcasts";
+const UNLISTED: &str = r#""privacyStatus": "unlisted""#;
+const PUBLIC: &str = r#""privacyStatus": "public""#;
+const PRIVATE: &str = r#""privacyStatus": "private""#;
+
+async fn stored_keys(yt: &Yt) -> i64 {
+    sqlx::query_scalar("SELECT count(*) FROM live.stream_keys")
+        .fetch_one(&yt.db.pool)
+        .await
+        .unwrap()
+}
+
+/// What was left to the worker: session, reason, target.
+async fn left_over(yt: &Yt) -> Vec<(String, String, String)> {
+    sqlx::query_as("SELECT provider_session_id, reason, target FROM live.video_changes")
+        .fetch_all(&yt.db.pool)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn youtube_inserts_a_public_lesson_as_unlisted_too() {
+    let yt = connected().await;
+    script_create(&yt.mock);
+    yt.provider
+        .create(&request(Uuid::now_v7(), LiveAccess::Public, true))
+        .await
+        .unwrap();
+    let insert = yt.mock.calls("POST /youtube/v3/liveBroadcasts")[0].json();
+    assert_eq!(insert["status"]["privacyStatus"], "unlisted");
+}
+
+#[tokio::test]
+async fn youtube_stores_no_key_unless_the_new_broadcast_reads_back_unlisted() {
+    let ready = "youtube/broadcasts-ready.json";
+    for (case, from, to) in [
+        ("public", UNLISTED, PUBLIC),
+        ("private", UNLISTED, PRIVATE),
+        ("unknown", UNLISTED, r#""privacyStatus": "somethingNew""#),
+        ("missing", r#""privacyStatus": "unlisted","#, ""),
+        (
+            "default broadcast",
+            r#""isDefaultBroadcast": false"#,
+            r#""isDefaultBroadcast": true"#,
+        ),
+    ] {
+        let yt = connected().await;
+        yt.mock.on_with(LIST, ready, from, to);
+        yt.mock.on(
+            &format!("POST {API}/liveBroadcasts"),
+            200,
+            "youtube/broadcast-insert.json",
+        );
+        yt.mock
+            .on_empty(&format!("DELETE {API}/liveBroadcasts"), 204);
+        let error = yt
+            .provider
+            .create(&request(Uuid::now_v7(), LiveAccess::Class, true))
+            .await
+            .unwrap_err();
+        assert_eq!(
+            matches!(error, LiveProviderError::NotUnlisted(_)),
+            case != "default broadcast",
+            "{case}: {error:?}"
+        );
+        assert_eq!(stored_keys(&yt).await, 0, "{case}");
+        assert!(
+            yt.mock.calls("POST /youtube/v3/liveStreams").is_empty(),
+            "{case}: no key was even made"
+        );
+        let deleted = yt.mock.calls("DELETE /youtube/v3/liveBroadcasts");
+        assert_eq!(deleted[0].param("id").as_deref(), Some("fakeBroadcast01"));
+        assert!(left_over(&yt).await.is_empty(), "{case}");
+    }
+}
+
+#[tokio::test]
+async fn youtube_leaves_a_broadcast_it_could_not_read_back_to_the_worker() {
+    // The read-back finds nothing at first, then YouTube goes away, for the deletion too.
+    let yt = connected().await;
+    yt.mock.on(
+        &format!("POST {API}/liveBroadcasts"),
+        200,
+        "youtube/broadcast-insert.json",
+    );
+    yt.mock.on(LIST, 200, "youtube/broadcasts-none.json");
+    yt.mock.on_empty(LIST, 503);
+    yt.mock
+        .on_empty(&format!("DELETE {API}/liveBroadcasts"), 503);
+    let lecture = Uuid::now_v7();
+    let error = yt
+        .provider
+        .create(&request(lecture, LiveAccess::Public, true))
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(error, LiveProviderError::Unavailable(_)),
+        "{error:?}"
+    );
+    assert_eq!(yt.mock.calls(LIST).len(), 2);
+    assert_eq!(stored_keys(&yt).await, 0);
+    assert_eq!(
+        left_over(&yt).await,
+        [(
+            "fakeBroadcast01".to_owned(),
+            "leftover".to_owned(),
+            "private".to_owned()
+        )]
+    );
+
+    // The worker deletes it when YouTube is back.
+    yt.mock.forget();
+    yt.mock.on("POST /token", 200, "youtube/token-refresh.json");
+    yt.mock.on(LIST, 200, "youtube/broadcasts-ready.json");
+    yt.mock.on(LIST, 200, "youtube/broadcasts-none.json");
+    yt.mock
+        .on_empty(&format!("DELETE {API}/liveBroadcasts"), 204);
+    let audit = Arc::new(Audit::default());
+    let worker = live::providers::video::VideoChanges::new(
+        yt.db.pool.clone(),
+        LiveProviders::default().with(LiveProviderKind::Youtube, Arc::new(yt.provider)),
+        audit.clone(),
+    );
+    assert_eq!(worker.run(10).await.unwrap(), 1);
+    assert_eq!(yt.mock.calls("DELETE /youtube/v3/liveBroadcasts").len(), 1);
+    let entries = audit.0.lock().unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].lecture, lecture);
+    assert_eq!(entries[0].details["removed"], true);
+}
+
+/// The audit log in memory.
+#[derive(Debug, Default)]
+struct Audit(Mutex<Vec<live::app::AuditEntry>>);
+
+#[async_trait::async_trait]
+impl live::app::LiveAudit for Audit {
+    async fn write(
+        &self,
+        _conn: &mut sqlx::PgConnection,
+        entry: &live::app::AuditEntry,
+    ) -> anyhow::Result<()> {
+        self.0.lock().unwrap().push(entry.clone());
+        Ok(())
+    }
+}
+
+#[tokio::test]
+async fn youtube_refuses_the_channels_default_or_a_reusable_stream() {
+    for (from, to) in [
+        (r#""isDefaultStream": false"#, r#""isDefaultStream": true"#),
+        (r#""isReusable": false"#, r#""isReusable": true"#),
+    ] {
+        let yt = connected().await;
+        yt.mock.on(
+            &format!("POST {API}/liveBroadcasts"),
+            200,
+            "youtube/broadcast-insert.json",
+        );
+        yt.mock.on(LIST, 200, "youtube/broadcasts-ready.json");
+        yt.mock.on_with(
+            &format!("POST {API}/liveStreams"),
+            "youtube/stream-insert.json",
+            from,
+            to,
+        );
+        yt.mock
+            .on_empty(&format!("DELETE {API}/liveBroadcasts"), 204);
+        let error = yt
+            .provider
+            .create(&request(Uuid::now_v7(), LiveAccess::Class, true))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, LiveProviderError::Rejected(_)), "{error:?}");
+        assert!(!format!("{error:?}").contains("fake-stream-key"));
+        assert_eq!(stored_keys(&yt).await, 0);
+        assert!(
+            yt.mock
+                .calls("POST /youtube/v3/liveBroadcasts/bind")
+                .is_empty()
+        );
+        assert_eq!(yt.mock.calls("DELETE /youtube/v3/liveBroadcasts").len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn youtube_two_first_requests_at_once_leave_one_broadcast() {
+    let yt = connected().await;
+    script_create(&yt.mock);
+    let lecture = Uuid::now_v7();
+    yt.mock
+        .on_empty(&format!("DELETE {API}/liveBroadcasts"), 204);
+    yt.mock.on_empty(&format!("DELETE {API}/liveStreams"), 204);
+    // The other request has stored its session, and commits it only after our look: when our
+    // stream is bound, ours can only find it on its own insert.
+    let mut other = yt.db.pool.begin().await.unwrap();
+    sqlx::query(
+        "INSERT INTO live.stream_keys
+           (lecture_id, provider, provider_session_id, provider_stream_id, server_url, stream_key_sealed)
+         VALUES ($1, 'youtube', 'otherBroadcast', 'otherStream', 'rtmps://x.invalid', 'sealed')",
+    )
+    .bind(lecture)
+    .execute(&mut *other)
+    .await
+    .unwrap();
+    let commit = async {
+        while yt
+            .mock
+            .calls("POST /youtube/v3/liveBroadcasts/bind")
+            .is_empty()
+        {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        other.commit().await.unwrap();
+    };
+    let ours = request(lecture, LiveAccess::Class, true);
+    let (session, ()) = tokio::join!(yt.provider.create(&ours), commit);
+    assert_eq!(session.unwrap(), "otherBroadcast");
+    for gone in [
+        "DELETE /youtube/v3/liveBroadcasts",
+        "DELETE /youtube/v3/liveStreams",
+    ] {
+        assert_eq!(yt.mock.calls(gone).len(), 1, "{gone}");
+    }
+}
+
+#[tokio::test]
+async fn youtube_reads_the_privacy_each_time_the_key_is_asked_for() {
+    let yt = connected().await;
+    script_create(&yt.mock);
+    let session = yt
+        .provider
+        .create(&request(Uuid::now_v7(), LiveAccess::Public, true))
+        .await
+        .unwrap();
+    // A lesson made before D-270, or changed by hand: still public at YouTube.
+    yt.mock.forget();
+    yt.mock
+        .on_with(LIST, "youtube/broadcasts-ready.json", UNLISTED, PUBLIC);
+    for refused in [
+        yt.provider.ingest(&session).await,
+        yt.provider.rotate_ingest(&session).await,
+    ] {
+        let error = refused.unwrap_err();
+        assert!(
+            matches!(
+                error,
+                LiveProviderError::NotUnlisted(Some(VideoPrivacy::Public))
+            ),
+            "{error:?}"
+        );
+        assert!(!format!("{error:?} {error}").contains("fake-stream-key"));
+    }
+    assert_eq!(yt.mock.calls(LIST).len(), 2);
+    assert!(yt.mock.calls("POST /youtube/v3/liveStreams").is_empty());
+    let address = yt.provider.ingest_address(&session).await.unwrap().unwrap();
+    assert_eq!(
+        address.server_url,
+        "rtmps://ingest.example.invalid:443/live2"
+    );
+
+    // Saving the lesson asks for `unlisted`; then the key is there again.
+    yt.mock.on(PUT, 200, "youtube/broadcast-bind.json");
+    yt.provider
+        .update(&session, &request(Uuid::now_v7(), LiveAccess::Public, true))
+        .await
+        .unwrap();
+    assert_eq!(
+        yt.mock.calls(PUT)[0].json()["status"]["privacyStatus"],
+        "unlisted"
+    );
+    yt.mock.forget();
+    yt.mock.on(LIST, 200, "youtube/broadcasts-ready.json");
+    assert!(yt.provider.ingest(&session).await.unwrap().is_some());
+
+    // YouTube does not answer: no key.
+    yt.mock.forget();
+    yt.mock.on_empty(LIST, 503);
+    assert!(matches!(
+        yt.provider.ingest(&session).await,
+        Err(LiveProviderError::Unavailable(_))
+    ));
+}
+
+#[tokio::test]
+async fn youtube_never_goes_on_air_with_a_public_broadcast() {
+    let yt = connected().await;
+    yt.mock
+        .on_with(LIST, "youtube/broadcasts-ready.json", UNLISTED, PUBLIC);
+    yt.mock
+        .on_with(LIST, "youtube/broadcasts-ready.json", UNLISTED, PUBLIC);
+    yt.mock.on(LIST, 200, "youtube/broadcasts-ready.json");
+    yt.mock.on(PUT, 200, "youtube/broadcast-bind.json");
+    yt.mock.on(
+        &format!("GET {API}/liveStreams"),
+        200,
+        "youtube/streams-active.json",
+    );
+    let transition = format!("POST {API}/liveBroadcasts/transition");
+    yt.mock
+        .on(&transition, 200, "youtube/broadcast-transition-live.json");
+    yt.provider.start("fakeBroadcast01").await.unwrap();
+    let keys = yt.mock.keys();
+    let at = |key: &str| keys.iter().position(|k| k == key).unwrap();
+    assert!(at(PUT) < at(&transition), "{keys:?}");
+
+    // YouTube keeps it public: the lesson does not start.
+    yt.mock.forget();
+    yt.mock
+        .on_with(LIST, "youtube/broadcasts-ready.json", UNLISTED, PUBLIC);
+    yt.mock.on(PUT, 200, "youtube/broadcast-bind.json");
+    assert!(yt.provider.start("fakeBroadcast01").await.is_err());
+    assert!(yt.mock.calls(&transition).is_empty());
+}
+
+#[tokio::test]
+async fn youtube_sets_the_privacy_of_a_finished_video_and_reads_it_back() {
+    let yt = connected().await;
+    let complete = "youtube/broadcasts-complete.json";
+    yt.mock.on(LIST, 200, complete);
+    yt.mock.on_with(LIST, complete, UNLISTED, PRIVATE);
+    yt.mock.on(PUT, 200, "youtube/broadcast-bind.json");
+    let session = "fakeBroadcast01";
+    yt.provider
+        .set_privacy(session, VideoPrivacy::Private)
+        .await
+        .unwrap();
+    let put = &yt.mock.calls(PUT)[0];
+    // Only the privacy: the parts that are not named keep their values.
+    assert_eq!(put.param("part").as_deref(), Some("id,status"));
+    assert_eq!(
+        put.json(),
+        serde_json::json!({"id": session, "status": {"privacyStatus": "private"}})
+    );
+    assert_eq!(
+        yt.provider.privacy(session).await.unwrap(),
+        Some(VideoPrivacy::Private)
+    );
+    // Done already: only a read.
+    yt.provider
+        .set_privacy(session, VideoPrivacy::Private)
+        .await
+        .unwrap();
+    assert_eq!(yt.mock.calls(PUT).len(), 1);
+    // A private video does not play on our page, so it is no recording.
+    assert_eq!(yt.provider.recording(session).await.unwrap(), None);
+
+    // YouTube says yes and changes nothing.
+    yt.mock.forget();
+    yt.mock.on(LIST, 200, complete);
+    yt.mock.on(PUT, 200, "youtube/broadcast-bind.json");
+    let error = yt
+        .provider
+        .set_privacy(session, VideoPrivacy::Private)
+        .await
+        .unwrap_err();
+    assert!(
+        matches!(&error, LiveProviderError::Rejected(m) if m.contains("still \"unlisted\"")),
+        "{error:?}"
+    );
+}
+
+#[tokio::test]
+async fn youtube_changes_the_video_when_the_broadcast_cannot_be_changed() {
+    let yt = connected().await;
+    let complete = "youtube/broadcasts-complete.json";
+    yt.mock.on(LIST, 200, complete);
+    yt.mock.on_with(LIST, complete, UNLISTED, PRIVATE);
+    yt.mock.push(
+        PUT,
+        (
+            400,
+            "application/json",
+            fixture("youtube/error-modification-not-allowed.json"),
+        ),
+    );
+    yt.mock
+        .on(&format!("GET {API}/videos"), 200, "youtube/videos.json");
+    yt.mock
+        .on(&format!("PUT {API}/videos"), 200, "youtube/video.json");
+    yt.provider
+        .set_privacy("fakeBroadcast01", VideoPrivacy::Private)
+        .await
+        .unwrap();
+    // `videos.update` clears what its part leaves out: the rest is sent back as it was.
+    let put = &yt.mock.calls("PUT /youtube/v3/videos")[0];
+    assert_eq!(put.param("part").as_deref(), Some("id,status"));
+    assert_eq!(
+        put.json(),
+        serde_json::json!({
+            "id": "fakeBroadcast01",
+            "status": {
+                "privacyStatus": "private",
+                "embeddable": true,
+                "license": "youtube",
+                "publicStatsViewable": false,
+                "selfDeclaredMadeForKids": false,
+            }
+        })
+    );
+
+    // An outage is not a refusal: the video is not tried, the worker comes back later.
+    yt.mock.forget();
+    yt.mock.on(LIST, 200, complete);
+    yt.mock.on_empty(PUT, 503);
+    assert!(matches!(
+        yt.provider
+            .set_privacy("fakeBroadcast01", VideoPrivacy::Private)
+            .await,
+        Err(LiveProviderError::Unavailable(_))
+    ));
+    assert!(yt.mock.calls("PUT /youtube/v3/videos").is_empty());
 }
 
 #[tokio::test]

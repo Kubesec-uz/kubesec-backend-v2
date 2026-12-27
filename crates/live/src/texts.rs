@@ -208,4 +208,49 @@ platform::texts! {
         ru: "Этот видеосервис не принимает трансляцию.",
         en: "This video provider does not take a stream.",
     }
+    /// Problem detail (409 `video-not-unlisted`, `POST /api/v1/live/{id}/stream-key`): the video
+    /// is not unlisted on YouTube, so the stream key is not handed out.
+    video_not_unlisted() = "live.video-not-unlisted" {
+        uz: "Darsning YouTube videosi «havola orqali» holatida emas, shuning uchun translyatsiya kaliti berilmaydi. Dars hali boshlanmagan boʻlsa, uni qayta saqlang: video toʻgʻri holatga qaytadi.",
+        ru: "Видео на YouTube не в режиме «Доступ по ссылке», поэтому ключ трансляции не выдаётся. Если урок ещё не начался, сохраните его заново: видео вернётся в нужный режим.",
+        en: "The video on YouTube is not unlisted, so the stream key is not handed out. If the lesson has not started, save it again: that puts the video right.",
+    }
+    /// Problem detail (409, `PUT …/live/{id}/video`, `POST …/live/{id}/video/hide`): the lesson is
+    /// not on YouTube.
+    no_video_privacy() = "live.no-video-privacy" {
+        uz: "Buni faqat YouTube darslari uchun tanlash mumkin.",
+        ru: "Это можно выбрать только для уроков на YouTube.",
+        en: "This can be chosen only for lessons on YouTube.",
+    }
+    /// Problem detail (409, `POST …/live/{id}/video/hide`): the lesson has not started.
+    nothing_to_hide() = "live.nothing-to-hide" {
+        uz: "Dars hali boshlanmagan, yashiradigan video yoʻq. Dars boʻlmasa, uni bekor qiling.",
+        ru: "Урок ещё не начался, скрывать нечего. Если он не состоится, отмените его.",
+        en: "The lesson has not started, so there is no video to hide. If it will not take place, cancel it.",
+    }
+    /// Problem detail (409 `lesson-on-air`, `POST …/live/{id}/video/hide` without `confirmLive`).
+    hide_on_air() = "live.hide-on-air" {
+        uz: "Dars hozir efirda. Videoni yashirsangiz, oʻquvchilar uni koʻra olmay qoladi.",
+        ru: "Урок сейчас в эфире. Если скрыть видео, ученики перестанут его видеть.",
+        en: "The lesson is on air. If you hide the video, learners can no longer see it.",
+    }
+    /// Problem detail (409, `POST …/admin/live/{id}/video/retry`): no change of the video failed.
+    nothing_to_retry() = "live.nothing-to-retry" {
+        uz: "Bu darsda qayta urinib koʻriladigan narsa yoʻq.",
+        ru: "У этого урока нечего повторять.",
+        en: "There is nothing to try again for this lesson.",
+    }
+    /// Problem detail (409, `PUT …/live/{id}/video`, `POST …/live/{id}/video/hide`): the lesson
+    /// started or ended while the request was handled.
+    lesson_changed_meanwhile() = "live.lesson-changed-meanwhile" {
+        uz: "Dars holati hozirgina oʻzgardi. Qayta urinib koʻring.",
+        ru: "Состояние урока только что изменилось. Повторите попытку.",
+        en: "The state of the lesson has just changed. Try again.",
+    }
+    /// Problem detail (409, `GET /api/v1/live/{id}/join`): on air, and its video was hidden.
+    video_not_available() = "live.video-not-available" {
+        uz: "Bu darsning videosi hozir mavjud emas.",
+        ru: "Видео этого урока сейчас недоступно.",
+        en: "The video of this lesson is not available right now.",
+    }
 }

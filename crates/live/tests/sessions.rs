@@ -489,8 +489,12 @@ async fn the_studio_and_the_stream_key_are_for_the_assigned_teacher() {
 #[tokio::test]
 async fn the_poll_finds_recordings_of_recorded_lessons() {
     let ctx = setup().await;
-    let recorded = ctx.on_air(json!({"access": "public"})).await;
-    let unrecorded = ctx.on_air(json!({"record": false})).await;
+    let recorded = ctx
+        .on_air(json!({"access": "public", "videoAfterLesson": "unlisted"}))
+        .await;
+    let unrecorded = ctx
+        .on_air(json!({"record": false, "videoAfterLesson": "unlisted"}))
+        .await;
     assert_eq!(ctx.live.poll_recordings(10).await.unwrap(), 0, "on air");
     for uri in [&recorded, &unrecorded] {
         ctx.post(&format!("{uri}/end")).await;

@@ -14,6 +14,7 @@ mod exports;
 mod lab_templates;
 mod labs;
 mod live_lessons;
+mod live_video;
 mod live_youtube;
 mod moderation;
 mod pages;

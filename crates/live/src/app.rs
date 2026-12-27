@@ -10,7 +10,10 @@ use time::OffsetDateTime;
 use utoipa::ToSchema;
 use uuid::Uuid;
 
-use crate::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
+use crate::domain::{
+    LectureState, LiveAccess, LiveProviderKind, Transition, VideoAfterLesson, VideoChangeState,
+    VideoPrivacy, VideoProblem,
+};
 
 /// A live lesson as stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -55,6 +58,138 @@ pub struct Lecture {
     pub peak_viewers: i32,
     /// Socket-minutes on our page.
     pub watch_minutes: i64,
+    /// What the video becomes after the lesson, chosen for this lesson; `None`: the setting.
+    pub video_after: Option<VideoAfterLesson>,
+    /// Whether the video is private at the provider, or about to be: it cannot be watched.
+    pub video_hidden: bool,
+}
+
+/// What a lesson's video becomes when the lesson is over, and why.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveVideoAfter {
+    /// The lesson's own choice; `null`: the lesson follows the setting.
+    pub choice: Option<VideoAfterLesson>,
+    /// The setting of the platform (administrators).
+    pub default: VideoAfterLesson,
+    /// Which one applies: the choice, else the setting.
+    pub effective: VideoAfterLesson,
+}
+
+impl LiveVideoAfter {
+    /// The lesson's choice over the setting.
+    pub fn new(choice: Option<VideoAfterLesson>, default: VideoAfterLesson) -> Self {
+        Self {
+            choice,
+            default,
+            effective: choice.unwrap_or(default),
+        }
+    }
+}
+
+/// The last change of a video's privacy at the provider: wanted, made or given up.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveVideoChange {
+    /// The privacy the video should have.
+    pub target: VideoAfterLesson,
+    /// Where the change stands.
+    pub state: VideoChangeState,
+    /// How often the provider was asked.
+    pub attempts: i32,
+    /// Why the last attempt failed; `null` when it did not.
+    pub problem: Option<VideoProblem>,
+    /// The provider's words, in English (administrators only, else `null`).
+    pub detail: Option<String>,
+    /// When the worker tries again (RFC 3339); `null` when nothing is left to do.
+    pub next_attempt_at: Option<String>,
+    /// Whether the video was deleted instead (a cancelled lesson that never went on air).
+    pub removed: bool,
+    /// When this last changed (RFC 3339).
+    pub updated_at: String,
+}
+
+/// A lesson's video at its provider, for the lesson's teacher and administrators.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveVideo {
+    /// Who can see the video, as the provider said just now; `null` when there is no video (yet),
+    /// or when it could not be read (`problem`).
+    pub privacy: Option<VideoPrivacy>,
+    /// Why the privacy could not be read; `null` when it was, or there is no video.
+    pub problem: Option<VideoProblem>,
+    /// The provider's words about `problem`, in English (administrators only, else `null`).
+    pub detail: Option<String>,
+    /// Whether the privacy is made up: a development server without a real provider.
+    pub simulated: bool,
+    /// What the video becomes after the lesson.
+    pub after_lesson: LiveVideoAfter,
+    /// The last change; `null` when none was needed yet.
+    pub change: Option<LiveVideoChange>,
+    /// Whether the video can be hidden now.
+    pub can_hide: bool,
+}
+
+/// A video whose privacy could not be changed (yet).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveVideoProblem {
+    /// The lesson.
+    pub lesson_id: Uuid,
+    /// Its title; `null` when the lesson is gone.
+    pub title: Option<String>,
+    /// The change that failed.
+    pub change: LiveVideoChange,
+}
+
+/// What a lesson's video becomes when the lesson is over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LiveVideoChoice {
+    /// `null`: the lesson follows the setting.
+    #[serde(deserialize_with = "Option::deserialize")]
+    #[schema(required = true)]
+    pub after_lesson: Option<VideoAfterLesson>,
+}
+
+/// Hiding a video.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HideVideo {
+    /// The caller knows that the lesson is on air and that its viewers lose the picture.
+    #[serde(default)]
+    pub confirm_live: bool,
+}
+
+/// Settings of every live lesson.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, ToSchema)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct LiveSettings {
+    /// What a YouTube lesson's video becomes when the lesson is over, unless the lesson has its
+    /// own choice. `private` until an administrator changes it.
+    pub video_after_lesson: VideoAfterLesson,
+}
+
+/// One entry for the audit log.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AuditEntry {
+    /// Who acted; `None`: the server itself.
+    pub actor: Option<Uuid>,
+    /// Action, e.g. `live.video_hide`.
+    pub action: &'static str,
+    /// The lesson.
+    pub lecture: Uuid,
+    /// Facts. Never a stream key or a token.
+    pub details: serde_json::Value,
+    /// Whether the action was given up.
+    pub failed: bool,
+}
+
+/// The audit log, which the admin module keeps.
+#[async_trait::async_trait]
+pub trait LiveAudit: Send + Sync + 'static {
+    /// Writes the entry on the caller's connection, so that it is committed with the change.
+    async fn write(&self, conn: &mut PgConnection, entry: &AuditEntry) -> anyhow::Result<()>;
 }
 
 /// `live.reminder_due`: a lesson that the user set a reminder for went on air. One event per
@@ -126,6 +261,9 @@ pub struct LectureDraft {
     /// Questions are shown to everyone only after the teacher approves them (default `true`).
     #[serde(default = "yes")]
     pub moderate_questions: bool,
+    /// What the YouTube video becomes after the lesson; absent or `null`: the setting.
+    #[serde(default)]
+    pub video_after_lesson: Option<VideoAfterLesson>,
 }
 
 impl LectureDraft {
@@ -173,6 +311,11 @@ pub struct LecturePatch {
     pub chat: Option<bool>,
     /// Questions need the teacher's approval.
     pub moderate_questions: Option<bool>,
+    /// What the YouTube video becomes after the lesson; `null`: the setting. After the start it
+    /// is changed with `PUT …/video`.
+    #[serde(default, deserialize_with = "platform::patch::double_option")]
+    #[schema(value_type = Option<VideoAfterLesson>)]
+    pub video_after_lesson: Option<Option<VideoAfterLesson>>,
 }
 
 impl LecturePatch {
@@ -190,6 +333,7 @@ impl LecturePatch {
             ("record", self.record.is_some()),
             ("chat", self.chat.is_some()),
             ("moderateQuestions", self.moderate_questions.is_some()),
+            ("videoAfterLesson", self.video_after_lesson.is_some()),
         ];
         fields
             .into_iter()
@@ -267,6 +411,26 @@ pub trait LiveAdmin: Send + Sync + 'static {
     /// The numbers of the admin live page; the month is the calendar month in Tashkent (UTC+5)
     /// that contains `now`.
     async fn totals(&self, now: OffsetDateTime) -> ApiResult<LiveTotals>;
+    /// The settings of every live lesson.
+    async fn settings(&self) -> ApiResult<LiveSettings>;
+    /// Changes the settings. Lessons that are over keep their video as it is.
+    async fn set_settings(&self, conn: &mut PgConnection, settings: LiveSettings) -> ApiResult<()>;
+    /// The lesson's video, its privacy read from the provider now.
+    async fn video(&self, id: Uuid) -> ApiResult<LiveVideo>;
+    /// Chooses what the lesson's video becomes after the lesson; when the lesson is over, changes
+    /// the video now. Audited.
+    async fn choose_video(
+        &self,
+        actor: Uuid,
+        id: Uuid,
+        choice: Option<VideoAfterLesson>,
+    ) -> ApiResult<LiveVideo>;
+    /// Makes the video private now, and chooses `private` for the lesson. Audited.
+    async fn hide_video(&self, actor: Uuid, id: Uuid, confirm_live: bool) -> ApiResult<LiveVideo>;
+    /// Tries a change that failed again, from the first attempt on. Audited.
+    async fn retry_video(&self, actor: Uuid, id: Uuid) -> ApiResult<LiveVideo>;
+    /// Videos whose change failed at least once and is not made, the given-up ones first.
+    async fn video_problems(&self) -> ApiResult<Vec<LiveVideoProblem>>;
 }
 
 impl Lecture {
@@ -276,6 +440,11 @@ impl Lecture {
             self.state,
             LectureState::Ended | LectureState::RecordingReady
         )
+    }
+
+    /// Whether the lesson has a video whose privacy we look after (YouTube).
+    pub fn has_video_privacy(&self) -> bool {
+        self.provider == LiveProviderKind::Youtube
     }
 
     /// 409 when the lesson is not in the state that the step starts in.

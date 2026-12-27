@@ -6,6 +6,7 @@
 
 pub mod bbb;
 pub mod recordings;
+pub mod video;
 pub mod youtube;
 
 use std::time::Duration;

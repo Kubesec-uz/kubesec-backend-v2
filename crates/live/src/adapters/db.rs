@@ -11,13 +11,16 @@ use time::{Date, OffsetDateTime, UtcOffset};
 use uuid::Uuid;
 
 use crate::app::{
-    Lecture, LectureDraft, LecturePatch, LiveAdmin, LiveTotals, Period, ReminderDue, wrong_state,
+    Lecture, LectureDraft, LecturePatch, LiveAdmin, LiveAudit, LiveSettings, LiveTotals, LiveVideo,
+    LiveVideoProblem, Period, ReminderDue, wrong_state,
 };
-use crate::domain::{LectureState, LiveAccess, LiveProviderKind, Transition};
+use crate::domain::{LectureState, LiveAccess, LiveProviderKind, Transition, VideoAfterLesson};
 use crate::provider::{
     LiveProvider, LiveProviderError, LiveProviders, SessionRequest, SessionStatus,
 };
 use crate::texts;
+
+use super::video::queue_leftover;
 
 /// Most lessons in one answer; a programme has about 24 a month.
 const MAX_LECTURES: i64 = 500;
@@ -33,9 +36,13 @@ const DESCRIPTION_MAX: usize = 2000;
 const DURATION_MIN: i32 = 5;
 const DURATION_MAX: i32 = 600;
 
-const COLUMNS: &str = "id, title, teacher_id, starts_at, duration_min, state, provider,
+pub(super) const COLUMNS: &str = "id, title, teacher_id, starts_at, duration_min, state, provider,
     provider_session_id, started_at, ended_at, description, class_id, course_id, access, record,
-    chat, moderate_questions, recording_url, peak_viewers, watch_minutes";
+    chat, moderate_questions, recording_url, peak_viewers, watch_minutes, video_after,
+    EXISTS (SELECT FROM live.video_changes c
+            WHERE c.provider = lectures.provider
+              AND c.provider_session_id = lectures.provider_session_id
+              AND c.target = 'private') AS video_hidden";
 
 /// The schedule and the providers.
 #[derive(Clone)]
@@ -43,6 +50,7 @@ pub struct PgLive {
     pub(crate) pool: PgPool,
     providers: LiveProviders,
     classroom: Option<Arc<dyn ClassroomQueries>>,
+    audit: Option<Arc<dyn LiveAudit>>,
 }
 
 impl std::fmt::Debug for PgLive {
@@ -54,7 +62,7 @@ impl std::fmt::Debug for PgLive {
 }
 
 #[derive(sqlx::FromRow)]
-struct Row {
+pub(super) struct Row {
     id: Uuid,
     title: String,
     teacher_id: Uuid,
@@ -75,6 +83,8 @@ struct Row {
     recording_url: Option<String>,
     peak_viewers: i32,
     watch_minutes: i64,
+    video_after: Option<String>,
+    video_hidden: bool,
 }
 
 impl TryFrom<Row> for Lecture {
@@ -102,6 +112,8 @@ impl TryFrom<Row> for Lecture {
             recording_url: row.recording_url,
             peak_viewers: row.peak_viewers,
             watch_minutes: row.watch_minutes,
+            video_after: row.video_after.map(|after| after.parse()).transpose()?,
+            video_hidden: row.video_hidden,
         })
     }
 }
@@ -135,7 +147,21 @@ impl PgLive {
             pool,
             providers,
             classroom: None,
+            audit: None,
         }
+    }
+
+    /// Adds the audit log. Without it the changes of a video that are audited are refused.
+    #[must_use]
+    pub fn with_audit(mut self, audit: Arc<dyn LiveAudit>) -> Self {
+        self.audit = Some(audit);
+        self
+    }
+
+    pub(super) fn audit(&self) -> anyhow::Result<&Arc<dyn LiveAudit>> {
+        self.audit
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("the live module has no audit log"))
     }
 
     /// Adds the classroom module, for the names of classes.
@@ -162,13 +188,18 @@ impl PgLive {
 
     /// Marks the recording of an ended lesson as ready (`ended` → `recording_ready`). Returns
     /// whether it changed anything: `false` when the lesson is in another state, for example
-    /// because a callback and the poll both saw the recording.
+    /// because a callback and the poll both saw the recording, or its video is private: a private
+    /// video cannot be watched on our page.
     pub async fn recording_ready(&self, lecture: Uuid, url: &str) -> anyhow::Result<bool> {
         let changed = sqlx::query(
             "UPDATE live.lectures
              SET state = 'recording_ready', recording_url = $2, recording_ready_at = now(),
                  updated_at = now()
-             WHERE id = $1 AND state = 'ended'",
+             WHERE id = $1 AND state = 'ended'
+               AND NOT EXISTS (SELECT FROM live.video_changes c
+                               WHERE c.provider = lectures.provider
+                                 AND c.provider_session_id = lectures.provider_session_id
+                                 AND c.target = 'private')",
         )
         .bind(lecture)
         .bind(url)
@@ -181,12 +212,22 @@ impl PgLive {
     /// Asks the providers for the recordings of recorded lessons that ended in the last days and
     /// marks the ones they have as ready (the worker's `live-recording-poll` job, through
     /// `providers::recordings::RecordingPoll`; 2 days, most recently ended first, D-107). Returns how many
-    /// became ready. A provider that fails is asked again next time.
+    /// became ready. A provider that fails is asked again next time. A lesson whose video was made
+    /// `unlisted` again in the last days waits too, however long ago it ended; one whose video is
+    /// private is not asked about.
     pub async fn poll_recordings(&self, limit: i64) -> anyhow::Result<usize> {
         let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(format!(
             "SELECT {COLUMNS} FROM live.lectures
              WHERE state = 'ended' AND record AND provider_session_id IS NOT NULL
-               AND ended_at > now() - make_interval(days => $1)
+               AND NOT EXISTS (SELECT FROM live.video_changes c
+                               WHERE c.provider = lectures.provider
+                                 AND c.provider_session_id = lectures.provider_session_id
+                                 AND c.target = 'private')
+               AND (ended_at > now() - make_interval(days => $1)
+                    OR EXISTS (SELECT FROM live.video_changes c
+                               WHERE c.provider = lectures.provider
+                                 AND c.provider_session_id = lectures.provider_session_id
+                                 AND c.updated_at > now() - make_interval(days => $1)))
              ORDER BY ended_at DESC LIMIT $2"
         )))
         .bind(RECORDING_POLL_DAYS)
@@ -245,7 +286,7 @@ impl PgLive {
         }
     }
 
-    async fn found(&self, id: Uuid) -> ApiResult<Lecture> {
+    pub(super) async fn found(&self, id: Uuid) -> ApiResult<Lecture> {
         self.lecture(id)
             .await?
             .ok_or_else(|| ApiError::not_found(texts::live_lesson_not_found()))
@@ -300,7 +341,16 @@ impl PgLive {
         .bind(&session)
         .fetch_optional(&self.pool)
         .await?;
-        stored.ok_or_else(|| wrong_state(Transition::Start))
+        match stored {
+            Some(stored) => Ok(stored),
+            None => {
+                // Cancelled meanwhile: the session is not the lesson's, so nothing else ends it.
+                if lecture.has_video_privacy() {
+                    queue_leftover(&self.pool, lecture.provider, &session, lecture.id).await?;
+                }
+                Err(wrong_state(Transition::Start))
+            }
+        }
     }
 
     /// Sets the user's reminder of a scheduled lesson (idempotent).
@@ -560,8 +610,8 @@ impl LiveAdmin for PgLive {
         sqlx::query(
             "INSERT INTO live.lectures
                 (id, title, teacher_id, starts_at, duration_min, provider, description, class_id,
-                 course_id, access, record, chat, moderate_questions)
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)",
+                 course_id, access, record, chat, moderate_questions, video_after)
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)",
         )
         .bind(id)
         .bind(title)
@@ -576,6 +626,7 @@ impl LiveAdmin for PgLive {
         .bind(draft.record)
         .bind(draft.chat)
         .bind(draft.moderate_questions)
+        .bind(draft.video_after_lesson.map(|after| after.as_str()))
         .execute(conn)
         .await?;
         Ok(id)
@@ -629,13 +680,14 @@ impl LiveAdmin for PgLive {
             record: patch.record.unwrap_or(old.record),
             chat: patch.chat.unwrap_or(old.chat),
             moderate_questions: patch.moderate_questions.unwrap_or(old.moderate_questions),
+            video_after: patch.video_after_lesson.unwrap_or(old.video_after),
             ..old.clone()
         };
         sqlx::query(
             "UPDATE live.lectures SET
                title = $2, starts_at = $3, duration_min = $4, provider = $5, description = $6,
                class_id = $7, course_id = $8, access = $9, record = $10, chat = $11,
-               moderate_questions = $12, updated_at = now()
+               moderate_questions = $12, video_after = $13, updated_at = now()
              WHERE id = $1",
         )
         .bind(id)
@@ -650,6 +702,7 @@ impl LiveAdmin for PgLive {
         .bind(new.record)
         .bind(new.chat)
         .bind(new.moderate_questions)
+        .bind(new.video_after.map(|after| after.as_str()))
         .execute(&mut *conn)
         .await?;
         // A session made by an earlier attempt to start keeps up with the plan. A failure here
@@ -681,6 +734,12 @@ impl LiveAdmin for PgLive {
                 match self.provider(lecture.provider)?.end(session).await {
                     // Gone at the provider: that is what we want.
                     Ok(()) | Err(LiveProviderError::NotFound) => Ok(()),
+                    // The lesson is cancelled all the same: `record` leaves its video to the
+                    // worker, which deletes it or makes it private (D-272).
+                    Err(error) if step == Transition::Cancel && lecture.has_video_privacy() => {
+                        tracing::warn!(lecture = %id, error = %error, "a cancelled lesson's broadcast was not removed yet");
+                        Ok(())
+                    }
                     Err(error) => Err(error.into()),
                 }
             }
@@ -706,6 +765,7 @@ impl LiveAdmin for PgLive {
         let Some(title) = title else {
             return Err(wrong_state(step));
         };
+        self.queue_after(conn, id, step).await?;
         if step == Transition::Start {
             let holders: Vec<Uuid> = sqlx::query_scalar(
                 "UPDATE live.reminders SET notified_at = now()
@@ -755,6 +815,48 @@ impl LiveAdmin for PgLive {
             recordings,
             recording_minutes,
         })
+    }
+
+    async fn settings(&self) -> ApiResult<LiveSettings> {
+        Ok(LiveSettings {
+            video_after_lesson: self.default_after().await?,
+        })
+    }
+
+    async fn set_settings(&self, conn: &mut PgConnection, settings: LiveSettings) -> ApiResult<()> {
+        sqlx::query(
+            "INSERT INTO live.settings (video_after) VALUES ($1)
+             ON CONFLICT (one) DO UPDATE SET video_after = excluded.video_after, updated_at = now()",
+        )
+        .bind(settings.video_after_lesson.as_str())
+        .execute(conn)
+        .await?;
+        Ok(())
+    }
+
+    async fn video(&self, id: Uuid) -> ApiResult<LiveVideo> {
+        self.video_of(&self.found(id).await?).await
+    }
+
+    async fn choose_video(
+        &self,
+        actor: Uuid,
+        id: Uuid,
+        choice: Option<VideoAfterLesson>,
+    ) -> ApiResult<LiveVideo> {
+        self.choose(actor, id, choice).await
+    }
+
+    async fn hide_video(&self, actor: Uuid, id: Uuid, confirm_live: bool) -> ApiResult<LiveVideo> {
+        self.hide(actor, id, confirm_live).await
+    }
+
+    async fn retry_video(&self, actor: Uuid, id: Uuid) -> ApiResult<LiveVideo> {
+        self.retry(actor, id).await
+    }
+
+    async fn video_problems(&self) -> ApiResult<Vec<LiveVideoProblem>> {
+        self.problems().await
     }
 }
 

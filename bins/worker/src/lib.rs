@@ -27,7 +27,8 @@ pub struct Deps {
     /// The identity provider's administration API; `None`: no "confirm your e-mail" message after
     /// registration.
     pub identity: Option<Arc<dyn accounts::identity::IdentityAdmin>>,
-    /// The video providers; none: no recording poll.
+    /// The video providers; none: no recording poll and no
+    /// changes of videos.
     pub live: live::provider::LiveProviders,
 }
 
@@ -292,6 +293,25 @@ pub fn jobs(deps: &Deps) -> anyhow::Result<Vec<Job>> {
             run: Arc::new(move || {
                 let poll = poll.clone();
                 Box::pin(async move { poll.run(50).await.map(|_| ()) })
+            }),
+        });
+    }
+    if deps
+        .live
+        .get(live::domain::LiveProviderKind::Youtube)
+        .is_some()
+    {
+        let changes = live::providers::video::VideoChanges::new(
+            deps.pool.clone(),
+            deps.live.clone(),
+            Arc::new(admin::PgAdmin::new(deps.pool.clone())),
+        );
+        jobs.push(Job {
+            name: "live-video-privacy",
+            every: Duration::from_secs(15),
+            run: Arc::new(move || {
+                let changes = changes.clone();
+                Box::pin(async move { changes.run(20).await.map(|_| ()) })
             }),
         });
     }
