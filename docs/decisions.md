@@ -4925,3 +4925,34 @@ someone else had saved meanwhile. Found with two administrator sessions on the r
   asked to do. `core-api content import` is unchanged (D-248: `edited-since`).
 — Rejected: an "overwrite" flag. The editors already overwrite on request by naming the newer copy.
 — Reverse: compare only when `base_updated_at` is present, in `save_draft`.
+
+### D-277
+DECISION (2026-12-27, step 22) — Per-address limits are HAProxy stick tables (kubesec-deploy
+`production/haproxy/haproxy.cfg`): sign-up 100 in 15 min, reset 20 in 1 h, sign-in 120 in 5 min,
+flags 120 in 1 min, uploads 60 in 5 min; partner networks 500, 60, 600, 600 and 300. Sized for a
+class of 30 behind one address. The key is the socket's address, IPv6 by /64; a client's own
+`X-Forwarded-For` is dropped. Refused requests are not counted; the answer is 429 with
+`Retry-After`, in uz, ru and en. On the web and admin hosts a request is recognised by its body and
+not its path, because Next.js runs an action from any page: multipart is a form a person filled in
+(a flag) or, from 16 KiB, an upload; `text/plain` is the app itself and is not counted. Partner
+ranges are in `haproxy/partners.lst`, on the server only; HAProxy starts without it. The log has
+paths and no query strings, which carry reset tokens and download signatures. — Limits in the proxy
+stop a flood before it reaches Keycloak or core-api, and HAProxy needs no plugin for them (the
+owner kept it over Caddy). — Exempting private addresses (not needed: the token endpoint, which web
+and admin call, is not counted at all); limiting every POST.
+
+### D-278
+DECISION (2026-12-27, step 22) — No second per-account sign-in limit in HAProxy. Keycloak counts
+wrong passwords and one-time codes per account, whatever the address: measured on 26.8.2, the 10th
+failure locks the account for 1 minute, growing to 15. A stranger can keep an account locked this
+way with one try per lock; a shorter cap would ease that and let a guesser try more often, so the
+realm's settings stay as they are. — A count keyed on the submitted name would refuse nothing more,
+give a stranger a second way to lock an owner out, and make the proxy read bodies that hold
+passwords. — `maxFailureWaitSeconds` 300 instead of the default 900.
+
+### D-279
+DECISION (2026-12-27, step 22) — HSTS has one source, HAProxy: `max-age=31536000;
+includeSubDomains` on every answer of every host, its own redirects and errors included, replacing
+what an app sends. — Every name under the domain is served there over TLS, and a forged
+`http://x.<domain>` could otherwise set cookies for the whole domain. No preload: leaving that list
+takes months. — HSTS in each app. Going back takes `max-age=0` for a year.
