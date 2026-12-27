@@ -121,3 +121,52 @@ address. Flag submission and uploads: core-api, per user (A). Sign-in: per accou
 Keycloak's brute-force protection where that leaves a gap, without letting a stranger lock an owner
 out for long (D). Both kinds are described in one table in kubesec-deploy's `docs/production.md` (D)
 and in `docs/security.md` here (A).
+
+# Part 2: release readiness
+
+| Worker | Items | Repositories | Branch | Decisions |
+|---|---|---|---|---|
+| E | 2.1, 2.2, 2.5, 2.6, 2.7, 2.8 | deploy, CI files of backend and frontend | `wip/step-22-release` | D-280..284 |
+| F | 2.3, 2.4 | deploy, backend docs | `wip/step-22-backup` | D-285..288 |
+
+Everything is prepared here and run by the owner. Nobody connects to the server, to GitHub or to an
+outside service. `wip/production` was the branch that held `production/`; it was merged into `main`
+(fast-forward, nothing lost) and is not needed any more.
+
+## E. Deploying
+
+- One way to deploy, one document: `docs/deploy-production.md` replaces `docs/production.md` (links
+  are updated in all three repositories).
+- Images are named by commit. Two variables, `KUBESEC_BACKEND_TAG` and `KUBESEC_FRONTEND_TAG`, each a
+  full commit SHA or a `v*` tag. `main`, `latest` and an empty value are refused before anything
+  changes. CI pushes every image under its commit's SHA. Watchtower goes; the server changes only
+  when the owner deploys. The tags that ran before are kept on the server for a rollback.
+- An existing server has `KUBESEC_IMAGE_TAG=main` and a running Watchtower: the first deploy after
+  this moves it over, removes Watchtower's container, and loses no data.
+- Mailpit leaves the production compose file. SMTP settings are required, with placeholders in
+  `.env.example`; `scripts/smtp.sh` stays the way to set them.
+- Every service has memory and CPU limits, a restart policy, a healthcheck and log rotation. Limits
+  come from a measurement or say that they are an estimate.
+- `scripts/first-run.sh`: names each missing or placeholder secret (never a value), generates what can
+  be generated, prepares the first administrator's invitation, runs the migrations, prints the next
+  steps. A second run changes nothing.
+- `scripts/smoke.sh <domain>`: home in uz, ru and en, sign-up, sign-in, one Kubernetes lab if the lab
+  cluster answers, the admin sign-in page, API health. Exit code 1 on any failure; what was skipped is
+  named. It cleans up the account it makes, or says exactly what it left. It must also work while the
+  beta switch of part 3 has closed sign-up.
+- `docs/release-checklist.md`: every step in order with a checkbox, rollback, and contacts as
+  placeholders for the owner to fill in.
+
+## F. Backups and monitoring
+
+- Every night: both databases, the MinIO bucket and an export of the Keycloak realm; encrypted before
+  they leave the server; the target is a setting; a retention policy. The databases and the bucket
+  belong to one moment as closely as the tools allow, and the difference is written down.
+- `.env` and the encryption key are not in the backup. The document says plainly that without them it
+  cannot be used, and where the owner should keep them.
+- A restore script, and a restore that was really run on a local stack into empty volumes, with a
+  check that data, accounts, one-time codes and files are back, and the time it took.
+- A backup that fails, or that is too old, raises an alert.
+- Monitoring stays small: health endpoints, an uptime check, disk, CPU and memory, the rate of server
+  errors, the certificate's expiry (`scripts/certs.sh check`) and the age of the backup. Alerts go to a
+  destination that the owner sets (placeholder). An alert has been seen to arrive at a local stub.
