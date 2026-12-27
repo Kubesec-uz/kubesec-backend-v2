@@ -6551,6 +6551,429 @@
         ]
       }
     },
+    "/api/v1/admin/feedback": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Messages of the feedback button, newest first.",
+        "operationId": "list_feedback",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only open messages, or only done ones.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/FeedbackStatus"
+            }
+          },
+          {
+            "name": "sender",
+            "in": "query",
+            "description": "Only messages from accounts, or only from visitors who were not signed in.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "Who sent a message.",
+              "enum": [
+                "account",
+                "visitor"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Text in the message or in the page's path (at most 100 characters).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Cursor from the previous page's `nextCursor`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1–100 (default 20).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "maximum": 100,
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of messages",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Page_AdminFeedback"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Unknown filter value",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid cursor, or too long a search text",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/feedback/{id}": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "One message.",
+        "operationId": "feedback_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedback"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Deletes a message with its screenshot.",
+        "description": "When the storage does not delete the screenshot, nothing is deleted: the message stays and can\nbe deleted again.",
+        "operationId": "delete_feedback",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted, the screenshot too"
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The storage did not delete the screenshot (`screenshot-not-deleted`); the message is still there",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Marks a message done, or opens it again.",
+        "operationId": "set_feedback_status",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetFeedbackStatus"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The message",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminFeedback"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown status",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/admin/feedback/{id}/screenshot": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "The screenshot of a message. It has no other address.",
+        "operationId": "feedback_screenshot",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Message id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The image (`image/png`, `image/jpeg` or `image/webp`)",
+            "content": {
+              "image/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImageBytes"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not an administrator",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such message, or it has no image",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "No object storage (`storage-off`), or it does not answer (`storage-unavailable`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/admin/labs": {
       "get": {
         "tags": [
@@ -16898,6 +17321,107 @@
         ]
       }
     },
+    "/api/v1/feedback": {
+      "post": {
+        "tags": [
+          "feedback"
+        ],
+        "summary": "Sends feedback about a page.",
+        "description": "Open to everybody. Signed in, the message has the sender's account; signed out, it has nothing\nthat names the visitor. A screenshot is an image as `POST /admin/media` takes them, but private:\nonly administrators can load it.",
+        "operationId": "send_feedback",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendFeedback"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Stored"
+          },
+          "400": {
+            "description": "Malformed JSON",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "An invalid token",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The image is larger than 2 MiB",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "The image is not a PNG, JPEG or WebP file, or `contentType` names another type than the file is",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "No text or too long a one, a page of another site, or an image of more than 4000 pixels a side",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many messages by this account, from this address or by all signed-out visitors (`rate-limited`, with `Retry-After`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "With a screenshot: no object storage (`storage-off`), or it does not answer (`storage-unavailable`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {},
+          {
+            "bearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/labs/catalogue": {
       "get": {
         "tags": [
@@ -25428,6 +25952,140 @@
           }
         }
       },
+      "AdminFeedback": {
+        "type": "object",
+        "description": "A message from the feedback button.",
+        "required": [
+          "id",
+          "text",
+          "page",
+          "status",
+          "createdAt"
+        ],
+        "properties": {
+          "createdAt": {
+            "type": "string",
+            "description": "When it was sent (RFC 3339)."
+          },
+          "doneAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was marked done (RFC 3339)."
+          },
+          "doneBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The administrator who marked it done; `null` when open or when the account is unknown."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Id."
+          },
+          "page": {
+            "type": "string",
+            "description": "Path of the page it is about, without query string and fragment. `…` stands for a code\nthat was left out."
+          },
+          "screenshot": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminFeedbackScreenshot",
+                "description": "The screenshot, if one was attached."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus",
+            "description": "Open or done."
+          },
+          "text": {
+            "type": "string",
+            "description": "What the person wrote: plain text, to be shown as text."
+          },
+          "user": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AdminFeedbackUser",
+                "description": "Who sent it; `null`: a visitor who was not signed in."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "AdminFeedbackScreenshot": {
+        "type": "object",
+        "description": "The facts of an attached screenshot; the picture is at `/admin/feedback/{id}/screenshot`.",
+        "required": [
+          "contentType",
+          "sizeBytes",
+          "width",
+          "height",
+          "available"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether there is a picture to load: `false` when sending it was cut off."
+          },
+          "contentType": {
+            "$ref": "#/components/schemas/ImageKind",
+            "description": "Media type, decided from the file itself."
+          },
+          "height": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Height in pixels."
+          },
+          "sizeBytes": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Size in bytes."
+          },
+          "width": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Width in pixels."
+          }
+        }
+      },
+      "AdminFeedbackUser": {
+        "type": "object",
+        "description": "Who sent a message.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Display name; `null` when the account has no profile any more."
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "E-mail."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Keycloak user id."
+          }
+        }
+      },
       "AdminHint": {
         "type": "object",
         "description": "A hint, for an administrator.",
@@ -31930,6 +32588,14 @@
           }
         }
       },
+      "FeedbackStatus": {
+        "type": "string",
+        "description": "Whether an administrator is through with a message.",
+        "enum": [
+          "open",
+          "done"
+        ]
+      },
       "FieldError": {
         "type": "object",
         "description": "One invalid field, as the response carries it.",
@@ -37211,6 +37877,96 @@
           }
         }
       },
+      "Page_AdminFeedback": {
+        "type": "object",
+        "description": "One page of results.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A message from the feedback button.",
+              "required": [
+                "id",
+                "text",
+                "page",
+                "status",
+                "createdAt"
+              ],
+              "properties": {
+                "createdAt": {
+                  "type": "string",
+                  "description": "When it was sent (RFC 3339)."
+                },
+                "doneAt": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "When it was marked done (RFC 3339)."
+                },
+                "doneBy": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "description": "The administrator who marked it done; `null` when open or when the account is unknown."
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "Id."
+                },
+                "page": {
+                  "type": "string",
+                  "description": "Path of the page it is about, without query string and fragment. `…` stands for a code\nthat was left out."
+                },
+                "screenshot": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AdminFeedbackScreenshot",
+                      "description": "The screenshot, if one was attached."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "status": {
+                  "$ref": "#/components/schemas/FeedbackStatus",
+                  "description": "Open or done."
+                },
+                "text": {
+                  "type": "string",
+                  "description": "What the person wrote: plain text, to be shown as text."
+                },
+                "user": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/AdminFeedbackUser",
+                      "description": "Who sent it; `null`: a visitor who was not signed in."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Items of this page."
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cursor for the next page; `null` on the last page."
+          }
+        }
+      },
       "Page_AdminPayment": {
         "type": "object",
         "description": "One page of results.",
@@ -39807,6 +40563,25 @@
           "dynamic"
         ]
       },
+      "Screenshot": {
+        "type": "object",
+        "description": "An attached image.",
+        "required": [
+          "contentType",
+          "data"
+        ],
+        "properties": {
+          "contentType": {
+            "type": "string",
+            "description": "`image/png`, `image/jpeg` or `image/webp`; the file has to be of this type."
+          },
+          "data": {
+            "type": "string",
+            "description": "The file in base64 (RFC 4648 with padding), at most 2 MiB before encoding."
+          }
+        },
+        "additionalProperties": false
+      },
       "SectionName": {
         "type": "object",
         "description": "The name of a section in one language.",
@@ -39864,6 +40639,36 @@
             ]
           }
         }
+      },
+      "SendFeedback": {
+        "type": "object",
+        "description": "Feedback about a page.",
+        "required": [
+          "text",
+          "page"
+        ],
+        "properties": {
+          "page": {
+            "type": "string",
+            "description": "The page it is about: a path, or a whole address on this site. Kept without its query\nstring, its fragment and the code of a class or a certificate."
+          },
+          "screenshot": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Screenshot",
+                "description": "A screenshot the person attached."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "text": {
+            "type": "string",
+            "description": "What the person has to say (1–2000 characters, plain text)."
+          }
+        },
+        "additionalProperties": false
       },
       "SessionCheck": {
         "type": "object",
@@ -39960,6 +40765,20 @@
             "description": "What to do (Uzbek)."
           }
         }
+      },
+      "SetFeedbackStatus": {
+        "type": "object",
+        "description": "Body of `PATCH /admin/feedback/{id}`.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/FeedbackStatus",
+            "description": "`done`, or `open` to open it again."
+          }
+        },
+        "additionalProperties": false
       },
       "SetRoles": {
         "type": "object",
