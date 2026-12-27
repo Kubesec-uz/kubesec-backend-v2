@@ -110,3 +110,14 @@ goes, a deploy names pinned tags, and the per-address limits are HAProxy's.
   source and one value; Mozilla's intermediate profile. The docs say how to check the expiry.
 - The configuration is validated in CI with `haproxy -c`, in the image and digest that production
   runs.
+- Partner networks (owner, 2026-12-27): a list of address ranges, IPv4 and IPv6, kept on the server
+  and empty in the repository, gets higher per-address limits. It never lifts a limit completely and
+  never touches the per-account limits.
+
+## Limits per account
+
+Owner, 2026-12-27: sign-in, flag submission and uploads are also limited per account, whatever the
+address. Flag submission and uploads: core-api, per user (A). Sign-in: per account name, on top of
+Keycloak's brute-force protection where that leaves a gap, without letting a stranger lock an owner
+out for long (D). Both kinds are described in one table in kubesec-deploy's `docs/production.md` (D)
+and in `docs/security.md` here (A).
