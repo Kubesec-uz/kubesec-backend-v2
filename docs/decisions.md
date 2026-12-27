@@ -5191,3 +5191,60 @@ admin host is secret, so with `--server` it asks the server: it confirms the acc
 deletes it at the end. Without the server those checks are named as skipped, never passed silently.
 — Rejected: a permanent test account (a password to keep, on a public site); direct access grants on a
 client for the test (a way to guess passwords past the sign-in form).
+
+### D-285
+DECISION (2026-12-27, step 22, worker F) — Production is backed up with restic 0.20.0, from its own image by
+digest, run by `scripts/backup.sh` in kubesec-deploy. It encrypts on the server, takes S3 and SFTP targets,
+sends only what changed, and has retention and an integrity check built in. A night is one snapshot
+of both dumps, the bucket, the realm export and a manifest, so its parts cannot be mixed up.
+- The dumps are uncompressed: restic compresses, and finds yesterday's data only in plain files. The
+  second backup of a 363 MiB test set added 1 MiB.
+- The row counts of every table are read in the snapshot that `pg_dump` uses, so a restore is compared
+  exactly.
+- Order: `kubesec`, `keycloak`, the bucket. Rows name accounts and objects, so what is made in between is
+  extra, not missing. One moment for all would need a stop of the platform.
+- The settings are in `.env`, not in a file of their own: the owner has to keep that file off the server
+  anyway, and with it alone a new server can be restored. `sync-env.sh` generates the password.
+- Kept: 7 days, 5 weeks, 3 months. A deleted account is therefore gone from the backups after three months.
+- No target: exit code 2, a line in every deploy, and an alert.
+- A deploy that brings another backend version makes a backup before `migrate` and stops if it fails;
+  a rollback makes none.
+— Rejected: streaming each dump into restic (nothing plain on disk, but four snapshots a night, and a dump
+that breaks off is stored as if it were whole); copying MinIO's volume (only the same MinIO reads it);
+`pg_basebackup` with WAL archiving (no loss between two nights, but much more to run and to restore; to be
+looked at again when a lost day costs more than that); borg (needs its own program on the target, no S3).
+
+### D-286
+DECISION (2026-12-27, step 22, worker F) — The Keycloak realm is exported by `kc.sh export` in a second
+container next to the running server. Measured with 26.8.4 and 5,005 users: no row of the database
+changed, the running Keycloak answered as before, about 760 MiB for one to two minutes. The files hold password
+hashes, one-time-code secrets, client secrets, the realm's private keys and the SMTP password in clear
+text, so they exist only inside the encrypted snapshot. A restore uses the database dump; the export is for
+reading and for a move to another Keycloak. If it fails, the snapshot is saved without it and the run ends
+with exit code 3.
+— Rejected: the Admin API's partial export (no users).
+
+### D-287
+DECISION (2026-12-27, step 22, worker F) — A restore loads into new databases beside the old ones, compares
+the row counts and the files' checksums, and only then stops the platform and exchanges the databases by name in
+one transaction. A bad backup, a wrong password or a missing image therefore changes nothing, and the
+platform is off for the exchange and the start only. Over existing data it asks for `--overwrite <domain>`. It
+refuses when the keys of `.env` are not those the data was made with (the snapshot has 8 hex digits of a
+hash of each).
+- `restore.sh drill` does the same in a compose project of its own and deletes it. It does not start the
+  services: a second worker with the real settings would send real e-mails.
+- Redis is emptied: its caches belong to the replaced data, and the worker builds the leaderboards again.
+
+### D-288
+DECISION (2026-12-27, step 22, worker F) — Monitoring is one Python script on a systemd timer, every 5
+minutes, with the standard library only. It checks containers, the way in through HAProxy, 5xx answers,
+disk, memory, load, the certificate and the backup, and remembers what it has told: one message when
+something breaks, one when it is over. Alerts go to a webhook (Telegram's format or plain JSON) and to an
+e-mail address. An alert that was not delivered is sent by the next run, and the heartbeat to an outside service
+is left out meanwhile.
+- The 5xx rate comes from HAProxy's counters, which cost the same at any traffic; reading the log does not.
+- The server cannot report its own death: an outside check of the public names and the heartbeat do that.
+- The random labels are in no message, and the outside check must not use them.
+— Rejected: Prometheus, Alertmanager and Grafana. Nothing that was asked for needs them, and they would take
+memory from a single server and have to be kept up to date. What is missing without them is history: graphs
+over weeks.

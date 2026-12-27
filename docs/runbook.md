@@ -518,3 +518,17 @@ when one of those hosts cannot be reached. Whoever met the failure should record
   one that migrated last. sqlx refuses such a database.
 - **Fix.** To run the older code on the newer database, do not migrate with it: in production
   `sh scripts/release.sh rollback` keeps the newer image for `migrate` (D-281).
+
+### Data is damaged or the server is lost
+
+- **Symptom.** Rows or files are gone or wrong in production, or the machine does not come back.
+- **Fix.** kubesec-deploy `docs/backup.md`, "Restore": `scripts/restore.sh live` over a running platform
+  or on a new server. It needs the `.env` that belongs to the data. A single table comes out of a dump
+  by hand ([backup-restore.md](backup-restore.md), "By hand").
+
+### An alert of the monitor
+
+- **Symptom.** A message "PROBLEM: …" from production.
+- **Fix.** On the server `python3 -I scripts/monitor.py status` shows every check now, and
+  `docker compose logs --tail=50 <service>` why. What each check means: kubesec-deploy
+  `docs/monitoring.md`.

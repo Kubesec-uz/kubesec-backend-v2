@@ -278,7 +278,9 @@ Names only. Values come from the environment; `<NAME>_FILE` can name a file inst
 Known gaps, so that nobody assumes them closed:
 
 - **No tests in CI** (D-225). A push that skips `make check` is caught by nothing.
-- **No backups** are made by anything in the repositories ([backup-restore.md](backup-restore.md)).
+- **Backups** need a target that the owner sets; until then there are none. Someone who takes over the
+  server can delete them, unless the storage keeps versions. A deleted account stays in them for up to
+  three months ([backup-restore.md](backup-restore.md), D-285 to D-287).
 - **The audit log** is protected by code only, and is never pruned.
 - **No general rate limit** in the API (the proxy has some per address), and no malware scan of
   uploads.

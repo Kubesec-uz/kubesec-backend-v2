@@ -154,7 +154,7 @@ More, including container images and build caches: [docs/runbook.md](docs/runboo
 | [docs/i18n.md](docs/i18n.md) | Uzbek, Russian and English: where texts live and how fallback works |
 | [docs/security.md](docs/security.md) | Auth, audit, lab isolation, limits, keys, and what is not covered |
 | [docs/runbook.md](docs/runbook.md) | Running, migrations, parked events, key rotation, known failures |
-| [docs/backup-restore.md](docs/backup-restore.md) | What to back up and with which commands |
+| [docs/backup-restore.md](docs/backup-restore.md) | What holds state, what a change must keep in mind for backups, and the commands by hand |
 | [docs/api-mapping.md](docs/api-mapping.md) | How the first API was derived from the frontend's mock types (step 0) |
 | [docs/decisions.md](docs/decisions.md) | Every decision, `D-nnn`, with its reason |
 | [docs/lab-templates.md](docs/lab-templates.md), [docs/labs-notes.md](docs/labs-notes.md) | The lab template format; notes on the lab cluster |

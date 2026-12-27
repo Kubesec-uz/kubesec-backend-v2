@@ -1,10 +1,11 @@
 # Backup and restore
 
-**There is no backup tooling today.** No script, Makefile target, timer or container in
-kubesec-backend or kubesec-deploy makes a backup, and nothing tests a restore. kubesec-deploy's
-`docs/production.md` only says to back up PostgreSQL and the bucket together. This page says
-what holds state and gives the commands the stack's own tools provide. Each command says how far
-it was checked.
+**Production has scripts for this**, in kubesec-deploy: `scripts/backup.sh` (every night, encrypted, sent off
+the server), `scripts/restore.sh drill` and `scripts/restore.sh live`. How to turn them on, what to keep,
+how to restore, and the restore that was run with its time: kubesec-deploy `docs/backup.md`. Until a target
+is set there, nothing is backed up. The reasons are D-285 to D-287.
+
+This page says what holds state, for whoever changes it, and has the commands for a single part by hand.
 
 ## What holds state
 
@@ -43,94 +44,60 @@ no volume: its accounts are gone when the container is removed, and the realm is
   and the flag key restores, but the sealed secrets and the flag hashes are useless. A dump and
   the keys in one place give a thief everything.
 - **A restore needs the same Keycloak hostname** or the sessions end: the issuer is part of
-  every token (kubesec-deploy `docs/production.md`, "Hostnames").
+  every token (kubesec-deploy `docs/deploy-production.md`, "Hostnames").
 
-## Commands
+## When you add something that holds state
 
-The commands use tools that are inside the stack's images: `pg_dump`, `pg_restore` and `psql`
-18.7 in `postgres:18.7-alpine`, and `mc` in the MinIO image
-(`/opt/bitnami/minio-client/bin/mc`).
+- A new schema or table is in the dump by itself. A new **bucket** or a second volume is not: add it to
+  kubesec-deploy's `backup.sh` and `restore.sh`.
+- A new column that names an **object** belongs in the query of `restore.sh` that looks for rows without
+  their file (today `catalog.media`, `ctf.attachments` and `certificates.certificates`).
+- Write the object first and its row after it, as the three do now, and never change an object under its
+  name: the backup copies the bucket after the database and relies on it.
+- Do not rely on an object's content type: a restore guesses it from the name. Keep it in the row.
+- A new **key** in `.env` that data is made with belongs in `data_keys` (kubesec-deploy
+  `backup-lib.sh`), so that a restore under another key is noticed.
 
-**Checked on 2026-12-24** in two throw-away containers of exactly these images: dump both
-databases, drop a table in each, restore, read the rows back (table ownership by the `keycloak`
-role kept); mirror a bucket with objects under `media/` and `ctf/` to a directory, empty the
-bucket, mirror back, read an object. **Not checked:** the same through `docker compose exec` on
-the production server, with production data sizes, or a restore into a running platform. Run a
-restore drill on a copy before relying on any of this.
+## By hand
 
-Run from `/opt/kubesec` on the server.
-
-### PostgreSQL
-
-Back up (custom format, one file per database):
+For one part, or when the scripts cannot be used. The tools are inside the stack's images. Run from
+`/opt/kubesec` on the server. These files are not encrypted: delete them afterwards.
 
 ```sh
 docker compose exec -T postgres pg_dump -U kubesec -Fc kubesec  > kubesec.dump
 docker compose exec -T postgres pg_dump -U kubesec -Fc keycloak > keycloak.dump
 ```
 
-`pg_dump` takes a consistent snapshot of one database while the platform runs. The two dumps are
-two snapshots, moments apart.
+Look into a dump, or take one table's rows out of it, without touching the database:
 
-Restore into the existing databases. Stop what writes first, so nothing changes rows during
-the restore:
+```sh
+docker compose exec -T postgres sh -c 'cat > /tmp/d && pg_restore --list /tmp/d; rm /tmp/d' < kubesec.dump
+docker compose exec -T postgres pg_restore -f - --data-only -n catalog -t lessons < kubesec.dump > lessons.sql
+```
+
+Bring a whole database back into the existing one, with everything that writes stopped:
 
 ```sh
 docker compose stop core-api worker lab-orchestrator lab-checker terminal-gateway keycloak web admin
 docker compose up -d db-roles
-docker compose exec -T postgres pg_restore -U kubesec -d kubesec  --clean --if-exists < kubesec.dump
-docker compose exec -T postgres pg_restore -U kubesec -d keycloak --clean --if-exists < keycloak.dump
+docker compose exec -T postgres pg_restore -U kubesec -d kubesec --clean --if-exists < kubesec.dump
 docker compose up -d
 ```
 
-- `--clean --if-exists` drops each object before it recreates it.
-- Dumps and restores use the superuser `kubesec`, which no service does. `db-roles` creates the
-  roles that a dump names as owners and in its grants (D-261); without them `pg_restore` reports
-  errors. The last `docker compose up -d` runs it again and so also gives a dump from before the
-  roles to `kubesec_owner`.
-- On a new server PostgreSQL's first start creates the role and the empty database `keycloak`
-  (`postgres/keycloak-database.sh`), so the restore has somewhere to go. The password of the
-  role comes from `.env` (`KEYCLOAK_DB_PASSWORD`): restore `.env` first.
-- A dump holds the schema as it was. If the images are newer than the dump, the `migrate`
-  service applies the missing migrations at the next `docker compose up -d`. If the images are
-  older than the dump, pin the matching image with `KUBESEC_IMAGE_TAG` first: migrations only
-  go forward.
+- Dumps and restores use the superuser `kubesec`, which no service does. `db-roles` creates the roles
+  that a dump names as owners and in its grants (D-261); the last `up` runs it again and so also gives
+  a dump from before the roles to `kubesec_owner`.
+- `--clean` drops only what the dump has: a table that a newer migration made stays. `restore.sh` loads
+  into a new database instead.
+- A dump holds the schema as it was. With newer images the `migrate` service adds what is missing at the
+  next `up`. Older images refuse a newer database: set `KUBESEC_BACKEND_TAG`, `KUBESEC_FRONTEND_TAG`
+  and `KUBESEC_MIGRATE_TAG` to the versions of the dump first (kubesec-deploy
+  `docs/deploy-production.md`).
 
-### The bucket
-
-Inside the MinIO container, `mc` needs an alias once per container:
-
-```sh
-docker compose exec -T minio sh -c \
-  'mc alias set local http://127.0.0.1:9000 "$MINIO_ROOT_USER" "$MINIO_ROOT_PASSWORD"'
-```
-
-Back up to a directory in the container, then copy it out:
-
-```sh
-docker compose exec -T minio mc mirror local/kubesec-certificates /tmp/backup
-docker compose cp minio:/tmp/backup ./minio-backup       # not checked
-```
-
-Restore:
-
-```sh
-docker compose cp ./minio-backup minio:/tmp/backup       # not checked
-docker compose exec -T minio mc mirror /tmp/backup local/kubesec-certificates
-```
-
-`mc mirror` copies what is missing on the target. It does not delete objects the source lacks
-unless `--remove` is given, and does not replace a differing object unless `--overwrite` is.
-
-### `.env`
-
-Copy `/opt/kubesec/.env` over SSH to a place only the owner reads. It is the one file that
-cannot be regenerated: `scripts/sync-env.sh` would make new random values, which do not match
-the data.
+Checked on 2026-12-24 in throw-away containers of these images: dump, drop a table, restore, read it back.
+On 2026-12-27 the scripts did the same with a whole stack.
 
 ## What is missing
 
-- A scheduled backup and a place to keep it off the server.
-- A restore that has been run on a copy of production, with its time measured.
-- Point-in-time recovery: `pg_dump` gives the moment of the dump, nothing between two dumps.
-- A decision on how long backups are kept.
+- Point-in-time recovery: what happened after the last backup is lost, up to a day.
+- A drill on the production server, with its real amount of data and its time.
