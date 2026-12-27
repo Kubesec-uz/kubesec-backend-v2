@@ -127,7 +127,8 @@ After a new migration: run `make migrate`, then `make sqlx-prepare` if queries c
 
 **Production.** `core-api serve` does not migrate. Run `core-api migrate` before the new API
 starts, with the same image and environment as the API (kubesec-deploy's compose files have a
-`migrate` service that runs it and exits). It applies the pending migrations of every module in
+`migrate` service that runs it and exits; a production deploy runs it while the old version still
+serves, and starts nothing new when it fails). It applies the pending migrations of every module in
 a fixed order (`migrators()` in `bins/core-api/src/app.rs`): accounts, catalog, learning,
 assessment, gamification, certificates, billing, community, classroom, live, labs, ctf,
 notifications, admin.
@@ -291,7 +292,7 @@ The key of every stored flag hash and invite code (D-230) and of the dynamic fla
   instances (D-264). New hashes are made with the new key only.
 - After a leak, retire the old key: set every static flag again, issue new invite codes, wait until
   the running instances have ended, empty `KUBESEC_CTF_FLAG_KEYS_OLD` and restart core-api
-  (kubesec-deploy `docs/production.md`, "CTF, pages and uploaded files").
+  (kubesec-deploy `docs/deploy-production.md`, "CTF, pages and uploaded files").
 
 ### `KUBESEC_SEALER_KEY`
 
@@ -304,6 +305,8 @@ the YouTube channel again in the admin app and set the regex flags again.
 
 A new installation has no administrator, and there is no default password. core-api creates the
 first one at start (D-116):
+
+In production `scripts/first-run.sh` does steps 1 to 3 (kubesec-deploy `docs/deploy-production.md`).
 
 1. Make sure core-api can use Keycloak's Admin API (`KUBESEC_KEYCLOAK_URL`,
    `KUBESEC_KEYCLOAK_CLIENT_SECRET`), and that the realm can send e-mail (its SMTP settings).
@@ -439,8 +442,7 @@ when one of those hosts cannot be reached. Whoever met the failure should record
   kubesec-deploy's README says ("Images from CI"). With Podman, pass
   `--authfile ~/.config/containers/auth.json`: without it the login is kept under
   `$XDG_RUNTIME_DIR` and is gone after a reboot. The production server pulls with its own
-  `docker login ghcr.io`, which Watchtower reads too (kubesec-deploy `docs/production.md`,
-  "Updates").
+  `docker login ghcr.io` (kubesec-deploy `docs/deploy-production.md`, "A new server").
 
 ### The disk fills up
 
@@ -468,7 +470,7 @@ when one of those hosts cannot be reached. Whoever met the failure should record
   new tokens, and running services read them within a minute without a restart.
   `make lab-tokens-timer` renews them daily. In production the server's
   `kubesec-lab-tokens.timer` does this; if the server was off for more than 7 days, run
-  `production/scripts/lab-connect.sh` again (kubesec-deploy `docs/production.md`, "The lab
+  `production/scripts/lab-connect.sh` again (kubesec-deploy `docs/deploy-production.md`, "The lab
   host").
 
 ### Every k8s lab fails while it starts: `ImagePullBackOff` on `toolbox`
@@ -499,9 +501,20 @@ when one of those hosts cannot be reached. Whoever met the failure should record
 
 ### CI published no image
 
-- **Symptom.** The production server keeps running an old image.
-- **Cause.** Before D-225 the image job ran only after the test jobs, and they failed
-  (PROGRESS.md, "Production"). Today `ci.yml` builds on every push to `main` except pushes that
-  change only Markdown, `docs/`, `crates/*/tests/` or `tests.yml`.
-- **Fix.** Read the `image` job's log in GitHub Actions. Tests no longer gate it, so run
-  `make check` before the push.
+- **Symptom.** A deploy stops with "These images cannot be pulled" and "manifest unknown". Nothing on
+  the server has changed.
+- **Cause.** The commit has no images. `ci.yml` skips a push that changes only Markdown, `docs/`,
+  `crates/*/tests/` or `tests.yml`, builds only the last commit of a push, and a newer push to `main`
+  stops the build before it. Or the `image` job failed (a smoke test, a CRITICAL Trivy finding).
+- **Fix.** Deploy the commit of a green run (kubesec-deploy `docs/deploy-production.md`, "Which
+  tags"), or push a `v*` tag, which always builds. Tests do not run there (D-225): run `make check`
+  before the push.
+
+### `migrate` says "was previously applied but is missing in the resolved migrations"
+
+- **Symptom.** `core-api migrate` ends with this error; in production a deploy of an older backend
+  stops at the migration.
+- **Cause.** The database has a migration that this image does not know: the image is older than the
+  one that migrated last. sqlx refuses such a database.
+- **Fix.** To run the older code on the newer database, do not migrate with it: in production
+  `sh scripts/release.sh rollback` keeps the newer image for `migrate` (D-281).

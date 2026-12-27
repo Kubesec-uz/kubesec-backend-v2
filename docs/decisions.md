@@ -5140,3 +5140,54 @@ refuses the key of one that is not `unlisted`, forgets a session that was cancel
 recording of a private one. It lives in one process, and core-api and the worker each have their
 own; so for a fake video the answer takes the privacy of the last change from the database. Every
 such answer has `simulated: true`, which the apps show: nothing was changed at YouTube.
+
+### D-280
+DECISION (2026-12-27, step 22, worker E; the owner agreed to pinned tags and to Watchtower's removal) —
+Production runs a pair of tags, `KUBESEC_BACKEND_TAG` and `KUBESEC_FRONTEND_TAG`, each a full commit SHA
+or a `v*` tag. `main`, `latest`, a short SHA and an empty value are refused. The server changes only
+when somebody runs `deploy.sh`; Watchtower is gone. This replaces the part of D-221 about following
+`main`.
+- Two variables, because a commit SHA names images of one repository only.
+- All checks run on the server in `.next/`, beside the running files, before anything changes: the
+  tags, the settings, the CPU limits, HAProxy's configuration and that every image is there. Not every
+  commit has images (CI's path filter, cancelled builds), so a missing one is an ordinary mistake.
+- A tag that the server has is not pulled again, so a `v*` tag must not be moved.
+- The first deploy on a server that follows `main` reads the running commits from the images' revision
+  labels and records them as the pair to return to.
+— Rejected: images by digest (eight values to keep in step instead of two); a second copy of the stack
+for a switch without an outage (twice the memory on one server, for about 15 seconds).
+
+### D-281
+DECISION (2026-12-27, step 22, worker E) — `migrate` has a tag of its own, `KUBESEC_MIGRATE_TAG`: the
+newest backend tag that has migrated the database. A deploy sets it, a rollback leaves it. sqlx refuses
+a database with a migration that the image does not know ("was previously applied but is missing"; seen
+with an image of step 21 on a database of step 22), and core-api, the worker and the lab services wait
+for `migrate`, so a rollback that only set the old tag would have stopped them all.
+- A deploy migrates by itself first, while the old containers serve; `.env` gets the new pair only when
+  that worked. A failed migration therefore leaves the old version running and `.env` true.
+— Rejected: `set_ignore_missing(true)` in `core-api migrate`. It would also hide a wrong image in
+development and at every deploy.
+
+### D-282
+DECISION (2026-12-27, step 22, worker E) — No mail catcher in production. `KUBESEC_SMTP_URL` is required
+and is the one place with the e-mail login: `scripts/smtp.sh realm` derives Keycloak's settings from it.
+On a new server that happens before core-api starts, because core-api sends the first administrator's
+invitation only once.
+
+### D-283
+DECISION (2026-12-27, step 22, worker E) — Every production container has a memory and a CPU ceiling with
+a default in `compose.yaml` and an override in `.env`. Idle use is measured, the ceilings are estimates.
+No CPU default is above 2, and a deploy compares them with the server first, because Docker refuses a
+container whose limit is above the machine's number of CPUs.
+- Keycloak's healthcheck now reads the status of `/health/ready`. It looked for the text "UP", which is
+  also in the 503 answer while Keycloak still starts, so compose went on too early (seen: `kcadm.sh` got
+  503 from a "healthy" Keycloak). The same line is corrected in the local stack and in this
+  repository's `compose.yaml`.
+
+### D-284
+DECISION (2026-12-27, step 22, worker E) — `scripts/smoke.sh` makes an account of its own through the real
+forms and gets a token by the code flow with PKCE, with curl only. Labs need a confirmed address and the
+admin host is secret, so with `--server` it asks the server: it confirms the account in Keycloak and
+deletes it at the end. Without the server those checks are named as skipped, never passed silently.
+— Rejected: a permanent test account (a password to keep, on a public site); direct access grants on a
+client for the test (a way to guess passwords past the sign-in form).

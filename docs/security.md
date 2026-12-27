@@ -184,7 +184,7 @@ checked and not counted. The chat is a socket: it answers an error message `rate
 limit of an upload is checked after the caller's role and before the body is read.
 
 The limits of sign-in, and the limits per address with their higher values for partner networks, are
-in HAProxy: kubesec-deploy `docs/production.md`. Keycloak also counts sign-in failures (above).
+in HAProxy: kubesec-deploy `docs/deploy-production.md`. Keycloak also counts sign-in failures (above).
 
 ### Other limits
 
