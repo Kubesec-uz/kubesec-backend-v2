@@ -4951,6 +4951,7 @@ way with one try per lock; a shorter cap would ease that and let a guesser try m
 realm's settings stay as they are. — A count keyed on the submitted name would refuse nothing more,
 give a stranger a second way to lock an owner out, and make the proxy read bodies that hold
 passwords. — `maxFailureWaitSeconds` 300 instead of the default 900.
+**Replaced by D-299**: the lock on the account is gone.
 
 ### D-279
 DECISION (2026-12-27, step 22) — HSTS has one source, HAProxy: `max-age=31536000;
@@ -4958,6 +4959,7 @@ includeSubDomains` on every answer of every host, its own redirects and errors i
 what an app sends. — Every name under the domain is served there over TLS, and a forged
 `http://x.<domain>` could otherwise set cookies for the whole domain. No preload: leaving that list
 takes months. — HSTS in each app. Going back takes `max-age=0` for a year.
+**The value changed with D-298.**
 ### D-261
 DECISION (2026-12-27, step 22, worker A) — Each service logs in to PostgreSQL with a role of its
 own; no service uses the superuser `kubesec` any more. kubesec-deploy `postgres/roles.sh`, run by the
@@ -5375,3 +5377,40 @@ route answers with them. No signed link is made.
   be repeated.
 — Rejected: a queue for deletions (nobody would see one that hangs); a second bucket (the first one is
 private already, and one more setting could be wrong).
+
+### D-298
+DECISION (2026-12-28, the owner's request) — HSTS starts at `max-age=86400`, without
+`includeSubDomains` and `preload`, and is a setting: `KUBESEC_HSTS` in the server's `.env`, sent by
+HAProxy as before (D-279). kubesec-deploy `docs/deploy-production.md`, "HTTPS only", has the steps up to
+a year with `includeSubDomains`. `scripts/haproxy.sh check`, which every deploy runs, refuses a
+misspelled value, because browsers ignore one silently. — A mistake of the first weeks is then
+forgotten after a day. — A constant in `haproxy.cfg` (each step would be a deploy). A change needs a new
+container, not a reload: HAProxy reads its environment only at the start.
+
+### D-299
+DECISION (2026-12-28, the owner's request; replaces D-278) — Wrong passwords make an address wait, not
+the account. A Keycloak extension (kubesec-frontend `apps/auth-theme/sign-in-delays`, frontend D-19.100)
+takes the place of the server's own brute-force protection:
+
+| Counted | By | Free | Then |
+|---|---|---|---|
+| Wrong password | account and address (IPv6 /64) | 5 | 30 s, doubling up to 5 min; forgotten after 1 h without a try |
+| The same, after 50 wrong passwords for the account in 1 h from any addresses | account and address | 2 | 1 min, doubling up to 5 min |
+| Wrong one-time code or recovery code | account | 5 | 30 s, doubling up to 15 min; forgotten after 12 h |
+
+- An address without wrong tries is never refused, so a stranger elsewhere cannot keep an owner out.
+- The count of codes stays on the account: only who has the password reaches that step, so a
+  stranger cannot cause the wait, and a six-digit code needs the stricter count. Staff still need it.
+- A refused try is not counted. Completing a sign-in, or resetting the password by e-mail, ends the
+  wait of that address.
+- What it gives up: before, one account took about 100 guesses a day in total; now each address
+  gets about 290. HAProxy's 120 sign-in posts in 5 minutes per address (D-277) stay on top.
+- What remains: somebody behind the **same** public address (a classroom, a dormitory) can make the owner
+  wait there, up to 5 minutes at a time. Another network or a password reset helps.
+- The counts are in Keycloak's memory: a restart clears them, and a second Keycloak would count alone.
+- The administration console's "attack detection" shows nothing any more; the log has a warning when an
+  account reaches 50.
+- Without the JAR, Keycloak's own lock is back with the realm's `failureFactor` of 10: it fails closed.
+— Rejected: only a shorter `maxFailureWaitSeconds` (still a lock by strangers); the count in HAProxy
+(it would read bodies with passwords); a cookie that recognises the owner's browser (it would close the
+gap behind a shared address; more code and a signed cookie, so only if it turns out to be needed).

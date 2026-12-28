@@ -20,8 +20,12 @@ no passwords.
   30 seconds. Cached keys keep working while Keycloak is down; with no key at all the answer is
   503.
 - **Lifetimes** (realm): access token 300 seconds, SSO session idle 1800 seconds, at most 36000.
-- **Brute force** (realm): protection is on, 10 failures, no permanent lockout. The realm sets
-  no password policy.
+- **Brute force** (D-299): five wrong passwords make that address wait for that account, from 30
+  seconds up to 5 minutes; other addresses are not touched, so nobody can lock an owner out. After 50
+  wrong passwords for one account in an hour every address has only two free tries. Five wrong
+  one-time codes make the whole account wait, up to 15 minutes. It is an extension of Keycloak
+  (kubesec-frontend `apps/auth-theme/sign-in-delays`); without it the realm's own protection applies
+  (10 failures lock the account). The realm sets no password policy.
 - **Blocked accounts.** Every authenticated request passes the account gate, which reads the
   profile and refuses a blocked account with 403, also for a token issued before the block
   (D-50, D-68). "End sessions" in the admin app stops new tokens; an issued one lives out its

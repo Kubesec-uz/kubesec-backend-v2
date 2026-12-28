@@ -1183,13 +1183,23 @@ Open:
 - **MinIO's image** is the last public build and has 34 CRITICAL findings; it is not reachable from
   outside except for signed downloads. It needs a replacement.
 - PostgreSQL's official image has one CRITICAL (gosu, CVE-2025-68121) until upstream rebuilds it.
-- A stranger can keep an account locked by wrong passwords (D-278); a password reset does not open it.
-- `/uz/%E0%A4%A` (an undecodable path) answers 500, not 404, in the production image.
 - No AAAA records before the compose network has IPv6: HAProxy would see one address for everybody.
 - YouTube lessons that are public from before stay public until somebody hides them.
 - `scripts/test-beta.sh` runs in `make test` only, not in CI.
 - Russian and English texts of this step wait for a proofreader; the new screens have no design board.
 - The sign-in page may lose what is typed in its first moment (seen once by a script, cause unknown).
+
+## Before the first deploy (2026-12-28)
+
+- **HSTS** starts at one day, without subdomains, and is a setting (D-298).
+- **Malformed addresses** are a 404 in web and admin (frontend D-19.101).
+- **Wrong passwords** make an address wait, not the account; wrong one-time codes still make the account
+  wait (D-299, frontend D-19.100). kubesec-deploy `scripts/test-sign-in.sh`: 19 checks at a real Keycloak.
+- **MinIO's replacement** is planned in `STEP23.md` beside the repositories, not started: Garage is
+  recommended.
+
+Open: somebody behind the same public address can make an owner wait there, up to 5 minutes at a time
+(D-299). The realm has no password policy.
 
 ## Backlog: before production
 
