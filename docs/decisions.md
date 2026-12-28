@@ -5414,3 +5414,16 @@ takes the place of the server's own brute-force protection:
 — Rejected: only a shorter `maxFailureWaitSeconds` (still a lock by strangers); the count in HAProxy
 (it would read bodies with passwords); a cookie that recognises the owner's browser (it would close the
 gap behind a shared address; more code and a signed cookie, so only if it turns out to be needed).
+
+### D-300
+DECISION (2026-12-28, the owner's request) — A password has at least 12 characters and is not the
+account's username or e-mail (`passwordPolicy` of the realm file). No kind of character is asked for.
+- Keycloak checks the rule when a password is set: sign-up, a reset, an invitation, a change in the
+  settings. Passwords from before keep working until then; nobody is signed out or asked to change.
+- Only an exact match with the e-mail is refused, not a password that contains it.
+- A realm that exists does not read the file again. kubesec-deploy `scripts/password-policy.sh` gives it
+  the rule, and every deploy runs that. It writes only into a realm without any rule, so one that
+  the owner sets in the console stays.
+- The pages show the rule in uz, ru and en with the realm's own number (frontend D-19.102).
+— Not done: a list of common passwords. Keycloak can refuse those of a file that has to be on the server;
+"123456789012" passes today.

@@ -25,7 +25,9 @@ no passwords.
   wrong passwords for one account in an hour every address has only two free tries. Five wrong
   one-time codes make the whole account wait, up to 15 minutes. It is an extension of Keycloak
   (kubesec-frontend `apps/auth-theme/sign-in-delays`); without it the realm's own protection applies
-  (10 failures lock the account). The realm sets no password policy.
+  (10 failures lock the account).
+- **Passwords** (D-300): at least 12 characters, of any kind, and not the account's e-mail. Checked when
+  a password is set; older ones keep working. No list of common passwords is used.
 - **Blocked accounts.** Every authenticated request passes the account gate, which reads the
   profile and refuses a blocked account with 403, also for a token issued before the block
   (D-50, D-68). "End sessions" in the admin app stops new tokens; an issued one lives out its

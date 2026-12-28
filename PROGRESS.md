@@ -1195,11 +1195,13 @@ Open:
 - **Malformed addresses** are a 404 in web and admin (frontend D-19.101).
 - **Wrong passwords** make an address wait, not the account; wrong one-time codes still make the account
   wait (D-299, frontend D-19.100). kubesec-deploy `scripts/test-sign-in.sh`: 19 checks at a real Keycloak.
-- **MinIO's replacement** is planned in `STEP23.md` beside the repositories, not started: Garage is
-  recommended.
+- **Passwords** have at least 12 characters and are not the e-mail (D-300, frontend D-19.102); the pages
+  say so in uz, ru and en. A deploy gives the rule to a realm that exists. Older passwords keep working.
+- **MinIO's replacement** is planned in `STEP23.md` beside the repositories: Garage. The owner answered its
+  questions; it starts after the first production deploy.
 
 Open: somebody behind the same public address can make an owner wait there, up to 5 minutes at a time
-(D-299). The realm has no password policy.
+(D-299). Common passwords of 12 characters or more are not refused (D-300).
 
 ## Backlog: before production
 

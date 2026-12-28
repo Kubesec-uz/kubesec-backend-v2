@@ -19,6 +19,7 @@
     "en"
   ],
   "defaultLocale": "uz",
+  "passwordPolicy": "length(12) and notUsername(undefined) and notEmail(undefined)",
   "bruteForceProtected": true,
   "permanentLockout": false,
   "failureFactor": 10,
