@@ -5425,5 +5425,19 @@ account's username or e-mail (`passwordPolicy` of the realm file). No kind of ch
   the rule, and every deploy runs that. It writes only into a realm without any rule, so one that
   the owner sets in the console stays.
 - The pages show the rule in uz, ru and en with the realm's own number (frontend D-19.102).
-— Not done: a list of common passwords. Keycloak can refuse those of a file that has to be on the server;
-"123456789012" passes today.
+— Common passwords: D-301.
+
+### D-301
+DECISION (2026-12-28, the owner's request) — A password that is on public lists of leaked passwords is
+refused (`passwordBlacklist(common-passwords.txt)` in the realm's rule). The list, its sources and licences:
+`infra/keycloak/README.md`.
+- A list of the 100,000 most used passwords alone has only 1,197 of 12 characters or more. The million most
+  used of an older list add the rest: 46,825 in the file, and nothing shorter, which could never matter.
+- Capitals do not help ("PasswordPassword" is refused); a changed or added character does.
+- Keycloak keeps the list as a filter that by its documentation also refuses about 1 in 10,000 passwords
+  that are not on it. The person chooses another one.
+- The realm names the file, so Keycloak needs it at the import and whenever a password is set. Every
+  compose file mounts it beside the realm.
+- kubesec-deploy `scripts/password-policy.sh` also replaces the rule of D-300 as it was without the list.
+— Rejected: asking Have I Been Pwned at each sign-up (a request to an outside service, and sign-up would
+depend on it).

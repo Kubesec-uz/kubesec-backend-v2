@@ -1197,11 +1197,12 @@ Open:
   wait (D-299, frontend D-19.100). kubesec-deploy `scripts/test-sign-in.sh`: 19 checks at a real Keycloak.
 - **Passwords** have at least 12 characters and are not the e-mail (D-300, frontend D-19.102); the pages
   say so in uz, ru and en. A deploy gives the rule to a realm that exists. Older passwords keep working.
+  Passwords from public lists of leaked ones are refused (D-301).
 - **MinIO's replacement** is planned in `STEP23.md` beside the repositories: Garage. The owner answered its
   questions; it starts after the first production deploy.
 
 Open: somebody behind the same public address can make an owner wait there, up to 5 minutes at a time
-(D-299). Common passwords of 12 characters or more are not refused (D-300).
+(D-299).
 
 ## Backlog: before production
 

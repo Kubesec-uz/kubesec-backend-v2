@@ -27,7 +27,8 @@ no passwords.
   (kubesec-frontend `apps/auth-theme/sign-in-delays`); without it the realm's own protection applies
   (10 failures lock the account).
 - **Passwords** (D-300): at least 12 characters, of any kind, and not the account's e-mail. Checked when
-  a password is set; older ones keep working. No list of common passwords is used.
+  a password is set; older ones keep working. 46,825 leaked passwords are refused too (D-301,
+  `infra/keycloak/README.md`).
 - **Blocked accounts.** Every authenticated request passes the account gate, which reads the
   profile and refuses a blocked account with 403, also for a token issued before the block
   (D-50, D-68). "End sessions" in the admin app stops new tokens; an issued one lives out its

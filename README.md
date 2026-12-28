@@ -24,6 +24,7 @@ separate `kubesec-deploy` repository. This repository builds and tests the backe
 | `labs/` | The lab templates (YAML) that `core-api` imports when it starts |
 | `content/` | Lesson drafts as Markdown, course files, a visual lesson and the writers' check logs ([docs/content-model.md](docs/content-model.md)) |
 | `infra/keycloak/realm-kubesec.json` | The one realm export, for frontend and backend |
+| `infra/keycloak/common-passwords.txt` | Leaked passwords that nobody may choose; [sources and licences](infra/keycloak/README.md) |
 | `seed/dev.sql` | Placeholder data for local development |
 | `scripts/` | `test.sh` (tests with their containers), `check-boundaries.sh`, `smoke-test.sh` (an image) |
 | `docs/` | See [Documentation](#documentation) |
